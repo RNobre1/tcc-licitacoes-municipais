@@ -211,21 +211,22 @@ deixa de testar alguma coisa.
 
 Para cada item pedido, o espaço de busca é o conjunto dos itens publicados no
 PNCP nos doze meses que terminam no último dia do levantamento de preços do
-relatório daquele item (RN07), sem nada publicado depois dele, em todas as
+relatório daquele item (RN07, Tabela~\ref{tab:regras-de-negocio}), sem nada
+publicado depois dele, em todas as
 unidades da federação e nas modalidades pregão eletrônico, dispensa e pregão
 presencial. É o mesmo para todos os métodos comparados, e a unidade de medida
 não filtra a busca.
 
 O recorte saiu dos próprios relatórios. Dos 452 preços escolhidos pela servidora
-que se reencontram no PNCP, 451 caem nessa janela. Eles vêm de 24 unidades da
-federação, e a região Norte inteira responde por cerca de 16\% deles. As três
+que se reencontram no PNCP, 451 caem nessa janela. Os 452 vêm de 24 unidades
+da federação, e a região Norte inteira responde por cerca de 16\% deles. As três
 modalidades cobrem 448. Em 95\% deles a unidade escrita difere da pedida, o que
 impede usar a unidade como filtro. Um espaço regional cortaria a maior parte dos
 relevantes antes de qualquer método rodar.
 
 A base pública é coletada por dia de publicação, de forma retomável, guardando
-a resposta da interface como veio; a coleta dos doze meses termina em dezembro
-de 2026. O índice semântico definitivo é construído uma única vez, depois dela,
+a resposta da interface como veio; a coleta dos doze meses deve terminar em
+dezembro de 2026. O índice semântico definitivo é construído uma única vez, depois dela,
 na configuração de armazenamento que ainda será decidida (A7, na
 Tabela~\ref{tab:decisoes-abertas}).
 
@@ -248,7 +249,8 @@ e por material ou serviço, com semente fixa: 92 itens de ajuste e 139 de
 medição. A lista e o seu resumo SHA-256 foram gravados antes de qualquer método
 rodar sobre itens rotulados, e o programa de avaliação recusa medir se o resumo
 não bater. No ajuste se fixam no máximo quatro parâmetros: os dois limites de
-faixa da ordenação do RF23 e os dois parâmetros da busca por palavra. O resto
+faixa da ordenação do RF23 (Tabela~\ref{tab:rf-essenciais}) e os dois
+parâmetros da busca por palavra. O resto
 usa valor padrão declarado.
 
 \subsubsection{Critério de aceitação de R1}
@@ -256,12 +258,13 @@ usa valor padrão declarado.
 A métrica principal é a revocação nos dez primeiros resultados
 (\textit{Recall}@10): em cada item, a fração dos preços escolhidos pela
 servidora que aparece entre os dez primeiros candidatos, com média sobre os
-itens. O corte em dez foi fixado agora, e não depois da observação de uso. Se
+itens. O corte em dez foi fixado antes da medição, e não depois da observação
+de uso. Se
 ela mostrar que a servidora examina outro número de candidatos, isso será
 declarado como limitação, e não como mudança do corte.
 
 Há um único contraste confirmatório: o método finalista contra a busca por
-palavra (BM25) ajustada, em \textit{Recall}@10, sobre o subconjunto de medição.
+palavra, isto é, a busca lexical, pelo BM25 ajustado, em \textit{Recall}@10, sobre o subconjunto de medição.
 \pendente{fonte: BM25 como linha de base da busca por palavra.} O finalista é
 o de maior \textit{Recall}@10 no subconjunto de ajuste, com desempate pelo
 posto recíproco médio nos vinte primeiros (MRR@20). R1 é aceito se o limite
@@ -296,7 +299,7 @@ log-normal em níveis fixos, com desvio $\sigma \in \{0;\, 0{,}10;\, 0{,}25;\,
 como limite superior, porque usa o próprio gabarito. Cada método entrega os 20
 primeiros candidatos, a profundidade da tela de triagem, e o RF23 os reordena
 com a âncora. Uma linha de base só-preço ordena o mesmo espaço de busca pela
-distância ao preço, sem olhar o texto. E os itens se dividem em fáceis, em que o
+distância logarítmica entre o preço e a âncora, sem olhar o texto. E os itens se dividem em fáceis, em que o
 só-preço com a âncora exata tem alguma chance de pôr um relevante entre os dez
 primeiros, e difíceis, em que não tem.
 
@@ -318,10 +321,11 @@ isso, em R1 as métricas são o valor esperado sobre todas as ordens possíveis
 dentro dos grupos empatados, e em R2 a ordem dos empatados é sorteada de novo a
 cada sorteio de ruído.
 
-\pendente{A linha de base de esforço de R3 e as duas sessões com a servidora, a
-observação de uso e o julgamento às cegas, passaram para o início do TCC II.
-Descrever aqui o protocolo delas, que também confere o corte em dez e o nível de
-referência de R2.}
+\pendente{Descrever aqui o protocolo das duas sessões com a servidora, a
+observação de uso e o julgamento às cegas (C5 e C6), que passaram para o início
+do TCC II e também conferem o corte em dez e o nível de referência de R2. E
+planejar a linha de base de esforço de R3, que precisa ser coletada antes de a
+servidora usar o sistema.}
 
 \pendente{A etapa de verificação pelo órgão de controle ficou fora do escopo
 obrigatório por decisão da orientação em 19/08/2026: o tempo de resposta do
