@@ -264,10 +264,12 @@ ela mostrar que a servidora examina outro número de candidatos, isso será
 declarado como limitação, e não como mudança do corte.
 
 Há um único contraste confirmatório: o método finalista contra a busca por
-palavra, isto é, a busca lexical, pelo BM25 ajustado, em \textit{Recall}@10, sobre o subconjunto de medição.
+palavra (lexical), o BM25 ajustado, em \textit{Recall}@10, sobre o subconjunto de medição.
 \pendente{fonte: BM25 como linha de base da busca por palavra.} O finalista é
 o de maior \textit{Recall}@10 no subconjunto de ajuste, com desempate pelo
-posto recíproco médio nos vinte primeiros (MRR@20). R1 é aceito se o limite
+posto recíproco médio nos vinte primeiros (MRR@20). O MRR@20 entra só como
+desempate e como medida descritiva, porque a média do posto recíproco supõe uma
+escala de intervalo que os postos não têm \cite{fuhr2017mistakes}. R1 é aceito se o limite
 inferior do intervalo de 95\% da diferença pareada passar de 0,05, isto é, um
 relevante a mais a cada vinte itens. Empate só se declara se o intervalo de 90\%
 couber em $\pm$0,08; fora disso, o resultado é inconclusivo. Reportar o
@@ -283,9 +285,9 @@ Também não há fonte para um valor absoluto razoável de \textit{Recall}@10, q
 busca e do gabarito. Vencer a busca por palavra com margem é o critério
 conservador, porque o gabarito a favorece: ele foi montado por quem buscou por
 palavra. Pelo mesmo motivo, empate ou perda não refutam o sistema: quando um
-sistema escolhe quais relevantes são anotados, a medição favorece os sistemas
-parecidos com ele, como mostra um experimento com anotação parcial de passagens
-\cite{rassin2024merit}.
+sistema de busca escolhe quais passagens são anotadas, a medição e a ordem dos
+sistemas mudam conforme o sistema que escolheu, como mostra um experimento com
+anotação parcial de passagens \cite{rassin2024merit}.
 
 Pelo cálculo do autor, com a aproximação usual do poder de um teste pareado
 \cite{webber2008power}, com 139 itens na medição só se detectam diferenças da
