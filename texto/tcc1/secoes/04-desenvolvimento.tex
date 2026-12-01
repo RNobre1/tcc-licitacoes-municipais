@@ -454,13 +454,16 @@ o detalhamento de cada caso será escrito quando ele for implementado.
 
 As rotinas modeladas são independentes, cada uma com objetivo próprio: cada uma
 começa e termina sozinha, de modo que o operador pode executá-la sem acionar as
-demais. Há apenas uma relação entre casos de uso: o UC03 estende o UC02
-(\textit{extend}) somente na condição em que o mesmo item é pedido por mais de
+demais. Há apenas uma relação entre casos de uso: o UC03, consolidar demandas
+entre secretarias, estende o UC02, validar itens da demanda (\textit{extend}),
+somente na condição em que o mesmo item é pedido por mais de
 uma secretaria, caso em que o operador consolida as demandas. Não há relações de
 inclusão (\textit{include}), porque nenhum caso exige sempre a execução de outro,
 como exigiria uma chamada de função. Da mesma forma, a dispensa da pesquisa de
 preços quando o preço vem de ata de registro ou de contrato vigente não vira
-relação no diagrama, pois apenas dispensa que o UC04 e o UC05 aconteçam, sem
+relação no diagrama, pois apenas dispensa que o UC04, triar candidatos a preço
+de referência, e o UC05, calcular o valor estimado e gerar o mapa de cotação,
+aconteçam, sem
 acrescentar comportamento aos casos existentes.
 
 \subsubsection{Alcance do que foi modelado}
@@ -490,7 +493,7 @@ precisa carregar essa qualificação.
 \label{subsec:arquitetura}
 
 A arquitetura é apresentada em dois níveis de ampliação, no estilo do modelo
-C4\pendente{: conferir a referência primária de Brown antes de citar}. O primeiro
+C4, cujos quatro níveis são contexto, contêineres, componentes e código\pendente{: conferir a referência primária de Brown antes de citar}. O primeiro
 mostra o sistema como caixa única e quem conversa com ele; o segundo abre essa
 caixa. Há níveis mais profundos, e eles ficam de fora por
 enquanto: descer antes de ter certeza do que cada parte faz produz desenho que
@@ -587,7 +590,8 @@ duas puxou cada candidato para cima.
 \end{figure}
 
 A Figura~\ref{fig:sequencia-ingestao-indexacao} mostra a primeira metade da
-operação, em segundo plano, que alimenta o PostgreSQL e o Qdrant:
+operação, em segundo plano, que alimenta os dois bancos de dados, o relacional,
+PostgreSQL, e o vetorial, Qdrant:
 \code{fetch\_pncp} grava a página bruta em \code{RawRecord} antes de
 \code{build\_public\_items} consolidar a cópia mais recente em \code{PublicItem};
 em seguida, \code{index\_public\_items} publica no Qdrant o vetor ligado ao identificador
@@ -605,7 +609,8 @@ encontram nos bancos de dados.
 
 Na Figura~\ref{fig:sequencia-triagem}, a triagem lê os dois bancos quando o
 operador abre um item --- aplicando no Qdrant o filtro obrigatório da janela de
-doze meses (RN07) --- e só recorre à API do PNCP para buscar o preço homologado
+doze meses (RN07) --- e só recorre à interface de programação de aplicações
+(API) do PNCP para buscar o preço homologado
 que falta, grava-o de volta no PostgreSQL, ordena os candidatos pelo RF23 e
 calcula o painel de estimativa só com preços homologados.
 
@@ -620,7 +625,8 @@ calcula o painel de estimativa só com preços homologados.
 
 Na Figura~\ref{fig:modelo-de-dados}, o desenho destaca a fronteira entre o que
 exige rastreabilidade relacional e o que vai para o índice vetorial. No
-PostgreSQL, \code{RawRecord} preserva a página integral em \code{JSONB},
+PostgreSQL, \code{RawRecord} preserva a página integral em \code{JSONB}, o
+formato binário de documentos JSON (\textit{JavaScript Object Notation}),
 enquanto \code{PublicItem} normaliza descrição, unidade, preços e dados do
 órgão, mantendo uma relação N:N (\code{raw\_records}) com os registros brutos
 de origem para sustentar a procedência exigida pela regra RN08. No Qdrant, cada
