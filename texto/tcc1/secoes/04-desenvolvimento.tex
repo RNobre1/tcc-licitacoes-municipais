@@ -662,19 +662,37 @@ escolha não se sustentava.
     \toprule
     \textbf{\#} & \textbf{Decisão} & \textbf{Aguarda} \\
     \midrule
-    A2 & Como representar as descrições de item para a busca & Teste com as
-      descrições reais, que são curtas e ruidosas \\
-    A3 & Política de atualização da ingestão & Medição do volume e do ritmo de
-      publicação da base pública \\
+    A2 & Como representar as descrições de item para a busca & A bateria de
+      modelos, no subconjunto de ajuste. Desde 24/11/2026 a busca roda com um
+      modelo provisório, o multilingual-E5 \\
+    A3 & Política de atualização da ingestão & A hospedagem (A8). Para a
+      avaliação, o índice é construído uma vez, depois da coleta nacional; para
+      o uso, a direção é uma rotina diária que coleta e indexa o dia anterior \\
     A4 & Onde reside a geração dos documentos & Dimensionar quanto essa parte
       cresce \\
+    A7 & Armazenamento da coleção nacional no índice vetorial & Medição, em
+      dezembro de 2026, da busca exata com os vetores em disco e com
+      quantização \\
+    A8 & Onde o sistema roda para a servidora usá-lo remotamente & Custo
+      conferido e regra escrita para os dados que a prefeitura digita \\
     \bottomrule
   \end{tabularx}
   \end{ufopaespacosimples}
   \fonte{Elaborado pelo autor.}
 \end{table}
 
-A decisão A2 é a que mais afeta o resultado do trabalho, e é a próxima a ser
-fechada. A A3 depende de uma medição simples sobre a base pública, já planejada.
-A lista encolheu com a definição da pilha tecnológica registrada acima: a
-escolha de linguagem e arcabouço saiu daqui porque foi tomada.
+A decisão A2 é a que mais afeta o resultado do trabalho, e só a bateria de
+modelos a fecha. Enquanto isso, a busca roda com um modelo provisório, o
+multilingual-E5. \pendente{fonte: o modelo multilingual-E5.} Pesaram três
+razões. Seus pesos são abertos, e a revisão usada fica fixada no nome da coleção
+do índice, o que permite reconstituir uma pesquisa como ela era na data (RN08);
+um serviço comercial de vetores pode mudar sem aviso. Ele roda na própria
+máquina, sem custo e sem enviar para fora dado algum da prefeitura. E ele já é a
+linha de base de vetor da bateria, de modo que a escolha provisória não antecipa
+o resultado.
+
+A pendência da A3 era medir o volume da base pública, o que foi feito em
+05/11/2026. A coleta nacional mostrou depois a escala real, de cerca de treze
+itens por compra, e daí vieram as decisões A7 e A8, que se tomam em dezembro. A
+lista encolheu com a definição da pilha tecnológica registrada acima: a escolha
+de linguagem e arcabouço saiu daqui porque foi tomada.

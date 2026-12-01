@@ -198,10 +198,130 @@ dados a tratar, não só o desempenho medido.}
 de conclusão de cada incremento.}
 
 \subsection{Avaliação}
+\label{subsec:avaliacao}
 
-\pendente{Definir como a solução será avaliada e contra o quê. Sem uma linha de
-base medida antes da intervenção, não há como afirmar redução de esforço ---
-planejar a coleta dessa linha de base ainda em TCC I.}
+Os resultados R1 e R2 da Tabela~\ref{tab:resultados-esperados} medem a
+recuperação contra pesquisas de preço já realizadas. Esta subseção fixa, antes
+de qualquer medição, sobre que itens se busca, que preço cada candidato carrega,
+como o conjunto se divide e o que conta como aceitar cada resultado. Fixar antes
+é exigência da classificação adotada: um limiar escolhido depois de ver o número
+deixa de testar alguma coisa.
+
+\subsubsection{Espaço de busca}
+
+Para cada item pedido, o espaço de busca é o conjunto dos itens publicados no
+PNCP nos doze meses que terminam no último dia do levantamento de preços do
+relatório daquele item (RN07), sem nada publicado depois dele, em todas as
+unidades da federação e nas modalidades pregão eletrônico, dispensa e pregão
+presencial. É o mesmo para todos os métodos comparados, e a unidade de medida
+não filtra a busca.
+
+O recorte saiu dos próprios relatórios. Dos 452 preços escolhidos pela servidora
+que se reencontram no PNCP, 451 caem nessa janela. Eles vêm de 24 unidades da
+federação, e a região Norte inteira responde por cerca de 16\% deles. As três
+modalidades cobrem 448. Em 95\% deles a unidade escrita difere da pedida, o que
+impede usar a unidade como filtro. Um espaço regional cortaria a maior parte dos
+relevantes antes de qualquer método rodar.
+
+A base pública é coletada por dia de publicação, de forma retomável, guardando
+a resposta da interface como veio; a coleta dos doze meses termina em dezembro
+de 2026. O índice semântico definitivo é construído uma única vez, depois dela,
+na configuração de armazenamento que ainda será decidida (A7, na
+Tabela~\ref{tab:decisoes-abertas}).
+
+Na triagem, cada candidato mostra o preço unitário homologado quando ele existe.
+Sem ele, mostra o estimado, marcado como tal, e esse preço não entra no valor
+estimado. Item com orçamento sigiloso aparece sem preço. O homologado é
+consultado no PNCP sob demanda, só para os candidatos exibidos, porque buscá-lo
+para todo o espaço custaria uma consulta por item. Qual preço o R2 usa na
+medição será decidido ao desenhar a execução nacional da bateria, com o custo
+medido.
+
+\subsubsection{Conjunto de avaliação e partição}
+
+Dos três relatórios de cotação se extraíram 271 itens pedidos. Em 231 deles, ao
+menos um preço escolhido se reencontra no PNCP; os outros 40 ficam fora do
+escopo de R1, e isso será reportado com o número. Com só três relatórios, não é
+possível dividir nem reamostrar por relatório. Por isso os 231 itens se dividem,
+por item, em 40\% para ajuste e 60\% para medição, estratificados por relatório
+e por material ou serviço, com semente fixa: 92 itens de ajuste e 139 de
+medição. A lista e o seu resumo SHA-256 foram gravados antes de qualquer método
+rodar sobre itens rotulados, e o programa de avaliação recusa medir se o resumo
+não bater. No ajuste se fixam no máximo quatro parâmetros: os dois limites de
+faixa da ordenação do RF23 e os dois parâmetros da busca por palavra. O resto
+usa valor padrão declarado.
+
+\subsubsection{Critério de aceitação de R1}
+
+A métrica principal é a revocação nos dez primeiros resultados
+(\textit{Recall}@10): em cada item, a fração dos preços escolhidos pela
+servidora que aparece entre os dez primeiros candidatos, com média sobre os
+itens. O corte em dez foi fixado agora, e não depois da observação de uso. Se
+ela mostrar que a servidora examina outro número de candidatos, isso será
+declarado como limitação, e não como mudança do corte.
+
+Há um único contraste confirmatório: o método finalista contra a busca por
+palavra (BM25) ajustada, em \textit{Recall}@10, sobre o subconjunto de medição.
+\pendente{fonte: BM25 como linha de base da busca por palavra.} O finalista é
+o de maior \textit{Recall}@10 no subconjunto de ajuste, com desempate pelo
+posto recíproco médio nos vinte primeiros (MRR@20). R1 é aceito se o limite
+inferior do intervalo de 95\% da diferença pareada passar de 0,05, isto é, um
+relevante a mais a cada vinte itens. Empate só se declara se o intervalo de 90\%
+couber em $\pm$0,08; fora disso, o resultado é inconclusivo. O intervalo vem de
+reamostragem dos itens, com semente fixa, e o p-valor por permutação pareada
+entra como conferência. \pendente{fonte: comparação pareada de sistemas de
+recuperação por reamostragem e por permutação.}
+
+A margem existe porque significância estatística não é importância prática.
+\pendente{fonte: significância estatística e importância prática.} Não há fonte
+para um valor absoluto razoável de \textit{Recall}@10, que depende do espaço de
+busca e do gabarito. Vencer a busca por palavra com margem é o critério
+conservador, porque o gabarito a favorece: ele foi montado por quem buscou por
+palavra. Pelo mesmo motivo, empate ou perda não refutam o sistema.
+\pendente{fonte: julgamentos de relevância incompletos ou enviesados.}
+
+Com 139 itens na medição, só se detectam diferenças da ordem de dez pontos.
+Somada à margem, a barra prática fica mais alta: para ter 80\% de chance de
+aceitar R1, o sistema precisa superar o BM25 por algo entre 12 e 18 pontos.
+\pendente{fonte: poder estatístico em experimentos de recuperação.} Com ganho
+moderado, o desfecho provável é inconclusivo, e isso fica registrado antes de
+medir.
+
+\subsubsection{Critério de aceitação de R2}
+
+R2 pergunta se o ganho vem do texto ou só de a servidora já conhecer o preço. A
+âncora de preço é a média geométrica dos preços escolhidos, perturbada por ruído
+log-normal em níveis fixos, com desvio $\sigma \in \{0;\, 0{,}10;\, 0{,}25;\,
+0{,}50;\, 1{,}00\}$, além da condição sem âncora. O nível sem ruído é rotulado
+como limite superior, porque usa o próprio gabarito. Cada método entrega os 20
+primeiros candidatos, a profundidade da tela de triagem, e o RF23 os reordena
+com a âncora. Uma linha de base só-preço ordena o mesmo espaço de busca pela
+distância ao preço, sem olhar o texto. E os itens se dividem em fáceis, em que o
+só-preço com a âncora exata tem alguma chance de pôr um relevante entre os dez
+primeiros, e difíceis, em que não tem.
+
+R2 é aceito se as três condições valerem: R1 aceito; com o nível de referência
+$\sigma = 0{,}25$, o sistema supera a linha de base só-preço, com o limite
+inferior do intervalo de 95\% acima de zero; e o ganho do finalista sobre o BM25
+persiste nos itens difíceis, também com o limite inferior acima de zero. A
+grade de ruído é escolha de projeto, porque nenhuma fonte prescreve níveis, e a
+sessão com a servidora no início do TCC II confere se o nível de referência é
+realista.
+
+\subsubsection{Empates de escore}
+
+Descrições idênticas são comuns na base pública: na fatia coletada até
+26/11/2026, um terço dos itens tem a descrição igual à de outro item, e
+descrições iguais produzem escores iguais. A ordem entre empatados não vem do
+método, e desempatar pelo identificador favoreceria um método por acaso. Por
+isso, em R1 as métricas são o valor esperado sobre todas as ordens possíveis
+dentro dos grupos empatados, e em R2 a ordem dos empatados é sorteada de novo a
+cada sorteio de ruído.
+
+\pendente{A linha de base de esforço de R3 e as duas sessões com a servidora, a
+observação de uso e o julgamento às cegas, passaram para o início do TCC II.
+Descrever aqui o protocolo delas, que também confere o corte em dez e o nível de
+referência de R2.}
 
 \pendente{A etapa de verificação pelo órgão de controle ficou fora do escopo
 obrigatório por decisão da orientação em 19/08/2026: o tempo de resposta do
