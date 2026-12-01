@@ -270,23 +270,27 @@ o de maior \textit{Recall}@10 no subconjunto de ajuste, com desempate pelo
 posto recíproco médio nos vinte primeiros (MRR@20). R1 é aceito se o limite
 inferior do intervalo de 95\% da diferença pareada passar de 0,05, isto é, um
 relevante a mais a cada vinte itens. Empate só se declara se o intervalo de 90\%
-couber em $\pm$0,08; fora disso, o resultado é inconclusivo. O intervalo vem de
-reamostragem dos itens, com semente fixa, e o p-valor por permutação pareada
-entra como conferência. \pendente{fonte: comparação pareada de sistemas de
-recuperação por reamostragem e por permutação.}
+couber em $\pm$0,08; fora disso, o resultado é inconclusivo. Reportar o
+intervalo, e não só o p-valor, é o caminho recomendado para experimentos de
+recuperação, e a reamostragem resolve os casos sem fórmula fechada para ele
+\cite{fuhr2017mistakes}. O intervalo vem de reamostragem dos itens, com semente
+fixa, e o p-valor por permutação pareada entra como conferência.
 
-A margem existe porque significância estatística não é importância prática.
-\pendente{fonte: significância estatística e importância prática.} Não há fonte
-para um valor absoluto razoável de \textit{Recall}@10, que depende do espaço de
+A margem existe porque significância estatística não é importância prática: o
+teste diz se a diferença é provável, e não se ela é grande o bastante para
+importar a quem usa \cite{fuhr2017mistakes}. O valor de 0,05 é escolha do autor.
+Também não há fonte para um valor absoluto razoável de \textit{Recall}@10, que depende do espaço de
 busca e do gabarito. Vencer a busca por palavra com margem é o critério
 conservador, porque o gabarito a favorece: ele foi montado por quem buscou por
-palavra. Pelo mesmo motivo, empate ou perda não refutam o sistema.
-\pendente{fonte: julgamentos de relevância incompletos ou enviesados.}
+palavra. Pelo mesmo motivo, empate ou perda não refutam o sistema: quando um
+sistema escolhe quais relevantes são anotados, a medição favorece os sistemas
+parecidos com ele, como mostra um experimento com anotação parcial de passagens
+\cite{rassin2024merit}.
 
-Com 139 itens na medição, só se detectam diferenças da ordem de dez pontos.
-Somada à margem, a barra prática fica mais alta: para ter 80\% de chance de
-aceitar R1, o sistema precisa superar o BM25 por algo entre 12 e 18 pontos.
-\pendente{fonte: poder estatístico em experimentos de recuperação.} Com ganho
+Pelo cálculo do autor, com a aproximação usual do poder de um teste pareado
+\cite{webber2008power}, com 139 itens na medição só se detectam diferenças da
+ordem de dez pontos. Somada à margem, a barra prática fica mais alta: para ter 80\% de chance de
+aceitar R1, o sistema precisa superar o BM25 por algo entre 12 e 18 pontos. Com ganho
 moderado, o desfecho provável é inconclusivo, e isso fica registrado antes de
 medir.
 
