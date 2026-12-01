@@ -209,6 +209,7 @@ As três candidatas deste trabalho, nenhuma dependente de o sistema existir:
 | Resumo, palavras-chave e versão em inglês | Autor | aberto |
 | Protocolo da medição de persistência da iniciação científica, em detalhe | Autor | aberto |
 | Referência primária do modelo de arquitetura em níveis, antes de citá-lo | Autor | aberto |
+| Lista de abreviaturas e siglas (elemento opcional da NBR 14724, previsto no guia da UFOPA), com fonte única: as siglas declaradas uma vez, a lista gerada, a expansão automática na primeira menção e um teste que falha se aparecer sigla sem definição ou código sem glosa | Autor | aberto — decidido em 01/12 fazer depois; até lá, a regra da primeira menção é conferida a cada mudança no texto |
 
 ### Ritmo de citação, decidido em 06/10/2026
 
