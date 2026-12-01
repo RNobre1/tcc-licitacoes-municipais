@@ -200,8 +200,9 @@ de conclusão de cada incremento.}
 \subsection{Avaliação}
 \label{subsec:avaliacao}
 
-Os resultados R1 e R2 da Tabela~\ref{tab:resultados-esperados} medem a
-recuperação contra pesquisas de preço já realizadas. Esta subseção fixa, antes
+Os resultados esperados R1 e R2, listados na
+Tabela~\ref{tab:resultados-esperados}, medem a recuperação contra pesquisas de
+preço já realizadas. Esta subseção fixa, antes
 de qualquer medição, sobre que itens se busca, que preço cada candidato carrega,
 como o conjunto se divide e o que conta como aceitar cada resultado. Fixar antes
 é exigência da classificação adotada: um limiar escolhido depois de ver o número
@@ -210,8 +211,10 @@ deixa de testar alguma coisa.
 \subsubsection{Espaço de busca}
 
 Para cada item pedido, o espaço de busca é o conjunto dos itens publicados no
-PNCP nos doze meses que terminam no último dia do levantamento de preços do
-relatório daquele item (RN07, Tabela~\ref{tab:regras-de-negocio}), sem nada
+Portal Nacional de Contratações Públicas (PNCP) nos doze meses que terminam no
+último dia do levantamento de preços do
+relatório daquele item (regra de negócio RN07,
+Tabela~\ref{tab:regras-de-negocio}), sem nada
 publicado depois dele, em todas as
 unidades da federação e nas modalidades pregão eletrônico, dispensa e pregão
 presencial. É o mesmo para todos os métodos comparados, e a unidade de medida
@@ -249,7 +252,8 @@ e por material ou serviço, com semente fixa: 92 itens de ajuste e 139 de
 medição. A lista e o seu resumo SHA-256 foram gravados antes de qualquer método
 rodar sobre itens rotulados, e o programa de avaliação recusa medir se o resumo
 não bater. No ajuste se fixam no máximo quatro parâmetros: os dois limites de
-faixa da ordenação do RF23 (Tabela~\ref{tab:rf-essenciais}) e os dois
+faixa da ordenação dos candidatos, definida no requisito funcional RF23
+(Tabela~\ref{tab:rf-essenciais}), e os dois
 parâmetros da busca por palavra. O resto
 usa valor padrão declarado.
 
