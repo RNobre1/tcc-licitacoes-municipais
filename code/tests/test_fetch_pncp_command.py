@@ -457,6 +457,69 @@ def test_the_command_defaults_are_national_and_three_modalities():
     assert [s["codigoModalidadeContratacao"] for s in seen] == [6, 8, 7]
 
 
+class _EmptyHttpResponse:
+    status = 204
+    headers: dict = {}
+
+    def read(self):
+        return b""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _run_with_recorded_http_timeouts(monkeypatch, **options) -> list[float]:
+    timeouts = []
+
+    def fake_urlopen(request, timeout):
+        timeouts.append(timeout)
+        return _EmptyHttpResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    call_command(
+        "fetch_pncp",
+        start="2026-11-01",
+        end="2026-11-01",
+        modality=6,
+        rate_limit=0,
+        stdout=io.StringIO(),
+        **options,
+    )
+    return timeouts
+
+
+@pytest.mark.django_db
+def test_the_request_timeout_option_reaches_the_listing_http_call(monkeypatch):
+    timeouts = _run_with_recorded_http_timeouts(monkeypatch, request_timeout=90.0)
+
+    assert timeouts
+    assert set(timeouts) == {90.0}
+
+
+@pytest.mark.parametrize("bad_timeout", [0.0, -5.0, float("nan"), float("inf")])
+def test_a_request_timeout_that_is_not_a_positive_finite_number_is_refused(bad_timeout):
+    with pytest.raises(CommandError, match="request-timeout"):
+        call_command(
+            "fetch_pncp",
+            start="2026-11-01",
+            end="2026-11-01",
+            request_timeout=bad_timeout,
+            transport=lambda u, p: (204, None),
+            stdout=io.StringIO(),
+        )
+
+
+@pytest.mark.django_db
+def test_the_request_timeout_defaults_to_thirty_seconds(monkeypatch):
+    timeouts = _run_with_recorded_http_timeouts(monkeypatch)
+
+    assert timeouts
+    assert set(timeouts) == {30.0}
+
+
 @pytest.mark.integration
 @pytest.mark.django_db
 def test_fetch_pncp_is_resumable_and_skips_already_stored_purchases():
@@ -830,7 +893,7 @@ def test_fetch_pncp_shares_one_rate_limiter_across_worker_threads():
 
     call_times = []
 
-    def fake_urllib(url, params=None):
+    def fake_urllib(url, params=None, timeout=None):
         call_times.append(time.monotonic())
         if "/contratacoes/publicacao" in url:
             return 200, {

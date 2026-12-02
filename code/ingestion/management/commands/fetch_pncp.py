@@ -1,4 +1,5 @@
 import concurrent.futures
+import functools
 import http.client
 import json
 import math
@@ -506,6 +507,12 @@ class Command(BaseCommand):
             help="Maximum requests per second across all threads (default: 2.0, <=0 to disable)",
         )
         parser.add_argument(
+            "--request-timeout",
+            type=float,
+            default=30.0,
+            help="Seconds to wait for each PNCP response before retrying (default: 30.0)",
+        )
+        parser.add_argument(
             "--base-url",
             default=DEFAULT_PNCP_BASE_URL,
             help="Base URL for PNCP API",
@@ -578,9 +585,14 @@ class Command(BaseCommand):
         refetch_listings = bool(options.get("refetch_listings"))
         rate_limit_opt = options.get("rate_limit")
         rate_limit = float(rate_limit_opt) if rate_limit_opt is not None else 2.0
+        request_timeout_opt = options.get("request_timeout")
+        request_timeout = float(request_timeout_opt) if request_timeout_opt is not None else 30.0
+        if not math.isfinite(request_timeout) or request_timeout <= 0:
+            raise CommandError("--request-timeout must be a positive, finite number of seconds")
         transport = options.get("transport")
         if transport is None:
             transport = create_retrying_transport(
+                base_transport=functools.partial(urllib_transport, timeout=request_timeout),
                 rate_limit=rate_limit,
                 log_func=self.stdout.write,
             )
