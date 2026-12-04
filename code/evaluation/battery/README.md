@@ -245,3 +245,189 @@ uv run python evaluation/battery/vectors.py compare \
 ```bash
 colab stop -s battery
 ```
+
+## National R1
+
+Run national-scale R1 (`C(q)` ~14.5M items per survey date across 231 queries) on the Mac once all candidate corpus vector directories are downloaded and verified. All commands below run from `code/`.
+
+### Empty Descriptions Decision (Option 1)
+
+`PublicItem` in `ALLOWED_MODALITIES` `(6, 7, 8)` contains `204` items with `description = ""` and `0` NULL descriptions (`168`, `168`, and `178` empty-description items inside the three real survey-date candidate corpora `C(q)` for `2026-06-27`, `2026-06-30`, and `2026-07-12`).
+
+To keep what is measured unchanged without dropping items from `C(q)`:
+
+1. `items.npz` includes empty-description items with sentinel `description_index = -1` (any NULL description causes `export_public_items_index` to refuse).
+2. `SparseBM25Corpus` counts empty-description items in `corpus_size` and `avgdl` with `doc_len = 0` and assigns score `0.0`, matching `rank_bm25.BM25Okapi`.
+3. `ExactVectorScorer` scores empty-description items as `dot(query_vector, empty_passage_vector)`, where `empty_passage_vector` is produced by `vectors.py encode` over the one-row `empty_passage.jsonl.gz` (`{"i": 0, "t": ""}`) using each model's **Document prefix** and matching model/revision/stack (matching `semantic_index/indexing.py`, which embeds empty strings as-is). `ExactVectorScorer` requires `--empty-dir` whenever `items.npz` has `description_index == -1`.
+4. Output JSON files record the per-`C(q)` empty-description counts (`provenance.empty_descriptions_in_c_q`) and the SHA-256 of each model's empty-passage vector file (`provenance.vectors.<name>.corpus.empty_passage.vector_file_sha256`).
+
+### 1. Export the item index (`items.npz`)
+
+```bash
+uv run --env-file .env python manage.py export_public_items_index \
+  --descriptions ~/.local/share/preparatory-phase-support/battery/descriptions.jsonl.gz \
+  --output ~/.local/share/preparatory-phase-support/battery/items.npz
+```
+
+Pass `--overwrite` to regenerate. `items.npz.manifest.json` verifies row count (`16,407,848`), distinct non-empty descriptions (`9,929,067`), `empty_description_count` (`204`), `null_description_count` (`0`), `descriptions_content_sha256`, and a 1,000-row sample check against `descriptions.jsonl.gz` and PostgreSQL.
+
+### 2. Write `queries.jsonl.gz` and `empty_passage.jsonl.gz`
+
+Point `--eval-dir` to the unversioned `dados-dominio/avaliacao` directory (in the main checkout):
+
+```bash
+uv run --env-file .env python manage.py run_national_benchmark \
+  --split tuning \
+  --eval-dir "/path/to/main-checkout/dados-dominio/avaliacao" \
+  --pattern "*Cotacao*.json" \
+  --allow-real-data \
+  --dry-run
+```
+
+This verifies the split guard, loads active items, and writes:
+- `~/.local/share/preparatory-phase-support/battery/queries.jsonl.gz` (231 eligible queries sorted by `item_id`)
+- `~/.local/share/preparatory-phase-support/battery/empty_passage.jsonl.gz` (`{"i": 0, "t": ""}`)
+
+### 3. Encode query vectors (Query prefix) and empty-passage vector (Document prefix)
+
+Encode both `queries.jsonl.gz` (**Query prefix**) and `empty_passage.jsonl.gz` (**Document prefix**) locally with `vectors.py encode`, matching each model's exact revision and library stack from the table above:
+
+- **`e5` (`intfloat/multilingual-e5-base`, system stack):**
+
+  ```bash
+  uv run python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/queries.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/queries/e5 \
+    --model intfloat/multilingual-e5-base \
+    --revision d13f1b27baf31030b7fd040960d60d909913633f \
+    --prefix "query: "
+
+  uv run python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/empty_passage.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/empty/e5 \
+    --model intfloat/multilingual-e5-base \
+    --revision d13f1b27baf31030b7fd040960d60d909913633f \
+    --prefix "passage: "
+  ```
+
+- **`arctic` (`Snowflake/snowflake-arctic-embed-m-v2.0`, isolated stack `/path/to/arctic-venv`):**
+
+  ```bash
+  /path/to/arctic-venv/bin/python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/queries.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/queries/arctic \
+    --model Snowflake/snowflake-arctic-embed-m-v2.0 \
+    --revision 95c2741480856aa9666782eb4afe11959938017f \
+    --prefix "query: " \
+    --trust-remote-code \
+    --config-kwargs '{"use_memory_efficient_attention": false, "unpad_inputs": false}'
+
+  /path/to/arctic-venv/bin/python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/empty_passage.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/empty/arctic \
+    --model Snowflake/snowflake-arctic-embed-m-v2.0 \
+    --revision 95c2741480856aa9666782eb4afe11959938017f \
+    --prefix "" \
+    --trust-remote-code \
+    --config-kwargs '{"use_memory_efficient_attention": false, "unpad_inputs": false}'
+  ```
+
+- **`gemma` (`google/embeddinggemma-300m`, system stack, needs `HF_TOKEN`):**
+
+  ```bash
+  HF_TOKEN="$(cat /path/to/token-file)" uv run python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/queries.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/queries/gemma \
+    --model google/embeddinggemma-300m \
+    --revision 57c266a740f537b4dc058e1b0cda161fd15afa75 \
+    --prefix "task: search result | query: "
+
+  HF_TOKEN="$(cat /path/to/token-file)" uv run python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/empty_passage.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/empty/gemma \
+    --model google/embeddinggemma-300m \
+    --revision 57c266a740f537b4dc058e1b0cda161fd15afa75 \
+    --prefix "title: none | text: "
+  ```
+
+- **`serafim` (`PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir`, system stack):**
+
+  ```bash
+  uv run python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/queries.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/queries/serafim \
+    --model PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir \
+    --revision f27c45d197ea6541dd071b1d992ec91776ee76bd \
+    --prefix ""
+
+  uv run python evaluation/battery/vectors.py encode \
+    --input ~/.local/share/preparatory-phase-support/battery/empty_passage.jsonl.gz \
+    --output-dir ~/.local/share/preparatory-phase-support/battery/empty/serafim \
+    --model PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir \
+    --revision f27c45d197ea6541dd071b1d992ec91776ee76bd \
+    --prefix ""
+  ```
+
+### 4. Check the BM25 replica against `rank_bm25`
+
+Sample 1,000,000 `C(q)` items from one survey date and compare aggregate differences across all 231 queries (prints only aggregate statistics, never descriptions):
+
+```bash
+uv run --env-file .env python manage.py check_bm25_replica \
+  --eval-dir "/path/to/main-checkout/dados-dominio/avaliacao" \
+  --pattern "*Cotacao*.json" \
+  --sample 1000000 \
+  --seed 42
+```
+
+### 5. Run National R1 (`tuning` then `measurement`)
+
+Run the tuning split across BM25 baseline + all four candidate vector directories (`r2` and `r2_acceptance` remain `null` with `r2_status = "not computed at national scale (pending decision)"`):
+
+```bash
+BATTERY="$HOME/.local/share/preparatory-phase-support/battery"
+EVAL_DIR="/path/to/main-checkout/dados-dominio/avaliacao"
+
+uv run --env-file .env python manage.py run_national_benchmark \
+  --split tuning \
+  --eval-dir "$EVAL_DIR" \
+  --pattern "*Cotacao*.json" \
+  --model-dir "e5=$BATTERY/vectors/e5" \
+  --model-dir "arctic=$BATTERY/vectors/arctic" \
+  --model-dir "gemma=$BATTERY/vectors/gemma" \
+  --model-dir "serafim=$BATTERY/vectors/serafim" \
+  --query-dir "e5=$BATTERY/queries/e5" \
+  --query-dir "arctic=$BATTERY/queries/arctic" \
+  --query-dir "gemma=$BATTERY/queries/gemma" \
+  --query-dir "serafim=$BATTERY/queries/serafim" \
+  --empty-dir "e5=$BATTERY/empty/e5" \
+  --empty-dir "arctic=$BATTERY/empty/arctic" \
+  --empty-dir "gemma=$BATTERY/empty/gemma" \
+  --empty-dir "serafim=$BATTERY/empty/serafim" \
+  --allow-real-data
+```
+
+Once the thresholds decision note in `TCC/decisões/` is updated with status `aceita`, the split SHA-256, and the tuning output SHA-256, run the measurement split passing `--thresholds-note`, `--tuning-output`, and the pinned `--finalist`:
+
+```bash
+uv run --env-file .env python manage.py run_national_benchmark \
+  --split measurement \
+  --eval-dir "$EVAL_DIR" \
+  --pattern "*Cotacao*.json" \
+  --thresholds-note "/path/to/TCC/decisões/<thresholds-note>.md" \
+  --tuning-output "$EVAL_DIR/national_benchmark_tuning_results.json" \
+  --finalist "<pinned-finalist-name>" \
+  --model-dir "e5=$BATTERY/vectors/e5" \
+  --model-dir "arctic=$BATTERY/vectors/arctic" \
+  --model-dir "gemma=$BATTERY/vectors/gemma" \
+  --model-dir "serafim=$BATTERY/vectors/serafim" \
+  --query-dir "e5=$BATTERY/queries/e5" \
+  --query-dir "arctic=$BATTERY/queries/arctic" \
+  --query-dir "gemma=$BATTERY/queries/gemma" \
+  --query-dir "serafim=$BATTERY/queries/serafim" \
+  --empty-dir "e5=$BATTERY/empty/e5" \
+  --empty-dir "arctic=$BATTERY/empty/arctic" \
+  --empty-dir "gemma=$BATTERY/empty/gemma" \
+  --empty-dir "serafim=$BATTERY/empty/serafim" \
+  --allow-real-data
+```
