@@ -107,6 +107,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Idioma do código | Inglês em `code/`, com termos do domínio vindos de `code/GLOSSARY.md`; interface e o resto do projeto em português |
 | Ordenação dos candidatos (RF23) | Lexicográfica por faixa de comparabilidade; proximidade de valor como \|ln(preço/esperado)\|, sem fusão num escore único |
 | Modelos da bateria (C3) | multilingual-E5-base, como referência, contra Arctic-embed-M v2.0, EmbeddingGemma-300m e Serafim-100m-IR |
+| Execução da bateria (C20) | Busca exata em numpy sobre um vetor por descrição distinta; BM25Okapi replicado em matriz esparsa, com contraprova contra o `rank_bm25`; Serafim em 128 tokens |
 
 ## Política de dados
 
