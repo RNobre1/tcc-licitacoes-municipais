@@ -2,10 +2,13 @@
 
 import gzip
 import hashlib
+import itertools
 import json
 import math
+import random
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +17,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from evaluation.battery.export import write_queries_jsonl_gz
+from evaluation.battery.price_index import DatePriceIndex
 from evaluation.battery.vectors import encode_corpus
 from evaluation.benchmark import (
     ALLOWED_MODALITIES,
@@ -23,6 +27,8 @@ from evaluation.benchmark import (
     PublicItemSim,
     SemanticSearchMethod,
     _normalized_candidate_unit,
+    compute_expected_recall_at_k_from_groups,
+    compute_recall_at_k,
     create_dataset_split,
     filter_candidate_corpus,
     resolve_candidate_price,
@@ -634,6 +640,20 @@ def _assert_equivalence(nat: dict, ref: dict) -> None:
     assert nat["r1_acceptance"]["p_value"] == pytest.approx(
         ref["r1_acceptance"]["p_value"], rel=1e-12, abs=1e-12
     )
+    assert nat["constants"]["n_noise_draws"] == ref["constants"]["n_noise_draws"]
+    assert nat["constants"]["r2_tie_break_seed"] == ref["constants"]["r2_tie_break_seed"]
+    assert nat["r2"]["easy_items_count"] == ref["r2"]["easy_items_count"]
+    assert nat["r2"]["g_sigma"] == ref["r2"]["g_sigma"]
+    assert nat["r2"]["price_only_baseline"] == pytest.approx(
+        ref["r2"]["price_only_baseline"], rel=1e-12, abs=1e-12
+    )
+    assert nat["r2_acceptance"]["accepted"] == ref["r2_acceptance"]["accepted"]
+    assert list(nat["r2_acceptance"]["sigma_025_ci"]) == pytest.approx(
+        list(ref["r2_acceptance"]["sigma_025_ci"]), rel=1e-12, abs=1e-12
+    )
+    assert list(nat["r2_acceptance"]["hard_gain_ci"]) == pytest.approx(
+        list(ref["r2_acceptance"]["hard_gain_ci"]), rel=1e-12, abs=1e-12
+    )
 
 
 def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
@@ -687,6 +707,7 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         split_hash="synthetic-hash",
         synthetic=True,
         top_n=5,
+        n_noise_draws=50,
         n_bootstrap_resamples=1000,
         seed=42,
         length_tokenizer=WhitespaceSpecialTokenizer(),
@@ -721,6 +742,7 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         split_hash="synthetic-hash",
         synthetic=True,
         top_n=20,
+        n_noise_draws=50,
         n_bootstrap_resamples=1000,
         seed=42,
         length_tokenizer=WhitespaceSpecialTokenizer(),
@@ -742,6 +764,7 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         split_hash="synthetic-hash",
         synthetic=True,
         top_n=20,
+        n_noise_draws=50,
         n_bootstrap_resamples=1000,
         seed=42,
         length_tokenizer=WhitespaceSpecialTokenizer(),
@@ -1413,3 +1436,295 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     assert meas_data["finalist"] == "e5"
     assert meas_data["r2"] is not None
     assert "r2_status" not in meas_data
+
+
+def test_national_r2_matches_orchestrator_on_mixed_units_unpriced_and_hard_items(
+    tmp_path: Path,
+):
+    """GATE: R2 matches across mixed units, unpriced items, and non-zero hard_gain_ci."""
+    from evaluation.battery.national import run_national_r1
+
+    class _SemanticGainEmbedder:
+        name: str = "semantic-gain"
+        revision: str = "v1"
+        dimension: int = 4
+
+        def embed_queries(self, q_texts):
+            out = []
+            for t in q_texts:
+                if "borracha" in t:
+                    out.append([1.0, 0.0, 0.0, 0.0])
+                elif "caderno" in t:
+                    out.append([0.0, 1.0, 0.0, 0.0])
+                else:
+                    out.append([0.0, 0.0, 0.0, 0.0])
+            return out
+
+        def embed_passages(self, p_texts):
+            out = []
+            for t in p_texts:
+                if "apagador" in t:
+                    out.append([1.0, 0.0, 0.0, 0.0])
+                elif "caderno" in t:
+                    out.append([0.0, 1.0, 0.0, 0.0])
+                elif t.strip():
+                    out.append([0.0, 0.0, 1.0, 0.0])
+                else:
+                    out.append([0.0, 0.0, 0.0, 0.0])
+            return out
+
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="caderno escolar",
+            unit="PACOTE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        ),
+        PublicItemSim(
+            id=2,
+            # Zero BM25 token overlap with query "borracha escolar", but matched semantically!
+            description="apagador vinil macio",
+            unit="CAIXA",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("200.00"),
+        ),
+        PublicItemSim(
+            id=3,
+            description="item sem preco none",
+            unit="  pacote ",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=None,
+        ),
+        PublicItemSim(
+            id=4,
+            description="item preco zero",
+            unit="UN",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("0"),
+        ),
+        *[
+            PublicItemSim(
+                id=10 + i,
+                description="material administrativo",
+                unit="  Pacote " if i % 2 == 0 else "CAIXA",
+                published_on=date(2026, 5, 12),
+                modality=6,
+                price=Decimal("10.00") * Decimal(str(1 + (i % 3) * 0.05)),
+            )
+            for i in range(15)
+        ],
+    ]
+    queries = [
+        {
+            "item_id": "q_easy",
+            "report_id": "rep1",
+            "item_kind": "product",
+            "description": "caderno escolar",
+            "unit": "  Pacote ",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        },
+        {
+            "item_id": "q_hard",
+            "report_id": "rep1",
+            "item_kind": "product",
+            "description": "borracha escolar",
+            "unit": "caixa",
+            "survey_date": survey_day,
+            # Price 10.00 keeps all 15 distractors ahead of gt={2} priced at 200.00 -> hard item!
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {2},
+        },
+    ]
+
+    embedder = _SemanticGainEmbedder()
+    paths = _write_synthetic_vectors(
+        corpus, queries, tmp_path, model_name="fake-embed", extra_models={"e5": embedder}
+    )
+    sem_dirs = paths["extra_dirs"]["e5"]
+    orch = BenchmarkOrchestrator(
+        n_noise_draws=40,
+        n_bootstrap_resamples=200,
+        seed=42,
+        top_n=20,
+    )
+    ref = orch.run_benchmark(
+        items=queries,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[SemanticSearchMethod(model=embedder, name="e5")],
+        baseline_method=BM25SearchMethod(name="bm25"),
+        synthetic=True,
+        top_n=20,
+    )
+    nat = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": sem_dirs["corpus"]},
+        query_dirs={"e5": sem_dirs["queries"]},
+        empty_dirs={"e5": sem_dirs["empty"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="synthetic-hash",
+        synthetic=True,
+        top_n=20,
+        n_noise_draws=40,
+        n_bootstrap_resamples=200,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+    assert nat["r2"]["easy_items_count"] == 1
+    assert nat["r2_acceptance"]["hard_gain_ci"] != [0.0, 0.0, 0.0]
+    _assert_equivalence(nat, ref)
+
+
+def test_national_r2_price_only_exhaustive_tie_group_permutations():
+    """Exact expected Recall@10 equals the mean over ALL tie-group permutations."""
+    anchor = 20.0
+
+    # Case 1: priced groups of sizes [2, 3, 3, 3] plus 2 unpriced (k=10 splits group 4 of size 3)
+    # Groups:
+    #   G0 (d=0): 2 items at 20.0
+    #   G1 (symmetric d=ln(1.25)): 20*1.25=25.0, 20/1.25=16.0 (2+1=3 items)
+    #   G2 (symmetric d=ln(1.6)): 20*1.6=32.0, 20/1.6=12.5 (1+2=3 items)
+    #   G3 (tied at p=40.0, cut by k=10 at 2/3): 3 items
+    #   G4 (unpriced tail): 2 items
+    prices_case1 = np.array(
+        [
+            20.0,
+            20.0,
+            25.0,
+            16.0,
+            25.0,
+            32.0,
+            12.5,
+            32.0,
+            40.0,
+            40.0,
+            40.0,
+            math.nan,
+            math.nan,
+        ],
+        dtype=np.float64,
+    )
+    rel_case1 = np.array(
+        [
+            True,
+            False,
+            True,
+            False,
+            True,
+            False,
+            True,
+            False,
+            True,
+            True,
+            False,
+            True,
+            False,
+        ],
+        dtype=bool,
+    )
+    groups_indices_1 = [
+        [0, 1],
+        [2, 3, 4],
+        [5, 6, 7],
+        [8, 9, 10],
+        [11, 12],
+    ]
+
+    for prices, rel, group_lists in [
+        (prices_case1, rel_case1, groups_indices_1),
+        (
+            # Case 2: k=10 splits inside unpriced tail ([2, 3, 2, 5_unpriced])
+            np.array(
+                [20.0, 20.0, 25.0, 16.0, 25.0, 32.0, 12.5] + [math.nan] * 5,
+                dtype=np.float64,
+            ),
+            np.array(
+                [True, False, True, False, True, False, True, True, True, False, False, False],
+                dtype=bool,
+            ),
+            [[0, 1], [2, 3, 4], [5, 6], [7, 8, 9, 10, 11]],
+        ),
+    ]:
+        index = DatePriceIndex.from_prices(prices)
+        provider = index.build_query_provider(prices[rel])
+        gt_ids = {idx for idx, flag in enumerate(rel) if flag}
+        exact_groups = provider(anchor, k=10)
+        exact_val = compute_expected_recall_at_k_from_groups(exact_groups, len(gt_ids), k=10)
+
+        total_hits = 0
+        total_perms = 0
+        for combo in itertools.product(*(itertools.permutations(g) for g in group_lists)):
+            flat_order = [item_id for sub in combo for item_id in sub]
+            total_hits += len(set(flat_order[:10]) & gt_ids)
+            total_perms += 1
+
+        exhaustive_fraction = Fraction(total_hits, total_perms * len(gt_ids))
+        assert exact_val == pytest.approx(float(exhaustive_fraction), rel=0.0, abs=1e-12)
+
+
+def test_national_r2_price_only_statistical_20k_reshuffles():
+    """On a tied synthetic pool, 20,000 seeded reshuffles fall within 4 SE of exact value."""
+    anchor = 50.0
+    # 40 items: duplicated prices, symmetric pairs a*exp(d) & a/exp(d), boundary ties, unpriced tail
+    d1 = 0.25
+    d2 = 0.60
+    # Group sizes [4, 8, 8, 12, 8]: k=10 cuts right through the 8-item symmetric d1 group!
+    p_list = (
+        [50.0] * 4
+        + [anchor * math.exp(d1)] * 4
+        + [anchor * math.exp(-d1)] * 4
+        + [anchor * math.exp(d2)] * 4
+        + [anchor * math.exp(-d2)] * 4
+        + [150.0] * 12
+        + [math.nan] * 8
+    )
+    prices = np.array(p_list, dtype=np.float64)
+    rel = np.zeros(len(p_list), dtype=bool)
+    # Place relevant items in G0 (1) and inside the boundary-crossing d1 group (4, 6, 8, 11) + tail
+    for idx in (1, 4, 6, 8, 11, 15, 25, 34):
+        rel[idx] = True
+
+    index = DatePriceIndex.from_prices(prices)
+    provider = index.build_query_provider(prices[rel])
+    gt_ids = {idx for idx, flag in enumerate(rel) if flag}
+    exact_groups = provider(anchor, k=10)
+    exact_recall = compute_expected_recall_at_k_from_groups(exact_groups, len(gt_ids), k=10)
+
+    # Group items identically by (0, round(abs(log(p/a)), 9)) or (1, 0.0) for unpriced
+    grouped: dict[tuple[int, float], list[int]] = {}
+    log_a = math.log(anchor)
+    for idx, p in enumerate(p_list):
+        key = (1, 0.0) if math.isnan(p) else (0, round(abs(math.log(p) - log_a), 9))
+        grouped.setdefault(key, []).append(idx)
+    ordered_groups = [grouped[k] for k in sorted(grouped.keys())]
+
+    rng = random.Random(20261204)
+    n_draws = 20_000
+    draws: list[float] = []
+    for _ in range(n_draws):
+        ranking: list[int] = []
+        for g in ordered_groups:
+            shuffled = list(g)
+            rng.shuffle(shuffled)
+            ranking.extend(shuffled)
+            if len(ranking) >= 10:
+                break
+        draws.append(compute_recall_at_k(ranking, gt_ids, k=10))
+
+    mean_draw = sum(draws) / n_draws
+    variance = sum((x - mean_draw) ** 2 for x in draws) / (n_draws - 1)
+    se = math.sqrt(variance / n_draws)
+    assert se > 0.0
+    assert abs(exact_recall - mean_draw) <= 4.0 * se
