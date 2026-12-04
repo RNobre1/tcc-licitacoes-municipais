@@ -13,7 +13,6 @@ from typing import Any, BinaryIO, Protocol
 
 import numpy as np
 from django.db import connection, transaction
-from django.db.models import Q
 from django.db.models.functions import Collate
 
 from evaluation.benchmark import ALLOWED_MODALITIES
@@ -23,6 +22,7 @@ DEFAULT_BATTERY_DIR = Path.home() / ".local" / "share" / "preparatory-phase-supp
 DEFAULT_DESCRIPTIONS_PATH = DEFAULT_BATTERY_DIR / "descriptions.jsonl.gz"
 DEFAULT_ITEMS_INDEX_PATH = DEFAULT_BATTERY_DIR / "items.npz"
 DEFAULT_QUERIES_PATH = DEFAULT_BATTERY_DIR / "queries.jsonl.gz"
+DEFAULT_EMPTY_PASSAGE_PATH = DEFAULT_BATTERY_DIR / "empty_passage.jsonl.gz"
 
 
 class _Hasher(Protocol):
@@ -46,6 +46,13 @@ class _HashingWriter:
 
     def tell(self) -> int:
         return self._target.tell()
+
+
+def _count_null_descriptions() -> int:
+    return PublicItem.objects.filter(
+        modality__in=ALLOWED_MODALITIES,
+        description__isnull=True,
+    ).count()
 
 
 def export_public_descriptions(
@@ -136,67 +143,89 @@ def _verify_sample_against_descriptions(
     seed: int,
 ) -> tuple[int, int]:
     """Verify a deterministic sample of description_index values against gzip and DB."""
-    if expected_desc_rows == 0 or len(item_id_arr) == 0:
+    if len(item_id_arr) == 0:
         return 0, 0
 
-    n_distinct_to_sample = min(sample_size, expected_desc_rows)
-    rng = random.Random(seed)
-    sampled_desc_indices = sorted(rng.sample(range(expected_desc_rows), n_distinct_to_sample))
+    checked_non_empty = 0
+    distinct_checked = 0
 
-    target_arr = np.array(sampled_desc_indices, dtype=np.int32)
-    match_positions = np.flatnonzero(np.isin(desc_idx_arr, target_arr))
+    if expected_desc_rows > 0:
+        n_distinct_to_sample = min(sample_size, expected_desc_rows)
+        rng = random.Random(seed)
+        sampled_desc_indices = sorted(rng.sample(range(expected_desc_rows), n_distinct_to_sample))
 
-    desc_to_item: dict[int, int] = {}
-    for pos in match_positions:
-        d_idx = int(desc_idx_arr[pos])
-        if d_idx not in desc_to_item:
-            desc_to_item[d_idx] = int(item_id_arr[pos])
-            if len(desc_to_item) == len(sampled_desc_indices):
-                break
+        target_arr = np.array(sampled_desc_indices, dtype=np.int32)
+        match_positions = np.flatnonzero(np.isin(desc_idx_arr, target_arr))
 
-    if len(desc_to_item) != len(sampled_desc_indices):
-        raise ValueError(
-            f"Sample verification failed: matched {len(desc_to_item)} of "
-            f"{len(sampled_desc_indices)} sampled description indices"
-        )
-
-    needed_indices = set(desc_to_item.keys())
-    gz_texts: dict[int, str] = {}
-    with gzip.open(desc_path, "rt", encoding="utf-8", newline="\n") as fh:
-        for row_idx, line in enumerate(fh):
-            if row_idx in needed_indices:
-                obj = json.loads(line)
-                if obj.get("i") != row_idx:
-                    raise ValueError(
-                        f"Descriptions file row mismatch at line {row_idx}: got i={obj.get('i')!r}"
-                    )
-                gz_texts[row_idx] = str(obj["t"])
-                if len(gz_texts) == len(needed_indices):
+        desc_to_item: dict[int, int] = {}
+        for pos in match_positions:
+            d_idx = int(desc_idx_arr[pos])
+            if d_idx not in desc_to_item:
+                desc_to_item[d_idx] = int(item_id_arr[pos])
+                if len(desc_to_item) == len(sampled_desc_indices):
                     break
 
-    if len(gz_texts) != len(needed_indices):
-        raise ValueError(
-            f"Descriptions file ended early during sample verification: "
-            f"found {len(gz_texts)} of {len(needed_indices)} indices"
-        )
-
-    sampled_item_ids = list(desc_to_item.values())
-    db_descriptions = dict(
-        PublicItem.objects.filter(pk__in=sampled_item_ids).values_list("pk", "description")
-    )
-    if len(db_descriptions) != len(sampled_item_ids):
-        raise ValueError(
-            f"Sample verification failed: loaded {len(db_descriptions)} of "
-            f"{len(sampled_item_ids)} items from database"
-        )
-
-    for d_idx, item_id in desc_to_item.items():
-        if db_descriptions[item_id] != gz_texts[d_idx]:
+        if len(desc_to_item) != len(sampled_desc_indices):
             raise ValueError(
-                f"Description index mismatch at description_index={d_idx}, item_id={item_id}"
+                f"Sample verification failed: matched {len(desc_to_item)} of "
+                f"{len(sampled_desc_indices)} sampled description indices"
             )
 
-    return len(desc_to_item), len(sampled_desc_indices)
+        needed_indices = set(desc_to_item.keys())
+        gz_texts: dict[int, str] = {}
+        with gzip.open(desc_path, "rt", encoding="utf-8", newline="\n") as fh:
+            for row_idx, line in enumerate(fh):
+                if row_idx in needed_indices:
+                    obj = json.loads(line)
+                    if obj.get("i") != row_idx:
+                        raise ValueError(
+                            f"Descriptions row mismatch at line {row_idx}: got {obj.get('i')!r}"
+                        )
+                    gz_texts[row_idx] = str(obj["t"])
+                    if len(gz_texts) == len(needed_indices):
+                        break
+
+        if len(gz_texts) != len(needed_indices):
+            raise ValueError(
+                f"Descriptions file ended early during sample verification: "
+                f"found {len(gz_texts)} of {len(needed_indices)} indices"
+            )
+
+        sampled_item_ids = list(desc_to_item.values())
+        db_descriptions = dict(
+            PublicItem.objects.filter(pk__in=sampled_item_ids).values_list("pk", "description")
+        )
+        if len(db_descriptions) != len(sampled_item_ids):
+            raise ValueError(
+                f"Sample verification failed: loaded {len(db_descriptions)} of "
+                f"{len(sampled_item_ids)} items from database"
+            )
+
+        for d_idx, item_id in desc_to_item.items():
+            if db_descriptions[item_id] != gz_texts[d_idx]:
+                raise ValueError(
+                    f"Description index mismatch at description_index={d_idx}, item_id={item_id}"
+                )
+
+        checked_non_empty = len(desc_to_item)
+        distinct_checked = len(sampled_desc_indices)
+
+    empty_positions = np.flatnonzero(desc_idx_arr == -1)
+    if empty_positions.size > 0:
+        check_empty_ids = item_id_arr[empty_positions[:sample_size]].astype(int).tolist()
+        db_empty = dict(
+            PublicItem.objects.filter(pk__in=check_empty_ids).values_list("pk", "description")
+        )
+        if len(db_empty) != len(check_empty_ids):
+            raise ValueError("Sample verification failed for empty-description items")
+        for item_id in check_empty_ids:
+            if db_empty[item_id] != "":
+                raise ValueError(
+                    f"Empty description sentinel mismatch for item_id={item_id}: "
+                    "non-empty in database"
+                )
+
+    return checked_non_empty, distinct_checked
 
 
 def export_public_items_index(
@@ -210,7 +239,7 @@ def export_public_items_index(
     progress_every: int = 1_000_000,
     chunk_size: int = 50_000,
 ) -> dict[str, Any]:
-    """Export PublicItem metadata mapped to description_index in descriptions.jsonl.gz."""
+    """Export PublicItem metadata mapped to description_index (-1 for empty) in items.npz."""
     if sample_size <= 0:
         raise ValueError("sample_size must be positive")
 
@@ -229,28 +258,37 @@ def export_public_items_index(
     if out_path.exists() and not overwrite:
         raise FileExistsError(f"Output file already exists: {out_path}")
 
+    null_description_count = _count_null_descriptions()
+    if null_description_count > 0:
+        raise ValueError(
+            f"Refusing export: found {null_description_count} PublicItem row(s) with NULL "
+            f"description in ALLOWED_MODALITIES={ALLOWED_MODALITIES}"
+        )
+
+    empty_description_count = PublicItem.objects.filter(
+        modality__in=ALLOWED_MODALITIES,
+        description="",
+    ).count()
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = Path(f"{out_path}.tmp")
     manifest_path = Path(f"{out_path}.manifest.json")
     manifest_tmp_path = Path(f"{manifest_path}.tmp")
 
-    empty_description_count = (
-        PublicItem.objects.filter(modality__in=ALLOWED_MODALITIES)
-        .filter(Q(description="") | Q(description__isnull=True))
-        .count()
-    )
+    # Under C collation, "" always sorts strictly before every non-empty description (rank 1).
+    # Subtracting 2 when empty descriptions exist gives -1 to "" and 0..rows-1 to non-empty rows.
+    rank_offset = 2 if empty_description_count > 0 else 1
 
     table_name = connection.ops.quote_name(PublicItem._meta.db_table)
     sql = (
         "SELECT "
         "id, "
-        '(DENSE_RANK() OVER (ORDER BY description COLLATE "C") - 1)::integer AS desc_idx, '
+        '(DENSE_RANK() OVER (ORDER BY description COLLATE "C") - %s)::integer AS desc_idx, '
         "(published_on - DATE '1970-01-01')::integer AS pub_days, "
         "modality::smallint "
         f"FROM {table_name} "
         "WHERE modality = ANY(%s) "
         "AND description IS NOT NULL "
-        "AND description <> '' "
         "ORDER BY id ASC"
     )
 
@@ -259,6 +297,7 @@ def export_public_items_index(
     published_days = array("i")
     modalities = array("b")
     seen_desc = np.zeros(expected_desc_rows, dtype=bool)
+    observed_empty_count = 0
     row_count = 0
 
     try:
@@ -268,16 +307,20 @@ def export_public_items_index(
             connection.connection.cursor(name="export_public_items_index") as cur,
         ):
             cur.itersize = chunk_size
-            cur.execute(sql, [list(ALLOWED_MODALITIES)])
+            cur.execute(sql, [rank_offset, list(ALLOWED_MODALITIES)])
             for item_id, desc_idx, pub_days, mod in cur:
-                if desc_idx < 0 or desc_idx >= expected_desc_rows:
+                d_idx = int(desc_idx)
+                if d_idx == -1:
+                    observed_empty_count += 1
+                elif d_idx < -1 or d_idx >= expected_desc_rows:
                     raise ValueError(
-                        f"Description index mismatch: SQL produced index {desc_idx}, "
+                        f"Description index mismatch: SQL produced index {d_idx}, "
                         f"but descriptions manifest has rows={expected_desc_rows}"
                     )
-                seen_desc[desc_idx] = True
+                else:
+                    seen_desc[d_idx] = True
                 item_ids.append(int(item_id))
-                desc_indices.append(int(desc_idx))
+                desc_indices.append(d_idx)
                 published_days.append(int(pub_days))
                 modalities.append(int(mod))
                 row_count += 1
@@ -287,6 +330,12 @@ def export_public_items_index(
                     and row_count % progress_every == 0
                 ):
                     progress_fn(f"Indexed {row_count} public items...")
+
+        if observed_empty_count != empty_description_count:
+            raise ValueError(
+                f"Observed empty description count ({observed_empty_count}) does not match "
+                f"pre-count ({empty_description_count})"
+            )
 
         distinct_desc_count = int(seen_desc.sum())
         del seen_desc
@@ -332,6 +381,7 @@ def export_public_items_index(
             "descriptions_rows": expected_desc_rows,
             "descriptions_content_sha256": desc_content_sha256,
             "empty_description_count": empty_description_count,
+            "null_description_count": null_description_count,
             "sample_seed": seed,
             "sample_checked": sample_checked,
             "sample_distinct_indices_checked": sample_distinct_checked,
@@ -356,8 +406,57 @@ def export_public_items_index(
     if progress_fn is not None:
         progress_fn(
             f"Export complete: {row_count} items ({distinct_desc_count} distinct descriptions, "
-            f"empty_description_count={empty_description_count}) written to {out_path}."
+            f"empty_description_count={empty_description_count}, "
+            f"null_description_count={null_description_count}) written to {out_path}."
         )
+    return manifest
+
+
+def write_empty_passage_jsonl_gz(
+    output_path: Path | str = DEFAULT_EMPTY_PASSAGE_PATH,
+    *,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Write the one-row empty passage JSONL (`{"i": 0, "t": ""}`) for vectors.py encoding."""
+    out_path = Path(output_path)
+    if out_path.exists() and not overwrite:
+        raise FileExistsError(f"Output file already exists: {out_path}")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = Path(f"{out_path}.tmp")
+    manifest_path = Path(f"{out_path}.manifest.json")
+    manifest_tmp_path = Path(f"{manifest_path}.tmp")
+
+    file_hasher = hashlib.sha256()
+    content_hasher = hashlib.sha256()
+
+    try:
+        with open(tmp_path, "wb") as raw_fh:
+            hashing_writer = _HashingWriter(raw_fh, file_hasher)
+            with gzip.GzipFile(filename="", mode="wb", fileobj=hashing_writer, mtime=0) as gz:
+                line_bytes = (json.dumps({"i": 0, "t": ""}, ensure_ascii=False) + "\n").encode(
+                    "utf-8"
+                )
+                content_hasher.update(line_bytes)
+                gz.write(line_bytes)
+            raw_fh.flush()
+
+        os.replace(tmp_path, out_path)
+
+        manifest = {
+            "format": 1,
+            "rows": 1,
+            "file_sha256": file_hasher.hexdigest(),
+            "content_sha256": content_hasher.hexdigest(),
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        manifest_tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        os.replace(manifest_tmp_path, manifest_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        manifest_tmp_path.unlink(missing_ok=True)
+        raise
+
     return manifest
 
 
@@ -365,9 +464,10 @@ def write_queries_jsonl_gz(
     items: Sequence[dict[str, Any]],
     output_path: Path | str = DEFAULT_QUERIES_PATH,
     *,
+    empty_passage_output: Path | str | None = None,
     overwrite: bool = True,
 ) -> dict[str, Any]:
-    """Write query texts in deterministic item_id order to gzip JSONL matching vectors.py schema."""
+    """Write query texts sorted by item_id plus empty_passage.jsonl.gz matching vectors.py."""
     if not items:
         raise ValueError("Cannot write queries file for empty item list")
 
@@ -407,6 +507,13 @@ def write_queries_jsonl_gz(
 
         os.replace(tmp_path, out_path)
 
+        empty_path = (
+            Path(empty_passage_output)
+            if empty_passage_output is not None
+            else out_path.parent / "empty_passage.jsonl.gz"
+        )
+        empty_manifest = write_empty_passage_jsonl_gz(empty_path, overwrite=overwrite)
+
         manifest = {
             "format": 1,
             "rows": len(ordered),
@@ -414,6 +521,8 @@ def write_queries_jsonl_gz(
             "content_sha256": content_hasher.hexdigest(),
             "item_ids": item_ids,
             "order": "item_id ascending",
+            "empty_passage_path": str(empty_path),
+            "empty_passage_file_sha256": empty_manifest["file_sha256"],
             "created_at": datetime.now(UTC).isoformat(),
         }
         manifest_tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

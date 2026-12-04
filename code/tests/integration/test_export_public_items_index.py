@@ -65,10 +65,10 @@ def test_export_public_items_index_matches_descriptions_and_dtypes(tmp_path: Pat
         modality=ALLOWED_MODALITIES[2],
         published_on=date(2025, 12, 31),
     )
-    # Disallowed modality and empty descriptions must be excluded from items.npz
+    # Disallowed modality is excluded; empty descriptions are included with description_index=-1
     _create_public_item(seq=40, description="Ignored modality 5", modality=5)
-    _create_public_item(seq=50, description="", modality=6)
-    _create_public_item(seq=60, description="", modality=7)
+    empty_1 = _create_public_item(seq=50, description="", modality=6)
+    empty_2 = _create_public_item(seq=60, description="", modality=7)
 
     desc_path = tmp_path / "descriptions.jsonl.gz"
     call_command("export_public_descriptions", output=str(desc_path))
@@ -99,10 +99,10 @@ def test_export_public_items_index_matches_descriptions_and_dtypes(tmp_path: Pat
         assert data["published_on"].dtype == np.int32
         assert data["modality"].dtype == np.int8
 
-        expected_items = sorted([item_a, item_b, item_c], key=lambda it: it.pk)
+        expected_items = sorted([item_a, item_b, item_c, empty_1, empty_2], key=lambda it: it.pk)
         assert data["item_id"].tolist() == [it.pk for it in expected_items]
         assert data["description_index"].tolist() == [
-            desc_rows[it.description] for it in expected_items
+            -1 if it.description == "" else desc_rows[it.description] for it in expected_items
         ]
         epoch = date(1970, 1, 1)
         assert data["published_on"].tolist() == [
@@ -111,10 +111,11 @@ def test_export_public_items_index_matches_descriptions_and_dtypes(tmp_path: Pat
         assert data["modality"].tolist() == [it.modality for it in expected_items]
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["rows"] == 3
+    assert manifest["rows"] == 5
     assert manifest["distinct_description_index_count"] == desc_manifest["rows"] == 2
     assert manifest["descriptions_content_sha256"] == desc_manifest["content_sha256"]
     assert manifest["empty_description_count"] == 2
+    assert manifest["null_description_count"] == 0
     assert manifest["sample_mismatches"] == 0
     assert manifest["sample_checked"] >= 2
 
@@ -160,6 +161,7 @@ def test_export_public_items_index_samples_1000_when_available_and_atomic_on_err
     manifest = json.loads(Path(f"{items_path}.manifest.json").read_text(encoding="utf-8"))
     assert manifest["rows"] == 1050
     assert manifest["empty_description_count"] == 0
+    assert manifest["null_description_count"] == 0
     assert manifest["sample_distinct_indices_checked"] == 1000
     assert manifest["sample_checked"] >= 1000
     assert manifest["sample_mismatches"] == 0
@@ -191,17 +193,28 @@ def test_export_public_items_index_samples_1000_when_available_and_atomic_on_err
 
 @pytest.mark.integration
 @pytest.mark.django_db
-def test_export_public_items_index_detects_manifest_mismatch(tmp_path: Path):
+def test_export_public_items_index_detects_manifest_mismatch_and_null_refusal(tmp_path: Path):
     _create_public_item(seq=1, description="Item 1", modality=6)
     _create_public_item(seq=2, description="Item 2", modality=6)
 
     desc_path = tmp_path / "descriptions.jsonl.gz"
     call_command("export_public_descriptions", output=str(desc_path))
 
+    items_path = tmp_path / "items.npz"
+    with (
+        patch("evaluation.battery.export._count_null_descriptions", return_value=1),
+        pytest.raises(CommandError, match="NULL"),
+    ):
+        call_command(
+            "export_public_items_index",
+            descriptions=str(desc_path),
+            output=str(items_path),
+        )
+    assert not items_path.exists()
+
     # Add an item after description export so distinct count diverges from manifest
     _create_public_item(seq=3, description="Item 3 added later", modality=6)
 
-    items_path = tmp_path / "items.npz"
     with pytest.raises(CommandError, match="mismatch|rows|distinct"):
         call_command(
             "export_public_items_index",

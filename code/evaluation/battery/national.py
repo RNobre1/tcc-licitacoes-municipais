@@ -126,7 +126,7 @@ def _load_items_index(
         raise ValueError(f"Items index item_id array is not strictly ascending: {items_index_path}")
 
     if desc_indices.size > 0 and (
-        int(desc_indices.min()) < 0 or int(desc_indices.max()) >= desc_rows
+        int(desc_indices.min()) < -1 or int(desc_indices.max()) >= desc_rows
     ):
         raise ValueError("Items index contains out-of-range description_index values")
 
@@ -173,14 +173,20 @@ def _top_ids_for_desc_group(
     cq_desc_idx: np.ndarray,
     cq_ids_by_desc: np.ndarray,
     desc_indptr: np.ndarray,
+    cq_ids_empty: np.ndarray,
 ) -> list[int]:
     if remaining <= 0 or not group_descs:
         return []
-    if len(group_descs) == 1:
-        d = group_descs[0]
+
+    def _slice_for_desc(d: int) -> np.ndarray:
+        if d == -1:
+            return cq_ids_empty[:remaining]
         start = int(desc_indptr[d])
         end = min(int(desc_indptr[d + 1]), start + remaining)
-        return cq_ids_by_desc[start:end].astype(int).tolist()
+        return cq_ids_by_desc[start:end]
+
+    if len(group_descs) == 1:
+        return _slice_for_desc(group_descs[0]).astype(int).tolist()
     if len(group_descs) > 1000:
         wanted = set(group_descs)
         out: list[int] = []
@@ -191,14 +197,7 @@ def _top_ids_for_desc_group(
                     break
         return out
 
-    slices = [
-        cq_ids_by_desc[
-            int(desc_indptr[d]) : min(int(desc_indptr[d + 1]), int(desc_indptr[d]) + remaining)
-        ]
-        .astype(int)
-        .tolist()
-        for d in group_descs
-    ]
+    slices = [_slice_for_desc(d).astype(int).tolist() for d in group_descs]
     return list(itertools.islice(heapq.merge(*slices), remaining))
 
 
@@ -225,11 +224,13 @@ def _build_groups_and_top_ids_from_scored_descriptions(
     scores: np.ndarray,
     *,
     desc_counts: np.ndarray,
+    empty_count: int,
     rel_by_desc: dict[int, int],
     cq_item_ids: np.ndarray,
     cq_desc_idx: np.ndarray,
     cq_ids_by_desc: np.ndarray,
     desc_indptr: np.ndarray,
+    cq_ids_empty: np.ndarray,
     top_n: int,
 ) -> tuple[list[tuple[int, int]], list[int]]:
     limit = max(20, top_n)
@@ -246,7 +247,7 @@ def _build_groups_and_top_ids_from_scored_descriptions(
             end += 1
 
         group_descs = [int(desc_indices[pos]) for pos in range(idx, end)]
-        group_size = sum(int(desc_counts[d]) for d in group_descs)
+        group_size = sum(empty_count if d == -1 else int(desc_counts[d]) for d in group_descs)
         group_rel = sum(rel_by_desc.get(d, 0) for d in group_descs)
 
         if offset < limit:
@@ -262,6 +263,7 @@ def _build_groups_and_top_ids_from_scored_descriptions(
                     cq_desc_idx=cq_desc_idx,
                     cq_ids_by_desc=cq_ids_by_desc,
                     desc_indptr=desc_indptr,
+                    cq_ids_empty=cq_ids_empty,
                 )
             )
         idx = end
@@ -281,6 +283,7 @@ def _build_bm25_groups_and_top_ids(
     cq_desc_idx: np.ndarray,
     cq_ids_by_desc: np.ndarray,
     desc_indptr: np.ndarray,
+    cq_ids_empty: np.ndarray,
     top_n: int,
 ) -> tuple[list[tuple[int, int]], list[int]]:
     nz_desc_idx, nz_scores = date_model.score_nonzero_descriptions(query_text)
@@ -320,6 +323,7 @@ def _build_bm25_groups_and_top_ids(
                         cq_desc_idx=cq_desc_idx,
                         cq_ids_by_desc=cq_ids_by_desc,
                         desc_indptr=desc_indptr,
+                        cq_ids_empty=cq_ids_empty,
                     )
                 )
             pos = end
@@ -328,7 +332,7 @@ def _build_bm25_groups_and_top_ids(
     if pos_split > 0:
         _consume_slice(nz_desc_idx[:pos_split], nz_scores[:pos_split])
 
-    # 2. Zero-score group (all active descriptions not in nz_desc_idx)
+    # 2. Zero-score group (all active descriptions not in nz_desc_idx, including empty -1 items)
     if offset < limit or len(top_ids) < top_n:
         nz_size = sum(int(desc_counts[int(d)]) for d in nz_desc_idx)
         zero_size = corpus_size - nz_size
@@ -363,6 +367,7 @@ def run_national_r1(
     items_index_path: Path | str,
     model_dirs: dict[str, Path | str],
     query_dirs: dict[str, Path | str],
+    empty_dirs: dict[str, Path | str] | None = None,
     all_query_items: Sequence[dict[str, Any]] | None = None,
     queries_manifest_path: Path | str | None = None,
     split_name: str = "tuning",
@@ -387,6 +392,11 @@ def run_national_r1(
         raise ValueError(
             f"--model-dir names {sorted(model_dirs)} do not match "
             f"--query-dir names {sorted(query_dirs)}"
+        )
+    if empty_dirs is not None and set(empty_dirs.keys()) != set(model_dirs.keys()):
+        raise ValueError(
+            f"--model-dir names {sorted(model_dirs)} do not match "
+            f"--empty-dir names {sorted(empty_dirs)}"
         )
     if "bm25" in model_dirs:
         raise ValueError("The baseline method ('bm25') cannot also be a candidate model")
@@ -429,6 +439,13 @@ def run_national_r1(
     )
     num_descriptions = int(desc_manifest["rows"])
 
+    has_empty_items = bool(np.any(item_desc_indices == -1))
+    if has_empty_items and empty_dirs is None:
+        raise ValueError(
+            "Items index contains empty descriptions (description_index == -1); "
+            "--empty-dir must be provided for every candidate model"
+        )
+
     query_row_map, queries_manifest = _resolve_query_row_map(
         eval_items, all_query_items, q_manifest_path
     )
@@ -437,7 +454,8 @@ def run_national_r1(
     query_vectors_by_model: dict[str, np.ndarray] = {}
     query_manifests_by_model: dict[str, dict[str, Any]] = {}
     for name in candidate_names:
-        scorer = ExactVectorScorer(model_dirs[name], name=name)
+        empty_dir = empty_dirs[name] if empty_dirs is not None else None
+        scorer = ExactVectorScorer(model_dirs[name], name=name, empty_vectors_dir=empty_dir)
         if scorer.rows != num_descriptions:
             raise ValueError(
                 f"Vector directory '{name}' rows ({scorer.rows}) != "
@@ -496,6 +514,7 @@ def run_national_r1(
         m: {"recall_at_10": 0, "mrr_at_20": 0, "r2_pool": 0} for m in all_method_names
     }
     ranked_ids_by_method: dict[str, dict[str, list[int]]] = {m: {} for m in all_method_names}
+    empty_descriptions_in_c_q: dict[str, int] = {}
 
     union_cq_mask = np.zeros(item_ids.shape[0], dtype=bool)
     top_depth = max(20, top_n)
@@ -516,10 +535,17 @@ def run_national_r1(
         if corpus_size <= 0:
             raise ValueError(f"Empty candidate corpus C(q) for survey date {s_date.isoformat()}")
 
-        desc_counts = np.bincount(cq_desc_idx, minlength=num_descriptions).astype(np.int32)
-        order = np.argsort(cq_desc_idx, kind="stable")
-        cq_ids_by_desc = cq_item_ids[order]
-        del order
+        non_empty_mask = cq_desc_idx >= 0
+        empty_count = int(np.count_nonzero(~non_empty_mask))
+        empty_descriptions_in_c_q[s_date.isoformat()] = empty_count
+        cq_ids_empty = cq_item_ids[~non_empty_mask]
+
+        cq_non_empty_ids = cq_item_ids[non_empty_mask]
+        cq_non_empty_desc = cq_desc_idx[non_empty_mask]
+        desc_counts = np.bincount(cq_non_empty_desc, minlength=num_descriptions).astype(np.int32)
+        order = np.argsort(cq_non_empty_desc, kind="stable")
+        cq_ids_by_desc = cq_non_empty_ids[order]
+        del order, cq_non_empty_ids, cq_non_empty_desc
         desc_indptr = np.zeros(num_descriptions + 1, dtype=np.int64)
         np.cumsum(desc_counts, out=desc_indptr[1:])
 
@@ -530,6 +556,7 @@ def run_national_r1(
         }
         bm25_date_model = bm25_corpus.build_date_model(
             desc_counts,
+            empty_count=empty_count,
             k1=bm25_k1,
             b=bm25_b,
             epsilon=bm25_epsilon,
@@ -601,6 +628,7 @@ def run_national_r1(
                 cq_desc_idx=cq_desc_idx,
                 cq_ids_by_desc=cq_ids_by_desc,
                 desc_indptr=desc_indptr,
+                cq_ids_empty=cq_ids_empty,
                 top_n=top_n,
             )
             _record_item_metrics("bm25", eval_idx, item_id, group_counts, top_ids, total_relevant)
@@ -608,12 +636,15 @@ def run_national_r1(
         del bm25_date_model
 
         # Score each ExactVectorScorer in one chunked scan per date
-        shared_desc_counts = [desc_counts] * len(date_eval_indices)
+        n_date_queries = len(date_eval_indices)
+        shared_desc_counts = [desc_counts] * n_date_queries
+        shared_empty_counts = [empty_count] * n_date_queries
         for name in candidate_names:
             date_q_vecs = query_vectors_by_model[name][date_query_rows]
             ranked_descs = scorers[name].rank_top_descriptions(
                 date_q_vecs,
                 shared_desc_counts,
+                empty_counts_per_query=shared_empty_counts,
                 top_depth=top_depth,
             )
             for local_idx, (kept_desc_idx, kept_scores) in enumerate(ranked_descs):
@@ -624,16 +655,18 @@ def run_national_r1(
                     kept_desc_idx,
                     kept_scores,
                     desc_counts=desc_counts,
+                    empty_count=empty_count,
                     rel_by_desc=rel_by_desc,
                     cq_item_ids=cq_item_ids,
                     cq_desc_idx=cq_desc_idx,
                     cq_ids_by_desc=cq_ids_by_desc,
                     desc_indptr=desc_indptr,
+                    cq_ids_empty=cq_ids_empty,
                     top_n=top_n,
                 )
                 _record_item_metrics(name, eval_idx, item_id, group_counts, top_ids, total_relevant)
 
-        del cq_ids_by_desc, cq_item_ids, cq_desc_idx, desc_indptr, desc_counts
+        del cq_ids_by_desc, cq_item_ids, cq_desc_idx, cq_ids_empty, desc_indptr, desc_counts
 
     method_summary_metrics: dict[str, dict[str, float]] = {}
     method_tie_sensitivity: dict[str, dict[str, float]] = {}
@@ -700,6 +733,12 @@ def run_national_r1(
         },
         "items_manifest": items_manifest,
         "descriptions_manifest": desc_manifest,
+        "empty_description_handling": (
+            "Option 1: empty descriptions preserved in C(q) with description_index=-1; "
+            "BM25 assigns doc_len=0 and score=0.0; semantic scores via dot(query_vector, "
+            "document-prefixed empty_passage_vector)"
+        ),
+        "empty_descriptions_in_c_q": empty_descriptions_in_c_q,
         "bm25_replica": {
             "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
             "k1": bm25_k1,

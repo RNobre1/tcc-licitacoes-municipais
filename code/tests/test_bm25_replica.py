@@ -98,6 +98,28 @@ def test_bm25_replica_matches_rank_bm25_with_duplicates_negative_idf_and_repeate
         )
 
 
+def test_bm25_replica_includes_empty_descriptions_in_corpus_size_and_avgdl():
+    distinct_descriptions = ["caneta azul", "papel sulfite", "comum item"]
+    desc_counts = np.array([2, 1, 1], dtype=np.int32)
+    empty_count = 3
+
+    corpus = SparseBM25Corpus.from_descriptions(distinct_descriptions)
+    date_model = corpus.build_date_model(desc_counts, empty_count=empty_count)
+
+    ref_docs = [["caneta", "azul"], ["caneta", "azul"], ["papel", "sulfite"], ["comum", "item"]] + [
+        []
+    ] * empty_count
+    ref_bm25 = BM25Okapi(ref_docs, k1=1.5, b=0.75, epsilon=0.25)
+
+    assert date_model.corpus_size == ref_bm25.corpus_size == 7
+    assert date_model.avgdl == pytest.approx(ref_bm25.avgdl, rel=1e-12)
+
+    ref_scores = np.asarray(ref_bm25.get_scores(["caneta", "azul"]), dtype=np.float64)
+    rep_desc_scores = date_model.score_descriptions("caneta azul")
+    assert rep_desc_scores[0] == pytest.approx(ref_scores[0], rel=1e-12)
+    assert rep_desc_scores[1] == 0.0
+
+
 def test_bm25_replica_builds_from_jsonl_gz_and_handles_sparse_zero_tail(tmp_path: Path):
     descriptions = [
         "alpha beta",

@@ -25,6 +25,36 @@ from evaluation.benchmark import (
 )
 
 
+def _write_vectors_dir_raw(
+    out_dir: Path,
+    vectors: np.ndarray,
+    *,
+    model_name: str,
+    revision: str,
+    prefix: str,
+    input_sha256: str = "synthetic",
+) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    chunk_path = out_dir / "chunk-00000.npy"
+    f32 = np.asarray(vectors, dtype=np.float32)
+    with open(chunk_path, "wb") as fh:
+        np.save(fh, f32)
+    sha = hashlib.sha256(chunk_path.read_bytes()).hexdigest()
+    manifest = {
+        "model": model_name,
+        "revision": revision,
+        "prefix": prefix,
+        "input_sha256": input_sha256,
+        "rows": int(f32.shape[0]),
+        "dim": int(f32.shape[1]),
+        "dtype": "float32",
+        "normalized": True,
+        "chunks": [{"file": "chunk-00000.npy", "rows": int(f32.shape[0]), "sha256": sha}],
+    }
+    (out_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return out_dir
+
+
 def _write_synthetic_vectors(
     items_corpus: list[PublicItemSim],
     queries: list[dict],
@@ -32,10 +62,10 @@ def _write_synthetic_vectors(
     model_name: str = "fake-embed",
     revision: str = "v1",
 ) -> dict[str, Path]:
-    """Build descriptions.jsonl.gz, items.npz, corpus vectors, and query vectors."""
+    """Build descriptions.jsonl.gz, items.npz (with -1 for empty), and vectors dirs."""
     embedder = FakeDeterministicEmbeddingModel()
 
-    # Distinct descriptions for allowed modalities, sorted by UTF-8 bytes (C collation)
+    # Non-empty distinct descriptions for allowed modalities, sorted by UTF-8 bytes (C collation)
     distinct_descs = sorted(
         {
             it.description
@@ -81,14 +111,18 @@ def _write_synthetic_vectors(
     }
     Path(f"{desc_path}.manifest.json").write_text(json.dumps(desc_manifest), encoding="utf-8")
 
-    # Export items.npz (allowed modalities sorted by item_id ascending)
+    # Export items.npz (allowed modalities sorted by item_id ascending; empty "" -> -1)
     allowed_items = sorted(
-        [it for it in items_corpus if it.modality in ALLOWED_MODALITIES and it.description],
+        [it for it in items_corpus if it.modality in ALLOWED_MODALITIES],
         key=lambda it: it.id,
     )
+    empty_count = sum(1 for it in allowed_items if it.description == "")
     epoch = date(1970, 1, 1)
     item_id_arr = np.array([it.id for it in allowed_items], dtype=np.int64)
-    desc_idx_arr = np.array([desc_to_idx[it.description] for it in allowed_items], dtype=np.int32)
+    desc_idx_arr = np.array(
+        [-1 if it.description == "" else desc_to_idx[it.description] for it in allowed_items],
+        dtype=np.int32,
+    )
     pub_days_arr = np.array(
         [(it.published_on - epoch).days for it in allowed_items], dtype=np.int32
     )
@@ -108,7 +142,8 @@ def _write_synthetic_vectors(
         "distinct_description_index_count": len(distinct_descs),
         "descriptions_rows": len(distinct_descs),
         "descriptions_content_sha256": desc_manifest["content_sha256"],
-        "empty_description_count": 0,
+        "empty_description_count": empty_count,
+        "null_description_count": 0,
         "sample_seed": 42,
         "sample_checked": len(distinct_descs),
         "sample_distinct_indices_checked": len(distinct_descs),
@@ -151,17 +186,27 @@ def _write_synthetic_vectors(
         log_fn=lambda _msg: None,
     )
 
+    # Empty passage vector matching FakeDeterministicEmbeddingModel.embed_passages([""])
+    empty_vec_dir = _write_vectors_dir_raw(
+        base_dir / "vectors_empty",
+        np.array(embedder.embed_passages([""]), dtype=np.float32),
+        model_name=model_name,
+        revision=revision,
+        prefix="",
+    )
+
     return {
         "descriptions": desc_path,
         "items_index": items_npz_path,
         "corpus_vectors": corpus_vec_dir,
         "query_vectors": query_vec_dir,
+        "empty_vectors": empty_vec_dir,
         "queries": queries_path,
     }
 
 
 def _build_equivalence_fixture():
-    """Build synthetic corpus & queries covering ties, dupes, <20 hits, out-of-window, bad mod."""
+    """Build synthetic fixture with ties, dupes, empty descs, <20 hits, out-of-window."""
     corpus = [
         # Exact duplicates & ties for paper query (q1)
         PublicItemSim(
@@ -247,6 +292,23 @@ def _build_equivalence_fixture():
             unit="UNIDADE",
             published_on=date(2026, 5, 1),
             modality=5,  # NOT in ALLOWED_MODALITIES (6, 7, 8)
+        ),
+        # Empty-description items inside C(q) and outside C(q)
+        PublicItemSim(
+            id=111,
+            description="",
+            price=Decimal("4"),
+            unit="UNIDADE",
+            published_on=date(2026, 5, 15),
+            modality=6,
+        ),
+        PublicItemSim(
+            id=112,
+            description="",
+            price=Decimal("4"),
+            unit="UNIDADE",
+            published_on=date(2025, 5, 1),  # outside window for both survey dates
+            modality=6,
         ),
     ]
     # Add 22 unrelated filler items inside window & modality so corpus size > 20 and BM25 queries
@@ -340,6 +402,7 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(tmp_p
         items_index_path=paths["items_index"],
         model_dirs={"e5": paths["corpus_vectors"]},
         query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
         queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
         split_name="tuning",
         split_hash="synthetic-hash",
@@ -385,11 +448,103 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(tmp_p
     assert nat["provenance"]["vectors"]["e5"]["corpus"]["model"] == "fake-embed"
     assert nat["provenance"]["vectors"]["e5"]["corpus"]["revision"] == "v1"
     assert "chunks_sha256_list_digest" in nat["provenance"]["vectors"]["e5"]["corpus"]
+    assert "vector_file_sha256" in nat["provenance"]["vectors"]["e5"]["corpus"]["empty_passage"]
+    assert nat["provenance"]["empty_descriptions_in_c_q"] == {
+        "2026-05-20": 1,
+        "2026-06-01": 1,
+    }
     assert "items_manifest" in nat["provenance"]
     assert "descriptions_manifest" in nat["provenance"]
     assert nat["provenance"]["bm25_replica"]["k1"] == 1.5
     assert nat["provenance"]["bm25_replica"]["b"] == 0.75
     assert nat["provenance"]["bm25_replica"]["epsilon"] == 0.25
+
+
+def test_national_r1_with_nonzero_empty_passage_vector_and_refusal(tmp_path: Path):
+    """Hand-written non-zero empty-passage vector scores -1 items and empty_dirs is required."""
+    from evaluation.battery.national import run_national_r1
+
+    corpus, queries = _build_equivalence_fixture()
+    paths = _write_synthetic_vectors(corpus, queries, tmp_path, model_name="hand-model")
+
+    # Overwrite corpus, query, and empty dirs with hand-written dim=4 normalized float32 vectors
+    # Query vectors = [1, 0, 0, 0]; empty passage vector = [0.99, sqrt(1-0.99^2), 0, 0]
+    # All non-empty passages = [0.1, sqrt(1-0.01), 0, 0] -> dot=0.1, whereas empty (-1) gives 0.99!
+    desc_manifest = json.loads(
+        Path(f"{paths['descriptions']}.manifest.json").read_text(encoding="utf-8")
+    )
+    queries_manifest = json.loads(
+        Path(f"{paths['queries']}.manifest.json").read_text(encoding="utf-8")
+    )
+    n_desc = int(desc_manifest["rows"])
+    hand_corpus = _write_vectors_dir_raw(
+        tmp_path / "hand_corpus",
+        np.tile(
+            np.array([[0.1, float(np.sqrt(0.99)), 0.0, 0.0]], dtype=np.float32),
+            (n_desc, 1),
+        ),
+        model_name="hand-model",
+        revision="v1",
+        prefix="passage: ",
+    )
+    hand_queries = _write_vectors_dir_raw(
+        tmp_path / "hand_queries",
+        np.tile(np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32), (len(queries), 1)),
+        model_name="hand-model",
+        revision="v1",
+        prefix="query: ",
+        input_sha256=queries_manifest["file_sha256"],
+    )
+    hand_empty = _write_vectors_dir_raw(
+        tmp_path / "hand_empty",
+        np.array([[0.99, float(np.sqrt(1.0 - 0.99**2)), 0.0, 0.0]], dtype=np.float32),
+        model_name="hand-model",
+        revision="v1",
+        prefix="passage: ",
+    )
+
+    # Missing empty_dirs must refuse because items.npz contains description_index == -1
+    with pytest.raises(ValueError, match="empty"):
+        run_national_r1(
+            eval_items=queries,
+            all_query_items=queries,
+            descriptions_path=paths["descriptions"],
+            items_index_path=paths["items_index"],
+            model_dirs={"hand": hand_corpus},
+            query_dirs={"hand": hand_queries},
+            queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+            split_name="tuning",
+            split_hash="h",
+            synthetic=True,
+            top_n=20,
+            n_bootstrap_resamples=100,
+            seed=42,
+        )
+
+    res = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"hand": hand_corpus},
+        query_dirs={"hand": hand_queries},
+        empty_dirs={"hand": hand_empty},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=100,
+        seed=42,
+    )
+    # Item 111 has description="" inside C(q), so it ranks #1 for every query under "hand"
+    for q in queries:
+        assert res["ranked_ids_by_method"]["hand"][q["item_id"]][0] == 111
+    empty_sha = json.loads((hand_empty / "manifest.json").read_text())["chunks"][0]["sha256"]
+    assert (
+        res["provenance"]["vectors"]["hand"]["corpus"]["empty_passage"]["vector_file_sha256"]
+        == empty_sha
+    )
 
 
 def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
@@ -413,6 +568,7 @@ def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
         items_index_path=paths["items_index"],
         model_dirs={"e5": paths["corpus_vectors"]},
         query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
         queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
         split_name="tuning",
         split_hash="h",
@@ -428,6 +584,7 @@ def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
         items_index_path=paths["items_index"],
         model_dirs={"e5": paths["corpus_vectors"]},
         query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
         queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
         split_name="tuning",
         split_hash="h",
@@ -543,7 +700,7 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
         lambda _p, split_hash=None, tuning_output_hash=None: "synthetic note",
     )
 
-    # 1. Dry-run with NO vector dirs writes all 4 queries (tuning + measurement) before scoring
+    # 1. Dry-run with NO vector dirs writes queries + empty_passage.jsonl.gz before scoring
     queries_out = tmp_path / "battery" / "queries.jsonl.gz"
     dry_out = tmp_path / "dry_should_not_exist.json"
     call_command(
@@ -558,6 +715,7 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
         dry_run=True,
     )
     assert queries_out.is_file()
+    assert (queries_out.parent / "empty_passage.jsonl.gz").is_file()
     assert not dry_out.exists()
     q_manifest = json.loads(Path(f"{queries_out}.manifest.json").read_text(encoding="utf-8"))
     assert q_manifest["rows"] == len(queries)
@@ -578,6 +736,7 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
         queries_output=str(paths["queries"]),
         model_dir=[f"e5={paths['corpus_vectors']}"],
         query_dir=[f"e5={paths['query_vectors']}"],
+        empty_dir=[f"e5={paths['empty_vectors']}"],
         output=str(tuning_out),
         allow_real_data=True,
     )
@@ -616,6 +775,7 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
         queries_output=str(paths["queries"]),
         model_dir=[f"e5={paths['corpus_vectors']}"],
         query_dir=[f"e5={paths['query_vectors']}"],
+        empty_dir=[f"e5={paths['empty_vectors']}"],
         tuning_output=str(tuning_out),
         finalist="e5",
         output=str(meas_out),

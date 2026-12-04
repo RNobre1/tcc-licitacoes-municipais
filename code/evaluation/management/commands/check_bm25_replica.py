@@ -107,15 +107,11 @@ class Command(BaseCommand):
             survey_date = default_date
 
         start_date, end_date = survey_date_window(survey_date)
-        qs = (
-            PublicItem.objects.filter(
-                published_on__gte=start_date,
-                published_on__lte=end_date,
-                modality__in=ALLOWED_MODALITIES,
-            )
-            .exclude(description="")
-            .order_by("pk")
-        )
+        qs = PublicItem.objects.filter(
+            published_on__gte=start_date,
+            published_on__lte=end_date,
+            modality__in=ALLOWED_MODALITIES,
+        ).order_by("pk")
         all_pks = np.fromiter(
             qs.values_list("pk", flat=True).iterator(chunk_size=50_000), dtype=np.int64
         )
@@ -156,6 +152,7 @@ class Command(BaseCommand):
             "cq_total_items": total_in_cq,
             "sample_requested": sample_size,
             "sample_items": report["sample_items"],
+            "empty_items": report["empty_items"],
             "distinct_descriptions": report["distinct_descriptions"],
             "queries_count": report["queries_count"],
             "seed": seed,

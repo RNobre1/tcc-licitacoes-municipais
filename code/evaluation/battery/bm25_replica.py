@@ -188,6 +188,7 @@ class SparseBM25Corpus:
         self,
         desc_counts: np.ndarray,
         *,
+        empty_count: int = 0,
         k1: float = 1.5,
         b: float = 0.75,
         epsilon: float = 0.25,
@@ -199,8 +200,10 @@ class SparseBM25Corpus:
             raise ValueError(
                 f"desc_counts must have shape ({self.num_descriptions},), got {counts.shape}"
             )
+        if empty_count < 0:
+            raise ValueError(f"empty_count cannot be negative: {empty_count}")
 
-        corpus_size = int(np.sum(counts, dtype=np.int64))
+        corpus_size = int(np.sum(counts, dtype=np.int64)) + int(empty_count)
         if corpus_size <= 0:
             raise ValueError("Candidate corpus C(q) for BM25 cannot be empty")
 
@@ -221,12 +224,6 @@ class SparseBM25Corpus:
 
         if query_terms is None:
             selected_cols = np.flatnonzero(nz_mask).tolist()
-            selected_term_to_col = {
-                term: idx
-                for idx, col in enumerate(selected_cols)
-                for term in ()  # replaced below
-            }
-            # Build reverse mapping only for selected columns
             col_to_sub = {col: idx for idx, col in enumerate(selected_cols)}
             selected_term_to_col = {
                 term: col_to_sub[col] for term, col in self.term_to_col.items() if col in col_to_sub
@@ -380,15 +377,24 @@ def compare_bm25_against_reference(
     if not queries:
         raise ValueError("Cannot compare BM25 on zero queries")
 
-    distinct_descriptions = sorted(set(item_descriptions))
+    distinct_descriptions = sorted(d for d in set(item_descriptions) if d != "")
     desc_to_idx = {desc: idx for idx, desc in enumerate(distinct_descriptions)}
-    item_desc_idx = np.array([desc_to_idx[d] for d in item_descriptions], dtype=np.int32)
-    desc_counts = np.bincount(item_desc_idx, minlength=len(distinct_descriptions)).astype(np.int32)
+    empty_count = sum(1 for d in item_descriptions if d == "")
+    item_desc_idx = np.array(
+        [-1 if d == "" else desc_to_idx[d] for d in item_descriptions], dtype=np.int32
+    )
+    non_empty_idx = item_desc_idx[item_desc_idx >= 0]
+    desc_counts = np.bincount(non_empty_idx, minlength=len(distinct_descriptions)).astype(np.int32)
 
     corpus = SparseBM25Corpus.from_descriptions(distinct_descriptions)
     query_terms = {tok for q in queries for tok in tokenize_bm25(q)}
     date_model = corpus.build_date_model(
-        desc_counts, k1=k1, b=b, epsilon=epsilon, query_terms=query_terms
+        desc_counts,
+        empty_count=empty_count,
+        k1=k1,
+        b=b,
+        epsilon=epsilon,
+        query_terms=query_terms,
     )
 
     ref_corpus_tokens = [tokenize_bm25(d) for d in item_descriptions]
@@ -402,7 +408,9 @@ def compare_bm25_against_reference(
         q_tokens = tokenize_bm25(query)
         ref_scores = np.asarray(ref_bm25.get_scores(q_tokens), dtype=np.float64)
         rep_desc_scores = date_model.score_descriptions(query)
-        rep_scores = rep_desc_scores[item_desc_idx]
+        rep_scores = np.where(
+            item_desc_idx >= 0, rep_desc_scores[np.maximum(item_desc_idx, 0)], 0.0
+        )
 
         abs_diffs = np.abs(rep_scores - ref_scores)
         q_abs = float(np.max(abs_diffs))
@@ -433,6 +441,7 @@ def compare_bm25_against_reference(
 
     return {
         "sample_items": len(item_ids),
+        "empty_items": empty_count,
         "distinct_descriptions": len(distinct_descriptions),
         "queries_count": len(queries),
         "max_abs_diff": max_abs_diff,

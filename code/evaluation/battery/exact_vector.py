@@ -150,7 +150,13 @@ def vectors_provenance_summary(manifest: dict[str, Any]) -> dict[str, Any]:
 class ExactVectorScorer:
     """Chunked exact float32 cosine/dot-product scorer over a vectors.py directory."""
 
-    def __init__(self, vectors_dir: Path | str, *, name: str = "semantic") -> None:
+    def __init__(
+        self,
+        vectors_dir: Path | str,
+        *,
+        name: str = "semantic",
+        empty_vectors_dir: Path | str | None = None,
+    ) -> None:
         out_dir, manifest, chunk_specs = validate_vectors_dir_metadata(vectors_dir)
         self.name = name
         self.vectors_dir = out_dir
@@ -159,8 +165,45 @@ class ExactVectorScorer:
         self.dim = int(manifest["dim"])
         self._chunk_specs = chunk_specs
 
+        self.empty_vector: np.ndarray | None = None
+        self.empty_manifest: dict[str, Any] | None = None
+        if empty_vectors_dir is not None:
+            _edir, empty_manifest, empty_chunks = validate_vectors_dir_metadata(empty_vectors_dir)
+            if int(empty_manifest["rows"]) != 1:
+                raise ValueError(
+                    f"Empty passage vector dir must have rows=1, got {empty_manifest['rows']}"
+                )
+            if int(empty_manifest["dim"]) != self.dim:
+                raise ValueError(
+                    f"Empty passage vector dim ({empty_manifest['dim']}) != corpus dim ({self.dim})"
+                )
+            if empty_manifest.get("model") != manifest.get("model") or empty_manifest.get(
+                "revision"
+            ) != manifest.get("revision"):
+                raise ValueError(
+                    f"Model/revision mismatch between corpus and empty passage vectors for '{name}'"
+                )
+            if empty_manifest.get("prefix") != manifest.get("prefix"):
+                raise ValueError(
+                    f"Empty passage prefix ({empty_manifest.get('prefix')!r}) must match "
+                    f"document prefix ({manifest.get('prefix')!r}) for '{name}'"
+                )
+            arr = np.load(empty_chunks[0][0], mmap_mode="r")
+            self.empty_vector = np.array(arr[0], dtype=np.float32, copy=True)
+            del arr
+            self.empty_manifest = empty_manifest
+
     def provenance(self) -> dict[str, Any]:
-        return vectors_provenance_summary(self.manifest)
+        info = vectors_provenance_summary(self.manifest)
+        if self.empty_manifest is not None:
+            empty_prov = vectors_provenance_summary(self.empty_manifest)
+            empty_prov["vector_file_sha256"] = str(
+                self.empty_manifest["chunks"][0].get("sha256", "")
+            )
+            if "input_sha256" in self.empty_manifest:
+                empty_prov["input_sha256"] = self.empty_manifest["input_sha256"]
+            info["empty_passage"] = empty_prov
+        return info
 
     def _prepare_queries(self, query_vectors: np.ndarray) -> np.ndarray:
         q = np.asarray(query_vectors, dtype=np.float32)
@@ -211,12 +254,13 @@ class ExactVectorScorer:
         query_vectors: np.ndarray,
         desc_counts_per_query: Sequence[np.ndarray],
         *,
+        empty_counts_per_query: Sequence[int] | None = None,
         top_depth: int = 20,
     ) -> list[tuple[np.ndarray, np.ndarray]]:
         """Return descending (desc_indices, float32_scores) prefixes through top_depth items.
 
         Uses only query vectors and per-description C(q) item counts; never touches labels.
-        Maintains exact tie-group boundaries while keeping memory bounded by Q * chunk_rows.
+        Sentinel description index -1 represents empty descriptions when empty_counts > 0.
         """
         q_f32 = self._prepare_queries(query_vectors)
         n_queries = q_f32.shape[0]
@@ -226,6 +270,24 @@ class ExactVectorScorer:
             )
         if top_depth <= 0:
             raise ValueError("top_depth must be positive")
+
+        if empty_counts_per_query is not None:
+            if len(empty_counts_per_query) != n_queries:
+                raise ValueError(
+                    f"Expected {n_queries} empty_counts, got {len(empty_counts_per_query)}"
+                )
+            empty_counts = [int(c) for c in empty_counts_per_query]
+            if any(c < 0 for c in empty_counts):
+                raise ValueError("empty_counts cannot contain negative values")
+        else:
+            empty_counts = [0] * n_queries
+
+        has_empty_items = any(c > 0 for c in empty_counts)
+        if has_empty_items and self.empty_vector is None:
+            raise ValueError(
+                f"ExactVectorScorer '{self.name}' requires empty_vectors_dir because "
+                "candidate corpus C(q) contains empty descriptions (description_index == -1)"
+            )
 
         for counts in desc_counts_per_query:
             if counts.ndim != 1 or counts.shape[0] != self.rows:
@@ -237,6 +299,18 @@ class ExactVectorScorer:
         kept_scores: list[np.ndarray] = [np.empty(0, dtype=np.float32) for _ in range(n_queries)]
         kept_counts: list[np.ndarray] = [np.empty(0, dtype=np.int32) for _ in range(n_queries)]
         cutoffs = np.full(n_queries, -np.inf, dtype=np.float32)
+
+        if has_empty_items:
+            assert self.empty_vector is not None
+            empty_scores = np.matmul(q_f32, self.empty_vector)
+            for q_idx, e_count in enumerate(empty_counts):
+                if e_count > 0:
+                    e_score = np.float32(empty_scores[q_idx])
+                    kept_idx[q_idx] = np.array([-1], dtype=np.int32)
+                    kept_scores[q_idx] = np.array([e_score], dtype=np.float32)
+                    kept_counts[q_idx] = np.array([e_count], dtype=np.int32)
+                    if e_count >= top_depth:
+                        cutoffs[q_idx] = e_score
 
         for offset, chunk_scores in self.iter_chunk_scores(q_f32):
             chunk_rows = chunk_scores.shape[1]

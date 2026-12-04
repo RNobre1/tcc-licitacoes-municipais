@@ -42,7 +42,7 @@ def _write_fake_vectors_dir(
     )
 
 
-def test_write_queries_jsonl_gz_orders_by_item_id_and_encodes_with_vectors_py(tmp_path: Path):
+def test_write_queries_jsonl_gz_orders_by_item_id_and_writes_empty_passage(tmp_path: Path):
     items = [
         {"item_id": "rep2_10", "description": "Caneta azul"},
         {"item_id": "rep1_2", "description": "Papel sulfite A4"},
@@ -61,6 +61,12 @@ def test_write_queries_jsonl_gz_orders_by_item_id_and_encodes_with_vectors_py(tm
     ]
     assert manifest["item_ids"] == ["rep1_1", "rep1_2", "rep2_10"]
     assert manifest["rows"] == 3
+
+    empty_gz = tmp_path / "empty_passage.jsonl.gz"
+    assert empty_gz.is_file()
+    with gzip.open(empty_gz, "rt", encoding="utf-8", newline="\n") as fh:
+        empty_rows = [json.loads(line) for line in fh]
+    assert empty_rows == [{"i": 0, "t": ""}]
 
     model = FakeDeterministicEmbeddingModel()
     q_dir = tmp_path / "query_vecs"
@@ -172,6 +178,78 @@ def test_exact_vector_scorer_scores_chunks_filters_active_cq_and_keeps_top_prefi
     assert int(desc_counts[kept_idx_q0].sum()) >= 3
     assert kept_idx_q0[0] == 1  # "azul caneta" matches "caneta azul" with score ~1.0
     assert np.all(np.diff(kept_scores_q0) <= 0)
+
+
+def test_exact_vector_scorer_requires_and_scores_nonzero_empty_passage_vector(tmp_path: Path):
+    # Hand-written normalized vectors dir with dim=4 and non-zero empty-passage vector
+    doc_dir = tmp_path / "doc_vecs"
+    doc_dir.mkdir()
+    doc_vecs = np.array(
+        [
+            [0.5, float(np.sqrt(0.75)), 0.0, 0.0],
+            [0.2, float(np.sqrt(0.96)), 0.0, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    with open(doc_dir / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, doc_vecs)
+    (doc_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "hand-model",
+                "revision": "r1",
+                "prefix": "passage: ",
+                "rows": 2,
+                "dim": 4,
+                "dtype": "float32",
+                "chunks": [{"file": "chunk-00000.npy", "rows": 2, "sha256": "abc"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    empty_dir = tmp_path / "empty_vec"
+    empty_dir.mkdir()
+    empty_vec = np.array([[0.9, float(np.sqrt(1.0 - 0.81)), 0.0, 0.0]], dtype=np.float32)
+    with open(empty_dir / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, empty_vec)
+    (empty_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "hand-model",
+                "revision": "r1",
+                "prefix": "passage: ",
+                "rows": 1,
+                "dim": 4,
+                "dtype": "float32",
+                "chunks": [{"file": "chunk-00000.npy", "rows": 1, "sha256": "emptysha"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    q_vecs = np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32)
+    counts = np.array([1, 1], dtype=np.int32)
+
+    scorer_without_empty = ExactVectorScorer(doc_dir, name="hand")
+    with pytest.raises(ValueError, match="empty"):
+        scorer_without_empty.rank_top_descriptions(
+            q_vecs,
+            [counts],
+            empty_counts_per_query=[2],
+            top_depth=2,
+        )
+
+    scorer = ExactVectorScorer(doc_dir, name="hand", empty_vectors_dir=empty_dir)
+    [(kept_idx, kept_scores)] = scorer.rank_top_descriptions(
+        q_vecs,
+        [counts],
+        empty_counts_per_query=[2],
+        top_depth=2,
+    )
+    # Empty passage scores 0.9 > desc 0 (0.5) > desc 1 (0.2); multiplicity 2 fills top_depth=2
+    assert kept_idx[0] == -1
+    assert kept_scores[0] == pytest.approx(0.9, rel=1e-6)
 
 
 def test_exact_vector_scorer_is_oracle_free_when_labels_change(tmp_path: Path):

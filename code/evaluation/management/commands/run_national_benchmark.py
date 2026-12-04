@@ -115,6 +115,15 @@ class Command(BaseCommand):
             help=f"Path to write eligible queries gzip JSONL (default: {DEFAULT_QUERIES_PATH}).",
         )
         parser.add_argument(
+            "--empty-passage-output",
+            type=str,
+            default=None,
+            help=(
+                "Optional path to write one-row empty_passage.jsonl.gz "
+                "(defaults to empty_passage.jsonl.gz next to --queries-output)."
+            ),
+        )
+        parser.add_argument(
             "--model-dir",
             action="append",
             default=[],
@@ -127,11 +136,17 @@ class Command(BaseCommand):
             help="Repeatable name=/path/to/query_vectors_dir pair.",
         )
         parser.add_argument(
+            "--empty-dir",
+            action="append",
+            default=[],
+            help="Repeatable name=/path/to/empty_passage_vectors_dir pair.",
+        )
+        parser.add_argument(
             "--dry-run",
             action="store_true",
             help=(
-                "Verify split, guards, load real items, write queries.jsonl.gz, "
-                "and stop before scoring."
+                "Verify split, guards, load real items, write queries.jsonl.gz and "
+                "empty_passage.jsonl.gz, and stop before scoring."
             ),
         )
         parser.add_argument("--bm25-k1", type=float, default=1.5)
@@ -150,6 +165,7 @@ class Command(BaseCommand):
         top_n = options.get("top_n", 20)
         dry_run = bool(options.get("dry_run", False))
         queries_output = Path(options["queries_output"])
+        empty_passage_output = options.get("empty_passage_output")
 
         if split_name == "measurement":
             if not thresholds_note:
@@ -179,6 +195,7 @@ class Command(BaseCommand):
             queries_manifest = write_queries_jsonl_gz(
                 dataset.all_query_items,
                 queries_output,
+                empty_passage_output=empty_passage_output,
                 overwrite=True,
             )
         except ValueError as exc:
@@ -188,14 +205,21 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"Dry-run complete ({split_name}): loaded {len(dataset.benchmark_items)} active "
                 f"items; wrote {queries_manifest['rows']} eligible queries to {queries_output} "
+                f"and empty passage to {queries_manifest['empty_passage_path']} "
                 f"(split SHA-256: {dataset.split_hash}, "
-                f"queries SHA-256: {queries_manifest['file_sha256']})."
+                f"queries SHA-256: {queries_manifest['file_sha256']}, "
+                f"empty passage SHA-256: {queries_manifest['empty_passage_file_sha256']})."
             )
             return
 
         try:
             model_dirs = parse_named_dir_specs(options["model_dir"], flag_name="--model-dir")
             query_dirs = parse_named_dir_specs(options["query_dir"], flag_name="--query-dir")
+            empty_dirs = (
+                parse_named_dir_specs(options["empty_dir"], flag_name="--empty-dir")
+                if options["empty_dir"]
+                else None
+            )
             if not model_dirs:
                 raise ValueError(
                     "At least one --model-dir name=path must be provided unless --dry-run is set"
@@ -212,6 +236,7 @@ class Command(BaseCommand):
                 items_index_path=Path(options["items_index"]),
                 model_dirs=model_dirs,
                 query_dirs=query_dirs,
+                empty_dirs=empty_dirs,
                 queries_manifest_path=Path(f"{queries_output}.manifest.json"),
                 split_name=split_name,
                 split_hash=dataset.split_hash,
