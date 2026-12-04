@@ -900,6 +900,15 @@ def run_national_r1(
     if empty_passage_manifest is not None:
         provenance["empty_passage_manifest"] = empty_passage_manifest
 
+    per_item: dict[str, dict[str, Any]] = {}
+    for eval_idx, item in enumerate(eval_items):
+        item_id = str(item["item_id"])
+        per_item[item_id] = {
+            "recall_at_10": {
+                m: float(method_item_metrics[m]["recall_at_10"][eval_idx]) for m in all_method_names
+            },
+        }
+
     return {
         "split": split_name,
         "synthetic": synthetic,
@@ -928,5 +937,6 @@ def run_national_r1(
         "r2": None,
         "r2_status": R2_NATIONAL_STATUS,
         "ranked_ids_by_method": ranked_ids_by_method,
+        "per_item": per_item,
         "provenance": provenance,
     }
