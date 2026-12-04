@@ -386,7 +386,7 @@ uv run --env-file .env python manage.py check_bm25_replica \
 
 ### 5. Run National R1 (`tuning` then `measurement`)
 
-Run the tuning split across BM25 baseline + all four candidate vector directories (`r2` and `r2_acceptance` remain `null` with `r2_status = "not computed at national scale (pending decision)"`):
+Run the tuning split across BM25 baseline + all four candidate vector directories (`r2` and `r2_acceptance` remain `null` with `r2_status = "not computed at national scale (pending decision)"`). Output JSONs also include `per_item` (`recall_at_10` per method and `length_stratum` per evaluation item) and `length_strata` (`short` vs `long` item counts and per-method mean `recall_at_10`, returning `null` when a stratum has zero items; configurable via `--length-model`, `--length-revision`, and `--length-threshold`, defaulting to `PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir` at `f27c45d197ea6541dd071b1d992ec91776ee76bd` with threshold `128`):
 
 ```bash
 BATTERY="$HOME/.local/share/preparatory-phase-support/battery"
