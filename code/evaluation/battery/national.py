@@ -1077,7 +1077,7 @@ def run_national_r1(
                     is_easy, sys_means, po_means = evaluate_item_r2(
                         item_id=item_id,
                         chosen_prices=chosen_prices_by_item[eval_idx],
-                        item_unit=str(item.get("unit", "UNIDADE")),
+                        item_unit=item.get("unit", "UNIDADE"),
                         ground_truth_ids=date_gt_ids[local_idx],
                         finalist_score_groups=r2_prefix,
                         price_only_group_provider=po_provider,

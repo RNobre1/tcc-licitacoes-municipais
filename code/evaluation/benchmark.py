@@ -688,7 +688,7 @@ def evaluate_item_r2(
     *,
     item_id: str,
     chosen_prices: Sequence[Decimal | float],
-    item_unit: str,
+    item_unit: str | None,
     ground_truth_ids: set[Any],
     finalist_score_groups: Sequence[R2PrefixGroup | tuple[float, Sequence[R2FinalistCandidate]]],
     price_only_group_provider: Callable[[float], list[tuple[int, int]]] | None = None,
@@ -1645,7 +1645,7 @@ class BenchmarkOrchestrator:
             is_easy, sys_means, po_means = evaluate_item_r2(
                 item_id=item_id,
                 chosen_prices=chosen_prices,
-                item_unit=str(item.get("unit", "UNIDADE")),
+                item_unit=item.get("unit", "UNIDADE"),
                 ground_truth_ids=gt_ids,
                 finalist_score_groups=finalist_prefix_groups,
                 price_only_group_provider=po_provider,

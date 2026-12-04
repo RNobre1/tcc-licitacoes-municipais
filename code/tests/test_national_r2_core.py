@@ -589,3 +589,106 @@ def test_national_r2_releases_per_date_price_indexes_and_prefixes_across_dates(
     assert date1_prefix_alive_at_date2 and all(not alive for alive in date1_prefix_alive_at_date2)
     assert all(r() is None for r in date_array_refs)
     assert all(r() is None for r in prefix_group_refs)
+
+
+def test_r2_unit_none_normalizes_to_empty_not_literal_none(monkeypatch, tmp_path: Path):
+    """unit=None on a query item normalizes to empty string for RF23, never \"none\"."""
+    import pricing.ranking as ranking_mod
+    from evaluation.battery.national import run_national_r1
+    from evaluation.benchmark import (
+        BenchmarkOrchestrator,
+        FakeDeterministicEmbeddingModel,
+        SemanticSearchMethod,
+    )
+
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="caderno escolar",
+            unit="",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        ),
+        PublicItemSim(
+            id=2,
+            description="caderno escolar",
+            unit="none",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        ),
+    ]
+    queries_none = [
+        {
+            "item_id": "q_none",
+            "description": "caderno escolar",
+            "unit": None,
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        }
+    ]
+    queries_omitted = [
+        {
+            "item_id": "q_omitted",
+            "description": "caderno escolar",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        }
+    ]
+
+    recorded_units: list[str | None] = []
+    orig_rank_candidates = ranking_mod.rank_candidates
+
+    def spy_rank_candidates(candidates, expected_price=None, item_unit=None):
+        recorded_units.append(item_unit)
+        return orig_rank_candidates(candidates, expected_price=expected_price, item_unit=item_unit)
+
+    monkeypatch.setattr(ranking_mod, "rank_candidates", spy_rank_candidates)
+
+    orch = BenchmarkOrchestrator(n_noise_draws=4, n_bootstrap_resamples=20, seed=42, top_n=20)
+    semantic = SemanticSearchMethod(FakeDeterministicEmbeddingModel(), name="fake_sem")
+
+    orch.run_benchmark(
+        items=queries_none,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[semantic],
+        synthetic=True,
+    )
+    assert recorded_units and set(recorded_units) == {""}
+
+    recorded_units.clear()
+    paths = build_synthetic_battery(corpus, queries_none, tmp_path / "nat_none")
+    run_national_r1(
+        eval_items=queries_none,
+        all_query_items=queries_none,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"fake_sem": paths["corpus_vectors"]},
+        query_dirs={"fake_sem": paths["query_vectors"]},
+        empty_dirs={"fake_sem": paths["empty_vectors"]},
+        queries_manifest_path=paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_noise_draws=4,
+        n_bootstrap_resamples=20,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+    assert recorded_units and set(recorded_units) == {""}
+
+    recorded_units.clear()
+    orch.run_benchmark(
+        items=queries_omitted,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[semantic],
+        synthetic=True,
+    )
+    assert recorded_units and set(recorded_units) == {"unidade"}
