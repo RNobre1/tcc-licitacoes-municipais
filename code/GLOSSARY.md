@@ -108,6 +108,8 @@ the code, not about interface text.
 | janela de datas | `date_window` | The publication period a search is restricted to. IN 65/2021 bounds it |
 | faixa de comparabilidade | `comparability_band` | The band a candidate falls in by similarity, the first key of the RF23 ranking |
 | relatório de cotação | `QuotationReport` | The report of a past price survey from the commercial price bank, with the prices the operator chose |
+| nome do item | `short_description` | The short item title from a `QuotationReport` block header |
+| texto da consulta | `query_text` | The evaluation query composed from `short_description` and `description` |
 | conjunto de avaliação | `evaluation_set` | The requested items of past price surveys, each with the public records the operator chose |
 | gabarito | `ground_truth` | The public records the operator chose for an item, taken as relevant |
 | preço escolhido | `chosen_price` | A price the operator chose in a past quotation report, with its source and the identifier that locates it |

@@ -250,6 +250,8 @@ colab stop -s battery
 
 Run national-scale R1 across `<query-count>` queries and `<count>` candidate items per `<survey-date>` on the Mac once all candidate corpus vector directories are downloaded and verified. All commands below run from `code/`.
 
+Query text is composed from each report item as `short_description` followed by a single space and `description` (both stripped) when `short_description` is non-empty and not already contained case-insensitively in `description`, and `description` unchanged otherwise.
+
 Note: `run_national_r1` raises `ValueError` if any survey date has an empty candidate corpus `C(q)` (stricter than `BenchmarkOrchestrator`).
 
 ### Empty Descriptions Decision (Option 1)

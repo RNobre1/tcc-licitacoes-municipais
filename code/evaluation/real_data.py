@@ -15,6 +15,7 @@ from django.db.models import Q
 
 from evaluation.benchmark import (
     check_thresholds_note_guard,
+    compose_query_text,
     select_finalist,
     verify_split_hash,
 )
@@ -355,7 +356,10 @@ def load_real_benchmark_items(
         benchmark_items.append(
             {
                 "item_id": item_id,
-                "description": str(report_item.get("description", "")),
+                "description": compose_query_text(
+                    report_item.get("short_description"),
+                    report_item.get("description"),
+                ),
                 "unit": str(report_item.get("unit", "UNIDADE")),
                 "survey_date": survey_date,
                 "chosen_prices": chosen_prices,
@@ -372,7 +376,10 @@ def load_real_benchmark_items(
     all_query_items = [
         {
             "item_id": item_id,
-            "description": str(parsed_items[item_id][0].get("description", "")),
+            "description": compose_query_text(
+                parsed_items[item_id][0].get("short_description"),
+                parsed_items[item_id][0].get("description"),
+            ),
         }
         for item_id in sorted(wanted_report_ids)
     ]

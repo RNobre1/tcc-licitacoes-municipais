@@ -10,7 +10,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from evaluation.battery.bm25_replica import compare_bm25_against_reference
-from evaluation.benchmark import ALLOWED_MODALITIES, survey_date_window
+from evaluation.benchmark import ALLOWED_MODALITIES, compose_query_text, survey_date_window
 from evaluation.parser import parse_date_br
 from ingestion.models import PublicItem
 
@@ -84,7 +84,15 @@ class Command(BaseCommand):
             for item in data["items"]:
                 item_id = f"{report_id}_{int(item['item_number'])}"
                 if eligible_ids is None or item_id in eligible_ids:
-                    query_pairs.append((item_id, str(item.get("description", ""))))
+                    query_pairs.append(
+                        (
+                            item_id,
+                            compose_query_text(
+                                item.get("short_description"),
+                                item.get("description"),
+                            ),
+                        )
+                    )
 
         if not query_pairs or default_date is None:
             raise CommandError("No query items found in parsed reports.")
