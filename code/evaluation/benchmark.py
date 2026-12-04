@@ -11,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from django.db.models import QuerySet
 
 from ingestion.units import normalize_unit
@@ -153,6 +154,40 @@ def group_tied_scored_ids(
     return groups
 
 
+def _group_counts_from_ranked_scored(
+    ranked_scored: Sequence[tuple[Any, Any]],
+    ground_truth_ids: set[Any],
+) -> list[tuple[int, int]]:
+    groups = group_tied_scored_ids(ranked_scored)
+    return [
+        (len(group_ids), sum(1 for doc_id in group_ids if doc_id in ground_truth_ids))
+        for _score, group_ids in groups
+    ]
+
+
+def compute_expected_recall_at_k_from_groups(
+    group_counts: Iterable[tuple[int, int]],
+    total_relevant: int,
+    k: int,
+) -> float:
+    """Compute exact expected Recall@k from descending (group_size, relevant_in_group) pairs."""
+    if total_relevant <= 0 or k <= 0:
+        return 0.0
+
+    expected_hits = 0.0
+    offset = 0
+    for m, r in group_counts:
+        if offset >= k:
+            break
+        if offset + m <= k:
+            expected_hits += float(r)
+        else:
+            t = k - offset
+            expected_hits += r * (t / m)
+        offset += m
+    return expected_hits / total_relevant
+
+
 def compute_expected_recall_at_k(
     ranked_scored: Sequence[tuple[Any, Any]],
     ground_truth_ids: set[Any],
@@ -162,39 +197,23 @@ def compute_expected_recall_at_k(
     if not ground_truth_ids or k <= 0 or not ranked_scored:
         return 0.0
 
-    groups = group_tied_scored_ids(ranked_scored)
-    expected_hits = 0.0
-    offset = 0
-    for _score, group_ids in groups:
-        if offset >= k:
-            break
-        m = len(group_ids)
-        r = sum(1 for doc_id in group_ids if doc_id in ground_truth_ids)
-        if offset + m <= k:
-            expected_hits += float(r)
-        else:
-            t = k - offset
-            expected_hits += r * (t / m)
-        offset += m
-    return expected_hits / len(ground_truth_ids)
+    group_counts = _group_counts_from_ranked_scored(ranked_scored, ground_truth_ids)
+    return compute_expected_recall_at_k_from_groups(group_counts, len(ground_truth_ids), k)
 
 
-def compute_expected_success_at_k(
-    ranked_scored: Sequence[tuple[Any, Any]],
-    ground_truth_ids: set[Any],
+def compute_expected_success_at_k_from_groups(
+    group_counts: Iterable[tuple[int, int]],
+    total_relevant: int,
     k: int,
 ) -> float:
-    """Compute exact expected Success@k over uniform random orderings within tied groups."""
-    if not ground_truth_ids or k <= 0 or not ranked_scored:
+    """Compute exact expected Success@k from descending (group_size, relevant_in_group) pairs."""
+    if total_relevant <= 0 or k <= 0:
         return 0.0
 
-    groups = group_tied_scored_ids(ranked_scored)
     offset = 0
-    for _score, group_ids in groups:
+    for m, r in group_counts:
         if offset >= k:
             break
-        m = len(group_ids)
-        r = sum(1 for doc_id in group_ids if doc_id in ground_truth_ids)
         if r > 0:
             if offset + m <= k:
                 return 1.0
@@ -209,22 +228,32 @@ def compute_expected_success_at_k(
     return 0.0
 
 
-def compute_expected_mrr_at_k(
+def compute_expected_success_at_k(
     ranked_scored: Sequence[tuple[Any, Any]],
     ground_truth_ids: set[Any],
-    k: int = 20,
+    k: int,
 ) -> float:
-    """Compute exact expected MRR@k over uniform random orderings within tied groups."""
+    """Compute exact expected Success@k over uniform random orderings within tied groups."""
     if not ground_truth_ids or k <= 0 or not ranked_scored:
         return 0.0
 
-    groups = group_tied_scored_ids(ranked_scored)
+    group_counts = _group_counts_from_ranked_scored(ranked_scored, ground_truth_ids)
+    return compute_expected_success_at_k_from_groups(group_counts, len(ground_truth_ids), k)
+
+
+def compute_expected_mrr_at_k_from_groups(
+    group_counts: Iterable[tuple[int, int]],
+    total_relevant: int,
+    k: int = 20,
+) -> float:
+    """Compute exact expected MRR@k from descending (group_size, relevant_in_group) pairs."""
+    if total_relevant <= 0 or k <= 0:
+        return 0.0
+
     offset = 0
-    for _score, group_ids in groups:
+    for m, r in group_counts:
         if offset >= k:
             break
-        m = len(group_ids)
-        r = sum(1 for doc_id in group_ids if doc_id in ground_truth_ids)
         if r > 0:
             t = min(k - offset, m)
             max_j = min(t, m - r + 1)
@@ -237,6 +266,19 @@ def compute_expected_mrr_at_k(
             return expected_rr
         offset += m
     return 0.0
+
+
+def compute_expected_mrr_at_k(
+    ranked_scored: Sequence[tuple[Any, Any]],
+    ground_truth_ids: set[Any],
+    k: int = 20,
+) -> float:
+    """Compute exact expected MRR@k over uniform random orderings within tied groups."""
+    if not ground_truth_ids or k <= 0 or not ranked_scored:
+        return 0.0
+
+    group_counts = _group_counts_from_ranked_scored(ranked_scored, ground_truth_ids)
+    return compute_expected_mrr_at_k_from_groups(group_counts, len(ground_truth_ids), k)
 
 
 def shuffle_tied_groups(
@@ -267,25 +309,23 @@ def shuffle_tied_groups(
     return result
 
 
-def compute_tie_sensitivity(
-    ranked_scored: Sequence[tuple[Any, Any]],
-    ground_truth_ids: set[Any],
+def compute_tie_sensitivity_from_groups(
+    group_counts: Iterable[tuple[int, int]],
+    total_relevant: int,
     top_n: int = 20,
 ) -> dict[str, bool]:
-    """Return tie-sensitivity flags for Recall@10, MRR@20, and R2 screening pool."""
-    if not ranked_scored:
-        return {"recall_at_10": False, "mrr_at_20": False, "r2_pool": False}
-
-    groups = group_tied_scored_ids(ranked_scored)
+    """Return tie-sensitivity flags from descending (group_size, relevant_in_group) pairs."""
     recall_sensitive = False
     mrr_sensitive = False
     r2_pool_sensitive = False
     found_first_rel_in_20 = False
+    limit = max(20, top_n)
 
     offset = 0
-    for _score, group_ids in groups:
-        m = len(group_ids)
-        r = sum(1 for doc_id in group_ids if doc_id in ground_truth_ids) if ground_truth_ids else 0
+    for m, raw_r in group_counts:
+        if offset >= limit:
+            break
+        r = raw_r if total_relevant > 0 else 0
 
         if offset < 10 < offset + m and 0 < r < m:
             recall_sensitive = True
@@ -305,6 +345,19 @@ def compute_tie_sensitivity(
         "mrr_at_20": mrr_sensitive,
         "r2_pool": r2_pool_sensitive,
     }
+
+
+def compute_tie_sensitivity(
+    ranked_scored: Sequence[tuple[Any, Any]],
+    ground_truth_ids: set[Any],
+    top_n: int = 20,
+) -> dict[str, bool]:
+    """Return tie-sensitivity flags for Recall@10, MRR@20, and R2 screening pool."""
+    if not ranked_scored:
+        return {"recall_at_10": False, "mrr_at_20": False, "r2_pool": False}
+
+    group_counts = _group_counts_from_ranked_scored(ranked_scored, ground_truth_ids)
+    return compute_tie_sensitivity_from_groups(group_counts, len(ground_truth_ids), top_n=top_n)
 
 
 def bootstrap_paired_difference(
@@ -702,6 +755,37 @@ class PublicItemSim:
     price: Decimal | None = None
 
 
+_EPOCH_DATE = date(1970, 1, 1)
+
+
+def survey_date_window(survey_date: date) -> tuple[date, date]:
+    """Return inclusive (start_date, end_date) for C(q) with 29 Feb -> 28 Feb fallback."""
+    try:
+        start_date = survey_date.replace(year=survey_date.year - 1)
+    except ValueError:
+        start_date = survey_date.replace(year=survey_date.year - 1, day=28)
+    return start_date, survey_date
+
+
+def candidate_corpus_mask(
+    published_on_days: np.ndarray,
+    modality: np.ndarray,
+    survey_date: date,
+    allowed_modalities: tuple[int, ...] = ALLOWED_MODALITIES,
+) -> np.ndarray:
+    """Return boolean mask of items belonging to C(q) for a given survey date."""
+    start_date, end_date = survey_date_window(survey_date)
+    start_days = (start_date - _EPOCH_DATE).days
+    end_days = (end_date - _EPOCH_DATE).days
+    date_mask = (published_on_days >= start_days) & (published_on_days <= end_days)
+    if not allowed_modalities:
+        return np.zeros(len(published_on_days), dtype=bool)
+    mod_mask = np.zeros(len(modality), dtype=bool)
+    for mod in allowed_modalities:
+        mod_mask |= modality == mod
+    return date_mask & mod_mask
+
+
 def filter_candidate_corpus(
     items: Iterable[Any],
     survey_date: date,
@@ -712,10 +796,7 @@ def filter_candidate_corpus(
     RN07 window: 12 months up to survey date (report date).
     Allowed modalities: 6, 7, 8 (all states included).
     """
-    try:
-        start_date = survey_date.replace(year=survey_date.year - 1)
-    except ValueError:
-        start_date = survey_date.replace(year=survey_date.year - 1, day=28)
+    start_date, _ = survey_date_window(survey_date)
 
     filtered = []
     for it in items:
