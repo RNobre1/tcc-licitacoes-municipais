@@ -249,3 +249,123 @@ def test_price_provider_no_oracle_and_large_tie_group_o_log_n():
     assert [m for m, _r in groups_a] == [m for m, _r in groups_b]
     assert groups_a == [(99993, 0)]
     assert groups_b == [(99993, 2)]
+
+
+def test_date_price_index_from_prices_excludes_zero_negative_and_non_finite():
+    """DatePriceIndex.from_prices routes 0, negative, NaN, and +/-inf to unpriced_count."""
+    from evaluation.battery.price_index import DatePriceIndex
+
+    prices = np.array(
+        [0.0, -5.0, math.inf, -math.inf, math.nan, 10.0, 20.0, 10.0], dtype=np.float64
+    )
+    idx = DatePriceIndex.from_prices(prices)
+    assert idx.unique_prices.tolist() == [10.0, 20.0]
+    assert idx.price_counts.tolist() == [2, 1]
+    assert idx.unpriced_count == 5
+
+    prov = idx.build_query_provider([10.0, 0.0, -5.0])
+    assert prov(10.0, k=10) == [(2, 1), (1, 0), (5, 2)]
+
+
+def test_price_provider_o_log_n_operation_count_kills_linear_scan(monkeypatch):
+    """Query provider stays O(log N) in both distance evaluations and per-query allocations."""
+    import tracemalloc
+
+    import evaluation.battery.price_index as pi
+
+    calls = 0
+    orig_dist = pi.price_log_distance
+
+    def counted_dist(price: float, anchor: float) -> float:
+        nonlocal calls
+        calls += 1
+        return orig_dist(price, anchor)
+
+    monkeypatch.setattr(pi, "price_log_distance", counted_dist)
+    rng = np.random.default_rng(3)
+
+    for label, prices in (
+        ("unique_1k", np.exp(rng.uniform(-2, 8, 1_000))),
+        ("unique_200k", np.exp(rng.uniform(-2, 8, 200_000))),
+        ("all_equal_200k", np.full(200_000, 25.0)),
+    ):
+        idx = pi.DatePriceIndex.from_prices(prices)
+        rel = [float(x) for x in prices[rng.integers(0, prices.size, 5)]]
+        prov = idx.build_query_provider(rel)
+        anchors = [float(np.exp(rng.uniform(-2, 8))) for _ in range(50)]
+
+        calls = 0
+        tracemalloc.start()
+        for a in anchors:
+            prov(a, k=10)
+        _, peak_bytes = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+        avg_calls = calls / len(anchors)
+        assert avg_calls <= 35, f"{label}: avg price_log_distance calls={avg_calls}"
+        assert peak_bytes < 16_384, f"{label}: peak allocation={peak_bytes} bytes"
+
+
+def test_price_provider_symmetric_tiny_adjacent_edge_sweep():
+    """200 seeded edge-case pools (symmetric 9-decimal ties, nextafter, zeros) match brute force."""
+    from evaluation.battery.price_index import DatePriceIndex
+
+    rng = random.Random(1)
+    for trial in range(200):
+        n = rng.choice([1, 2, 5, 10, 11, 25, 60])
+        kind = rng.choice(["dups", "sym", "tiny", "adjacent", "equal"])
+        anchor = math.exp(rng.uniform(-2, 6))
+        raw_prices: list[float] = []
+        if kind == "dups":
+            bank = [
+                round(math.exp(rng.uniform(-2, 6)), rng.choice([2, 4]))
+                for _ in range(rng.randint(1, 5))
+            ]
+            raw_prices = [rng.choice(bank) for _ in range(n)]
+        elif kind == "sym":
+            ds = [
+                rng.choice([0.0, 0.01, 0.25, 1e-10, 4e-10, 5e-10, 6e-10])
+                for _ in range(rng.randint(1, 5))
+            ]
+            for _ in range(n):
+                d = rng.choice(ds)
+                signed = anchor * math.exp(d) if rng.random() < 0.5 else anchor / math.exp(d)
+                raw_prices.append(signed)
+        elif kind == "tiny":
+            raw_prices = [
+                anchor * math.exp(rng.choice([-1, 1]) * rng.uniform(0, 3e-9)) for _ in range(n)
+            ]
+        elif kind == "adjacent":
+            p = anchor
+            for _ in range(n):
+                p = float(np.nextafter(p, rng.choice([0.0, 1e12])))
+                raw_prices.append(p)
+        else:
+            raw_prices = [anchor] * n
+
+        prices = np.array(
+            [
+                math.nan if rng.random() < 0.12 else (0.0 if rng.random() < 0.15 else float(p))
+                for p in raw_prices
+            ],
+            dtype=np.float64,
+        )
+        rel_pos = rng.sample(range(n), rng.randint(0, min(n, 6)))
+        rel_mask = np.zeros(n, dtype=bool)
+        rel_mask[rel_pos] = True
+
+        idx = DatePriceIndex.from_prices(prices)
+        prov = idx.build_query_provider([float(prices[i]) for i in rel_pos])
+        finite = [float(p) for p in prices if math.isfinite(p) and p > 0]
+        anchors = [anchor, math.exp(rng.uniform(-5, 8))]
+        if finite:
+            anchors.append(rng.choice(finite))
+            if len(finite) >= 2:
+                a, b = rng.sample(finite, 2)
+                anchors.append(math.sqrt(a * b))
+
+        for a in anchors:
+            k = rng.choice([1, 5, 10, 20])
+            assert prov(a, k=k) == _brute_force_price_only_groups(prices, rel_mask, a, k=k), (
+                f"trial={trial} kind={kind} a={a} k={k}"
+            )

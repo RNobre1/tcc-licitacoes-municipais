@@ -1728,3 +1728,363 @@ def test_national_r2_price_only_statistical_20k_reshuffles():
     se = math.sqrt(variance / n_draws)
     assert se > 0.0
     assert abs(exact_recall - mean_draw) <= 4.0 * se
+
+
+def test_national_r2_respects_candidate_and_query_units_kills_n04_n13(tmp_path: Path):
+    """Tied candidates with mixed units follow RF23 query-unit tie-breaking in national R2."""
+    from evaluation.battery.national import run_national_r1
+
+    survey_day = date(2026, 6, 1)
+    # unit_vocab sorted alphabetically puts "caixa" at index 0, "pacote" at 1, "unidade" at 2.
+    # All 15 items share description and price, so RF23 sorts inside top-20 purely by unit.
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="caderno escolar tied",
+            unit="PACOTE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        ),
+        PublicItemSim(
+            id=2,
+            description="caderno escolar tied",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        ),
+        PublicItemSim(
+            id=3,
+            description="caderno escolar tied",
+            unit="CAIXA",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        ),
+        *[
+            PublicItemSim(
+                id=idx,
+                description="caderno escolar tied",
+                unit="LITRO",
+                published_on=date(2026, 5, 10),
+                modality=6,
+                price=Decimal("10.00"),
+            )
+            for idx in range(4, 16)
+        ],
+    ]
+    queries = [
+        {
+            "item_id": "q_unit_pacote",
+            "report_id": "r1",
+            "item_kind": "product",
+            "description": "caderno escolar tied",
+            "unit": "  Pacote ",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        },
+        {
+            "item_id": "q_unit_caixa",
+            "report_id": "r1",
+            "item_kind": "product",
+            "description": "caderno escolar tied",
+            "unit": "CAIXA",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {3},
+        },
+    ]
+
+    paths = _write_synthetic_vectors(corpus, queries, tmp_path, model_name="e5")
+    embedder = FakeDeterministicEmbeddingModel()
+    embedder.name = "e5"
+    embedder.revision = "v1"
+
+    orch = BenchmarkOrchestrator(n_noise_draws=10, n_bootstrap_resamples=30, seed=7, top_n=20)
+    ref = orch.run_benchmark(
+        items=queries,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[SemanticSearchMethod(model=embedder, name="e5")],
+        baseline_method=BM25SearchMethod(name="bm25"),
+        synthetic=True,
+        top_n=20,
+    )
+    nat = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_noise_draws=10,
+        n_bootstrap_resamples=30,
+        seed=7,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+    _assert_equivalence(nat, ref)
+    # Candidate 1 (PACOTE) and 3 (CAIXA) each uniquely match their query -> sys_r10 == 1.0,
+    # while price-only across 15 equal prices gives 10/15, so g_sigma[0.0] > 0.
+    assert nat["r2"]["g_sigma"]["0.0"] == round(1.0 - (10.0 / 15.0), 4)
+
+
+def test_national_r2_mixed_units_and_ties_equivalence_sweep(tmp_path: Path):
+    """Seeded unit-heavy, tie-boundary sweep matches BenchmarkOrchestrator on full R2 outputs."""
+    from evaluation.battery.national import run_national_r1
+
+    units = ["UNIDADE", "CAIXA", "  Pacote ", "CX", "kg", "M²"]
+    prices_bank = [
+        Decimal("10.00"),
+        Decimal("10.00"),
+        Decimal("12.50"),
+        Decimal("8.00"),
+        Decimal("20.00"),
+    ]
+    embedder = FakeDeterministicEmbeddingModel()
+    embedder.name = "e5"
+    embedder.revision = "v1"
+
+    for trial in range(8):
+        rng = random.Random(1000 + trial)
+        n_groups = rng.randint(2, 4)
+        corpus = []
+        cid = 1
+        for g in range(n_groups):
+            for _ in range(rng.randint(8, 28)):
+                corpus.append(
+                    PublicItemSim(
+                        id=cid,
+                        description=f"caderno escolar tipo {g}",
+                        unit=rng.choice(units),
+                        published_on=date(2026, 5, rng.randint(1, 20)),
+                        modality=rng.choice([6, 7, 8]),
+                        price=rng.choice([*prices_bank, None, Decimal("0")]),
+                    )
+                )
+                cid += 1
+
+        all_ids = [c.id for c in corpus]
+        queries = [
+            {
+                "item_id": f"q{qi}",
+                "report_id": f"r{qi % 2}",
+                "item_kind": "product",
+                "description": f"caderno escolar tipo {rng.randint(0, n_groups - 1)}",
+                "unit": rng.choice(units),
+                "survey_date": date(2026, 6, 1),
+                "chosen_prices": [rng.choice(prices_bank) for _ in range(rng.randint(1, 3))],
+                "ground_truth": set(rng.sample(all_ids, rng.randint(2, 6))),
+            }
+            for qi in range(rng.randint(2, 4))
+        ]
+
+        trial_dir = tmp_path / f"trial_{trial}"
+        paths = _write_synthetic_vectors(corpus, queries, trial_dir, model_name="e5")
+        orch = BenchmarkOrchestrator(n_noise_draws=15, n_bootstrap_resamples=30, seed=7, top_n=20)
+        ref = orch.run_benchmark(
+            items=queries,
+            corpus=corpus,
+            split_name="tuning",
+            candidate_methods=[SemanticSearchMethod(model=embedder, name="e5")],
+            baseline_method=BM25SearchMethod(name="bm25"),
+            synthetic=True,
+            top_n=20,
+        )
+        nat = run_national_r1(
+            eval_items=queries,
+            all_query_items=queries,
+            descriptions_path=paths["descriptions"],
+            items_index_path=paths["items_index"],
+            model_dirs={"e5": paths["corpus_vectors"]},
+            query_dirs={"e5": paths["query_vectors"]},
+            empty_dirs={"e5": paths["empty_vectors"]},
+            queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+            split_name="tuning",
+            split_hash="h",
+            synthetic=True,
+            top_n=20,
+            n_noise_draws=15,
+            n_bootstrap_resamples=30,
+            seed=7,
+            length_tokenizer=WhitespaceSpecialTokenizer(),
+        )
+        _assert_equivalence(nat, ref)
+
+
+def test_national_items_index_loader_validations(tmp_path: Path):
+    """Loader rejects bad dtypes, out-of-range unit codes, inf, and <= 0 finite prices."""
+    from evaluation.battery.national import _load_items_index
+
+    corpus, queries = _build_equivalence_fixture()
+    paths = _write_synthetic_vectors(corpus, queries, tmp_path)
+    items_path = Path(paths["items_index"])
+    desc_manifest = json.loads(Path(f"{paths['descriptions']}.manifest.json").read_text())
+    items_manifest_path = Path(f"{items_path}.manifest.json")
+    orig_manifest = items_manifest_path.read_text(encoding="utf-8")
+    with np.load(items_path) as data:
+        orig_arrays = {k: np.array(data[k]) for k in data.files}
+
+    def _write_npz(**overrides: np.ndarray) -> None:
+        payload = {k: np.array(v) for k, v in orig_arrays.items()}
+        payload.update(overrides)
+        np.savez(items_path, **payload)
+
+    try:
+        # 1. Wrong price dtype (integer instead of floating)
+        bad_price_int = np.ones_like(orig_arrays["price"], dtype=np.int64)
+        _write_npz(price=bad_price_int)
+        with pytest.raises(ValueError, match="floating dtype"):
+            _load_items_index(items_path, desc_manifest=desc_manifest)
+
+        # 2. Wrong unit dtype (float instead of integer)
+        bad_unit_float = np.zeros_like(orig_arrays["unit"], dtype=np.float32)
+        _write_npz(unit=bad_unit_float)
+        with pytest.raises(ValueError, match="integer dtype"):
+            _load_items_index(items_path, desc_manifest=desc_manifest)
+
+        # 3. Unit code < 0
+        neg_unit = np.array(orig_arrays["unit"], dtype=np.int32)
+        neg_unit[0] = -1
+        _write_npz(unit=neg_unit)
+        with pytest.raises(ValueError, match="out-of-range unit codes"):
+            _load_items_index(items_path, desc_manifest=desc_manifest)
+
+        # 4. Unit code >= len(unit_vocab)
+        vocab_len = len(json.loads(orig_manifest)["unit_vocab"])
+        high_unit = np.array(orig_arrays["unit"], dtype=np.int32)
+        high_unit[0] = vocab_len
+        _write_npz(unit=high_unit)
+        with pytest.raises(ValueError, match="out-of-range unit codes"):
+            _load_items_index(items_path, desc_manifest=desc_manifest)
+
+        # 5. Infinite (+inf and -inf) prices
+        for inf_val in (math.inf, -math.inf):
+            inf_prices = np.array(orig_arrays["price"], dtype=np.float64)
+            inf_prices[0] = inf_val
+            _write_npz(price=inf_prices)
+            with pytest.raises(ValueError, match="infinite price"):
+                _load_items_index(items_path, desc_manifest=desc_manifest)
+
+        # 6. Zero and negative finite prices
+        for bad_finite in (0.0, -5.0):
+            bad_prices = np.array(orig_arrays["price"], dtype=np.float64)
+            bad_prices[0] = bad_finite
+            _write_npz(price=bad_prices)
+            with pytest.raises(ValueError, match="non-positive finite price"):
+                _load_items_index(items_path, desc_manifest=desc_manifest)
+    finally:
+        _write_npz()
+        items_manifest_path.write_text(orig_manifest, encoding="utf-8")
+
+
+def test_national_r2_label_swap_no_oracle(monkeypatch, tmp_path: Path):
+    """Swapping GT labels alters only hit counts, never scores/prefixes/seeds/RF23 inputs."""
+    import copy
+
+    import evaluation.battery.national as nat_mod
+    import evaluation.benchmark as bm_mod
+    from evaluation.benchmark import R2PrefixGroup
+
+    corpus, queries_a = _build_equivalence_fixture()
+    corpus_ids = sorted(c.id for c in corpus if c.modality in ALLOWED_MODALITIES)
+    queries_b = copy.deepcopy(queries_a)
+    rng = random.Random(5)
+    for q in queries_b:
+        q["ground_truth"] = set(rng.sample(corpus_ids, len(q["ground_truth"])))
+
+    def _run_and_capture(q_variant, tag: str):
+        captured: dict[str, list] = {"core": [], "rf23": []}
+        orig_core = nat_mod.evaluate_item_r2
+        orig_rf23 = bm_mod._default_rank_rf23
+
+        def _snap_price(p):
+            p_f = float(p)
+            return "nan" if math.isnan(p_f) else p_f
+
+        def spy_core(**kw):
+            prov = kw["price_only_group_provider"]
+            po_sizes = (
+                [[m for m, _r in prov(a)] for a in (0.5, 2.0, 10.0, 20.0, 50.0, 300.0)]
+                if prov is not None
+                else None
+            )
+            serialized_groups = []
+            for grp in kw["finalist_score_groups"]:
+                if isinstance(grp, R2PrefixGroup):
+                    serialized_groups.append(
+                        (
+                            round(float(grp.score), 12),
+                            [int(x) for x in grp.ids],
+                            [_snap_price(p) for p in grp.prices],
+                            [int(u) for u in grp.units],
+                            tuple(grp.unit_vocab),
+                        )
+                    )
+                else:
+                    s_val, members = grp
+                    serialized_groups.append(
+                        (
+                            round(float(s_val), 12),
+                            [(m.id, str(m.price), m.unit) for m in members],
+                        )
+                    )
+            captured["core"].append(
+                {
+                    "item": kw["item_id"],
+                    "prefix": serialized_groups,
+                    "po_sizes": po_sizes,
+                    "chosen": [str(p) for p in kw["chosen_prices"]],
+                    "unit": kw["item_unit"],
+                }
+            )
+            return orig_core(**kw)
+
+        def spy_rf23(candidates, anchor=None, unit="UNIDADE"):
+            captured["rf23"].append(
+                (
+                    str(anchor),
+                    unit,
+                    tuple((c.id, str(c.price), c.similarity, c.unit) for c in candidates),
+                )
+            )
+            return orig_rf23(candidates, anchor=anchor, unit=unit)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(nat_mod, "evaluate_item_r2", spy_core)
+            mp.setattr(bm_mod, "_default_rank_rf23", spy_rf23)
+            paths = _write_synthetic_vectors(corpus, q_variant, tmp_path / tag)
+            res = nat_mod.run_national_r1(
+                eval_items=q_variant,
+                all_query_items=q_variant,
+                descriptions_path=paths["descriptions"],
+                items_index_path=paths["items_index"],
+                model_dirs={"e5": paths["corpus_vectors"]},
+                query_dirs={"e5": paths["query_vectors"]},
+                empty_dirs={"e5": paths["empty_vectors"]},
+                queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+                split_name="tuning",
+                split_hash="h",
+                synthetic=True,
+                top_n=20,
+                n_noise_draws=15,
+                n_bootstrap_resamples=30,
+                seed=42,
+                length_tokenizer=WhitespaceSpecialTokenizer(),
+            )
+        return res, captured
+
+    res_a, cap_a = _run_and_capture(queries_a, "swap_a")
+    res_b, cap_b = _run_and_capture(queries_b, "swap_b")
+
+    assert cap_a["core"] and cap_a["core"] == cap_b["core"]
+    assert cap_a["rf23"] and cap_a["rf23"] == cap_b["rf23"]
+    assert res_a["ranked_ids_by_method"] == res_b["ranked_ids_by_method"]
+    assert res_a["r2"]["g_sigma"] != res_b["r2"]["g_sigma"]

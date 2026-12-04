@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -692,3 +693,194 @@ def test_r2_unit_none_normalizes_to_empty_not_literal_none(monkeypatch, tmp_path
         synthetic=True,
     )
     assert recorded_units and set(recorded_units) == {"unidade"}
+
+
+def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
+    """Easy/hard classification uses geometric mean anchor, not arithmetic or first."""
+    import statistics
+
+    import numpy as np
+
+    from evaluation.battery.price_index import DatePriceIndex
+    from evaluation.benchmark import (
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+    from tests.r2_reference_oracles import classify_easy_hard_items
+
+    # chosen = [4, 100] -> geo = 20, arith = 52, first = 4.
+    # Pool: 10 items at 4.0, 10 items at 52.0, and 1 relevant GT item at 20.0.
+    # Under geometric mean (20.0), GT is rank 1 -> easy=True.
+    # Under arithmetic (52.0) or first (4.0), 10 distractors tie at 0 -> rank 11 (easy=False).
+    chosen = [Decimal("4.00"), Decimal("100.00")]
+    prices = [4.0] * 10 + [52.0] * 10 + [20.0]
+    gt = {20}
+    cands = [
+        PublicItemSim(id=i, price=Decimal(str(p)), unit="UNIDADE") for i, p in enumerate(prices)
+    ]
+    fin = [
+        (
+            0.5,
+            [
+                R2FinalistCandidate(id=i, price=Decimal(str(p)), unit="unidade")
+                for i, p in enumerate(prices)
+            ],
+        )
+    ]
+
+    mem_prov = build_in_memory_price_only_group_provider(cands, gt, k=10)
+    is_easy_mem, _, _ = evaluate_item_r2(
+        item_id="geo_mem",
+        chosen_prices=chosen,
+        item_unit="UNIDADE",
+        ground_truth_ids=gt,
+        finalist_score_groups=fin,
+        price_only_group_provider=mem_prov,
+        sigmas=(0.0,),
+        n_noise_draws=1,
+        seed=1,
+        top_n=20,
+    )
+    assert is_easy_mem is True
+
+    idx = DatePriceIndex.from_prices(np.array(prices, dtype=np.float64))
+    nat_prov = idx.build_query_provider([20.0])
+    is_easy_nat, _, _ = evaluate_item_r2(
+        item_id="geo_nat",
+        chosen_prices=chosen,
+        item_unit="UNIDADE",
+        ground_truth_ids=gt,
+        finalist_score_groups=fin,
+        price_only_group_provider=nat_prov,
+        sigmas=(0.0,),
+        n_noise_draws=1,
+        seed=1,
+        top_n=20,
+    )
+    assert is_easy_nat is True
+
+    # Seeded sweep vs reference oracle classify_easy_hard_items(anchor=geometric_mean)
+    rng = random.Random(3)
+    arith_diffs = 0
+    for t in range(50):
+        n = rng.choice([12, 24, 50])
+        bank = [
+            round(math.exp(rng.uniform(0, 4)), rng.choice([2, 4])) for _ in range(rng.randint(2, 6))
+        ]
+        pool_prices = [rng.choice(bank) if rng.random() > 0.15 else None for _ in range(n)]
+        q_chosen = [
+            Decimal(repr(round(math.exp(rng.uniform(0, 4)), 2))) for _ in range(rng.randint(1, 4))
+        ]
+        q_gt = set(rng.sample(range(n), rng.randint(1, 3)))
+        geo = statistics.geometric_mean([float(c) for c in q_chosen])
+        arith = statistics.fmean([float(c) for c in q_chosen])
+        pool_cands = [
+            PublicItemSim(id=i, price=Decimal(repr(p)) if p else None, unit="UNIDADE")
+            for i, p in enumerate(pool_prices)
+        ]
+        oracle_geo = classify_easy_hard_items(pool_cands, anchor=geo, ground_truth_ids=q_gt, k=10)
+        oracle_arith = classify_easy_hard_items(
+            pool_cands, anchor=arith, ground_truth_ids=q_gt, k=10
+        )
+        arith_diffs += int(oracle_geo != oracle_arith)
+
+        fin_g = [
+            (
+                0.5,
+                [
+                    R2FinalistCandidate(
+                        id=i,
+                        price=Decimal(repr(pool_prices[i])) if pool_prices[i] else Decimal("0"),
+                        unit="unidade",
+                    )
+                    for i in range(min(n, 25))
+                ],
+            )
+        ]
+        e1, _, _ = evaluate_item_r2(
+            item_id=f"sw_{t}",
+            chosen_prices=q_chosen,
+            item_unit="UNIDADE",
+            ground_truth_ids=q_gt,
+            finalist_score_groups=fin_g,
+            price_only_group_provider=build_in_memory_price_only_group_provider(
+                pool_cands, q_gt, k=10
+            ),
+            sigmas=(0.0,),
+            n_noise_draws=1,
+            seed=1,
+            top_n=20,
+        )
+        arr = np.array([p if p else np.nan for p in pool_prices], dtype=np.float64)
+        e2, _, _ = evaluate_item_r2(
+            item_id=f"sw_{t}",
+            chosen_prices=q_chosen,
+            item_unit="UNIDADE",
+            ground_truth_ids=q_gt,
+            finalist_score_groups=fin_g,
+            price_only_group_provider=DatePriceIndex.from_prices(arr).build_query_provider(
+                [float(arr[i]) for i in q_gt]
+            ),
+            sigmas=(0.0,),
+            n_noise_draws=1,
+            seed=1,
+            top_n=20,
+        )
+        assert e1 is oracle_geo
+        assert e2 is oracle_geo
+    assert arith_diffs > 0
+
+
+def test_r2_rf23_rounds_anchor_to_four_decimals_and_provider_rounds_nine_decimals():
+    """RF23 anchor is rounded to 4 decimals (B07) and price-only distances to 9 decimals (B22)."""
+    import numpy as np
+
+    from evaluation.battery.price_index import DatePriceIndex
+    from evaluation.benchmark import (
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+
+    # B07: chosen=[10.00, 10.55] -> geo=10.271319292..., round(geo, 4)=10.2713.
+    # 10 distractors at 10.2713 tie at distance 0, pushing GT 10.27132 to rank 11 (R@10=0.0).
+    # Without round(a, 4), GT would be closer to unrounded 10.271319... (rank 1 -> R@10=1.0).
+    chosen = [Decimal("10.00"), Decimal("10.55")]
+    fin_cands = [
+        R2FinalistCandidate(id=i, price=Decimal("10.2713"), unit="unidade") for i in range(10)
+    ]
+    fin_cands.append(R2FinalistCandidate(id=10, price=Decimal("10.27132"), unit="unidade"))
+    whole = [PublicItemSim(id=i, price=c.price, unit="UNIDADE") for i, c in enumerate(fin_cands)]
+    prov = build_in_memory_price_only_group_provider(whole, {10}, k=10)
+    _, sys_r10, _ = evaluate_item_r2(
+        item_id="b07",
+        chosen_prices=chosen,
+        item_unit="UNIDADE",
+        ground_truth_ids={10},
+        finalist_score_groups=[(0.9, fin_cands)],
+        price_only_group_provider=prov,
+        sigmas=(0.0,),
+        n_noise_draws=1,
+        seed=42,
+        top_n=20,
+    )
+    assert sys_r10[0.0] == 0.0
+
+    # B22: 9-decimal rounding ties within 5e-10 and separates >= 1e-9 on both providers
+    anchor = 100.0
+    p_tied_1 = anchor * math.exp(1e-11)
+    p_tied_2 = anchor * math.exp(2e-11)
+    p_distinct = anchor * math.exp(1e-9)
+
+    mem_cands = [
+        PublicItemSim(id=1, price=Decimal(repr(p_tied_1))),
+        PublicItemSim(id=2, price=Decimal(repr(p_tied_2))),
+        PublicItemSim(id=3, price=Decimal(repr(p_distinct))),
+    ]
+    mem_prov = build_in_memory_price_only_group_provider(mem_cands, {2}, k=10)
+    nat_arr = np.array([p_tied_1, p_tied_2, p_distinct], dtype=np.float64)
+    nat_prov = DatePriceIndex.from_prices(nat_arr).build_query_provider([p_tied_2])
+
+    assert mem_prov(anchor) == [(2, 1), (1, 0)]
+    assert nat_prov(anchor, 10) == [(2, 1), (1, 0)]
