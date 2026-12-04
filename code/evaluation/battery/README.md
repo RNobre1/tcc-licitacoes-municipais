@@ -78,7 +78,7 @@ Pin the system stack (`E5`, `EmbeddingGemma`, and `Serafim`) explicitly on every
 colab ssh -s battery -- pip install sentence-transformers==6.3.0 transformers==5.23.0
 ```
 
-Do **not** pin `torch`; keep the VM's preinstalled `torch` build (e.g., `2.14.1+cu130` on L4). `vectors.py` records `python`, `numpy`, `torch`, `sentence_transformers`, and `transformers` in `run.json`. If a new VM has a different `torch` build on resume, `vectors.py encode` refuses to continue — choose either to restart that model from zero in a fresh `--output-dir` or install the recorded `torch` build on the new VM.
+Do **not** pin `torch`; keep the VM's preinstalled `torch` build (e.g., `2.14.1+cu130` on L4). `vectors.py` records `python`, `numpy`, `torch`, `sentence_transformers`, and `transformers` in `run.json`. If a new VM refuses resume with a version mismatch, that refusal can come from **any** of those five fields (`python` or `numpy`, not only `torch`, `sentence_transformers`, or `transformers`). For Python packages (`numpy`, `torch`, `sentence_transformers`, `transformers`), either install the recorded build on the new VM or restart that model from zero in a fresh `--output-dir`. For `python`, "install the recorded build" via `pip` does not apply to the VM's system interpreter — match the recorded `python` minor/patch version with a separate interpreter/environment or restart that model from zero in a fresh `--output-dir`.
 
 For `Snowflake/snowflake-arctic-embed-m-v2.0`, also install its separate pinned stack into `/content/t4lib` on top of the VM's `torch` and prepend it to `PYTHONPATH`:
 
@@ -93,6 +93,8 @@ colab ssh -s battery -- pip install --target /content/t4lib --no-deps \
 When running Arctic on the VM, set `PYTHONPATH=/content/t4lib`.
 
 ### 6. Run `encode` detached over `colab ssh`
+
+Always keep `--output-dir` on the VM's local disk under `/content` (for example `/content/out-gemma`). Never place `--output-dir` on a Google Drive mount (`/content/drive/...`) or any other network or FUSE mount, because `flock` is not guaranteed there.
 
 Before launching or re-running `encode`, check with `pgrep` that no previous `vectors.py` process is still running on the VM:
 
@@ -148,9 +150,31 @@ colab ssh -s battery -- tail -n 20 /content/encode.log
 colab ls -s battery /content/out-gemma
 ```
 
-### 8. Download the output directory from `manifest.json`
+### 8. Download chunks progressively and verify against `manifest.json`
 
-Each model produces ~30.5 GB across `chunk-%05d.npy`, `run.json`, and `manifest.json`. At ~5 MB/s, downloading all files takes ~1.7 hours per model. Download `run.json` and `manifest.json` first, then build the chunk download list directly from `manifest.json` (never from `colab ls`):
+Each model produces ~30.5 GB across `chunk-%05d.npy`, `run.json`, and `manifest.json`. At ~5 MB/s, downloading all files takes ~1.7 hours per model.
+
+#### Progressive download while `encode` is still running
+
+`manifest.json` is written only at the very end, after all chunks finish. Because each chunk is written to `chunk-%05d.npy.tmp` and atomically renamed to `chunk-%05d.npy` only when complete, you can safely download completed chunks while `encode` is still running by listing `OUTDIR` over SSH, filtering by `^chunk-[0-9]{5}\.npy$`, and skipping files already present locally with the matching byte size:
+
+```bash
+OUT_LOCAL="$HOME/.local/share/preparatory-phase-support/battery/vectors/gemma"
+mkdir -p "$OUT_LOCAL"
+for f in $(colab ssh -s battery -- ls /content/out-gemma | grep -E '^chunk-[0-9]{5}\.npy$'); do
+  remote_size=$(colab ssh -s battery -- stat -c '%s' "/content/out-gemma/$f")
+  local_size=$(stat -f '%z' "$OUT_LOCAL/$f" 2>/dev/null || echo 0)
+  if [ "$local_size" = "$remote_size" ]; then
+    echo "skip $f ($local_size bytes)"
+    continue
+  fi
+  colab download -s battery "/content/out-gemma/$f" "$OUT_LOCAL/$f"
+done
+```
+
+#### Final download from `manifest.json`
+
+Once `encode` finishes (`manifest.json` exists), download `run.json` and `manifest.json`, then drive any remaining chunk downloads directly from `manifest.json` (never from `colab ls`) and verify integrity against the manifest:
 
 ```bash
 OUT_LOCAL="$HOME/.local/share/preparatory-phase-support/battery/vectors/gemma"
@@ -158,6 +182,11 @@ mkdir -p "$OUT_LOCAL"
 colab download -s battery /content/out-gemma/run.json "$OUT_LOCAL/run.json"
 colab download -s battery /content/out-gemma/manifest.json "$OUT_LOCAL/manifest.json"
 for f in $(python3 -c "import json; m = json.load(open('$OUT_LOCAL/manifest.json')); print('\n'.join(c['file'] for c in m['chunks']))"); do
+  remote_size=$(colab ssh -s battery -- stat -c '%s' "/content/out-gemma/$f")
+  local_size=$(stat -f '%z' "$OUT_LOCAL/$f" 2>/dev/null || echo 0)
+  if [ "$local_size" = "$remote_size" ]; then
+    continue
+  fi
   colab download -s battery "/content/out-gemma/$f" "$OUT_LOCAL/$f"
 done
 ```
