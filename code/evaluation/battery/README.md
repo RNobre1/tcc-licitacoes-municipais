@@ -8,10 +8,10 @@ Each model produces roughly **30.5 GB** of vector chunks (`float32`, ~9.93M rows
 
 | Model | Revision | Document prefix | Query prefix | Extra | Stack |
 |---|---|---|---|---|---|
-| `intfloat/multilingual-e5-base` | `d13f1b27baf31030b7fd040960d60d909913633f` | `passage: ` | `query: ` | — | system |
-| `Snowflake/snowflake-arctic-embed-m-v2.0` | `95c2741480856aa9666782eb4afe11959938017f` | empty | `query: ` | `--trust-remote-code --config-kwargs '{"use_memory_efficient_attention": false, "unpad_inputs": false}'` | transformers 4.57.1, sentence-transformers 5.1.2, huggingface-hub 0.36.0, tokenizers 0.22.1 |
-| `google/embeddinggemma-300m` | `57c266a740f537b4dc058e1b0cda161fd15afa75` | `title: none \| text: ` | `task: search result \| query: ` | gated model, needs `HF_TOKEN` | system |
-| `PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir` | `f27c45d197ea6541dd071b1d992ec91776ee76bd` | empty | empty | — | system |
+| `intfloat/multilingual-e5-base` | `d13f1b27baf31030b7fd040960d60d909913633f` | `passage: ` | `query: ` | — | `sentence-transformers==6.3.0`, `transformers==5.23.0`, VM `torch` (e.g. `2.14.1+cu130`) |
+| `Snowflake/snowflake-arctic-embed-m-v2.0` | `95c2741480856aa9666782eb4afe11959938017f` | empty | `query: ` | `--trust-remote-code --config-kwargs '{"use_memory_efficient_attention": false, "unpad_inputs": false}'` | `transformers==4.57.1`, `sentence-transformers==5.1.2`, `huggingface-hub==0.36.0`, `tokenizers==0.22.1`, VM `torch` |
+| `google/embeddinggemma-300m` | `57c266a740f537b4dc058e1b0cda161fd15afa75` | `title: none \| text: ` | `task: search result \| query: ` | gated model, needs `HF_TOKEN` | `sentence-transformers==6.3.0`, `transformers==5.23.0`, VM `torch` (e.g. `2.14.1+cu130`) |
+| `PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir` | `f27c45d197ea6541dd071b1d992ec91776ee76bd` | empty | empty | — | `sentence-transformers==6.3.0`, `transformers==5.23.0`, VM `torch` (e.g. `2.14.1+cu130`) |
 
 Note: `vectors.py encode` embeds document descriptions only, so pass the **Document prefix** as `--prefix`. The **Query prefix** is applied later when embedding evaluation queries.
 
@@ -52,9 +52,35 @@ Inside remote commands, read the token without echoing it:
 export HF_TOKEN="$(cat /content/token-file)"
 ```
 
-### 4. Install the pinned stack (Arctic only)
+### 4. Compare uploaded `input_sha256` against the export manifest
 
-Skip this step for the other three models. For `Snowflake/snowflake-arctic-embed-m-v2.0`, install the pinned versions into `/content/t4lib` and prepend it to `PYTHONPATH`:
+Before starting any `encode` run, verify that the uploaded `/content/descriptions.jsonl.gz` matches `file_sha256` in the Mac export manifest (`descriptions.jsonl.gz.manifest.json`):
+
+```bash
+EXPECTED_SHA256="$(python3 -c 'import json, pathlib; print(json.loads(pathlib.Path("~/.local/share/preparatory-phase-support/battery/descriptions.jsonl.gz.manifest.json").expanduser().read_text())["file_sha256"])')"
+colab ssh -s battery -- python3 -c "
+import hashlib
+h = hashlib.sha256()
+with open('/content/descriptions.jsonl.gz', 'rb') as fh:
+    for block in iter(lambda: fh.read(1024 * 1024), b''):
+        h.update(block)
+actual = h.hexdigest()
+assert actual == '$EXPECTED_SHA256', f'sha256 mismatch: {actual} != $EXPECTED_SHA256'
+print('input_sha256 OK:', actual)
+"
+```
+
+### 5. Install the pinned stacks on the VM
+
+Pin the system stack (`E5`, `EmbeddingGemma`, and `Serafim`) explicitly on every VM so a fresh VM reproduces the benchmarked versions (`sentence-transformers 6.3.0`, `transformers 5.23.0`):
+
+```bash
+colab ssh -s battery -- pip install sentence-transformers==6.3.0 transformers==5.23.0
+```
+
+Do **not** pin `torch`; keep the VM's preinstalled `torch` build (e.g., `2.14.1+cu130` on L4). `vectors.py` records `python`, `numpy`, `torch`, `sentence_transformers`, and `transformers` in `run.json`. If a new VM has a different `torch` build on resume, `vectors.py encode` refuses to continue — choose either to restart that model from zero in a fresh `--output-dir` or install the recorded `torch` build on the new VM.
+
+For `Snowflake/snowflake-arctic-embed-m-v2.0`, also install its separate pinned stack into `/content/t4lib` on top of the VM's `torch` and prepend it to `PYTHONPATH`:
 
 ```bash
 colab ssh -s battery -- pip install --target /content/t4lib --no-deps \
@@ -66,7 +92,15 @@ colab ssh -s battery -- pip install --target /content/t4lib --no-deps \
 
 When running Arctic on the VM, set `PYTHONPATH=/content/t4lib`.
 
-### 5. Run `encode` detached over `colab ssh`
+### 6. Run `encode` detached over `colab ssh`
+
+Before launching or re-running `encode`, check with `pgrep` that no previous `vectors.py` process is still running on the VM:
+
+```bash
+colab ssh -s battery -- pgrep -af 'vectors\.py' || true
+```
+
+`vectors.py encode` also holds an `flock` lock on `.encode.lock` inside `--output-dir`, refusing a second concurrent run while the first is alive while automatically clearing stale locks left after a hard crash.
 
 Always launch `encode` detached with `nohup ... &` over `colab ssh`, because `colab exec` hangs with no streaming output.
 
@@ -103,9 +137,9 @@ colab ssh -s battery -- bash -lc '
 '
 ```
 
-If a run is interrupted, re-run the same command targeting the same `--output-dir`; completed `chunk-NNNNN.npy` files are skipped automatically.
+If a run stops mid-way, run the `pgrep` check first and then re-run the same command targeting the same `--output-dir`; completed `chunk-%05d.npy` files are skipped automatically.
 
-### 6. Poll the log
+### 7. Poll the log
 
 Check progress and confirm completion (`manifest.json` appears only after all chunks succeed):
 
@@ -114,19 +148,21 @@ colab ssh -s battery -- tail -n 20 /content/encode.log
 colab ls -s battery /content/out-gemma
 ```
 
-### 7. Download the output directory
+### 8. Download the output directory from `manifest.json`
 
-Each model produces ~30.5 GB across `chunk-*.npy`, `run.json`, and `manifest.json`. At ~5 MB/s, downloading all files takes ~1.7 hours per model. List the directory and download every file into a local directory outside the repository:
+Each model produces ~30.5 GB across `chunk-%05d.npy`, `run.json`, and `manifest.json`. At ~5 MB/s, downloading all files takes ~1.7 hours per model. Download `run.json` and `manifest.json` first, then build the chunk download list directly from `manifest.json` (never from `colab ls`):
 
 ```bash
-mkdir -p ~/.local/share/preparatory-phase-support/battery/vectors/gemma
-for f in $(colab ls -s battery /content/out-gemma); do
-  colab download -s battery "/content/out-gemma/$f" \
-    "$HOME/.local/share/preparatory-phase-support/battery/vectors/gemma/$f"
+OUT_LOCAL="$HOME/.local/share/preparatory-phase-support/battery/vectors/gemma"
+mkdir -p "$OUT_LOCAL"
+colab download -s battery /content/out-gemma/run.json "$OUT_LOCAL/run.json"
+colab download -s battery /content/out-gemma/manifest.json "$OUT_LOCAL/manifest.json"
+for f in $(python3 -c "import json; m = json.load(open('$OUT_LOCAL/manifest.json')); print('\n'.join(c['file'] for c in m['chunks']))"); do
+  colab download -s battery "/content/out-gemma/$f" "$OUT_LOCAL/$f"
 done
 ```
 
-### 8. Run `verify` on the Mac
+### 9. Run `verify` on the Mac
 
 ```bash
 uv run python evaluation/battery/vectors.py verify \
@@ -135,11 +171,11 @@ uv run python evaluation/battery/vectors.py verify \
 
 `verify` checks every chunk's SHA-256, `float32` dtype, shape, and total row count against `manifest.json`, exiting non-zero on any mismatch or missing file.
 
-### 9. Run the Mac counterproof
+### 10. Run the Mac counterproof
 
 Encode the first 1,000 rows locally in the matching library stack, then compare against the cloud output:
 
-- For `system`-stack models (`e5`, `gemma`, `serafim`), run from `code/`:
+- For `system`-stack models (`e5`, `gemma`, `serafim`, pinned to `sentence-transformers==6.3.0`, `transformers==5.23.0`), run from `code/`:
 
   ```bash
   HF_TOKEN="$(cat /path/to/token-file)" uv run python evaluation/battery/vectors.py encode \
@@ -175,7 +211,7 @@ uv run python evaluation/battery/vectors.py compare \
 
 `compare` exits `0` only if `min_cosine >= 0.9999` and `mean_top10_overlap >= 0.99`.
 
-### 10. Stop the session
+### 11. Stop the session
 
 ```bash
 colab stop -s battery
