@@ -775,20 +775,24 @@ def test_r2_normalizes_units_for_rf23_and_price_only_baseline(monkeypatch):
             return [(c, 0.9) for c in candidates]
 
     rf23_calls = []
-    po_calls = []
+    eval_r2_calls = []
     orig_rank_rf23 = BenchmarkOrchestrator.rank_with_rf23
-    orig_rank_po = benchmark_module.rank_by_price_only
+    orig_eval_r2 = benchmark_module.evaluate_item_r2
 
     def spy_rf23(self, candidates, anchor=None, unit="UNIDADE"):
         rf23_calls.append(([c.unit for c in candidates], unit))
         return orig_rank_rf23(self, candidates, anchor=anchor, unit=unit)
 
-    def spy_po(candidates, anchor):
-        po_calls.append([c.unit for c in candidates])
-        return orig_rank_po(candidates, anchor=anchor)
+    def spy_eval_r2(*, finalist_score_groups, item_unit, **kwargs):
+        eval_r2_calls.append((finalist_score_groups, item_unit))
+        return orig_eval_r2(
+            finalist_score_groups=finalist_score_groups,
+            item_unit=item_unit,
+            **kwargs,
+        )
 
     monkeypatch.setattr(BenchmarkOrchestrator, "rank_with_rf23", spy_rf23)
-    monkeypatch.setattr(benchmark_module, "rank_by_price_only", spy_po)
+    monkeypatch.setattr(benchmark_module, "evaluate_item_r2", spy_eval_r2)
 
     items = [
         {
@@ -811,5 +815,8 @@ def test_r2_normalizes_units_for_rf23_and_price_only_baseline(monkeypatch):
     assert rf23_calls
     assert all(unit_arg == "pacote" for _, unit_arg in rf23_calls)
     assert all(c_units == ["pacote"] for c_units, _ in rf23_calls)
-    assert po_calls
-    assert all(c_units == ["pacote"] for c_units in po_calls)
+    assert len(eval_r2_calls) == 1
+    assert eval_r2_calls[0][0][0][1][0].unit == "pacote"
+    # Direct rank_by_price_only helper remains compatible with normalized units
+    po_direct = benchmark_module.rank_by_price_only([candidate_a], anchor=Decimal("25"))
+    assert len(po_direct) == 1

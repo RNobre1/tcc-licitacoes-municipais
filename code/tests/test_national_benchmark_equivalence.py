@@ -753,8 +753,8 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         for q in queries
         for it in filter_candidate_corpus(corpus, q["survey_date"], ALLOWED_MODALITIES)
     }
-    assert nat["r2"] is None
-    assert nat["r2_status"] == "not computed at national scale (pending decision)"
+    assert nat["r2"] is not None
+    assert "r2_status" not in nat
     assert nat["index_coverage"]["zeta_e5"]["expected_count"] == len(expected_union_ids)
     assert nat["index_coverage"]["zeta_e5"]["present_count"] == len(expected_union_ids)
     assert nat["index_coverage"]["zeta_e5"]["missing_count"] == 0
@@ -1369,8 +1369,8 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     tuning_data = json.loads(tuning_out.read_text(encoding="utf-8"))
     assert tuning_data["split"] == "tuning"
     assert tuning_data["items_count"] == len(split.tuning_items)
-    assert tuning_data["r2"] is None
-    assert tuning_data["r2_status"] == "not computed at national scale (pending decision)"
+    assert tuning_data["r2"] is not None
+    assert "r2_status" not in tuning_data
     assert tuning_data["finalist"] == "e5"
 
     # Mismatched query/model pair should fail
@@ -1411,4 +1411,5 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     assert meas_data["split"] == "measurement"
     assert meas_data["items_count"] == len(split.measurement_items)
     assert meas_data["finalist"] == "e5"
-    assert meas_data["r2"] is None
+    assert meas_data["r2"] is not None
+    assert "r2_status" not in meas_data

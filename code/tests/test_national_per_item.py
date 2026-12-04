@@ -104,11 +104,12 @@ def test_run_national_r1_returns_per_item_expected_recall_at_10(tmp_path: Path):
         "r1_acceptance",
         "r2_acceptance",
         "r2",
-        "r2_status",
         "ranked_ids_by_method",
         "provenance",
     }
     assert expected_existing_keys.issubset(res.keys())
+    assert "r2_status" not in res
+    assert res["r2"] is not None
 
     assert "per_item" in res
     assert list(res["per_item"].keys()) == ["rep_1_1", "rep_1_2"]

@@ -315,23 +315,28 @@ def test_v3_builds_candidate_objects_once_per_item_and_swaps_id_per_draw(monkeyp
         def rank(self, query, candidates):
             return [(c, 0.9 if c.id <= 15 else (0.5 if c.id <= 35 else 0.1)) for c in candidates]
 
-    po_object_id_sets: list[frozenset[int]] = []
     sys_object_id_sets: list[frozenset[int]] = []
-    po_rank_id_tuples: list[tuple[int, ...]] = []
+    po_provider_builds: list[int] = []
+    po_provider_calls: list[float] = []
 
-    orig_rank_po = benchmark_module.rank_by_price_only
+    orig_build_po = benchmark_module.build_in_memory_price_only_group_provider
     orig_rank_rf23 = BenchmarkOrchestrator.rank_with_rf23
 
-    def spy_po(candidates, anchor):
-        po_object_id_sets.append(frozenset(id(c) for c in candidates))
-        po_rank_id_tuples.append(tuple(c.id for c in candidates))
-        return orig_rank_po(candidates, anchor=anchor)
+    def spy_build_po(whole_cq, ground_truth_ids, *, k=10):
+        po_provider_builds.append(len(whole_cq))
+        inner = orig_build_po(whole_cq, ground_truth_ids, k=k)
+
+        def tracked_provider(anchor: float):
+            po_provider_calls.append(anchor)
+            return inner(anchor)
+
+        return tracked_provider
 
     def spy_rf23(self, candidates, anchor=None, unit="UNIDADE"):
         sys_object_id_sets.append(frozenset(id(c) for c in candidates))
         return orig_rank_rf23(self, candidates, anchor=anchor, unit=unit)
 
-    monkeypatch.setattr(benchmark_module, "rank_by_price_only", spy_po)
+    monkeypatch.setattr(benchmark_module, "build_in_memory_price_only_group_provider", spy_build_po)
     monkeypatch.setattr(BenchmarkOrchestrator, "rank_with_rf23", spy_rf23)
 
     n_draws = 15
@@ -346,13 +351,11 @@ def test_v3_builds_candidate_objects_once_per_item_and_swaps_id_per_draw(monkeyp
         top_n=20,
     )
 
-    assert len(po_object_id_sets) == n_draws * 5
-    # Same 100 candidate object instances reused across all draws (only .id swapped)
-    assert len(set(po_object_id_sets)) == 1
-    assert len(po_object_id_sets[0]) == len(corpus)
-    # Ranks were actually swapped across draws (not stuck at initial order)
-    assert len(set(po_rank_id_tuples)) > 1
-    # Finalist candidate objects across all draws also reused from a per-item pool (<= |C(q)|)
+    assert po_provider_builds == [len(corpus)]
+    # 1 geo_anchor call for easy/hard + n_draws * 5 sigmas
+    assert len(po_provider_calls) == 1 + n_draws * 5
+    # Finalist candidate objects across all draws reused from a per-item pool (<= |C(q)|)
+    assert len(sys_object_id_sets) == n_draws * 5
     all_sys_obj_ids = set().union(*sys_object_id_sets)
     assert len(all_sys_obj_ids) <= 35
 
@@ -410,7 +413,8 @@ def test_v3_output_byte_identical_to_5290522_reference():
         top_n=20,
     )
     payload = json.dumps(res, indent=2, cls=DecimalEncoder)
+    # C21: exact expected price-only tie-break and no price-only tie RNG draws.
     assert (
         hashlib.sha256(payload.encode("utf-8")).hexdigest()
-        == "a19c69852bb72f80fa34ffaa758040c386254a435e773cbcb80be2bba888d776"
+        == "eea2bf597a2ec0e6743aad63f212cc8d861b2bb9866d3371b48aa5130183e3a0"
     )

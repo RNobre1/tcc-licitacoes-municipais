@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 import random
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -599,6 +599,248 @@ class _MutablePriceCandidate:
     price: Decimal
     similarity: float
     unit: str = "UNIDADE"
+
+
+R2_SIGMAS: tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0)
+
+
+@dataclass(frozen=True, slots=True)
+class R2FinalistCandidate:
+    id: Any
+    price: Decimal | None
+    unit: str = "unidade"
+
+
+def _default_rank_rf23(
+    candidates: Sequence[Any],
+    anchor: Decimal | float | None = None,
+    unit: str = "UNIDADE",
+) -> list[Any]:
+    from pricing.ranking import rank_candidates
+
+    expected_price = Decimal(str(anchor)) if anchor is not None else None
+    return rank_candidates(
+        candidates,
+        expected_price=expected_price,
+        item_unit=normalize_unit(unit),
+    )
+
+
+def build_in_memory_price_only_group_provider(
+    candidates: Sequence[Any],
+    ground_truth_ids: set[Any],
+    *,
+    k: int = 10,
+) -> Callable[[float], list[tuple[int, int]]]:
+    """Build an in-memory price-only tie-group provider over C(q) candidates."""
+    scored_items: list[tuple[float | None, int]] = []
+    for candidate in candidates:
+        c_id = _extract_doc_id(candidate)
+        p = getattr(candidate, "price", None)
+        p_val = float(p) if p is not None else 0.0
+        finite_pos = p_val if p_val > 0 and math.isfinite(p_val) else None
+        scored_items.append((finite_pos, 1 if c_id in ground_truth_ids else 0))
+
+    def _provider(anchor: float) -> list[tuple[int, int]]:
+        anchor_f = float(anchor)
+        if not math.isfinite(anchor_f) or anchor_f <= 0:
+            raise ValueError("Anchor price must be positive")
+        distances = [
+            (
+                round(abs(math.log(p_val / anchor_f)), 9) if p_val is not None else float("inf"),
+                is_rel,
+            )
+            for p_val, is_rel in scored_items
+        ]
+        distances.sort(key=lambda pair: pair[0])
+
+        groups: list[tuple[int, int]] = []
+        offset = 0
+        idx = 0
+        n = len(distances)
+        while idx < n and offset < k:
+            cur_dist = distances[idx][0]
+            end = idx + 1
+            rel_sum = distances[idx][1]
+            while end < n and distances[end][0] == cur_dist:
+                rel_sum += distances[end][1]
+                end += 1
+            group_size = end - idx
+            groups.append((group_size, rel_sum))
+            offset += group_size
+            idx = end
+        return groups
+
+    return _provider
+
+
+def evaluate_item_r2(
+    *,
+    item_id: str,
+    chosen_prices: Sequence[Decimal | float],
+    item_unit: str,
+    ground_truth_ids: set[Any],
+    finalist_score_groups: Sequence[tuple[float, Sequence[R2FinalistCandidate]]],
+    price_only_group_provider: Callable[[float], list[tuple[int, int]]],
+    sigmas: Sequence[float] = R2_SIGMAS,
+    n_noise_draws: int = 200,
+    seed: int = 42,
+    top_n: int = 20,
+    rank_rf23_fn: Callable[..., list[Any]] | None = None,
+) -> tuple[bool, dict[float, float], dict[float, float]]:
+    """Shared per-item R2 core used by both BenchmarkOrchestrator and national runner."""
+    if n_noise_draws <= 0:
+        raise ValueError(f"n_noise_draws must be positive, got {n_noise_draws}")
+    valid_prices = [p for p in chosen_prices if p is not None and float(p) > 0]
+    if not valid_prices:
+        raise ValueError(f"Item {item_id} has no positive chosen price for R2 anchor")
+
+    sigma_list = [float(s) for s in sigmas]
+    norm_unit = normalize_unit(item_unit)
+    active_rank_rf23 = rank_rf23_fn if rank_rf23_fn is not None else _default_rank_rf23
+
+    anchors_by_sigma = generate_anchor_prices(
+        valid_prices,
+        sigmas=sigma_list,
+        n_draws=n_noise_draws,
+        seed=seed,
+        item_id=item_id,
+    )
+
+    geo_anchor = math.exp(sum(math.log(float(p)) for p in valid_prices) / len(valid_prices))
+    total_relevant = len(ground_truth_ids)
+    geo_groups = price_only_group_provider(geo_anchor)
+    is_easy = compute_expected_success_at_k_from_groups(geo_groups, total_relevant, k=10) > 0.0
+
+    prefix_groups: list[tuple[float, list[R2FinalistCandidate]]] = []
+    prefix_count = 0
+    for g_score, g_members in finalist_score_groups:
+        if prefix_count >= top_n:
+            break
+        sorted_members = sorted(g_members, key=lambda c: c.id)
+        prefix_groups.append((float(g_score), sorted_members))
+        prefix_count += len(sorted_members)
+
+    sys_candidate_pool: dict[Any, _MutablePriceCandidate] = {}
+    tie_rng = random.Random(derive_item_seed(seed, f"tie:{item_id}"))
+    sys_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigma_list}
+    po_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigma_list}
+
+    for draw_idx in range(n_noise_draws):
+        selected_top: list[tuple[R2FinalistCandidate, float]] = []
+        for g_score, g_members in prefix_groups:
+            if len(selected_top) >= top_n:
+                break
+            needed = top_n - len(selected_top)
+            if len(g_members) <= needed:
+                picked = list(g_members)
+                tie_rng.shuffle(picked)
+            else:
+                picked = tie_rng.sample(g_members, needed)
+            for member in picked:
+                selected_top.append((member, g_score))
+
+        sys_ranks = list(range(len(selected_top)))
+        tie_rng.shuffle(sys_ranks)
+        sys_draw_candidates: list[_MutablePriceCandidate] = []
+        sys_id_map: list[Any] = [None] * len(selected_top)
+        for rank_pos, (member, score) in zip(sys_ranks, selected_top, strict=True):
+            cand_obj = sys_candidate_pool.get(member.id)
+            if cand_obj is None:
+                p_dec = (
+                    Decimal(str(member.price))
+                    if member.price is not None and float(member.price) > 0
+                    else Decimal("0")
+                )
+                cand_obj = _MutablePriceCandidate(
+                    id=rank_pos,
+                    price=p_dec,
+                    similarity=score,
+                    unit=member.unit,
+                )
+                sys_candidate_pool[member.id] = cand_obj
+            else:
+                cand_obj.id = rank_pos
+                cand_obj.similarity = score
+            sys_id_map[rank_pos] = member.id
+            sys_draw_candidates.append(cand_obj)
+
+        for s in sigma_list:
+            a = anchors_by_sigma[s][draw_idx]
+            ranked_sys = active_rank_rf23(
+                sys_draw_candidates,
+                anchor=Decimal(str(round(a, 4))),
+                unit=norm_unit,
+            )
+            sys_real_ids = [sys_id_map[c.id] for c in ranked_sys]
+            sys_recalls_by_sigma[s].append(
+                compute_recall_at_k(sys_real_ids, ground_truth_ids, k=10)
+            )
+            po_groups = price_only_group_provider(a)
+            po_recalls_by_sigma[s].append(
+                compute_expected_recall_at_k_from_groups(po_groups, total_relevant, k=10)
+            )
+
+    sys_means = {s: sum(vals) / len(vals) for s, vals in sys_recalls_by_sigma.items()}
+    po_means = {s: sum(vals) / len(vals) for s, vals in po_recalls_by_sigma.items()}
+    return is_easy, sys_means, po_means
+
+
+def summarize_r2_results(
+    *,
+    sigmas: Sequence[float],
+    item_system_r10: dict[float, list[float]],
+    item_po_r10: dict[float, list[float]],
+    easy_items_count: int,
+    hard_indices: Sequence[int],
+    fin_r10: Sequence[float],
+    bm_r10: Sequence[float],
+    r1_acceptance: dict[str, Any],
+    n_items: int,
+    n_bootstrap_resamples: int,
+    seed: int,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Aggregate per-item R2 metrics into r2_acceptance and r2 summary dicts."""
+    g_sigma: dict[str, float] = {}
+    for s in sigmas:
+        mean_sys = sum(item_system_r10[s]) / n_items
+        mean_po = sum(item_po_r10[s]) / n_items
+        g_sigma[str(s)] = round(mean_sys - mean_po, 4)
+
+    sigma_025_ci = bootstrap_paired_difference(
+        item_system_r10[0.25],
+        item_po_r10[0.25],
+        alpha=0.05,
+        n_resamples=n_bootstrap_resamples,
+        seed=seed,
+    )
+
+    if hard_indices:
+        hard_fin = [fin_r10[i] for i in hard_indices]
+        hard_bm = [bm_r10[i] for i in hard_indices]
+        hard_gain_ci = bootstrap_paired_difference(
+            hard_fin,
+            hard_bm,
+            alpha=0.05,
+            n_resamples=n_bootstrap_resamples,
+            seed=seed,
+        )
+    else:
+        hard_gain_ci = (0.0, 0.0, 0.0)
+
+    r2_accepted = evaluate_r2_acceptance(r1_acceptance, sigma_025_ci, hard_gain_ci)
+    r2_acceptance = {
+        "accepted": r2_accepted,
+        "sigma_025_ci": list(sigma_025_ci),
+        "hard_gain_ci": list(hard_gain_ci),
+    }
+    price_only_baseline = sum(item_po_r10[0.25]) / n_items
+    r2_block = {
+        "g_sigma": g_sigma,
+        "price_only_baseline": price_only_baseline,
+        "easy_items_count": easy_items_count,
+    }
+    return r2_acceptance, r2_block
 
 
 def derive_item_seed(base_seed: int, item_id: str | int) -> int:
@@ -1339,8 +1581,8 @@ class BenchmarkOrchestrator:
         r1_acceptance = evaluate_r1_acceptance(diff_mean, ci_95_l, ci_95_u, ci_90_l, ci_90_u)
         r1_acceptance["p_value"] = p_val
 
-        # R2 Simulation across sigmas using active finalist's full ranking
-        sigmas = [0.0, 0.1, 0.25, 0.5, 1.0]
+        # R2 Simulation across sigmas using shared per-item core
+        sigmas = list(R2_SIGMAS)
         item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
         item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
         easy_items_count = 0
@@ -1350,93 +1592,23 @@ class BenchmarkOrchestrator:
 
         for idx, item in enumerate(eval_items):
             item_id = str(item.get("item_id"))
-            chosen_prices = [p for p in item["chosen_prices"] if float(p) > 0]
+            chosen_prices = [p for p in item["chosen_prices"] if p is not None and float(p) > 0]
             gt_ids = set(item.get("ground_truth", set()))
             full_pairs = active_full_rankings.get(item_id, [])
             whole_cq = whole_c_q_by_item.get(item_id, [])
-            unit = normalize_unit(item.get("unit", "UNIDADE"))
 
-            anchors_by_sigma = generate_anchor_prices(
-                chosen_prices,
-                sigmas=sigmas,
-                n_draws=self.n_noise_draws,
-                seed=self.seed,
-                item_id=item_id,
-            )
-
-            # Classify easy/hard using exact geometric mean anchor (sigma = 0) over whole C(q)
-            geo_anchor = math.exp(
-                sum(math.log(float(p)) for p in chosen_prices) / len(chosen_prices)
-            )
-            is_easy = classify_easy_hard_items(
-                whole_cq, anchor=geo_anchor, ground_truth_ids=gt_ids, k=10
-            )
-            if is_easy:
-                easy_items_count += 1
-            else:
-                hard_indices.append(idx)
-
-            # Group full finalist pairs once per item for pre-cut tie shuffling across draws.
-            # Sort each tie group by candidate ID so shuffling is reproducible regardless of order.
-            grouped_finalist_docs: list[tuple[float, list[Any]]] = []
+            finalist_prefix_groups: list[tuple[float, list[R2FinalistCandidate]]] = []
             if full_pairs:
-                g_score = full_pairs[0][1]
-                g_docs = [full_pairs[0][0]]
-                for doc, score in full_pairs[1:]:
-                    if score == g_score:
-                        g_docs.append(doc)
-                    else:
-                        g_docs.sort(key=_extract_doc_id)
-                        grouped_finalist_docs.append((g_score, g_docs))
-                        g_score = score
-                        g_docs = [doc]
-                g_docs.sort(key=_extract_doc_id)
-                grouped_finalist_docs.append((g_score, g_docs))
-
-            # Iterate draws outside and noise levels inside so each draw's tie-shuffled top-N
-            # finalist candidates and price-only C(q) pool are built once, evaluated across all
-            # sigmas, and immediately discarded (O(|C(q)|) memory). Seeds never depend on labels.
-            # Build each item's candidate objects once and only swap the drawn rank per draw.
-            n_po = len(whole_cq)
-            whole_cq_ids = [candidate.id for candidate in whole_cq]
-            po_draw_candidates = [
-                _MutablePriceCandidate(
-                    id=0,
-                    price=candidate.price,
-                    similarity=0.0,
-                    unit=candidate.unit,
-                )
-                for candidate in whole_cq
-            ]
-            po_id_map: list[Any] = [None] * n_po
-            sys_candidate_pool: dict[int, tuple[Any, _MutablePriceCandidate]] = {}
-
-            tie_rng = random.Random(derive_item_seed(self.seed, f"tie:{item_id}"))
-            sys_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigmas}
-            po_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigmas}
-
-            for draw_idx in range(self.n_noise_draws):
-                selected_top_pairs: list[tuple[Any, float]] = []
-                for g_score, g_docs in grouped_finalist_docs:
-                    if len(selected_top_pairs) >= effective_top_n:
-                        break
-                    needed = effective_top_n - len(selected_top_pairs)
-                    if len(g_docs) <= needed:
-                        picked = list(g_docs)
-                        tie_rng.shuffle(picked)
-                    else:
-                        picked = tie_rng.sample(g_docs, needed)
-                    for doc in picked:
-                        selected_top_pairs.append((doc, g_score))
-
-                sys_ranks = list(range(len(selected_top_pairs)))
-                tie_rng.shuffle(sys_ranks)
-                sys_draw_candidates: list[_MutablePriceCandidate] = []
-                sys_id_map: list[Any] = [None] * len(selected_top_pairs)
-                for rank_pos, (doc, score) in zip(sys_ranks, selected_top_pairs, strict=True):
-                    doc_key = id(doc)
-                    cached = sys_candidate_pool.get(doc_key)
-                    if cached is None:
+                prefix_count = 0
+                pos = 0
+                n_pairs = len(full_pairs)
+                while pos < n_pairs and prefix_count < effective_top_n:
+                    g_score = full_pairs[pos][1]
+                    end = pos + 1
+                    while end < n_pairs and full_pairs[end][1] == g_score:
+                        end += 1
+                    g_members: list[R2FinalistCandidate] = []
+                    for doc, _ in full_pairs[pos:end]:
                         d_id = _extract_doc_id(doc)
                         p_val = (
                             doc.get("price")
@@ -1446,87 +1618,54 @@ class BenchmarkOrchestrator:
                         if p_val is None:
                             p_val = resolve_candidate_price(doc)
                         p_dec = Decimal(str(p_val)) if p_val is not None else Decimal("0")
-                        d_unit = _normalized_candidate_unit(doc)
-                        cand_obj = _MutablePriceCandidate(
-                            id=rank_pos,
-                            price=p_dec,
-                            similarity=score,
-                            unit=d_unit,
+                        g_members.append(
+                            R2FinalistCandidate(
+                                id=d_id,
+                                price=p_dec,
+                                unit=_normalized_candidate_unit(doc),
+                            )
                         )
-                        cached = (d_id, cand_obj)
-                        sys_candidate_pool[doc_key] = cached
-                    else:
-                        d_id, cand_obj = cached
-                        cand_obj.id = rank_pos
-                        cand_obj.similarity = score
-                    sys_id_map[rank_pos] = d_id
-                    sys_draw_candidates.append(cand_obj)
+                    g_members.sort(key=lambda cand: cand.id)
+                    finalist_prefix_groups.append((g_score, g_members))
+                    prefix_count += len(g_members)
+                    pos = end
 
-                po_ranks = list(range(n_po))
-                tie_rng.shuffle(po_ranks)
-                for cand_obj, rank_pos, real_id in zip(
-                    po_draw_candidates, po_ranks, whole_cq_ids, strict=True
-                ):
-                    cand_obj.id = rank_pos
-                    po_id_map[rank_pos] = real_id
-
-                for s in sigmas:
-                    a = anchors_by_sigma[s][draw_idx]
-                    # System with RF23 reordering the tie-shuffled top N candidates
-                    ranked_sys = self.rank_with_rf23(
-                        sys_draw_candidates,
-                        anchor=Decimal(str(round(a, 4))),
-                        unit=unit,
-                    )
-                    sys_real_ids = [sys_id_map[c.id] for c in ranked_sys]
-                    sys_recalls_by_sigma[s].append(compute_recall_at_k(sys_real_ids, gt_ids, k=10))
-                    # Price-only baseline ranking the WHOLE C(q) with equal-price ties reshuffled
-                    ranked_po = rank_by_price_only(po_draw_candidates, anchor=a)
-                    po_real_ids = [po_id_map[c.id] for c in ranked_po]
-                    po_recalls_by_sigma[s].append(compute_recall_at_k(po_real_ids, gt_ids, k=10))
+            po_provider = build_in_memory_price_only_group_provider(whole_cq, gt_ids, k=10)
+            is_easy, sys_means, po_means = evaluate_item_r2(
+                item_id=item_id,
+                chosen_prices=chosen_prices,
+                item_unit=str(item.get("unit", "UNIDADE")),
+                ground_truth_ids=gt_ids,
+                finalist_score_groups=finalist_prefix_groups,
+                price_only_group_provider=po_provider,
+                sigmas=sigmas,
+                n_noise_draws=self.n_noise_draws,
+                seed=self.seed,
+                top_n=effective_top_n,
+                rank_rf23_fn=self.rank_with_rf23,
+            )
+            if is_easy:
+                easy_items_count += 1
+            else:
+                hard_indices.append(idx)
 
             for s in sigmas:
-                sys_draw_recalls = sys_recalls_by_sigma[s]
-                po_draw_recalls = po_recalls_by_sigma[s]
-                item_system_r10[s].append(sum(sys_draw_recalls) / len(sys_draw_recalls))
-                item_po_r10[s].append(sum(po_draw_recalls) / len(po_draw_recalls))
+                item_system_r10[s].append(sys_means[s])
+                item_po_r10[s].append(po_means[s])
 
-        g_sigma: dict[str, float] = {}
-        for s in sigmas:
-            mean_sys = sum(item_system_r10[s]) / len(eval_items)
-            mean_po = sum(item_po_r10[s]) / len(eval_items)
-            g_sigma[str(s)] = round(mean_sys - mean_po, 4)
-
-        # Conditions for R2 acceptance
-        sigma_025_ci = bootstrap_paired_difference(
-            item_system_r10[0.25],
-            item_po_r10[0.25],
-            alpha=0.05,
-            n_resamples=self.n_bootstrap_resamples,
+        r2_acceptance, r2_block = summarize_r2_results(
+            sigmas=sigmas,
+            item_system_r10=item_system_r10,
+            item_po_r10=item_po_r10,
+            easy_items_count=easy_items_count,
+            hard_indices=hard_indices,
+            fin_r10=fin_r10,
+            bm_r10=bm_r10,
+            r1_acceptance=r1_acceptance,
+            n_items=len(eval_items),
+            n_bootstrap_resamples=self.n_bootstrap_resamples,
             seed=self.seed,
         )
-
-        if hard_indices:
-            hard_fin = [fin_r10[i] for i in hard_indices]
-            hard_bm = [bm_r10[i] for i in hard_indices]
-            hard_gain_ci = bootstrap_paired_difference(
-                hard_fin,
-                hard_bm,
-                alpha=0.05,
-                n_resamples=self.n_bootstrap_resamples,
-                seed=self.seed,
-            )
-        else:
-            hard_gain_ci = (0.0, 0.0, 0.0)
-
-        r2_accepted = evaluate_r2_acceptance(r1_acceptance, sigma_025_ci, hard_gain_ci)
-        r2_acceptance = {
-            "accepted": r2_accepted,
-            "sigma_025_ci": list(sigma_025_ci),
-            "hard_gain_ci": list(hard_gain_ci),
-        }
-
-        price_only_baseline = sum(item_po_r10[0.25]) / len(eval_items)
 
         result: dict[str, Any] = {
             "split": split_name,
@@ -1554,11 +1693,7 @@ class BenchmarkOrchestrator:
             },
             "r1_acceptance": r1_acceptance,
             "r2_acceptance": r2_acceptance,
-            "r2": {
-                "g_sigma": g_sigma,
-                "price_only_baseline": price_only_baseline,
-                "easy_items_count": easy_items_count,
-            },
+            "r2": r2_block,
             "ranked_ids_by_method": ranked_ids_by_method,
         }
         if full_ranked_groups_by_method is not None:

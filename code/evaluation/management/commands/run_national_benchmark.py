@@ -1,4 +1,4 @@
-"""Management command to run national-scale R1 evaluation without changing metrics."""
+"""Management command to run national-scale R1 and R2 evaluation without changing metrics."""
 
 import hashlib
 import json
@@ -36,7 +36,7 @@ class DecimalEncoder(json.JSONEncoder):
 
 
 class Command(BaseCommand):
-    help = "Run national-scale R1 evaluation using BM25Okapi replica and ExactVectorScorer."
+    help = "Run national-scale R1 and R2 evaluation using BM25Okapi replica and ExactVectorScorer."
 
     def add_arguments(self, parser):
         default_eval = os.environ.get("EVALUATION_DATA_DIR") or str(
@@ -182,6 +182,12 @@ class Command(BaseCommand):
         )
         parser.add_argument("--bm25-k1", type=float, default=1.5)
         parser.add_argument("--bm25-b", type=float, default=0.75)
+        parser.add_argument(
+            "--noise-draws",
+            type=int,
+            default=200,
+            help="Number of log-normal noise draws per item for R2 evaluation (default: 200).",
+        )
         parser.add_argument("--bm25-epsilon", type=float, default=0.25)
 
     def handle(self, *args, **options):
@@ -262,6 +268,9 @@ class Command(BaseCommand):
 
             length_model = options["length_model"]
             length_revision = options["length_revision"]
+            noise_draws = options["noise_draws"]
+            if noise_draws <= 0:
+                raise ValueError(f"--noise-draws must be positive, got {noise_draws}")
             length_threshold = options["length_threshold"]
             if length_threshold < 0:
                 raise ValueError(f"--length-threshold must be non-negative, got {length_threshold}")
@@ -291,6 +300,7 @@ class Command(BaseCommand):
                 finalist=dataset.finalist,
                 synthetic=False,
                 top_n=top_n,
+                n_noise_draws=noise_draws,
                 bm25_k1=options["bm25_k1"],
                 bm25_b=options["bm25_b"],
                 bm25_epsilon=options["bm25_epsilon"],
@@ -314,7 +324,8 @@ class Command(BaseCommand):
 
         output_sha256 = hashlib.sha256(out_file.read_bytes()).hexdigest()
         self.stdout.write(
-            f"National {split_name} R1 benchmark completed for {results['items_count']} items; "
+            f"National {split_name} R1 and R2 benchmark completed for "
+            f"{results['items_count']} items; "
             f"split SHA-256: {dataset.split_hash}. Results written to {out_file.name} "
             f"(output SHA-256: {output_sha256})."
         )

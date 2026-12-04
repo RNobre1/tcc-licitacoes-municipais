@@ -1,4 +1,4 @@
-"""National-scale R1 runner combining BM25Okapi replica and ExactVectorScorer."""
+"""National-scale R1 and R2 runner combining BM25Okapi replica and ExactVectorScorer."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import hashlib
 import heapq
 import itertools
 import json
-from collections.abc import Sequence
+import math
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -20,20 +22,24 @@ from evaluation.battery.exact_vector import (
     load_query_vectors,
     vectors_provenance_summary,
 )
+from evaluation.battery.price_index import DatePriceIndex
 from evaluation.benchmark import (
     ALLOWED_MODALITIES,
+    R2_SIGMAS,
+    R2FinalistCandidate,
     bootstrap_paired_difference,
     candidate_corpus_mask,
     compute_expected_mrr_at_k_from_groups,
     compute_expected_recall_at_k_from_groups,
     compute_expected_success_at_k_from_groups,
     compute_tie_sensitivity_from_groups,
+    evaluate_item_r2,
     evaluate_r1_acceptance,
     permutation_test_paired,
     select_finalist,
+    summarize_r2_results,
 )
 
-R2_NATIONAL_STATUS = "not computed at national scale (pending decision)"
 DEFAULT_LENGTH_MODEL = "PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir"
 DEFAULT_LENGTH_REVISION = "f27c45d197ea6541dd071b1d992ec91776ee76bd"
 DEFAULT_LENGTH_THRESHOLD = 128
@@ -433,6 +439,57 @@ def _top_ids_for_complement_group(
     return out
 
 
+def _build_r2_prefix_for_desc_group(
+    group_descs: list[int],
+    *,
+    cq_ids_by_desc: np.ndarray,
+    cq_prices_by_desc: np.ndarray,
+    cq_units_by_desc: np.ndarray,
+    desc_indptr: np.ndarray,
+    cq_ids_empty: np.ndarray,
+    cq_prices_empty: np.ndarray,
+    cq_units_empty: np.ndarray,
+    unit_vocab: Sequence[str],
+) -> list[R2FinalistCandidate]:
+    def _slice_triple(d: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        if d == -1:
+            return cq_ids_empty, cq_prices_empty, cq_units_empty
+        start = int(desc_indptr[d])
+        end = int(desc_indptr[d + 1])
+        return (
+            cq_ids_by_desc[start:end],
+            cq_prices_by_desc[start:end],
+            cq_units_by_desc[start:end],
+        )
+
+    if not group_descs:
+        return []
+    if len(group_descs) == 1:
+        ids_arr, prices_arr, units_arr = _slice_triple(group_descs[0])
+    else:
+        triples = [_slice_triple(d) for d in group_descs]
+        ids_arr = np.concatenate([t[0] for t in triples])
+        prices_arr = np.concatenate([t[1] for t in triples])
+        units_arr = np.concatenate([t[2] for t in triples])
+        sort_idx = np.argsort(ids_arr, kind="mergesort")
+        ids_arr = ids_arr[sort_idx]
+        prices_arr = prices_arr[sort_idx]
+        units_arr = units_arr[sort_idx]
+
+    members: list[R2FinalistCandidate] = []
+    for raw_pk, raw_p, raw_u in zip(ids_arr, prices_arr, units_arr, strict=True):
+        p_f = float(raw_p)
+        p_dec = Decimal(str(p_f)) if math.isfinite(p_f) and p_f > 0 else Decimal("0")
+        members.append(
+            R2FinalistCandidate(
+                id=int(raw_pk),
+                price=p_dec,
+                unit=unit_vocab[int(raw_u)],
+            )
+        )
+    return members
+
+
 def _build_groups_and_top_ids_from_scored_descriptions(
     desc_indices: np.ndarray,
     scores: np.ndarray,
@@ -446,10 +503,17 @@ def _build_groups_and_top_ids_from_scored_descriptions(
     desc_indptr: np.ndarray,
     cq_ids_empty: np.ndarray,
     top_n: int,
-) -> tuple[list[tuple[int, int]], list[int]]:
+    collect_r2_prefix: bool = False,
+    cq_prices_by_desc: np.ndarray | None = None,
+    cq_units_by_desc: np.ndarray | None = None,
+    cq_prices_empty: np.ndarray | None = None,
+    cq_units_empty: np.ndarray | None = None,
+    unit_vocab: Sequence[str] = (),
+) -> tuple[list[tuple[int, int]], list[int], list[tuple[float, list[R2FinalistCandidate]]]]:
     limit = max(20, top_n)
     groups: list[tuple[int, int]] = []
     top_ids: list[int] = []
+    r2_prefix: list[tuple[float, list[R2FinalistCandidate]]] = []
     offset = 0
     n = len(desc_indices)
     idx = 0
@@ -466,6 +530,27 @@ def _build_groups_and_top_ids_from_scored_descriptions(
 
         if offset < limit:
             groups.append((group_size, group_rel))
+
+        if collect_r2_prefix and offset < top_n and group_size > 0:
+            assert cq_prices_by_desc is not None and cq_units_by_desc is not None
+            assert cq_prices_empty is not None and cq_units_empty is not None
+            r2_prefix.append(
+                (
+                    cur_score,
+                    _build_r2_prefix_for_desc_group(
+                        group_descs,
+                        cq_ids_by_desc=cq_ids_by_desc,
+                        cq_prices_by_desc=cq_prices_by_desc,
+                        cq_units_by_desc=cq_units_by_desc,
+                        desc_indptr=desc_indptr,
+                        cq_ids_empty=cq_ids_empty,
+                        cq_prices_empty=cq_prices_empty,
+                        cq_units_empty=cq_units_empty,
+                        unit_vocab=unit_vocab,
+                    ),
+                )
+            )
+
         offset += group_size
 
         if len(top_ids) < top_n:
@@ -482,7 +567,7 @@ def _build_groups_and_top_ids_from_scored_descriptions(
             )
         idx = end
 
-    return groups, top_ids
+    return groups, top_ids, r2_prefix
 
 
 def _build_bm25_groups_and_top_ids(
@@ -594,6 +679,7 @@ def run_national_r1(
     bm25_k1: float = 1.5,
     bm25_b: float = 0.75,
     bm25_epsilon: float = 0.25,
+    n_noise_draws: int = 200,
     n_bootstrap_resamples: int = 10000,
     seed: int = 42,
     length_tokenizer: Any,
@@ -601,7 +687,9 @@ def run_national_r1(
     length_revision: str = DEFAULT_LENGTH_REVISION,
     length_threshold: int = DEFAULT_LENGTH_THRESHOLD,
 ) -> dict[str, Any]:
-    """Run national-scale R1 evaluation without changing metric definitions or exposing labels."""
+    """Run national-scale R1 and R2 without changing metrics or exposing labels."""
+    if isinstance(n_noise_draws, bool) or not isinstance(n_noise_draws, int) or n_noise_draws <= 0:
+        raise ValueError(f"n_noise_draws must be a positive integer, got {n_noise_draws!r}")
     if length_tokenizer is None:
         raise ValueError("length_tokenizer is required")
     if (
@@ -643,6 +731,7 @@ def run_national_r1(
 
     # Validate survey_date and chosen_prices upfront matching BenchmarkOrchestrator
     parsed_survey_dates: list[date] = []
+    chosen_prices_by_item: list[list[Any]] = []
     missing_price_count = 0
     for item in eval_items:
         item_id = str(item.get("item_id"))
@@ -654,8 +743,10 @@ def run_national_r1(
         parsed_survey_dates.append(s_date)
 
         raw_prices = item.get("chosen_prices") or []
-        if not [p for p in raw_prices if p is not None and float(p) > 0]:
+        valid_prices = [p for p in raw_prices if p is not None and float(p) > 0]
+        if not valid_prices:
             missing_price_count += 1
+        chosen_prices_by_item.append(valid_prices)
     if missing_price_count > 0:
         raise ValueError(f"{missing_price_count} item(s) have no chosen price for the R2 anchor")
 
@@ -671,9 +762,9 @@ def run_national_r1(
         item_desc_indices,
         item_pub_days,
         item_modalities,
-        _item_prices,
-        _item_unit_codes,
-        _unit_vocab,
+        item_prices,
+        item_unit_codes,
+        unit_vocab,
     ) = _load_items_index(items_path, desc_manifest=desc_manifest)
     num_descriptions = int(desc_manifest["rows"])
 
@@ -792,6 +883,10 @@ def run_national_r1(
         m: {"recall_at_10": 0, "mrr_at_20": 0, "r2_pool": 0} for m in all_method_names
     }
     ranked_ids_by_method: dict[str, dict[str, list[int]]] = {m: {} for m in all_method_names}
+    r2_prefix_by_method: dict[str, dict[str, list[tuple[float, list[R2FinalistCandidate]]]]] = {
+        m: {} for m in candidate_names
+    }
+    po_providers: list[Callable[[float], list[tuple[int, int]]] | None] = [None] * n_eval
     empty_descriptions_in_c_q: dict[str, int] = {}
     eval_rel_desc_indices: list[set[int]] = [set() for _ in range(n_eval)]
 
@@ -810,21 +905,29 @@ def run_national_r1(
 
         cq_item_ids = item_ids[mask_date]
         cq_desc_idx = item_desc_indices[mask_date]
+        cq_prices = item_prices[mask_date]
+        cq_units = item_unit_codes[mask_date]
         corpus_size = int(cq_item_ids.size)
         if corpus_size <= 0:
             raise ValueError(f"Empty candidate corpus C(q) for survey date {s_date.isoformat()}")
+
+        date_price_index = DatePriceIndex.from_prices(cq_prices)
 
         non_empty_mask = cq_desc_idx >= 0
         empty_count = int(np.count_nonzero(~non_empty_mask))
         empty_descriptions_in_c_q[s_date.isoformat()] = empty_count
         cq_ids_empty = cq_item_ids[~non_empty_mask]
+        cq_prices_empty = cq_prices[~non_empty_mask]
+        cq_units_empty = cq_units[~non_empty_mask]
 
         cq_non_empty_ids = cq_item_ids[non_empty_mask]
         cq_non_empty_desc = cq_desc_idx[non_empty_mask]
         desc_counts = np.bincount(cq_non_empty_desc, minlength=num_descriptions).astype(np.int32)
         order = np.argsort(cq_non_empty_desc, kind="stable")
         cq_ids_by_desc = cq_non_empty_ids[order]
-        del order, cq_non_empty_ids, cq_non_empty_desc
+        cq_prices_by_desc = cq_prices[non_empty_mask][order]
+        cq_units_by_desc = cq_units[non_empty_mask][order]
+        del order, cq_non_empty_ids, cq_non_empty_desc, cq_prices, cq_units
         desc_indptr = np.zeros(num_descriptions + 1, dtype=np.int64)
         np.cumsum(desc_counts, out=desc_indptr[1:])
 
@@ -851,13 +954,16 @@ def run_national_r1(
             date_query_rows.append(query_row_map[item_id])
             gt_ids = set(item.get("ground_truth", set()))
             rel_by_desc: dict[int, int] = {}
+            gt_prices_in_cq: list[float] = []
             for gt_pk in gt_ids:
                 pk_int = int(gt_pk)
                 pos = int(np.searchsorted(item_ids, pk_int))
                 if pos < item_ids.size and int(item_ids[pos]) == pk_int and bool(mask_date[pos]):
                     d = int(item_desc_indices[pos])
                     rel_by_desc[d] = rel_by_desc.get(d, 0) + 1
+                    gt_prices_in_cq.append(float(item_prices[pos]))
             eval_rel_desc_indices[eval_idx] = {d for d in rel_by_desc if d >= 0}
+            po_providers[eval_idx] = date_price_index.build_query_provider(gt_prices_in_cq)
             date_rel_maps.append((rel_by_desc, sum(rel_by_desc.values()), len(gt_ids)))
 
         def _record_item_metrics(
@@ -920,6 +1026,7 @@ def run_national_r1(
         shared_desc_counts = [desc_counts] * n_date_queries
         shared_empty_counts = [empty_count] * n_date_queries
         for name in candidate_names:
+            collect_prefix = split_name == "tuning" or name == finalist
             date_q_vecs = query_vectors_by_model[name][date_query_rows]
             ranked_descs = scorers[name].rank_top_descriptions(
                 date_q_vecs,
@@ -931,22 +1038,43 @@ def run_national_r1(
                 eval_idx = date_eval_indices[local_idx]
                 item_id = str(eval_items[eval_idx]["item_id"])
                 rel_by_desc, _total_rel_in_cq, total_relevant = date_rel_maps[local_idx]
-                group_counts, top_ids = _build_groups_and_top_ids_from_scored_descriptions(
-                    kept_desc_idx,
-                    kept_scores,
-                    desc_counts=desc_counts,
-                    empty_count=empty_count,
-                    rel_by_desc=rel_by_desc,
-                    cq_item_ids=cq_item_ids,
-                    cq_desc_idx=cq_desc_idx,
-                    cq_ids_by_desc=cq_ids_by_desc,
-                    desc_indptr=desc_indptr,
-                    cq_ids_empty=cq_ids_empty,
-                    top_n=top_n,
+                group_counts, top_ids, r2_prefix = (
+                    _build_groups_and_top_ids_from_scored_descriptions(
+                        kept_desc_idx,
+                        kept_scores,
+                        desc_counts=desc_counts,
+                        empty_count=empty_count,
+                        rel_by_desc=rel_by_desc,
+                        cq_item_ids=cq_item_ids,
+                        cq_desc_idx=cq_desc_idx,
+                        cq_ids_by_desc=cq_ids_by_desc,
+                        desc_indptr=desc_indptr,
+                        cq_ids_empty=cq_ids_empty,
+                        top_n=top_n,
+                        collect_r2_prefix=collect_prefix,
+                        cq_prices_by_desc=cq_prices_by_desc,
+                        cq_units_by_desc=cq_units_by_desc,
+                        cq_prices_empty=cq_prices_empty,
+                        cq_units_empty=cq_units_empty,
+                        unit_vocab=unit_vocab,
+                    )
                 )
+                if collect_prefix:
+                    r2_prefix_by_method[name][item_id] = r2_prefix
                 _record_item_metrics(name, eval_idx, item_id, group_counts, top_ids, total_relevant)
 
-        del cq_ids_by_desc, cq_item_ids, cq_desc_idx, cq_ids_empty, desc_indptr, desc_counts
+        del (
+            cq_ids_by_desc,
+            cq_prices_by_desc,
+            cq_units_by_desc,
+            cq_item_ids,
+            cq_desc_idx,
+            cq_ids_empty,
+            cq_prices_empty,
+            cq_units_empty,
+            desc_indptr,
+            desc_counts,
+        )
 
     method_summary_metrics: dict[str, dict[str, float]] = {}
     method_tie_sensitivity: dict[str, dict[str, float]] = {}
@@ -990,6 +1118,56 @@ def run_national_r1(
     )
     r1_acceptance = evaluate_r1_acceptance(diff_mean, ci_95_l, ci_95_u, ci_90_l, ci_90_u)
     r1_acceptance["p_value"] = p_val
+
+    active_r2_prefixes = r2_prefix_by_method[active_finalist]
+    for other_name in list(r2_prefix_by_method.keys()):
+        if other_name != active_finalist:
+            del r2_prefix_by_method[other_name]
+
+    sigmas = list(R2_SIGMAS)
+    item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
+    item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
+    easy_items_count = 0
+    hard_indices: list[int] = []
+
+    for eval_idx, item in enumerate(eval_items):
+        item_id = str(item["item_id"])
+        gt_ids = set(item.get("ground_truth", set()))
+        po_provider = po_providers[eval_idx]
+        assert po_provider is not None
+        is_easy, sys_means, po_means = evaluate_item_r2(
+            item_id=item_id,
+            chosen_prices=chosen_prices_by_item[eval_idx],
+            item_unit=str(item.get("unit", "UNIDADE")),
+            ground_truth_ids=gt_ids,
+            finalist_score_groups=active_r2_prefixes.get(item_id, ()),
+            price_only_group_provider=po_provider,
+            sigmas=sigmas,
+            n_noise_draws=n_noise_draws,
+            seed=seed,
+            top_n=top_n,
+        )
+        if is_easy:
+            easy_items_count += 1
+        else:
+            hard_indices.append(eval_idx)
+        for s in sigmas:
+            item_system_r10[s].append(sys_means[s])
+            item_po_r10[s].append(po_means[s])
+
+    r2_acceptance, r2_block = summarize_r2_results(
+        sigmas=sigmas,
+        item_system_r10=item_system_r10,
+        item_po_r10=item_po_r10,
+        easy_items_count=easy_items_count,
+        hard_indices=hard_indices,
+        fin_r10=fin_r10,
+        bm_r10=bm_r10,
+        r1_acceptance=r1_acceptance,
+        n_items=n_eval,
+        n_bootstrap_resamples=n_bootstrap_resamples,
+        seed=seed,
+    )
 
     union_cq_desc = item_desc_indices[union_cq_mask]
     union_cq_count = int(union_cq_desc.size)
@@ -1108,15 +1286,16 @@ def run_national_r1(
             for m in all_method_names
         },
         "constants": {
+            "n_noise_draws": n_noise_draws,
             "n_bootstrap_resamples": n_bootstrap_resamples,
             "seed": seed,
+            "r2_tie_break_seed": seed,
             "top_n": top_n,
             "n": top_n,
         },
         "r1_acceptance": r1_acceptance,
-        "r2_acceptance": None,
-        "r2": None,
-        "r2_status": R2_NATIONAL_STATUS,
+        "r2_acceptance": r2_acceptance,
+        "r2": r2_block,
         "ranked_ids_by_method": ranked_ids_by_method,
         "per_item": per_item,
         "length_strata": length_strata,

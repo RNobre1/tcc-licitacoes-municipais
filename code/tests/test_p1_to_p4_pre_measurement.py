@@ -968,18 +968,20 @@ def test_p4_loop_inversion_bit_identical_to_pre_change_reference():
         top_n=20,
     )
 
+    # C21: price-only baseline uses exact expected Recall@10 over equal-distance groups
+    # and no longer consumes tie_rng draws (system-side tie_rng stream is unchanged).
     assert res["r2"]["g_sigma"] == {
-        "0.0": -0.1231,
-        "0.1": -0.1135,
-        "0.25": -0.0733,
-        "0.5": -0.064,
-        "1.0": -0.066,
+        "0.0": -0.125,
+        "0.1": -0.1069,
+        "0.25": -0.0729,
+        "0.5": -0.0629,
+        "1.0": -0.0682,
     }
-    assert res["r2"]["price_only_baseline"] == pytest.approx(0.22666666666666666, abs=1e-15)
+    assert res["r2"]["price_only_baseline"] == pytest.approx(0.22376736111111112, abs=1e-15)
     assert res["r2"]["easy_items_count"] == 2
     assert res["r2_acceptance"]["accepted"] is False
     assert res["r2_acceptance"]["sigma_025_ci"] == pytest.approx(
-        [-0.07333333333333332, -0.16166666666666665, 0.015000000000000013],
+        [-0.07293402777777777, -0.16444444444444445, 0.018576388888888906],
         abs=1e-15,
     )
     assert res["r2_acceptance"]["hard_gain_ci"] == [0.0, 0.0, 0.0]
