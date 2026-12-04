@@ -48,8 +48,12 @@ que a conta dá exatamente.
 - O lado do sistema não muda: o RF23 reordena os 20 primeiros do finalista,
   com o desempate final sorteado, como na C17.
 - A partição fácil/difícil já usava o valor esperado e fica como estava.
+- O arnês atual passa a usar a mesma conta, para haver uma regra só. O R2 dele
+  muda de número para a mesma semente, porque o sorteio da linha de base saiu
+  da sequência aleatória. Isso não muda o que se estima, e o R2 ainda não foi
+  medido em dado real.
 - A equivalência com o arnês atual é conferida em dados pequenos, onde os dois
-  rodam.
+  rodam, e passa a ser exata.
 
 ## Critério de revisão
 
