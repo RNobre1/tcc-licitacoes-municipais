@@ -612,6 +612,15 @@ class R2FinalistCandidate:
     unit: str = "unidade"
 
 
+@dataclass(frozen=True, slots=True, weakref_slot=True)
+class R2PrefixGroup:
+    score: float
+    ids: np.ndarray | Sequence[Any]
+    prices: np.ndarray | Sequence[Decimal | float | None]
+    units: np.ndarray | Sequence[Any]
+    unit_vocab: Sequence[str] = ()
+
+
 def _default_rank_rf23(
     candidates: Sequence[Any],
     anchor: Decimal | float | None = None,
@@ -681,8 +690,9 @@ def evaluate_item_r2(
     chosen_prices: Sequence[Decimal | float],
     item_unit: str,
     ground_truth_ids: set[Any],
-    finalist_score_groups: Sequence[tuple[float, Sequence[R2FinalistCandidate]]],
-    price_only_group_provider: Callable[[float], list[tuple[int, int]]],
+    finalist_score_groups: Sequence[R2PrefixGroup | tuple[float, Sequence[R2FinalistCandidate]]],
+    price_only_group_provider: Callable[[float], list[tuple[int, int]]] | None = None,
+    precomputed_po: tuple[bool, dict[float, float]] | None = None,
     sigmas: Sequence[float] = R2_SIGMAS,
     n_noise_draws: int = 200,
     seed: int = 42,
@@ -692,6 +702,8 @@ def evaluate_item_r2(
     """Shared per-item R2 core used by both BenchmarkOrchestrator and national runner."""
     if n_noise_draws <= 0:
         raise ValueError(f"n_noise_draws must be positive, got {n_noise_draws}")
+    if precomputed_po is None and price_only_group_provider is None:
+        raise ValueError("Either price_only_group_provider or precomputed_po must be provided")
     valid_prices = [p for p in chosen_prices if p is not None and float(p) > 0]
     if not valid_prices:
         raise ValueError(f"Item {item_id} has no positive chosen price for R2 anchor")
@@ -708,62 +720,101 @@ def evaluate_item_r2(
         item_id=item_id,
     )
 
-    geo_anchor = math.exp(sum(math.log(float(p)) for p in valid_prices) / len(valid_prices))
     total_relevant = len(ground_truth_ids)
-    geo_groups = price_only_group_provider(geo_anchor)
-    is_easy = compute_expected_success_at_k_from_groups(geo_groups, total_relevant, k=10) > 0.0
+    if precomputed_po is not None:
+        is_easy, precomputed_po_means = precomputed_po
+    else:
+        assert price_only_group_provider is not None
+        geo_anchor = math.exp(sum(math.log(float(p)) for p in valid_prices) / len(valid_prices))
+        geo_groups = price_only_group_provider(geo_anchor)
+        is_easy = compute_expected_success_at_k_from_groups(geo_groups, total_relevant, k=10) > 0.0
+        precomputed_po_means = {}
 
-    prefix_groups: list[tuple[float, list[R2FinalistCandidate]]] = []
+    prefix_groups: list[R2PrefixGroup | tuple[float, list[R2FinalistCandidate]]] = []
     prefix_count = 0
-    for g_score, g_members in finalist_score_groups:
+    for group in finalist_score_groups:
         if prefix_count >= top_n:
             break
-        sorted_members = sorted(g_members, key=lambda c: c.id)
-        prefix_groups.append((float(g_score), sorted_members))
-        prefix_count += len(sorted_members)
+        if isinstance(group, R2PrefixGroup):
+            g_len = len(group.ids)
+            if g_len == 0:
+                continue
+            prefix_groups.append(group)
+            prefix_count += g_len
+        else:
+            g_score, g_members = group
+            sorted_members = sorted(g_members, key=lambda c: c.id)
+            prefix_groups.append((float(g_score), sorted_members))
+            prefix_count += len(sorted_members)
 
     sys_candidate_pool: dict[Any, _MutablePriceCandidate] = {}
     tie_rng = random.Random(derive_item_seed(seed, f"tie:{item_id}"))
     sys_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigma_list}
-    po_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigma_list}
+    po_recalls_by_sigma: dict[float, list[float]] = (
+        {s: [] for s in sigma_list} if precomputed_po is None else {}
+    )
 
     for draw_idx in range(n_noise_draws):
-        selected_top: list[tuple[R2FinalistCandidate, float]] = []
-        for g_score, g_members in prefix_groups:
+        selected_top: list[tuple[R2PrefixGroup | list[R2FinalistCandidate], float, int]] = []
+        for grp in prefix_groups:
             if len(selected_top) >= top_n:
                 break
-            needed = top_n - len(selected_top)
-            if len(g_members) <= needed:
-                picked = list(g_members)
-                tie_rng.shuffle(picked)
+            if isinstance(grp, R2PrefixGroup):
+                g_score = grp.score
+                g_len = len(grp.ids)
+                container: R2PrefixGroup | list[R2FinalistCandidate] = grp
             else:
-                picked = tie_rng.sample(g_members, needed)
-            for member in picked:
-                selected_top.append((member, g_score))
+                g_score, g_members = grp
+                g_len = len(g_members)
+                container = g_members
+            needed = top_n - len(selected_top)
+            if g_len <= needed:
+                picked_indices = list(range(g_len))
+                tie_rng.shuffle(picked_indices)
+            else:
+                picked_indices = tie_rng.sample(range(g_len), needed)
+            for pos in picked_indices:
+                selected_top.append((container, g_score, pos))
 
         sys_ranks = list(range(len(selected_top)))
         tie_rng.shuffle(sys_ranks)
         sys_draw_candidates: list[_MutablePriceCandidate] = []
         sys_id_map: list[Any] = [None] * len(selected_top)
-        for rank_pos, (member, score) in zip(sys_ranks, selected_top, strict=True):
-            cand_obj = sys_candidate_pool.get(member.id)
-            if cand_obj is None:
-                p_dec = (
-                    Decimal(str(member.price))
-                    if member.price is not None and float(member.price) > 0
-                    else Decimal("0")
+        for rank_pos, (container, score, pos) in zip(sys_ranks, selected_top, strict=True):
+            if isinstance(container, R2PrefixGroup):
+                raw_id = container.ids[pos]
+                member_id = int(raw_id) if isinstance(raw_id, np.integer) else raw_id
+                raw_price = container.prices[pos]
+                raw_unit = container.units[pos]
+                member_unit = (
+                    container.unit_vocab[int(raw_unit)] if container.unit_vocab else str(raw_unit)
                 )
+            else:
+                member = container[pos]
+                member_id = member.id
+                raw_price = member.price
+                member_unit = member.unit
+
+            cand_obj = sys_candidate_pool.get(member_id)
+            if cand_obj is None:
+                if isinstance(raw_price, Decimal):
+                    p_dec = raw_price if float(raw_price) > 0 else Decimal("0")
+                elif raw_price is not None:
+                    p_f = float(raw_price)
+                    p_dec = Decimal(str(p_f)) if math.isfinite(p_f) and p_f > 0 else Decimal("0")
+                else:
+                    p_dec = Decimal("0")
                 cand_obj = _MutablePriceCandidate(
                     id=rank_pos,
                     price=p_dec,
                     similarity=score,
-                    unit=member.unit,
+                    unit=member_unit,
                 )
-                sys_candidate_pool[member.id] = cand_obj
+                sys_candidate_pool[member_id] = cand_obj
             else:
                 cand_obj.id = rank_pos
                 cand_obj.similarity = score
-            sys_id_map[rank_pos] = member.id
+            sys_id_map[rank_pos] = member_id
             sys_draw_candidates.append(cand_obj)
 
         for s in sigma_list:
@@ -777,13 +828,19 @@ def evaluate_item_r2(
             sys_recalls_by_sigma[s].append(
                 compute_recall_at_k(sys_real_ids, ground_truth_ids, k=10)
             )
-            po_groups = price_only_group_provider(a)
-            po_recalls_by_sigma[s].append(
-                compute_expected_recall_at_k_from_groups(po_groups, total_relevant, k=10)
-            )
+            if precomputed_po is None:
+                assert price_only_group_provider is not None
+                po_groups = price_only_group_provider(a)
+                po_recalls_by_sigma[s].append(
+                    compute_expected_recall_at_k_from_groups(po_groups, total_relevant, k=10)
+                )
 
     sys_means = {s: sum(vals) / len(vals) for s, vals in sys_recalls_by_sigma.items()}
-    po_means = {s: sum(vals) / len(vals) for s, vals in po_recalls_by_sigma.items()}
+    po_means = (
+        dict(precomputed_po_means)
+        if precomputed_po is not None
+        else {s: sum(vals) / len(vals) for s, vals in po_recalls_by_sigma.items()}
+    )
     return is_easy, sys_means, po_means
 
 

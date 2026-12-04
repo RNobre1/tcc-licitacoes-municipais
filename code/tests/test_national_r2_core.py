@@ -335,3 +335,257 @@ def test_price_log_distance_single_source_and_scan_guard():
 
     assert defining_hits == 1
     assert offenders == []
+
+
+def test_national_r2_large_boundary_group_avoids_materializing_all_members(
+    monkeypatch, tmp_path: Path
+):
+    """A 200,000-member tied boundary group builds <= top_n*draws candidates, not 200,000."""
+    import gzip
+    import hashlib
+
+    import numpy as np
+
+    import evaluation.benchmark as bm
+    from evaluation.battery.export import write_queries_jsonl_gz
+    from evaluation.battery.national import run_national_r1
+    from evaluation.battery.vectors import encode_corpus
+
+    n_items = 200_000
+    base_dir = tmp_path / "large_boundary"
+    base_dir.mkdir()
+
+    desc_path = base_dir / "descriptions.jsonl.gz"
+    content_hasher = hashlib.sha256()
+    file_hasher = hashlib.sha256()
+    with open(desc_path, "wb") as raw_fh:
+
+        class _HW:
+            def write(self, data):
+                raw = bytes(data)
+                file_hasher.update(raw)
+                return raw_fh.write(raw)
+
+            def flush(self):
+                raw_fh.flush()
+
+            def tell(self):
+                return raw_fh.tell()
+
+        with gzip.GzipFile(filename="", mode="wb", fileobj=_HW(), mtime=0) as gz:
+            line = (json.dumps({"i": 0, "t": "caderno escolar padrao"}) + "\n").encode("utf-8")
+            content_hasher.update(line)
+            gz.write(line)
+    Path(f"{desc_path}.manifest.json").write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "rows": 1,
+                "file_sha256": file_hasher.hexdigest(),
+                "content_sha256": content_hasher.hexdigest(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    pub_days = (date(2026, 5, 10) - date(1970, 1, 1)).days
+    items_npz = base_dir / "items.npz"
+    np.savez(
+        items_npz,
+        item_id=np.arange(1, n_items + 1, dtype=np.int64),
+        description_index=np.zeros(n_items, dtype=np.int32),
+        published_on=np.full(n_items, pub_days, dtype=np.int32),
+        modality=np.full(n_items, 6, dtype=np.int8),
+        price=np.where(np.arange(n_items) % 2 == 0, 10.0, 20.0).astype(np.float64),
+        unit=np.zeros(n_items, dtype=np.int32),
+    )
+    Path(f"{items_npz}.manifest.json").write_text(
+        json.dumps(
+            {
+                "format": 2,
+                "rows": n_items,
+                "distinct_description_index_count": 1,
+                "descriptions_rows": 1,
+                "descriptions_content_sha256": content_hasher.hexdigest(),
+                "empty_description_count": 0,
+                "null_description_count": 0,
+                "unit_vocab": ["unidade"],
+                "unit_vocab_size": 1,
+                "order": "item_id ascending",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    queries = [
+        {
+            "item_id": "q1",
+            "description": "caderno escolar padrao",
+            "unit": "UNIDADE",
+            "survey_date": date(2026, 6, 1),
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1, 2},
+        }
+    ]
+    queries_path = base_dir / "queries.jsonl.gz"
+    ep_path = base_dir / "empty_passage.jsonl.gz"
+    write_queries_jsonl_gz(queries, queries_path, empty_passage_output=ep_path, overwrite=True)
+    q_manifest = Path(f"{queries_path}.manifest.json")
+
+    def _fixed_encode(texts: list[str]) -> np.ndarray:
+        return np.tile(np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32), (len(texts), 1))
+
+    c_dir = base_dir / "v_c"
+    q_dir = base_dir / "v_q"
+    e_dir = base_dir / "v_e"
+    for inp, out_dir in [(desc_path, c_dir), (queries_path, q_dir), (ep_path, e_dir)]:
+        encode_corpus(
+            input_path=inp,
+            output_dir=out_dir,
+            model="fake",
+            revision="v1",
+            prefix="",
+            encode_fn=_fixed_encode,
+            chunk_rows=10,
+            log_fn=lambda _msg: None,
+        )
+
+    finalist_cand_inits = 0
+    mutable_cand_inits = 0
+    orig_fc_init = bm.R2FinalistCandidate.__init__
+    orig_mc_init = bm._MutablePriceCandidate.__init__
+
+    def count_fc(self, *args, **kwargs):
+        nonlocal finalist_cand_inits
+        finalist_cand_inits += 1
+        return orig_fc_init(self, *args, **kwargs)
+
+    def count_mc(self, *args, **kwargs):
+        nonlocal mutable_cand_inits
+        mutable_cand_inits += 1
+        return orig_mc_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(bm.R2FinalistCandidate, "__init__", count_fc)
+    monkeypatch.setattr(bm._MutablePriceCandidate, "__init__", count_mc)
+
+    res = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=desc_path,
+        items_index_path=items_npz,
+        model_dirs={"e5": c_dir},
+        query_dirs={"e5": q_dir},
+        empty_dirs={"e5": e_dir},
+        queries_manifest_path=q_manifest,
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_noise_draws=5,
+        n_bootstrap_resamples=20,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+
+    assert finalist_cand_inits == 0
+    assert mutable_cand_inits <= 20 * 5
+    assert isinstance(res["r2"]["g_sigma"]["0.25"], float)
+
+
+def test_national_r2_releases_per_date_price_indexes_and_prefixes_across_dates(
+    monkeypatch, tmp_path: Path
+):
+    """DatePriceIndex and R2 prefixes for date 1 are released before date 2 completes."""
+    import weakref
+
+    import evaluation.battery.national as national_mod
+    from evaluation.battery.exact_vector import ExactVectorScorer
+    from evaluation.battery.national import run_national_r1
+    from evaluation.battery.price_index import DatePriceIndex
+
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description=f"caderno item {i % 3}",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10) if i <= 25 else date(2026, 6, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 51)
+    ]
+    queries = [
+        {
+            "item_id": "q_d1",
+            "description": "caderno item 1",
+            "unit": "UNIDADE",
+            "survey_date": date(2026, 6, 1),
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        },
+        {
+            "item_id": "q_d2",
+            "description": "caderno item 2",
+            "unit": "UNIDADE",
+            "survey_date": date(2026, 6, 20),
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {29},
+        },
+    ]
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+
+    date_array_refs: list[weakref.ref] = []
+    prefix_group_refs: list[weakref.ref] = []
+    date1_array_alive_at_date2: list[bool] = []
+    date1_prefix_alive_at_date2: list[bool] = []
+
+    orig_from_prices = DatePriceIndex.from_prices
+    orig_build_prefix = national_mod._build_r2_prefix_for_desc_group
+    orig_rank = ExactVectorScorer.rank_top_descriptions
+
+    @classmethod
+    def spy_from_prices(cls, cq_prices):
+        idx = orig_from_prices.__func__(cls, cq_prices)
+        date_array_refs.append(weakref.ref(idx.unique_prices))
+        return idx
+
+    def spy_build_prefix(*args, **kwargs):
+        grp = orig_build_prefix(*args, **kwargs)
+        prefix_group_refs.append(weakref.ref(grp))
+        return grp
+
+    def spy_rank(self, *args, **kwargs):
+        if len(date_array_refs) >= 2:
+            date1_array_alive_at_date2.append(date_array_refs[0]() is not None)
+            date1_prefix_alive_at_date2.append(any(r() is not None for r in prefix_group_refs))
+        return orig_rank(self, *args, **kwargs)
+
+    monkeypatch.setattr(DatePriceIndex, "from_prices", spy_from_prices)
+    monkeypatch.setattr(national_mod, "_build_r2_prefix_for_desc_group", spy_build_prefix)
+    monkeypatch.setattr(ExactVectorScorer, "rank_top_descriptions", spy_rank)
+
+    run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_noise_draws=5,
+        n_bootstrap_resamples=20,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+
+    assert len(date_array_refs) == 2
+    assert len(prefix_group_refs) >= 2
+    assert date1_array_alive_at_date2 and all(not alive for alive in date1_array_alive_at_date2)
+    assert date1_prefix_alive_at_date2 and all(not alive for alive in date1_prefix_alive_at_date2)
+    assert all(r() is None for r in date_array_refs)
+    assert all(r() is None for r in prefix_group_refs)

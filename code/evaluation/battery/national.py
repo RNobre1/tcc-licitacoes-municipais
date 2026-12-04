@@ -7,10 +7,8 @@ import hashlib
 import heapq
 import itertools
 import json
-import math
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +24,7 @@ from evaluation.battery.price_index import DatePriceIndex
 from evaluation.benchmark import (
     ALLOWED_MODALITIES,
     R2_SIGMAS,
-    R2FinalistCandidate,
+    R2PrefixGroup,
     bootstrap_paired_difference,
     candidate_corpus_mask,
     compute_expected_mrr_at_k_from_groups,
@@ -440,6 +438,7 @@ def _top_ids_for_complement_group(
 
 
 def _build_r2_prefix_for_desc_group(
+    score: float,
     group_descs: list[int],
     *,
     cq_ids_by_desc: np.ndarray,
@@ -450,7 +449,7 @@ def _build_r2_prefix_for_desc_group(
     cq_prices_empty: np.ndarray,
     cq_units_empty: np.ndarray,
     unit_vocab: Sequence[str],
-) -> list[R2FinalistCandidate]:
+) -> R2PrefixGroup:
     def _slice_triple(d: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if d == -1:
             return cq_ids_empty, cq_prices_empty, cq_units_empty
@@ -463,7 +462,13 @@ def _build_r2_prefix_for_desc_group(
         )
 
     if not group_descs:
-        return []
+        return R2PrefixGroup(
+            score=score,
+            ids=np.empty(0, dtype=np.int64),
+            prices=np.empty(0, dtype=np.float64),
+            units=np.empty(0, dtype=np.int32),
+            unit_vocab=unit_vocab,
+        )
     if len(group_descs) == 1:
         ids_arr, prices_arr, units_arr = _slice_triple(group_descs[0])
     else:
@@ -476,18 +481,13 @@ def _build_r2_prefix_for_desc_group(
         prices_arr = prices_arr[sort_idx]
         units_arr = units_arr[sort_idx]
 
-    members: list[R2FinalistCandidate] = []
-    for raw_pk, raw_p, raw_u in zip(ids_arr, prices_arr, units_arr, strict=True):
-        p_f = float(raw_p)
-        p_dec = Decimal(str(p_f)) if math.isfinite(p_f) and p_f > 0 else Decimal("0")
-        members.append(
-            R2FinalistCandidate(
-                id=int(raw_pk),
-                price=p_dec,
-                unit=unit_vocab[int(raw_u)],
-            )
-        )
-    return members
+    return R2PrefixGroup(
+        score=score,
+        ids=ids_arr,
+        prices=prices_arr,
+        units=units_arr,
+        unit_vocab=unit_vocab,
+    )
 
 
 def _build_groups_and_top_ids_from_scored_descriptions(
@@ -509,11 +509,11 @@ def _build_groups_and_top_ids_from_scored_descriptions(
     cq_prices_empty: np.ndarray | None = None,
     cq_units_empty: np.ndarray | None = None,
     unit_vocab: Sequence[str] = (),
-) -> tuple[list[tuple[int, int]], list[int], list[tuple[float, list[R2FinalistCandidate]]]]:
+) -> tuple[list[tuple[int, int]], list[int], list[R2PrefixGroup]]:
     limit = max(20, top_n)
     groups: list[tuple[int, int]] = []
     top_ids: list[int] = []
-    r2_prefix: list[tuple[float, list[R2FinalistCandidate]]] = []
+    r2_prefix: list[R2PrefixGroup] = []
     offset = 0
     n = len(desc_indices)
     idx = 0
@@ -535,19 +535,17 @@ def _build_groups_and_top_ids_from_scored_descriptions(
             assert cq_prices_by_desc is not None and cq_units_by_desc is not None
             assert cq_prices_empty is not None and cq_units_empty is not None
             r2_prefix.append(
-                (
+                _build_r2_prefix_for_desc_group(
                     cur_score,
-                    _build_r2_prefix_for_desc_group(
-                        group_descs,
-                        cq_ids_by_desc=cq_ids_by_desc,
-                        cq_prices_by_desc=cq_prices_by_desc,
-                        cq_units_by_desc=cq_units_by_desc,
-                        desc_indptr=desc_indptr,
-                        cq_ids_empty=cq_ids_empty,
-                        cq_prices_empty=cq_prices_empty,
-                        cq_units_empty=cq_units_empty,
-                        unit_vocab=unit_vocab,
-                    ),
+                    group_descs,
+                    cq_ids_by_desc=cq_ids_by_desc,
+                    cq_prices_by_desc=cq_prices_by_desc,
+                    cq_units_by_desc=cq_units_by_desc,
+                    desc_indptr=desc_indptr,
+                    cq_ids_empty=cq_ids_empty,
+                    cq_prices_empty=cq_prices_empty,
+                    cq_units_empty=cq_units_empty,
+                    unit_vocab=unit_vocab,
                 )
             )
 
@@ -883,10 +881,13 @@ def run_national_r1(
         m: {"recall_at_10": 0, "mrr_at_20": 0, "r2_pool": 0} for m in all_method_names
     }
     ranked_ids_by_method: dict[str, dict[str, list[int]]] = {m: {} for m in all_method_names}
-    r2_prefix_by_method: dict[str, dict[str, list[tuple[float, list[R2FinalistCandidate]]]]] = {
-        m: {} for m in candidate_names
+    sigmas = list(R2_SIGMAS)
+    r2_target_methods = candidate_names if split_name == "tuning" else [str(finalist)]
+    is_easy_by_item: list[bool] = [False] * n_eval
+    po_means_by_item: list[dict[float, float] | None] = [None] * n_eval
+    sys_r10_by_method: dict[str, list[dict[float, float]]] = {
+        m: [{} for _ in range(n_eval)] for m in r2_target_methods
     }
-    po_providers: list[Callable[[float], list[tuple[int, int]]] | None] = [None] * n_eval
     empty_descriptions_in_c_q: dict[str, int] = {}
     eval_rel_desc_indices: list[set[int]] = [set() for _ in range(n_eval)]
 
@@ -911,7 +912,7 @@ def run_national_r1(
         if corpus_size <= 0:
             raise ValueError(f"Empty candidate corpus C(q) for survey date {s_date.isoformat()}")
 
-        date_price_index = DatePriceIndex.from_prices(cq_prices)
+        date_price_index: DatePriceIndex | None = DatePriceIndex.from_prices(cq_prices)
 
         non_empty_mask = cq_desc_idx >= 0
         empty_count = int(np.count_nonzero(~non_empty_mask))
@@ -947,7 +948,10 @@ def run_national_r1(
 
         # Precompute ground-truth description map for each query on this date
         date_rel_maps: list[tuple[dict[int, int], int, int]] = []
+        date_gt_ids: list[set[Any]] = []
+        date_po_providers: list[Callable[[float], list[tuple[int, int]]] | None] = []
         date_query_rows: list[int] = []
+        assert date_price_index is not None
         for eval_idx in date_eval_indices:
             item = eval_items[eval_idx]
             item_id = str(item["item_id"])
@@ -963,7 +967,8 @@ def run_national_r1(
                     rel_by_desc[d] = rel_by_desc.get(d, 0) + 1
                     gt_prices_in_cq.append(float(item_prices[pos]))
             eval_rel_desc_indices[eval_idx] = {d for d in rel_by_desc if d >= 0}
-            po_providers[eval_idx] = date_price_index.build_query_provider(gt_prices_in_cq)
+            date_gt_ids.append(gt_ids)
+            date_po_providers.append(date_price_index.build_query_provider(gt_prices_in_cq))
             date_rel_maps.append((rel_by_desc, sum(rel_by_desc.values()), len(gt_ids)))
 
         def _record_item_metrics(
@@ -1060,8 +1065,38 @@ def run_national_r1(
                     )
                 )
                 if collect_prefix:
-                    r2_prefix_by_method[name][item_id] = r2_prefix
+                    item = eval_items[eval_idx]
+                    cached_po = po_means_by_item[eval_idx]
+                    po_provider = None
+                    precomputed_po = None
+                    if cached_po is None:
+                        po_provider = date_po_providers[local_idx]
+                        date_po_providers[local_idx] = None
+                    else:
+                        precomputed_po = (is_easy_by_item[eval_idx], cached_po)
+                    is_easy, sys_means, po_means = evaluate_item_r2(
+                        item_id=item_id,
+                        chosen_prices=chosen_prices_by_item[eval_idx],
+                        item_unit=str(item.get("unit", "UNIDADE")),
+                        ground_truth_ids=date_gt_ids[local_idx],
+                        finalist_score_groups=r2_prefix,
+                        price_only_group_provider=po_provider,
+                        precomputed_po=precomputed_po,
+                        sigmas=sigmas,
+                        n_noise_draws=n_noise_draws,
+                        seed=seed,
+                        top_n=top_n,
+                    )
+                    del r2_prefix, po_provider
+                    if cached_po is None:
+                        is_easy_by_item[eval_idx] = is_easy
+                        po_means_by_item[eval_idx] = po_means
+                    sys_r10_by_method[name][eval_idx] = sys_means
                 _record_item_metrics(name, eval_idx, item_id, group_counts, top_ids, total_relevant)
+            del ranked_descs, date_q_vecs
+            if collect_prefix and date_price_index is not None:
+                date_po_providers.clear()
+                date_price_index = None
 
         del (
             cq_ids_by_desc,
@@ -1074,6 +1109,10 @@ def run_national_r1(
             cq_units_empty,
             desc_indptr,
             desc_counts,
+            date_po_providers,
+            date_price_index,
+            date_gt_ids,
+            date_rel_maps,
         )
 
     method_summary_metrics: dict[str, dict[str, float]] = {}
@@ -1119,41 +1158,24 @@ def run_national_r1(
     r1_acceptance = evaluate_r1_acceptance(diff_mean, ci_95_l, ci_95_u, ci_90_l, ci_90_u)
     r1_acceptance["p_value"] = p_val
 
-    active_r2_prefixes = r2_prefix_by_method[active_finalist]
-    for other_name in list(r2_prefix_by_method.keys()):
-        if other_name != active_finalist:
-            del r2_prefix_by_method[other_name]
-
-    sigmas = list(R2_SIGMAS)
+    fin_sys_r2 = sys_r10_by_method[active_finalist]
     item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
     item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
     easy_items_count = 0
     hard_indices: list[int] = []
 
-    for eval_idx, item in enumerate(eval_items):
-        item_id = str(item["item_id"])
-        gt_ids = set(item.get("ground_truth", set()))
-        po_provider = po_providers[eval_idx]
-        assert po_provider is not None
-        is_easy, sys_means, po_means = evaluate_item_r2(
-            item_id=item_id,
-            chosen_prices=chosen_prices_by_item[eval_idx],
-            item_unit=str(item.get("unit", "UNIDADE")),
-            ground_truth_ids=gt_ids,
-            finalist_score_groups=active_r2_prefixes.get(item_id, ()),
-            price_only_group_provider=po_provider,
-            sigmas=sigmas,
-            n_noise_draws=n_noise_draws,
-            seed=seed,
-            top_n=top_n,
-        )
-        if is_easy:
+    for eval_idx in range(n_eval):
+        if is_easy_by_item[eval_idx]:
             easy_items_count += 1
         else:
             hard_indices.append(eval_idx)
+        sys_means = fin_sys_r2[eval_idx]
+        po_means = po_means_by_item[eval_idx]
+        assert po_means is not None
         for s in sigmas:
             item_system_r10[s].append(sys_means[s])
             item_po_r10[s].append(po_means[s])
+    del sys_r10_by_method, po_means_by_item, is_easy_by_item
 
     r2_acceptance, r2_block = summarize_r2_results(
         sigmas=sigmas,
