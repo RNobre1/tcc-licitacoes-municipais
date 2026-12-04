@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -302,3 +303,35 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
             noise_draws=0,
             allow_real_data=True,
         )
+
+
+def test_price_log_distance_single_source_and_scan_guard():
+    """Rounded log distance has one defining module in code/evaluation/ and no literal copies."""
+    import re
+
+    import evaluation.benchmark as benchmark_mod
+    from evaluation.battery import price_index
+    from evaluation.battery.price_index import PRICE_LOG_DISTANCE_DECIMALS, price_log_distance
+
+    assert PRICE_LOG_DISTANCE_DECIMALS == 9
+    assert price_log_distance(12.5, 10.0) == round(abs(math.log(12.5 / 10.0)), 9)
+
+    # Oracles live in tests/r2_reference_oracles.py, no longer in production benchmark module
+    assert not hasattr(benchmark_mod, "rank_by_price_only")
+    assert not hasattr(benchmark_mod, "classify_easy_hard_items")
+
+    eval_root = Path(price_index.__file__).resolve().parent.parent
+    defining_path = Path(price_index.__file__).resolve()
+    pattern = re.compile(r"round\s*\(\s*abs\s*\(\s*(?:math\.)?log\b")
+
+    offenders: list[str] = []
+    defining_hits = 0
+    for py_file in sorted(eval_root.rglob("*.py")):
+        matches = pattern.findall(py_file.read_text(encoding="utf-8"))
+        if py_file.resolve() == defining_path:
+            defining_hits = len(matches)
+        elif matches:
+            offenders.append(str(py_file.relative_to(eval_root)))
+
+    assert defining_hits == 1
+    assert offenders == []

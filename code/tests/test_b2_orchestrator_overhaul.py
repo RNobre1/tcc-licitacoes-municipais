@@ -21,6 +21,7 @@ from evaluation.benchmark import (
     PublicItemSim,
     SemanticSearchMethod,
 )
+from tests.r2_reference_oracles import rank_by_price_only
 
 
 def test_sentinel_method_cannot_reach_ground_truth():
@@ -818,5 +819,5 @@ def test_r2_normalizes_units_for_rf23_and_price_only_baseline(monkeypatch):
     assert len(eval_r2_calls) == 1
     assert eval_r2_calls[0][0][0][1][0].unit == "pacote"
     # Direct rank_by_price_only helper remains compatible with normalized units
-    po_direct = benchmark_module.rank_by_price_only([candidate_a], anchor=Decimal("25"))
+    po_direct = rank_by_price_only([candidate_a], anchor=Decimal("25"))
     assert len(po_direct) == 1

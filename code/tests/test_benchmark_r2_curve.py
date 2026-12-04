@@ -5,12 +5,8 @@ from decimal import Decimal
 
 import pytest
 
-from evaluation.benchmark import (
-    PriceCandidateSim,
-    classify_easy_hard_items,
-    generate_anchor_prices,
-    rank_by_price_only,
-)
+from evaluation.benchmark import PriceCandidateSim, generate_anchor_prices
+from tests.r2_reference_oracles import classify_easy_hard_items, rank_by_price_only
 
 
 def test_generate_anchor_prices():

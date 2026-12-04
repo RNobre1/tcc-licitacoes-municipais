@@ -27,7 +27,6 @@ from evaluation.benchmark import (
     SemanticSearchMethod,
     check_collection_coverage,
     check_thresholds_note_guard,
-    classify_easy_hard_items,
     compute_expected_mrr_at_k,
     compute_expected_recall_at_k,
     compute_expected_success_at_k,
@@ -39,6 +38,7 @@ from evaluation.benchmark import (
     shuffle_tied_groups,
 )
 from semantic_index.search import ScoredPublicItem, StructuredFilter, semantic_search
+from tests.r2_reference_oracles import classify_easy_hard_items
 
 
 def _setup_real_eval_fixture(monkeypatch, tmp_path: Path):
@@ -969,7 +969,8 @@ def test_p4_loop_inversion_bit_identical_to_pre_change_reference():
     )
 
     # C21: price-only baseline uses exact expected Recall@10 over equal-distance groups
-    # and no longer consumes tie_rng draws (system-side tie_rng stream is unchanged).
+    # and no longer consumes tie_rng draws (system-side per-draw consumption order is
+    # unchanged, but the stream state from draw 1 on differs without price-only shuffles).
     assert res["r2"]["g_sigma"] == {
         "0.0": -0.125,
         "0.1": -0.1069,

@@ -8,6 +8,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
+PRICE_LOG_DISTANCE_DECIMALS = 9
+
+
+def price_log_distance(price: float, anchor: float) -> float:
+    """Return |ln(price / anchor)| rounded to PRICE_LOG_DISTANCE_DECIMALS places."""
+    return round(abs(math.log(price / anchor)), PRICE_LOG_DISTANCE_DECIMALS)
+
 
 @dataclass(frozen=True)
 class DatePriceIndex:
@@ -76,13 +83,9 @@ class DatePriceIndex:
             left = pos - 1
             right = pos
 
-            d_left = (
-                round(abs(math.log(float(unique_prices[left]) / anchor_f)), 9)
-                if left >= 0
-                else None
-            )
+            d_left = price_log_distance(float(unique_prices[left]), anchor_f) if left >= 0 else None
             d_right = (
-                round(abs(math.log(float(unique_prices[right]) / anchor_f)), 9)
+                price_log_distance(float(unique_prices[right]), anchor_f)
                 if right < n_unique
                 else None
             )
@@ -103,7 +106,7 @@ class DatePriceIndex:
                     group_rel += rel_by_price_idx.get(left, 0)
                     left -= 1
                     d_left = (
-                        round(abs(math.log(float(unique_prices[left]) / anchor_f)), 9)
+                        price_log_distance(float(unique_prices[left]), anchor_f)
                         if left >= 0
                         else None
                     )
@@ -112,7 +115,7 @@ class DatePriceIndex:
                     group_rel += rel_by_price_idx.get(right, 0)
                     right += 1
                     d_right = (
-                        round(abs(math.log(float(unique_prices[right]) / anchor_f)), 9)
+                        price_log_distance(float(unique_prices[right]), anchor_f)
                         if right < n_unique
                         else None
                     )

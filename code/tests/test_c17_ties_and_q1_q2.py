@@ -25,7 +25,6 @@ from evaluation.benchmark import (
     PublicItemSim,
     SemanticSearchMethod,
     check_collection_coverage,
-    classify_easy_hard_items,
     compute_expected_mrr_at_k,
     compute_expected_recall_at_k,
     compute_expected_success_at_k,
@@ -38,6 +37,7 @@ from evaluation.benchmark import (
     shuffle_tied_groups,
 )
 from semantic_index.search import ScoredPublicItem, StructuredFilter, semantic_search
+from tests.r2_reference_oracles import classify_easy_hard_items
 
 
 def _brute_force_expected_metrics(

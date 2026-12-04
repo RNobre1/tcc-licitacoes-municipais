@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 from django.db.models import QuerySet
 
+from evaluation.battery.price_index import price_log_distance
 from ingestion.units import normalize_unit
 from semantic_index.embedding import EmbeddingModel
 
@@ -647,7 +648,7 @@ def build_in_memory_price_only_group_provider(
             raise ValueError("Anchor price must be positive")
         distances = [
             (
-                round(abs(math.log(p_val / anchor_f)), 9) if p_val is not None else float("inf"),
+                price_log_distance(p_val, anchor_f) if p_val is not None else float("inf"),
                 is_rel,
             )
             for p_val, is_rel in scored_items
@@ -878,53 +879,6 @@ def generate_anchor_prices(
         anchors_by_sigma[sigma_val] = [math.exp(mean_ln + sigma_val * z) for z in z_draws]
 
     return anchors_by_sigma
-
-
-def rank_by_price_only(
-    candidates: Sequence[Any],
-    anchor: Decimal | float,
-) -> list[Any]:
-    """Rank candidates by |ln(price / anchor)| asc, breaking ties by candidate id."""
-    anchor_f = float(anchor)
-    if anchor_f <= 0:
-        raise ValueError("Anchor price must be positive")
-
-    def sort_key(candidate: Any) -> tuple[float, Any]:
-        p = getattr(candidate, "price", None)
-        p_val = float(p) if p is not None else 0.0
-        if p_val <= 0:
-            return (float("inf"), candidate.id)
-        dist = abs(math.log(p_val / anchor_f))
-        return (round(dist, 9), candidate.id)
-
-    return sorted(candidates, key=sort_key)
-
-
-def classify_easy_hard_items(
-    candidates: Sequence[Any],
-    anchor: Decimal | float,
-    ground_truth_ids: set[Any],
-    k: int = 10,
-) -> bool:
-    """Classify an item as easy if expected Success@k of price-only under ties > 0."""
-    anchor_f = float(anchor)
-    if anchor_f <= 0:
-        raise ValueError("Anchor price must be positive")
-    if not ground_truth_ids or not candidates:
-        return False
-
-    scored_candidates: list[tuple[Any, float]] = []
-    for candidate in candidates:
-        p = getattr(candidate, "price", None)
-        p_val = float(p) if p is not None else 0.0
-        if p_val <= 0:
-            scored_candidates.append((candidate, float("-inf")))
-        else:
-            dist = abs(math.log(p_val / anchor_f))
-            scored_candidates.append((candidate, -round(dist, 9)))
-
-    p_success = compute_expected_success_at_k(scored_candidates, ground_truth_ids, k=k)
-    return p_success > 0.0
 
 
 def evaluate_r1_acceptance(
