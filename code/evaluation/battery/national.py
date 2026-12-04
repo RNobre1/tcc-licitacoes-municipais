@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import heapq
 import itertools
@@ -33,8 +34,58 @@ from evaluation.benchmark import (
 )
 
 R2_NATIONAL_STATUS = "not computed at national scale (pending decision)"
+DEFAULT_LENGTH_MODEL = "PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir"
+DEFAULT_LENGTH_REVISION = "f27c45d197ea6541dd071b1d992ec91776ee76bd"
+DEFAULT_LENGTH_THRESHOLD = 128
 _LARGE_TIE_GROUP_DESC_THRESHOLD = 1000
 _HASH_CHUNK_BYTES = 1024 * 1024
+
+
+def load_length_tokenizer(
+    model: str = DEFAULT_LENGTH_MODEL,
+    revision: str = DEFAULT_LENGTH_REVISION,
+) -> Any:
+    """Load the tokenizer used to count item description tokens for length strata."""
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(model, revision=revision)
+
+
+def is_long_description(
+    text: str,
+    tokenizer: Any,
+    *,
+    threshold: int = DEFAULT_LENGTH_THRESHOLD,
+) -> bool:
+    """Return True if tokenized description (no prefix, no truncation) exceeds threshold."""
+    if not text:
+        return False
+    input_ids = tokenizer(text, add_special_tokens=True)["input_ids"]
+    return len(input_ids) > threshold
+
+
+def _read_descriptions_subset(desc_path: Path, needed_indices: set[int]) -> dict[int, str]:
+    if not needed_indices:
+        return {}
+    texts: dict[int, str] = {}
+    remaining = len(needed_indices)
+    with gzip.open(desc_path, "rt", encoding="utf-8", newline="\n") as fh:
+        for expected_i, line in enumerate(fh):
+            if expected_i not in needed_indices:
+                continue
+            obj = json.loads(line)
+            if obj.get("i") != expected_i:
+                raise ValueError(
+                    f"Descriptions index mismatch at row {expected_i}: got {obj.get('i')!r}"
+                )
+            texts[expected_i] = str(obj["t"])
+            remaining -= 1
+            if remaining == 0:
+                break
+    if len(texts) != len(needed_indices):
+        missing = sorted(needed_indices - set(texts.keys()))
+        raise ValueError(f"Missing description indices in {desc_path}: {missing[:5]}")
+    return texts
 
 
 def _stream_file_sha256(path: Path, *, chunk_size: int = _HASH_CHUNK_BYTES) -> str:
@@ -478,8 +529,20 @@ def run_national_r1(
     bm25_epsilon: float = 0.25,
     n_bootstrap_resamples: int = 10000,
     seed: int = 42,
+    length_model: str = DEFAULT_LENGTH_MODEL,
+    length_revision: str = DEFAULT_LENGTH_REVISION,
+    length_threshold: int = DEFAULT_LENGTH_THRESHOLD,
+    length_tokenizer: Any | None = None,
 ) -> dict[str, Any]:
     """Run national-scale R1 evaluation without changing metric definitions or exposing labels."""
+    if (
+        isinstance(length_threshold, bool)
+        or not isinstance(length_threshold, int)
+        or length_threshold < 0
+    ):
+        raise ValueError(
+            f"length_threshold must be a non-negative integer, got {length_threshold!r}"
+        )
     if not eval_items:
         raise ValueError(f"No items available to evaluate for split: {split_name}")
     if split_name not in {"tuning", "measurement"}:
@@ -654,6 +717,7 @@ def run_national_r1(
     }
     ranked_ids_by_method: dict[str, dict[str, list[int]]] = {m: {} for m in all_method_names}
     empty_descriptions_in_c_q: dict[str, int] = {}
+    eval_rel_desc_indices: list[set[int]] = [set() for _ in range(n_eval)]
 
     union_cq_mask = np.zeros(item_ids.shape[0], dtype=bool)
     top_depth = max(20, top_n)
@@ -717,6 +781,7 @@ def run_national_r1(
                 if pos < item_ids.size and int(item_ids[pos]) == pk_int and bool(mask_date[pos]):
                     d = int(item_desc_indices[pos])
                     rel_by_desc[d] = rel_by_desc.get(d, 0) + 1
+            eval_rel_desc_indices[eval_idx] = {d for d in rel_by_desc if d >= 0}
             date_rel_maps.append((rel_by_desc, sum(rel_by_desc.values()), len(gt_ids)))
 
         def _record_item_metrics(
@@ -900,12 +965,57 @@ def run_national_r1(
     if empty_passage_manifest is not None:
         provenance["empty_passage_manifest"] = empty_passage_manifest
 
+    needed_desc_indices: set[int] = set().union(*eval_rel_desc_indices)
+    is_long_by_desc: dict[int, bool] = {}
+    if needed_desc_indices:
+        active_tokenizer = (
+            length_tokenizer
+            if length_tokenizer is not None
+            else load_length_tokenizer(length_model, length_revision)
+        )
+        needed_texts = _read_descriptions_subset(desc_path, needed_desc_indices)
+        is_long_by_desc = {
+            desc_idx: is_long_description(desc_text, active_tokenizer, threshold=length_threshold)
+            for desc_idx, desc_text in needed_texts.items()
+        }
+
+    item_strata = [
+        "long"
+        if any(is_long_by_desc.get(d, False) for d in eval_rel_desc_indices[eval_idx])
+        else "short"
+        for eval_idx in range(n_eval)
+    ]
+
     per_item: dict[str, dict[str, Any]] = {}
     for eval_idx, item in enumerate(eval_items):
         item_id = str(item["item_id"])
         per_item[item_id] = {
             "recall_at_10": {
                 m: float(method_item_metrics[m]["recall_at_10"][eval_idx]) for m in all_method_names
+            },
+            "length_stratum": item_strata[eval_idx],
+        }
+
+    length_strata: dict[str, Any] = {
+        "model": length_model,
+        "revision": length_revision,
+        "threshold": length_threshold,
+        "strata": {},
+    }
+    for stratum in ("short", "long"):
+        indices = [idx for idx, s in enumerate(item_strata) if s == stratum]
+        length_strata["strata"][stratum] = {
+            "items_count": len(indices),
+            "methods": {
+                m: {
+                    "recall_at_10": (
+                        sum(method_item_metrics[m]["recall_at_10"][idx] for idx in indices)
+                        / len(indices)
+                        if indices
+                        else 0.0
+                    )
+                }
+                for m in all_method_names
             },
         }
 
@@ -938,5 +1048,6 @@ def run_national_r1(
         "r2_status": R2_NATIONAL_STATUS,
         "ranked_ids_by_method": ranked_ids_by_method,
         "per_item": per_item,
+        "length_strata": length_strata,
         "provenance": provenance,
     }

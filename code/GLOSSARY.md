@@ -110,6 +110,7 @@ the code, not about interface text.
 | relatório de cotação | `QuotationReport` | The report of a past price survey from the commercial price bank, with the prices the operator chose |
 | nome do item | `short_description` | The short item title from a `QuotationReport` block header |
 | texto da consulta | `query_text` | The evaluation query composed from `short_description` and `description` |
+| estrato de comprimento | `length_stratum` | Descriptive R1 query stratum (`short` vs `long`) determined by whether any relevant item inside `C(q)` exceeds the Serafim token threshold (`length_strata` for the breakdown) |
 | conjunto de avaliação | `evaluation_set` | The requested items of past price surveys, each with the public records the operator chose |
 | gabarito | `ground_truth` | The public records the operator chose for an item, taken as relevant |
 | preço escolhido | `chosen_price` | A price the operator chose in a past quotation report, with its source and the identifier that locates it |

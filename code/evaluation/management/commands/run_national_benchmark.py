@@ -16,7 +16,14 @@ from evaluation.battery.export import (
     DEFAULT_QUERIES_PATH,
     write_queries_jsonl_gz,
 )
-from evaluation.battery.national import parse_named_dir_specs, run_national_r1
+from evaluation.battery.national import (
+    DEFAULT_LENGTH_MODEL,
+    DEFAULT_LENGTH_REVISION,
+    DEFAULT_LENGTH_THRESHOLD,
+    load_length_tokenizer,
+    parse_named_dir_specs,
+    run_national_r1,
+)
 from evaluation.benchmark import check_thresholds_note_guard
 from evaluation.real_data import load_real_benchmark_items
 
@@ -149,6 +156,30 @@ class Command(BaseCommand):
                 "empty_passage.jsonl.gz, and stop before scoring."
             ),
         )
+        parser.add_argument(
+            "--length-model",
+            type=str,
+            default=DEFAULT_LENGTH_MODEL,
+            help=(
+                "HuggingFace model identifier used for Serafim length strata "
+                f"(default: {DEFAULT_LENGTH_MODEL})."
+            ),
+        )
+        parser.add_argument(
+            "--length-revision",
+            type=str,
+            default=DEFAULT_LENGTH_REVISION,
+            help=(f"Revision pin for length tokenizer (default: {DEFAULT_LENGTH_REVISION})."),
+        )
+        parser.add_argument(
+            "--length-threshold",
+            type=int,
+            default=DEFAULT_LENGTH_THRESHOLD,
+            help=(
+                "Token count threshold above which a relevant description is classified as long "
+                f"(default: {DEFAULT_LENGTH_THRESHOLD})."
+            ),
+        )
         parser.add_argument("--bm25-k1", type=float, default=1.5)
         parser.add_argument("--bm25-b", type=float, default=0.75)
         parser.add_argument("--bm25-epsilon", type=float, default=0.25)
@@ -229,6 +260,13 @@ class Command(BaseCommand):
                     f"Missing --query-dir for model(s): {', '.join(sorted(model_dirs))}"
                 )
 
+            length_model = options["length_model"]
+            length_revision = options["length_revision"]
+            length_threshold = options["length_threshold"]
+            if length_threshold < 0:
+                raise ValueError(f"--length-threshold must be non-negative, got {length_threshold}")
+            length_tokenizer = load_length_tokenizer(model=length_model, revision=length_revision)
+
             results = run_national_r1(
                 eval_items=dataset.benchmark_items,
                 all_query_items=dataset.all_query_items,
@@ -248,6 +286,10 @@ class Command(BaseCommand):
                 bm25_k1=options["bm25_k1"],
                 bm25_b=options["bm25_b"],
                 bm25_epsilon=options["bm25_epsilon"],
+                length_model=length_model,
+                length_revision=length_revision,
+                length_threshold=length_threshold,
+                length_tokenizer=length_tokenizer,
             )
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
