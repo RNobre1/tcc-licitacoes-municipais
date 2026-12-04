@@ -16,6 +16,7 @@ from django.db.models import QuerySet
 
 from evaluation.battery.price_index import price_log_distance
 from ingestion.units import normalize_unit
+from pricing.ranking import compute_proximity
 from semantic_index.embedding import EmbeddingModel
 
 ALLOWED_MODALITIES = (6, 7, 8)
@@ -698,7 +699,7 @@ def evaluate_item_r2(
     seed: int = 42,
     top_n: int = 20,
     rank_rf23_fn: Callable[..., list[Any]] | None = None,
-) -> tuple[bool, dict[float, float], dict[float, float]]:
+) -> tuple[bool, dict[float, float], dict[float, float], float, float]:
     """Shared per-item R2 core used by both BenchmarkOrchestrator and national runner."""
     if n_noise_draws <= 0:
         raise ValueError(f"n_noise_draws must be positive, got {n_noise_draws}")
@@ -750,6 +751,8 @@ def evaluate_item_r2(
     sys_candidate_pool: dict[Any, _MutablePriceCandidate] = {}
     tie_rng = random.Random(derive_item_seed(seed, f"tie:{item_id}"))
     sys_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigma_list}
+    no_anchor_recalls: list[float] = []
+    proximity_defined_fraction = 0.0
     po_recalls_by_sigma: dict[float, list[float]] = (
         {s: [] for s in sigma_list} if precomputed_po is None else {}
     )
@@ -817,6 +820,14 @@ def evaluate_item_r2(
             sys_id_map[rank_pos] = member_id
             sys_draw_candidates.append(cand_obj)
 
+        if draw_idx == 0 and sys_draw_candidates:
+            defined_count = sum(
+                1
+                for cand in sys_draw_candidates
+                if compute_proximity(cand.price, Decimal("1"), cand.unit, norm_unit) is not None
+            )
+            proximity_defined_fraction = defined_count / len(sys_draw_candidates)
+
         for s in sigma_list:
             a = anchors_by_sigma[s][draw_idx]
             ranked_sys = active_rank_rf23(
@@ -835,13 +846,22 @@ def evaluate_item_r2(
                     compute_expected_recall_at_k_from_groups(po_groups, total_relevant, k=10)
                 )
 
+        ranked_no_anchor = active_rank_rf23(
+            sys_draw_candidates,
+            anchor=None,
+            unit=norm_unit,
+        )
+        no_anchor_real_ids = [sys_id_map[c.id] for c in ranked_no_anchor]
+        no_anchor_recalls.append(compute_recall_at_k(no_anchor_real_ids, ground_truth_ids, k=10))
+
     sys_means = {s: sum(vals) / len(vals) for s, vals in sys_recalls_by_sigma.items()}
+    no_anchor_mean = sum(no_anchor_recalls) / len(no_anchor_recalls)
     po_means = (
         dict(precomputed_po_means)
         if precomputed_po is not None
         else {s: sum(vals) / len(vals) for s, vals in po_recalls_by_sigma.items()}
     )
-    return is_easy, sys_means, po_means
+    return is_easy, sys_means, po_means, no_anchor_mean, proximity_defined_fraction
 
 
 def summarize_r2_results(
@@ -849,6 +869,8 @@ def summarize_r2_results(
     sigmas: Sequence[float],
     item_system_r10: dict[float, list[float]],
     item_po_r10: dict[float, list[float]],
+    item_no_anchor_r10: Sequence[float],
+    item_proximity_defined_fractions: Sequence[float],
     easy_items_count: int,
     hard_indices: Sequence[int],
     fin_r10: Sequence[float],
@@ -859,11 +881,17 @@ def summarize_r2_results(
     seed: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Aggregate per-item R2 metrics into r2_acceptance and r2 summary dicts."""
+    mean_no_anchor = sum(item_no_anchor_r10) / n_items
+    mean_proximity_defined = sum(item_proximity_defined_fractions) / n_items
     g_sigma: dict[str, float] = {}
+    gain_over_price_only_sigma: dict[str, float] = {}
+    system_recall_at_10: dict[str, float] = {}
     for s in sigmas:
         mean_sys = sum(item_system_r10[s]) / n_items
         mean_po = sum(item_po_r10[s]) / n_items
-        g_sigma[str(s)] = round(mean_sys - mean_po, 4)
+        g_sigma[str(s)] = round(mean_sys - mean_no_anchor, 4)
+        gain_over_price_only_sigma[str(s)] = round(mean_sys - mean_po, 4)
+        system_recall_at_10[str(s)] = mean_sys
 
     sigma_025_ci = bootstrap_paired_difference(
         item_system_r10[0.25],
@@ -895,6 +923,21 @@ def summarize_r2_results(
     price_only_baseline = sum(item_po_r10[0.25]) / n_items
     r2_block = {
         "g_sigma": g_sigma,
+        "gain_over_price_only_sigma": gain_over_price_only_sigma,
+        "system_recall_at_10": system_recall_at_10,
+        "system_no_anchor_recall_at_10": mean_no_anchor,
+        "proximity_defined_fraction": mean_proximity_defined,
+        "definitions": {
+            "r2_schema": 2,
+            "g_sigma": (
+                "mean(system_recall_at_10(sigma) - system_no_anchor_recall_at_10), "
+                "rounded to 4 decimals"
+            ),
+            "gain_over_price_only_sigma": (
+                "mean(system_recall_at_10(sigma) - price_only_recall_at_10(sigma)), "
+                "rounded to 4 decimals"
+            ),
+        },
         "price_only_baseline": price_only_baseline,
         "easy_items_count": easy_items_count,
     }
@@ -1596,6 +1639,8 @@ class BenchmarkOrchestrator:
         sigmas = list(R2_SIGMAS)
         item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
         item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
+        item_no_anchor_r10: list[float] = []
+        item_proximity_defined_fractions: list[float] = []
         easy_items_count = 0
         hard_indices: list[int] = []
 
@@ -1642,7 +1687,7 @@ class BenchmarkOrchestrator:
                     pos = end
 
             po_provider = build_in_memory_price_only_group_provider(whole_cq, gt_ids, k=10)
-            is_easy, sys_means, po_means = evaluate_item_r2(
+            is_easy, sys_means, po_means, no_anchor_mean, prox_frac = evaluate_item_r2(
                 item_id=item_id,
                 chosen_prices=chosen_prices,
                 item_unit=item.get("unit", "UNIDADE"),
@@ -1663,11 +1708,15 @@ class BenchmarkOrchestrator:
             for s in sigmas:
                 item_system_r10[s].append(sys_means[s])
                 item_po_r10[s].append(po_means[s])
+            item_no_anchor_r10.append(no_anchor_mean)
+            item_proximity_defined_fractions.append(prox_frac)
 
         r2_acceptance, r2_block = summarize_r2_results(
             sigmas=sigmas,
             item_system_r10=item_system_r10,
             item_po_r10=item_po_r10,
+            item_no_anchor_r10=item_no_anchor_r10,
+            item_proximity_defined_fractions=item_proximity_defined_fractions,
             easy_items_count=easy_items_count,
             hard_indices=hard_indices,
             fin_r10=fin_r10,

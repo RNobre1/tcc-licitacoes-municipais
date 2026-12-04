@@ -257,11 +257,11 @@ def test_c17_r2_shuffles_tied_groups_before_top_n_cut_and_breaks_rf23_final_tie_
     assert res_low["constants"]["r2_tie_break_seed"] == res_high["constants"]["r2_tie_break_seed"]
 
     # With 200 draws, equal-price reshuffling keeps price_only_baseline near 10/15 (~0.667)
-    # for both lowest and highest ID, and RF23 random rank keeps g_sigma["0.0"] near 0.0.
+    # for both lowest and highest ID; RF23 random rank keeps gain_over_price_only_sigma["0.0"] ~0.
     assert 0.45 < res_low["r2"]["price_only_baseline"] < 0.88
     assert 0.45 < res_high["r2"]["price_only_baseline"] < 0.88
-    assert abs(res_low["r2"]["g_sigma"]["0.0"]) < 0.15
-    assert abs(res_high["r2"]["g_sigma"]["0.0"]) < 0.15
+    assert abs(res_low["r2"]["gain_over_price_only_sigma"]["0.0"]) < 0.15
+    assert abs(res_high["r2"]["gain_over_price_only_sigma"]["0.0"]) < 0.15
     # Also verify pre-cut shuffle: 25 identical-score items with top_n=10 and gt={25}.
     corpus_25 = [
         PublicItemSim(
@@ -283,7 +283,7 @@ def test_c17_r2_shuffles_tied_groups_before_top_n_cut_and_breaks_rf23_final_tie_
     )
     # Without pre-cut shuffle on full list, id=25 never enters top_n=10 -> sys=0, g=-1.0.
     # With pre-cut shuffle (10/25 = 0.40 chance of id=25 entering top_n=10), g > -0.80.
-    assert res_precut["r2"]["g_sigma"]["0.25"] > -0.80
+    assert res_precut["r2"]["gain_over_price_only_sigma"]["0.25"] > -0.80
 
 
 def test_c17_addendum_easy_hard_uses_expected_success_at_10_over_equal_price_groups():

@@ -644,6 +644,19 @@ def _assert_equivalence(nat: dict, ref: dict) -> None:
     assert nat["constants"]["r2_tie_break_seed"] == ref["constants"]["r2_tie_break_seed"]
     assert nat["r2"]["easy_items_count"] == ref["r2"]["easy_items_count"]
     assert nat["r2"]["g_sigma"] == ref["r2"]["g_sigma"]
+    assert nat["r2"]["gain_over_price_only_sigma"] == ref["r2"]["gain_over_price_only_sigma"]
+    assert nat["r2"]["definitions"] == ref["r2"]["definitions"]
+    assert nat["r2"]["definitions"]["r2_schema"] == 2
+    for s_key in ref["r2"]["system_recall_at_10"]:
+        assert nat["r2"]["system_recall_at_10"][s_key] == pytest.approx(
+            ref["r2"]["system_recall_at_10"][s_key], rel=1e-12, abs=1e-12
+        )
+    assert nat["r2"]["system_no_anchor_recall_at_10"] == pytest.approx(
+        ref["r2"]["system_no_anchor_recall_at_10"], rel=1e-12, abs=1e-12
+    )
+    assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(
+        ref["r2"]["proximity_defined_fraction"], rel=1e-12, abs=1e-12
+    )
     assert nat["r2"]["price_only_baseline"] == pytest.approx(
         ref["r2"]["price_only_baseline"], rel=1e-12, abs=1e-12
     )
@@ -715,6 +728,13 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
 
     assert nat["finalist"] == "zeta_e5"
     _assert_equivalence(nat, ref)
+    assert nat["r2"]["gain_over_price_only_sigma"] == {
+        "0.0": -0.2457,
+        "0.1": -0.2524,
+        "0.25": -0.2229,
+        "0.5": -0.1956,
+        "1.0": -0.1682,
+    }
 
     # Also verify exact equivalence at top_n=20 (covering multi-chunk cutoff ties around rank 20)
     ref_20 = orch.run_benchmark(
@@ -748,6 +768,13 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         length_tokenizer=WhitespaceSpecialTokenizer(),
     )
     _assert_equivalence(nat_20, ref_20)
+    assert nat_20["r2"]["gain_over_price_only_sigma"] == {
+        "0.0": 0.0133,
+        "0.1": -0.0061,
+        "0.25": 0.0281,
+        "0.5": 0.0494,
+        "1.0": 0.0644,
+    }
 
     # Cover the > _LARGE_TIE_GROUP_DESC_THRESHOLD path by lowering threshold to 2
     monkeypatch.setattr(national_mod, "_LARGE_TIE_GROUP_DESC_THRESHOLD", 2)
@@ -1840,8 +1867,8 @@ def test_national_r2_respects_candidate_and_query_units_kills_n04_n13(tmp_path: 
     )
     _assert_equivalence(nat, ref)
     # Candidate 1 (PACOTE) and 3 (CAIXA) each uniquely match their query -> sys_r10 == 1.0,
-    # while price-only across 15 equal prices gives 10/15, so g_sigma[0.0] > 0.
-    assert nat["r2"]["g_sigma"]["0.0"] == round(1.0 - (10.0 / 15.0), 4)
+    # while price-only across 15 equal prices gives 10/15, so gain_over_price_only_sigma[0.0] > 0.
+    assert nat["r2"]["gain_over_price_only_sigma"]["0.0"] == round(1.0 - (10.0 / 15.0), 4)
 
 
 def test_national_r2_mixed_units_and_ties_equivalence_sweep(tmp_path: Path):
@@ -2095,4 +2122,5 @@ def test_national_r2_label_swap_no_oracle(monkeypatch, tmp_path: Path):
     assert cap_a["core"] and cap_a["core"] == cap_b["core"]
     assert cap_a["rf23"] and cap_a["rf23"] == cap_b["rf23"]
     assert res_a["ranked_ids_by_method"] == res_b["ranked_ids_by_method"]
+    assert res_a["r2"]["gain_over_price_only_sigma"] != res_b["r2"]["gain_over_price_only_sigma"]
     assert res_a["r2"]["g_sigma"] != res_b["r2"]["g_sigma"]

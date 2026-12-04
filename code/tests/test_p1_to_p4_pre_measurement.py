@@ -528,7 +528,7 @@ def test_p2_r7_r2_tie_break_seed_does_not_depend_on_ground_truth():
 
     calls_a = run_and_spy({1, 2})
     calls_b = run_and_spy({18, 25})
-    assert len(calls_a) == 25 * 5
+    assert len(calls_a) == 25 * 6
     assert calls_a == calls_b
 
 
@@ -971,13 +971,15 @@ def test_p4_loop_inversion_bit_identical_to_pre_change_reference():
     # C21: price-only baseline uses exact expected Recall@10 over equal-distance groups
     # and no longer consumes tie_rng draws (system-side per-draw consumption order is
     # unchanged, but the stream state from draw 1 on differs without price-only shuffles).
-    assert res["r2"]["g_sigma"] == {
+    assert res["r2"]["gain_over_price_only_sigma"] == {
         "0.0": -0.125,
         "0.1": -0.1069,
         "0.25": -0.0729,
         "0.5": -0.0629,
         "1.0": -0.0682,
     }
+    assert res["r2"]["definitions"]["r2_schema"] == 2
+    assert set(res["r2"]["g_sigma"].keys()) == {"0.0", "0.1", "0.25", "0.5", "1.0"}
     assert res["r2"]["price_only_baseline"] == pytest.approx(0.22376736111111112, abs=1e-15)
     assert res["r2"]["easy_items_count"] == 2
     assert res["r2_acceptance"]["accepted"] is False

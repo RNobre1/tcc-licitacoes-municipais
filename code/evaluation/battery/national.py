@@ -888,6 +888,8 @@ def run_national_r1(
     sys_r10_by_method: dict[str, list[dict[float, float]]] = {
         m: [{} for _ in range(n_eval)] for m in r2_target_methods
     }
+    no_anchor_r10_by_method: dict[str, list[float]] = {m: [0.0] * n_eval for m in r2_target_methods}
+    prox_frac_by_method: dict[str, list[float]] = {m: [0.0] * n_eval for m in r2_target_methods}
     empty_descriptions_in_c_q: dict[str, int] = {}
     eval_rel_desc_indices: list[set[int]] = [set() for _ in range(n_eval)]
 
@@ -1074,7 +1076,7 @@ def run_national_r1(
                         date_po_providers[local_idx] = None
                     else:
                         precomputed_po = (is_easy_by_item[eval_idx], cached_po)
-                    is_easy, sys_means, po_means = evaluate_item_r2(
+                    is_easy, sys_means, po_means, no_anchor_mean, prox_frac = evaluate_item_r2(
                         item_id=item_id,
                         chosen_prices=chosen_prices_by_item[eval_idx],
                         item_unit=item.get("unit", "UNIDADE"),
@@ -1092,6 +1094,8 @@ def run_national_r1(
                         is_easy_by_item[eval_idx] = is_easy
                         po_means_by_item[eval_idx] = po_means
                     sys_r10_by_method[name][eval_idx] = sys_means
+                    no_anchor_r10_by_method[name][eval_idx] = no_anchor_mean
+                    prox_frac_by_method[name][eval_idx] = prox_frac
                 _record_item_metrics(name, eval_idx, item_id, group_counts, top_ids, total_relevant)
             del ranked_descs, date_q_vecs
             if collect_prefix and date_price_index is not None:
@@ -1159,6 +1163,8 @@ def run_national_r1(
     r1_acceptance["p_value"] = p_val
 
     fin_sys_r2 = sys_r10_by_method[active_finalist]
+    fin_no_anchor_r10 = no_anchor_r10_by_method[active_finalist]
+    fin_prox_frac = prox_frac_by_method[active_finalist]
     item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
     item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
     easy_items_count = 0
@@ -1175,12 +1181,20 @@ def run_national_r1(
         for s in sigmas:
             item_system_r10[s].append(sys_means[s])
             item_po_r10[s].append(po_means[s])
-    del sys_r10_by_method, po_means_by_item, is_easy_by_item
+    del (
+        sys_r10_by_method,
+        no_anchor_r10_by_method,
+        prox_frac_by_method,
+        po_means_by_item,
+        is_easy_by_item,
+    )
 
     r2_acceptance, r2_block = summarize_r2_results(
         sigmas=sigmas,
         item_system_r10=item_system_r10,
         item_po_r10=item_po_r10,
+        item_no_anchor_r10=fin_no_anchor_r10,
+        item_proximity_defined_fractions=fin_prox_frac,
         easy_items_count=easy_items_count,
         hard_indices=hard_indices,
         fin_r10=fin_r10,

@@ -8,6 +8,7 @@ import random
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from django.core.management import CommandError, call_command
@@ -37,7 +38,7 @@ def test_shared_r2_core_exact_price_only_and_system_tie_stream():
         )
     ]
 
-    is_easy, sys_r10, po_r10 = evaluate_item_r2(
+    is_easy, sys_r10, po_r10, no_anchor_r10, prox_frac = evaluate_item_r2(
         item_id="core_1",
         chosen_prices=[Decimal("10.00")],
         item_unit="UNIDADE",
@@ -55,6 +56,8 @@ def test_shared_r2_core_exact_price_only_and_system_tie_stream():
     assert po_r10[0.0] == pytest.approx(10.0 / 15.0, abs=1e-12)
     assert po_r10[0.25] == pytest.approx(10.0 / 15.0, abs=1e-12)
     assert set(sys_r10.keys()) == {0.0, 0.25}
+    assert 0.0 <= no_anchor_r10 <= 1.0
+    assert prox_frac == 1.0
 
 
 def test_run_national_r1_computes_r2_fields_and_removes_r2_status(tmp_path: Path):
@@ -134,8 +137,26 @@ def test_run_national_r1_computes_r2_fields_and_removes_r2_status(tmp_path: Path
     assert res["constants"]["n_noise_draws"] == 15
     assert res["constants"]["r2_tie_break_seed"] == 42
     assert isinstance(res["r2"], dict)
-    assert set(res["r2"].keys()) == {"g_sigma", "price_only_baseline", "easy_items_count"}
+    assert set(res["r2"].keys()) == {
+        "g_sigma",
+        "gain_over_price_only_sigma",
+        "system_recall_at_10",
+        "system_no_anchor_recall_at_10",
+        "proximity_defined_fraction",
+        "definitions",
+        "price_only_baseline",
+        "easy_items_count",
+    }
     assert set(res["r2"]["g_sigma"].keys()) == {"0.0", "0.1", "0.25", "0.5", "1.0"}
+    assert set(res["r2"]["gain_over_price_only_sigma"].keys()) == {
+        "0.0",
+        "0.1",
+        "0.25",
+        "0.5",
+        "1.0",
+    }
+    assert set(res["r2"]["system_recall_at_10"].keys()) == {"0.0", "0.1", "0.25", "0.5", "1.0"}
+    assert res["r2"]["definitions"]["r2_schema"] == 2
     assert res["r2"]["easy_items_count"] == 2
     assert isinstance(res["r2_acceptance"], dict)
     assert set(res["r2_acceptance"].keys()) == {"accepted", "sigma_025_ci", "hard_gain_ci"}
@@ -623,6 +644,7 @@ def test_national_r2_large_boundary_group_avoids_materializing_all_members(
     # .copy() on slices (~4 MiB) and list(range)/tolist (~7 MiB) exceed 1.5 MiB.
     assert len(r2_peak_bytes) == 1
     assert max(r2_peak_bytes) < 1_500_000
+    assert isinstance(res["r2"]["gain_over_price_only_sigma"]["0.25"], float)
     assert isinstance(res["r2"]["g_sigma"]["0.25"], float)
 
 
@@ -863,7 +885,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
     ]
 
     mem_prov = build_in_memory_price_only_group_provider(cands, gt, k=10)
-    is_easy_mem, _, _ = evaluate_item_r2(
+    is_easy_mem, _, _, _, _ = evaluate_item_r2(
         item_id="geo_mem",
         chosen_prices=chosen,
         item_unit="UNIDADE",
@@ -879,7 +901,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
 
     idx = DatePriceIndex.from_prices(np.array(prices, dtype=np.float64))
     nat_prov = idx.build_query_provider([20.0])
-    is_easy_nat, _, _ = evaluate_item_r2(
+    is_easy_nat, _, _, _, _ = evaluate_item_r2(
         item_id="geo_nat",
         chosen_prices=chosen,
         item_unit="UNIDADE",
@@ -931,7 +953,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
                 ],
             )
         ]
-        e1, _, _ = evaluate_item_r2(
+        e1, _, _, _, _ = evaluate_item_r2(
             item_id=f"sw_{t}",
             chosen_prices=q_chosen,
             item_unit="UNIDADE",
@@ -946,7 +968,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
             top_n=20,
         )
         arr = np.array([p if p else np.nan for p in pool_prices], dtype=np.float64)
-        e2, _, _ = evaluate_item_r2(
+        e2, _, _, _, _ = evaluate_item_r2(
             item_id=f"sw_{t}",
             chosen_prices=q_chosen,
             item_unit="UNIDADE",
@@ -985,7 +1007,7 @@ def test_r2_rf23_rounds_anchor_to_four_decimals_and_provider_rounds_nine_decimal
             PublicItemSim(id=i, price=c.price, unit="UNIDADE") for i, c in enumerate(fin_cands)
         ]
         prov = build_in_memory_price_only_group_provider(whole, {10}, k=10)
-        _, sys_r10, _ = evaluate_item_r2(
+        _, sys_r10, _, _, _ = evaluate_item_r2(
             item_id=case_id,
             chosen_prices=chosen,
             item_unit="UNIDADE",
@@ -1050,3 +1072,400 @@ def test_r2_rf23_rounds_anchor_to_four_decimals_and_provider_rounds_nine_decimal
 
     assert mem_prov(anchor) == [(2, 1), (1, 0)]
     assert nat_prov(anchor, 10) == [(2, 1), (1, 0)]
+
+
+def test_r2_hand_computed_g_sigma_with_vs_without_anchor():
+    """Hand-computed G(sigma) = system(sigma) - system(no anchor) differs from price-only gain."""
+    from evaluation.benchmark import (
+        BenchmarkOrchestrator,
+        BM25SearchMethod,
+    )
+
+    survey_day = date(2026, 6, 1)
+    # 10 distractors in HIGH band (>= 0.80) at price 30.0, plus 1 GT item at 0.85 and price 10.0.
+    # Midpoint sqrt(10 * 30) = 17.3205. For item_id="hand_g_6", seed=42, n_draws=1:
+    # anchors are 0.0->10.0, 0.1->11.3554, 0.25->13.7406 (GT rank 1 -> R@10=1.0),
+    # 0.5->18.8805, 1.0->35.6473 (distractors closer -> GT rank 11 -> R@10=0.0).
+    # No-anchor orders by (band, -similarity, id): distractors take ranks 1..10 -> R@10=0.0.
+    # Meanwhile price-only also puts GT at rank 1 for sigma<=0.25, so gain_over_price_only=0.0.
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description=f"distractor {i}",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("30.00"),
+        )
+        for i in range(1, 11)
+    ] + [
+        PublicItemSim(
+            id=11,
+            description="relevant target",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+    ]
+
+    class DistinctHighBandMethod:
+        name = "high_sem"
+
+        def rank(self, query, candidates):
+            scores = {i: 1.0 - 0.01 * i for i in range(1, 11)}
+            scores[11] = 0.85
+            return [(c, scores[c.id]) for c in candidates]
+
+    items = [
+        {
+            "item_id": "hand_g_6",
+            "description": "query item",
+            "unit": "UNIDADE",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {11},
+        }
+    ]
+
+    res = BenchmarkOrchestrator(
+        n_noise_draws=1, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=items,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[DistinctHighBandMethod()],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+
+    r2 = res["r2"]
+    assert r2["definitions"]["r2_schema"] == 2
+    assert isinstance(r2["definitions"]["g_sigma"], str)
+    assert isinstance(r2["definitions"]["gain_over_price_only_sigma"], str)
+    assert r2["system_no_anchor_recall_at_10"] == 0.0
+    assert r2["system_recall_at_10"] == {
+        "0.0": 1.0,
+        "0.1": 1.0,
+        "0.25": 1.0,
+        "0.5": 0.0,
+        "1.0": 0.0,
+    }
+    assert r2["g_sigma"] == {
+        "0.0": 1.0,
+        "0.1": 1.0,
+        "0.25": 1.0,
+        "0.5": 0.0,
+        "1.0": 0.0,
+    }
+    assert r2["gain_over_price_only_sigma"] == {
+        "0.0": 0.0,
+        "0.1": 0.0,
+        "0.25": 0.0,
+        "0.5": 0.0,
+        "1.0": 0.0,
+    }
+
+
+def test_r2_no_anchor_equals_finalist_plain_recall_at_10_without_ties():
+    """With distinct similarities across all bands, no-anchor equals plain finalist Recall@10."""
+    from evaluation.benchmark import BenchmarkOrchestrator, BM25SearchMethod
+
+    survey_day = date(2026, 6, 1)
+    # 15 candidates spanning all 3 bands (high >=0.80, med 0.60..0.80, low <0.60)
+    # and mixed units/missing prices. Plain finalist order is strictly decreasing similarity.
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description=f"cand {i}",
+            unit="CAIXA" if i % 2 == 0 else "UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=None if i == 4 else Decimal(f"{i * 5}.00"),
+        )
+        for i in range(1, 16)
+    ]
+
+    class MultiBandDistinctMethod:
+        name = "multi_band"
+
+        def rank(self, query, candidates):
+            return sorted(
+                [(c, 0.99 - 0.04 * (c.id - 1)) for c in candidates],
+                key=lambda pair: -pair[1],
+            )
+
+    items = [
+        {
+            "item_id": "no_tie_hit_9",
+            "description": "q1",
+            "unit": "UNIDADE",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {9, 12},
+        },
+        {
+            "item_id": "no_tie_hit_2_5",
+            "description": "q2",
+            "unit": "UNIDADE",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {2, 5},
+        },
+    ]
+
+    res = BenchmarkOrchestrator(
+        n_noise_draws=10, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=items,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[MultiBandDistinctMethod()],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+
+    plain_r10 = res["methods"]["multi_band"]["metrics"]["recall_at_10"]
+    assert plain_r10 == pytest.approx(0.75, abs=1e-12)
+    assert res["r2"]["system_no_anchor_recall_at_10"] == pytest.approx(plain_r10, abs=1e-12)
+
+
+def test_r2_no_anchor_reuses_same_draw_ranks_and_kills_separate_draw_or_r1_expected(monkeypatch):
+    """No-anchor arm uses the identical per-draw sys_ranks and differs from R1 expected value."""
+    from evaluation.benchmark import (
+        BenchmarkOrchestrator,
+        BM25SearchMethod,
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+
+    # 1. With 25 tied items and top_n=20, gt={25}, n_noise_draws=3:
+    #    R1 expected Recall@10 = 10/25 = 0.4, impossible in 3 discrete draws (multiples of 1/3).
+    whole = [PublicItemSim(id=i, price=Decimal("10.00"), unit="UNIDADE") for i in range(1, 26)]
+    gt = {25}
+    prov = build_in_memory_price_only_group_provider(whole, gt, k=10)
+    fin = [
+        (
+            0.9,
+            [
+                R2FinalistCandidate(id=i, price=Decimal("10.00"), unit="unidade")
+                for i in range(1, 26)
+            ],
+        )
+    ]
+
+    recorded_calls: list[tuple[Any, tuple[tuple[int, float, str, str], ...]]] = []
+    from evaluation.benchmark import _default_rank_rf23
+
+    def spy_rf23(candidates, anchor=None, unit="UNIDADE"):
+        recorded_calls.append(
+            (
+                anchor,
+                tuple((c.id, float(c.price), str(c.similarity), c.unit) for c in candidates),
+            )
+        )
+        return _default_rank_rf23(candidates, anchor=anchor, unit=unit)
+
+    sigmas = (0.0, 0.25)
+    n_draws = 3
+    _, sys_means, po_means, no_anchor_mean, _ = evaluate_item_r2(
+        item_id="same_draws_item",
+        chosen_prices=[Decimal("10.00")],
+        item_unit="UNIDADE",
+        ground_truth_ids=gt,
+        finalist_score_groups=fin,
+        price_only_group_provider=prov,
+        sigmas=sigmas,
+        n_noise_draws=n_draws,
+        seed=42,
+        top_n=20,
+        rank_rf23_fn=spy_rf23,
+    )
+
+    # Discrete draw average of {0, 1} over 3 draws cannot be 0.4 (the R1 expected value)
+    assert abs(no_anchor_mean - 0.4) > 0.05
+    assert no_anchor_mean in (0.0, pytest.approx(1.0 / 3.0), pytest.approx(2.0 / 3.0), 1.0)
+
+    # Every draw makes len(sigmas) anchored calls + 1 anchor=None call with identical candidates/ids
+    calls_per_draw = len(sigmas) + 1
+    assert len(recorded_calls) == n_draws * calls_per_draw
+    for d in range(n_draws):
+        chunk = recorded_calls[d * calls_per_draw : (d + 1) * calls_per_draw]
+        anchored = [snap for anc, snap in chunk if anc is not None]
+        no_anchor = [snap for anc, snap in chunk if anc is None]
+        assert len(anchored) == len(sigmas)
+        assert len(no_anchor) == 1
+        assert no_anchor[0] == anchored[0]
+
+    # 2. Prove via full BenchmarkOrchestrator that sigma sys_means and tie_rng stay untouched
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description="tied item",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 26)
+    ]
+
+    class AllTiedMethod:
+        name = "all_tied"
+
+        def rank(self, query, candidates):
+            return [(c, 0.9) for c in candidates]
+
+    orch_calls: list[tuple[Any, tuple[tuple[int, float, str, str], ...]]] = []
+    orig_rank_rf23 = BenchmarkOrchestrator.rank_with_rf23
+
+    def spy_orch_rf23(self, candidates, anchor=None, unit="UNIDADE"):
+        orch_calls.append(
+            (
+                anchor,
+                tuple((c.id, float(c.price), str(c.similarity), c.unit) for c in candidates),
+            )
+        )
+        return orig_rank_rf23(self, candidates, anchor=anchor, unit=unit)
+
+    monkeypatch.setattr(BenchmarkOrchestrator, "rank_with_rf23", spy_orch_rf23)
+    BenchmarkOrchestrator(
+        n_noise_draws=4, n_bootstrap_resamples=10, seed=7, top_n=20
+    ).run_benchmark(
+        items=[
+            {
+                "item_id": "tied_q",
+                "description": "tied item",
+                "unit": "UNIDADE",
+                "survey_date": date(2026, 6, 1),
+                "chosen_prices": [Decimal("10.00")],
+                "ground_truth": {25},
+            }
+        ],
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[AllTiedMethod()],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+    assert len(orch_calls) == 4 * 6
+    for d in range(4):
+        chunk = orch_calls[d * 6 : (d + 1) * 6]
+        anchored = [snap for anc, snap in chunk if anc is not None]
+        no_anchor = [snap for anc, snap in chunk if anc is None]
+        assert len(anchored) == 5
+        assert len(no_anchor) == 1
+        assert no_anchor[0] == anchored[0]
+
+
+def test_r2_proximity_defined_fraction_exact_unit_mismatches_and_missing_price(tmp_path: Path):
+    """proximity_defined_fraction counts top-20 items with positive price and matching unit."""
+    from evaluation.battery.national import run_national_r1
+    from evaluation.benchmark import (
+        BenchmarkOrchestrator,
+        BM25SearchMethod,
+        FakeDeterministicEmbeddingModel,
+        SemanticSearchMethod,
+    )
+
+    survey_day = date(2026, 6, 1)
+    # 5 items in C(q) with identical description:
+    # 1: matching unit ("UNIDADE") + positive price -> defined
+    # 2: matching unit ("  unidade ") + positive price -> defined
+    # 3: unit mismatch ("CAIXA") + positive price -> undefined
+    # 4: matching unit ("UNIDADE") + missing/non-positive price -> undefined
+    # 5: unit mismatch ("") + positive price -> undefined
+    # Exact fraction = 2 / 5 = 0.4
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="papel sulfite",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        ),
+        PublicItemSim(
+            id=2,
+            description="papel sulfite",
+            unit="  unidade ",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("11.00"),
+        ),
+        PublicItemSim(
+            id=3,
+            description="papel sulfite",
+            unit="CAIXA",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("12.00"),
+        ),
+        PublicItemSim(
+            id=4,
+            description="papel sulfite",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=None,
+        ),
+        PublicItemSim(
+            id=5,
+            description="papel sulfite",
+            unit="",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("13.00"),
+        ),
+    ]
+    queries = [
+        {
+            "item_id": "q_prox",
+            "description": "papel sulfite",
+            "unit": "UNIDADE",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        }
+    ]
+    embedder = FakeDeterministicEmbeddingModel()
+    embedder.name = "e5"
+    embedder.revision = "v1"
+
+    ref = BenchmarkOrchestrator(
+        n_noise_draws=5, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=queries,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[SemanticSearchMethod(model=embedder, name="e5")],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+    assert ref["r2"]["proximity_defined_fraction"] == pytest.approx(0.4, abs=1e-12)
+
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+    nat = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_noise_draws=5,
+        n_bootstrap_resamples=20,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+    assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(0.4, abs=1e-12)

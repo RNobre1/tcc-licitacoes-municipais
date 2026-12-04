@@ -355,7 +355,8 @@ def test_v3_builds_candidate_objects_once_per_item_and_swaps_id_per_draw(monkeyp
     # 1 geo_anchor call for easy/hard + n_draws * 5 sigmas
     assert len(po_provider_calls) == 1 + n_draws * 5
     # Finalist candidate objects across all draws reused from a per-item pool (<= |C(q)|)
-    assert len(sys_object_id_sets) == n_draws * 5
+    # (5 sigmas + 1 no-anchor call per draw)
+    assert len(sys_object_id_sets) == n_draws * 6
     all_sys_obj_ids = set().union(*sys_object_id_sets)
     assert len(all_sys_obj_ids) <= 35
 
@@ -412,7 +413,15 @@ def test_v3_output_byte_identical_to_5290522_reference():
         synthetic=True,
         top_n=20,
     )
-    payload = json.dumps(res, indent=2, cls=DecimalEncoder)
+    # Everything outside the new/renamed r2 keys stays byte-identical to the v3 reference.
+    assert res["r2"]["definitions"]["r2_schema"] == 2
+    res_legacy_r2 = dict(res)
+    res_legacy_r2["r2"] = {
+        "g_sigma": res["r2"]["gain_over_price_only_sigma"],
+        "price_only_baseline": res["r2"]["price_only_baseline"],
+        "easy_items_count": res["r2"]["easy_items_count"],
+    }
+    payload = json.dumps(res_legacy_r2, indent=2, cls=DecimalEncoder)
     # C21: exact expected price-only tie-break and no price-only tie RNG draws.
     assert (
         hashlib.sha256(payload.encode("utf-8")).hexdigest()

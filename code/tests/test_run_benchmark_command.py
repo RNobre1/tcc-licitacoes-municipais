@@ -289,8 +289,15 @@ def test_run_benchmark_synthetic_full_orchestration(monkeypatch):
         # R2 metrics and G(sigma)
         assert "r2" in data
         assert "g_sigma" in data["r2"]
+        assert "gain_over_price_only_sigma" in data["r2"]
+        assert "system_recall_at_10" in data["r2"]
+        assert "system_no_anchor_recall_at_10" in data["r2"]
+        assert "proximity_defined_fraction" in data["r2"]
+        assert data["r2"]["definitions"]["r2_schema"] == 2
         for s in ["0.0", "0.1", "0.25", "0.5", "1.0"]:
             assert s in data["r2"]["g_sigma"]
+            assert s in data["r2"]["gain_over_price_only_sigma"]
+            assert s in data["r2"]["system_recall_at_10"]
         assert "price_only_baseline" in data["r2"]
         assert "easy_items_count" in data["r2"]
 

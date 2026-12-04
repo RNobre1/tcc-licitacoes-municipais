@@ -452,7 +452,7 @@ def test_n3_mutant_top3_price_only_ranks_whole_cq_not_top_n():
 
     assert results["ranked_ids_by_method"]["explicit"]["top3_item"] == [1, 2]
     assert results["r2"]["price_only_baseline"] == 1.0
-    assert results["r2"]["g_sigma"]["0.25"] == -1.0
+    assert results["r2"]["gain_over_price_only_sigma"]["0.25"] == -1.0
 
 
 def test_n3_mutant_orq2b_r1_ci90_contrasts_finalist_against_baseline():
@@ -574,8 +574,8 @@ def test_n3_mutant_r2_1_condition_b_uses_sigma_025_not_050():
 
     assert results["r1_acceptance"]["outcome"] == "accepted"
     assert results["r2"]["easy_items_count"] == 0
-    assert results["r2"]["g_sigma"]["0.25"] == 1.0
-    assert results["r2"]["g_sigma"]["0.5"] == 0.0
+    assert results["r2"]["gain_over_price_only_sigma"]["0.25"] == 1.0
+    assert results["r2"]["gain_over_price_only_sigma"]["0.5"] == 0.0
     assert results["r2_acceptance"]["sigma_025_ci"][1] > 0
     assert results["r2_acceptance"]["accepted"] is True
 
