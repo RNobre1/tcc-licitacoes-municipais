@@ -54,6 +54,10 @@ que a conta dá exatamente.
   medido em dado real.
 - A equivalência com o arnês atual é conferida em dados pequenos, onde os dois
   rodam, e passa a ser exata.
+- Na partição de ajuste, o arnês nacional calcula o R2 de todos os modelos
+  candidatos, porque o finalista só se conhece depois do R1. O custo medido é
+  de cerca de 18 ms por item e por modelo, com 200 sorteios. Na medição, só o
+  finalista roda.
 
 ## Critério de revisão
 
