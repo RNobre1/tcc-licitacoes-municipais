@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 
 _CHUNK_FILE_RE = re.compile(r"^chunk-\d{5}\.npy$")
+_NORM_CHECK_SLICE_ROWS = 10_000
 
 
 def _sha256_file(path: Path) -> str:
@@ -62,6 +63,33 @@ def _collect_library_versions() -> dict[str, str | None]:
         "torch": _package_version("torch"),
         "sentence_transformers": _package_version("sentence-transformers", "sentence_transformers"),
         "transformers": _package_version("transformers"),
+    }
+
+
+def _build_run_config(
+    *,
+    model: str,
+    revision: str,
+    prefix: str,
+    trust_remote_code: bool,
+    config_kwargs: dict[str, Any] | None,
+    max_seq_length: int | None,
+    chunk_rows: int,
+    limit: int | None,
+    input_sha256: str,
+    versions: dict[str, str | None],
+) -> dict[str, Any]:
+    return {
+        "model": model,
+        "revision": revision,
+        "prefix": prefix,
+        "trust_remote_code": bool(trust_remote_code),
+        "config_kwargs": config_kwargs,
+        "max_seq_length": max_seq_length,
+        "chunk_rows": chunk_rows,
+        "limit": limit,
+        "input_sha256": input_sha256,
+        "versions": versions,
     }
 
 
@@ -279,6 +307,24 @@ def _validate_and_cast_chunk(
     )
 
 
+def _validate_chunk_norms(
+    vectors: np.ndarray,
+    *,
+    chunk_idx: int,
+    slice_rows: int = _NORM_CHECK_SLICE_ROWS,
+    tol: float = 1e-3,
+) -> None:
+    for start in range(0, vectors.shape[0], slice_rows):
+        chunk_slice = vectors[start : start + slice_rows]
+        norms = np.linalg.norm(chunk_slice, axis=1)
+        if not (np.all(np.isfinite(norms)) and np.all(np.abs(norms - 1.0) <= tol)):
+            max_dev = float(np.max(np.abs(norms - 1.0))) if norms.size else float("nan")
+            raise ValueError(
+                f"Chunk {chunk_idx} norms must be within {tol:g} of 1.0 "
+                f"(max deviation: {max_dev:.6g})"
+            )
+
+
 def encode_corpus(
     *,
     input_path: Path | str,
@@ -318,18 +364,18 @@ def encode_corpus(
     with lock_ctx:
         input_sha256 = _input_sha256 if _input_sha256 is not None else _sha256_file(in_path)
         versions = _collect_library_versions()
-        run_config: dict[str, Any] = {
-            "model": model,
-            "revision": revision,
-            "prefix": prefix,
-            "trust_remote_code": bool(trust_remote_code),
-            "config_kwargs": config_kwargs,
-            "max_seq_length": max_seq_length,
-            "chunk_rows": chunk_rows,
-            "limit": limit,
-            "input_sha256": input_sha256,
-            "versions": versions,
-        }
+        run_config = _build_run_config(
+            model=model,
+            revision=revision,
+            prefix=prefix,
+            trust_remote_code=bool(trust_remote_code),
+            config_kwargs=config_kwargs,
+            max_seq_length=max_seq_length,
+            chunk_rows=chunk_rows,
+            limit=limit,
+            input_sha256=input_sha256,
+            versions=versions,
+        )
 
         run_path = out_dir / "run.json"
         if run_path.is_file():
@@ -347,7 +393,6 @@ def encode_corpus(
         total_rows = 0
         encoded_rows = 0
         dim: int | None = None
-        checked_first_norm = False
         chunks_meta: list[dict[str, Any]] = []
 
         with gzip.open(in_path, "rt", encoding="utf-8", newline="\n") as fh:
@@ -371,6 +416,8 @@ def encode_corpus(
                         eof = True
                         break
                     obj = json.loads(line)
+                    if not isinstance(obj, dict):
+                        raise ValueError(f"Input row {expected_i} must be a JSON object")
                     row_id = obj.get("i")
                     if type(row_id) is not int or row_id != expected_i:
                         raise ValueError(
@@ -414,17 +461,7 @@ def encode_corpus(
                 else:
                     raw_vectors = encode_fn(chunk_texts)
                     vectors = _validate_and_cast_chunk(raw_vectors, rows_in_chunk, dim)
-                    if not checked_first_norm:
-                        norms = np.linalg.norm(vectors.astype(np.float64), axis=1)
-                        if not (np.all(np.isfinite(norms)) and np.all(np.abs(norms - 1.0) <= 1e-3)):
-                            max_dev = (
-                                float(np.max(np.abs(norms - 1.0))) if norms.size else float("nan")
-                            )
-                            raise ValueError(
-                                "First encoded chunk norms must be within 1e-3 of 1.0 "
-                                f"(max deviation: {max_dev:.6g})"
-                            )
-                        checked_first_norm = True
+                    _validate_chunk_norms(vectors, chunk_idx=chunk_idx)
                     if dim is None:
                         dim = int(vectors.shape[1])
 
@@ -682,18 +719,18 @@ def main(argv: list[str] | None = None) -> int:
 
             with _output_dir_lock(out_dir):
                 input_sha256 = _sha256_file(in_path)
-                preflight_config: dict[str, Any] = {
-                    "model": args.model,
-                    "revision": args.revision,
-                    "prefix": args.prefix,
-                    "trust_remote_code": bool(args.trust_remote_code),
-                    "config_kwargs": config_kwargs,
-                    "max_seq_length": args.max_seq_length,
-                    "chunk_rows": args.chunk_rows,
-                    "limit": args.limit,
-                    "input_sha256": input_sha256,
-                    "versions": _collect_library_versions(),
-                }
+                preflight_config = _build_run_config(
+                    model=args.model,
+                    revision=args.revision,
+                    prefix=args.prefix,
+                    trust_remote_code=bool(args.trust_remote_code),
+                    config_kwargs=config_kwargs,
+                    max_seq_length=args.max_seq_length,
+                    chunk_rows=args.chunk_rows,
+                    limit=args.limit,
+                    input_sha256=input_sha256,
+                    versions=_collect_library_versions(),
+                )
                 skip_keys = (
                     frozenset({"max_seq_length"}) if args.max_seq_length is None else frozenset()
                 )

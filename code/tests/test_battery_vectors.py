@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,6 +20,18 @@ def _write_export(path: Path, rows: list[tuple[int, str]]) -> Path:
     ):
         for idx, text in rows:
             line = json.dumps({"i": idx, "t": text}, ensure_ascii=False) + "\n"
+            gz.write(line.encode("utf-8"))
+    return path
+
+
+def _write_raw_gzip_lines(path: Path, records: list[object]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        open(path, "wb") as raw_fh,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw_fh, mtime=0) as gz,
+    ):
+        for rec in records:
+            line = json.dumps(rec, ensure_ascii=False) + "\n"
             gz.write(line.encode("utf-8"))
     return path
 
@@ -295,6 +308,46 @@ def test_encode_stores_versions_in_run_json_and_refuses_mismatch_on_resume(
         assert "install" in msg.lower()
 
 
+def test_encode_version_refusal_lists_each_differing_field(tmp_path: Path):
+    from evaluation.battery.vectors import encode_corpus
+
+    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+    out_dir = tmp_path / "out_multi_ver"
+
+    encode_corpus(
+        input_path=in_path,
+        output_dir=out_dir,
+        model="fake/model",
+        revision="rev1",
+        chunk_rows=2,
+        encode_fn=lambda texts: _fake_encode(texts, dim=8),
+    )
+
+    run_path = out_dir / "run.json"
+    run_data = json.loads(run_path.read_text(encoding="utf-8"))
+    run_data["versions"]["python"] = "3.11.0-old"
+    run_data["versions"]["numpy"] = "1.26.0-old"
+    run_data["versions"]["transformers"] = "4.0.0-old"
+    run_path.write_text(json.dumps(run_data), encoding="utf-8")
+
+    with pytest.raises(ValueError) as exc_info:
+        encode_corpus(
+            input_path=in_path,
+            output_dir=out_dir,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+        )
+
+    msg = str(exc_info.value)
+    assert "python: '3.11.0-old'" in msg
+    assert "numpy: '1.26.0-old'" in msg
+    assert "transformers: '4.0.0-old'" in msg
+    assert "torch:" not in msg
+    assert "sentence_transformers:" not in msg
+
+
 def test_encode_writes_run_json_before_first_chunk(tmp_path: Path):
     from evaluation.battery.vectors import encode_corpus
 
@@ -448,6 +501,75 @@ def test_encode_refuses_gap_in_row_ids(tmp_path: Path):
         )
 
 
+@pytest.mark.parametrize(
+    ("name", "records", "match"),
+    [
+        ("bool_false_i", [{"i": False, "t": "a"}], "expected i=0"),
+        ("bool_true_i", [{"i": 0, "t": "a"}, {"i": True, "t": "b"}], "expected i=1"),
+        ("null_t", [{"i": 0, "t": None}], "text must be a string"),
+        ("int_t", [{"i": 0, "t": 123}], "text must be a string"),
+    ],
+)
+def test_input_scan_and_encode_loop_refuse_boolean_i_and_null_or_non_string_t(
+    tmp_path: Path, name: str, records: list[object], match: str
+):
+    from evaluation.battery.vectors import _validate_input_file, encode_corpus
+
+    in_path = _write_raw_gzip_lines(tmp_path / f"{name}.jsonl.gz", records)
+
+    # 1. Fail-fast input scan refuses it
+    with pytest.raises(ValueError, match=match):
+        _validate_input_file(in_path)
+
+    # 2. Encode loop also refuses it even when pre-scan is bypassed
+    with pytest.raises(ValueError, match=match):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=tmp_path / f"out_{name}",
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=10,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+            _input_validated=True,
+        )
+
+
+def test_encode_corrupted_gzip_middle_byte_raises_translated_value_error(tmp_path: Path):
+    from evaluation.battery.vectors import encode_corpus
+
+    rows = [(i, f"description line number {i} with payload {i * 7}") for i in range(100)]
+    in_path = _write_export(tmp_path / "mid_corrupt.jsonl.gz", rows)
+    raw = bytearray(in_path.read_bytes())
+    raw[len(raw) // 2] ^= 0xFF
+    in_path.write_bytes(bytes(raw))
+
+    # Confirm the raw gzip stream actually fails with zlib/gzip corruption when read directly
+    with (
+        pytest.raises((zlib.error, EOFError, OSError)),
+        gzip.open(in_path, "rt", encoding="utf-8", newline="\n") as fh,
+    ):
+        fh.read()
+
+    out_dir = tmp_path / "out_mid_corrupt"
+    calls = 0
+
+    def spy_encode(texts: list[str]) -> np.ndarray:
+        nonlocal calls
+        calls += 1
+        return _fake_encode(texts, dim=8)
+
+    with pytest.raises(ValueError, match="failed integrity scan"):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=out_dir,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=20,
+            encode_fn=spy_encode,
+        )
+    assert calls == 0
+
+
 def test_encode_input_fails_fast_before_encoding_any_chunk(tmp_path: Path):
     from evaluation.battery.vectors import encode_corpus
 
@@ -576,12 +698,14 @@ def test_encode_validates_encoder_shape_dim_and_dtype(tmp_path: Path):
     assert np.load(out_f64 / "chunk-00000.npy").dtype == np.float32
 
 
-def test_encode_checks_unit_norms_on_first_encoded_chunk(tmp_path: Path):
+def test_encode_checks_unit_norms_on_every_chunk_in_float32_slices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     from evaluation.battery.vectors import encode_corpus
 
-    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(6)])
 
-    # Norms well off 1.0 are refused without writing chunk 0
+    # Norms well off 1.0 on chunk 0 are refused without writing chunk 0
     out_bad = tmp_path / "bad_norm"
     with pytest.raises(ValueError, match="norm"):
         encode_corpus(
@@ -632,28 +756,63 @@ def test_encode_checks_unit_norms_on_first_encoded_chunk(tmp_path: Path):
     )
     assert (out_just_in / "chunk-00000.npy").is_file()
 
-    # On resume, the first newly encoded chunk is also checked
-    out_resume = tmp_path / "resume_norm"
-    encode_corpus(
-        input_path=in_path,
-        output_dir=out_resume,
-        model="fake/model",
-        revision="rev1",
-        chunk_rows=2,
-        encode_fn=lambda texts: _fake_encode(texts, dim=8),
-    )
-    (out_resume / "chunk-00001.npy").unlink()
-    (out_resume / "manifest.json").unlink()
+    # Third chunk with norm 3.0 is refused (and chunk 2 file is not written)
+    out_third = tmp_path / "third_chunk_bad"
+    chunk_call = 0
+
+    def bad_on_third(texts: list[str]) -> np.ndarray:
+        nonlocal chunk_call
+        chunk_call += 1
+        vecs = _fake_encode(texts, dim=8)
+        if chunk_call == 3:
+            vecs = vecs * np.float32(3.0)
+        return vecs
+
     with pytest.raises(ValueError, match="norm"):
         encode_corpus(
             input_path=in_path,
-            output_dir=out_resume,
+            output_dir=out_third,
             model="fake/model",
             revision="rev1",
             chunk_rows=2,
-            encode_fn=lambda texts: _fake_encode(texts, dim=8) * np.float32(0.5),
+            encode_fn=bad_on_third,
         )
-    assert not (out_resume / "chunk-00001.npy").exists()
+    assert (out_third / "chunk-00000.npy").is_file()
+    assert (out_third / "chunk-00001.npy").is_file()
+    assert not (out_third / "chunk-00002.npy").exists()
+
+    # Large chunk (>10k rows) is sliced in float32 batches of <=10k rows without full float64 copy
+    large_in = _write_export(tmp_path / "large.jsonl.gz", [(i, f"r{i}") for i in range(25_000)])
+    seen_slices: list[tuple[int, np.dtype]] = []
+    real_norm = np.linalg.norm
+
+    def spy_norm(arr, *args, **kwargs):
+        seen_slices.append((arr.shape[0], arr.dtype))
+        return real_norm(arr, *args, **kwargs)
+
+    def encode_25k_with_bad_tail(texts: list[str]) -> np.ndarray:
+        vecs = np.zeros((len(texts), 4), dtype=np.float32)
+        vecs[:, 0] = np.float32(1.0)
+        vecs[20_005, 0] = np.float32(3.0)
+        return vecs
+
+    monkeypatch.setattr("evaluation.battery.vectors.np.linalg.norm", spy_norm)
+    out_large = tmp_path / "large_bad"
+    with pytest.raises(ValueError, match="norm"):
+        encode_corpus(
+            input_path=large_in,
+            output_dir=out_large,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=25_000,
+            encode_fn=encode_25k_with_bad_tail,
+        )
+    assert not (out_large / "chunk-00000.npy").exists()
+    assert seen_slices == [
+        (10_000, np.dtype("float32")),
+        (10_000, np.dtype("float32")),
+        (5_000, np.dtype("float32")),
+    ]
 
 
 def test_encode_log_rps_counts_only_rows_encoded_in_current_invocation(
@@ -727,6 +886,23 @@ def test_encode_lock_blocks_concurrent_process_releases_on_exit_and_recovers_aft
         "    encode_fn=hold,\n"
         ")\n"
     )
+    contender_script = (
+        "import sys\n"
+        "from evaluation.battery.vectors import encode_corpus\n"
+        "try:\n"
+        "    encode_corpus(\n"
+        "        input_path=sys.argv[1],\n"
+        "        output_dir=sys.argv[2],\n"
+        "        model='fake/model',\n"
+        "        revision='rev1',\n"
+        "        chunk_rows=2,\n"
+        "        encode_fn=lambda texts: None,\n"
+        "    )\n"
+        "except ValueError as exc:\n"
+        "    print(exc, file=sys.stderr)\n"
+        "    raise SystemExit(1)\n"
+        "raise SystemExit(0)\n"
+    )
 
     proc = subprocess.Popen(
         [sys.executable, "-c", holder_script, str(in_path), str(out_dir), str(ready_file)],
@@ -745,15 +921,17 @@ def test_encode_lock_blocks_concurrent_process_releases_on_exit_and_recovers_aft
                 raise TimeoutError("Timed out waiting for lock holder subprocess")
             time.sleep(0.02)
 
-        with pytest.raises(ValueError, match="lock"):
-            encode_corpus(
-                input_path=in_path,
-                output_dir=out_dir,
-                model="fake/model",
-                revision="rev1",
-                chunk_rows=2,
-                encode_fn=lambda texts: _fake_encode(texts, dim=8),
-            )
+        # Bounded timeout ensures this fails immediately if the lock ever becomes blocking
+        contender = subprocess.run(
+            [sys.executable, "-c", contender_script, str(in_path), str(out_dir)],
+            cwd=code_dir,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        assert contender.returncode != 0
+        assert "lock" in contender.stderr.lower()
 
         assert proc.stdin is not None
         proc.stdin.close()
@@ -831,12 +1009,123 @@ def test_encode_lock_blocks_concurrent_process_releases_on_exit_and_recovers_aft
     assert manifest["rows"] == 4
 
 
+@pytest.mark.parametrize(
+    ("field", "cli_override"),
+    [
+        ("model", ("--model", "other/model")),
+        ("revision", ("--revision", "rev2")),
+        ("prefix", ("--prefix", "other: ")),
+        ("trust_remote_code", ("--trust-remote-code",)),
+        ("config_kwargs", ("--config-kwargs", '{"unpad_inputs": true}')),
+        ("max_seq_length", ("--max-seq-length", "128")),
+        ("chunk_rows", ("--chunk-rows", "3")),
+        ("limit", ("--limit", "3")),
+        ("input_sha256", None),
+    ],
+)
+def test_encode_cli_preflight_refuses_every_run_json_field_before_loading_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture, field: str, cli_override: tuple[str, ...] | None
+):
+    from evaluation.battery.vectors import main
+
+    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+    other_in = _write_export(tmp_path / "other.jsonl.gz", [(i, f"other {i}") for i in range(4)])
+    out_dir = tmp_path / "out_preflight"
+
+    base_flags: dict[str, list[str]] = {
+        "input": ["--input", str(in_path)],
+        "output": ["--output-dir", str(out_dir)],
+        "model": ["--model", "fake/model"],
+        "revision": ["--revision", "rev1"],
+        "prefix": ["--prefix", "p: "],
+        "trust_remote_code": [],
+        "config_kwargs": [],
+        "max_seq_length": ["--max-seq-length", "256"],
+        "chunk_rows": ["--chunk-rows", "2"],
+        "limit": [],
+    }
+
+    with patch(
+        "evaluation.battery.vectors.load_sentence_transformer_encoder",
+        return_value=(lambda texts: _fake_encode(texts, dim=8), 256),
+    ):
+        rc_init = main(["encode", *[arg for parts in base_flags.values() for arg in parts]])
+    assert rc_init == 0
+    capsys.readouterr()
+
+    resume_flags = {k: list(v) for k, v in base_flags.items()}
+    if field == "input_sha256":
+        resume_flags["input"] = ["--input", str(other_in)]
+    else:
+        assert cli_override is not None
+        resume_flags[field] = list(cli_override)
+
+    with patch(
+        "evaluation.battery.vectors.load_sentence_transformer_encoder",
+        side_effect=AssertionError("model load should not run on run.json mismatch"),
+    ) as mock_loader:
+        rc_resume = main(["encode", *[arg for parts in resume_flags.values() for arg in parts]])
+
+    assert rc_resume != 0
+    assert mock_loader.call_count == 0
+    err = capsys.readouterr().err
+    assert "run.json" in err
+    assert field in err
+
+
+def test_encode_cli_resume_without_max_seq_length_accepts_model_value_in_run_json(tmp_path: Path):
+    from evaluation.battery.vectors import main
+
+    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+    out_dir = tmp_path / "out_resume_default_msl"
+    argv = [
+        "encode",
+        "--input",
+        str(in_path),
+        "--output-dir",
+        str(out_dir),
+        "--model",
+        "fake/model",
+        "--revision",
+        "rev1",
+        "--chunk-rows",
+        "2",
+    ]
+
+    with patch(
+        "evaluation.battery.vectors.load_sentence_transformer_encoder",
+        return_value=(lambda texts: _fake_encode(texts, dim=8), 384),
+    ):
+        assert main(argv) == 0
+
+    (out_dir / "chunk-00001.npy").unlink()
+    (out_dir / "manifest.json").unlink()
+
+    calls = 0
+
+    def spy_encode(texts: list[str]) -> np.ndarray:
+        nonlocal calls
+        calls += 1
+        return _fake_encode(texts, dim=8)
+
+    with patch(
+        "evaluation.battery.vectors.load_sentence_transformer_encoder",
+        return_value=(spy_encode, 384),
+    ):
+        assert main(argv) == 0
+
+    assert calls == 1
+    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["max_seq_length"] == 384
+
+
 def test_encode_cli_validates_cheap_guards_before_loading_model(
     tmp_path: Path, capsys: pytest.CaptureFixture
 ):
     from evaluation.battery.vectors import encode_corpus, main
 
     in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+    code_dir = str(Path(__file__).resolve().parent.parent)
 
     with patch(
         "evaluation.battery.vectors.load_sentence_transformer_encoder",
@@ -860,44 +1149,7 @@ def test_encode_cli_validates_cheap_guards_before_loading_model(
         assert mock_loader.call_count == 0
         assert "revision" in capsys.readouterr().err.lower()
 
-        # 2. Existing run.json mismatch fails before model load (including versions mismatch)
-        mismatch_dir = tmp_path / "mismatch_dir"
-        encode_corpus(
-            input_path=in_path,
-            output_dir=mismatch_dir,
-            model="fake/model",
-            revision="rev1",
-            prefix="p: ",
-            chunk_rows=2,
-            max_seq_length=256,
-            encode_fn=lambda texts: _fake_encode(texts, dim=8),
-        )
-        capsys.readouterr()
-
-        rc_mismatch = main(
-            [
-                "encode",
-                "--input",
-                str(in_path),
-                "--output-dir",
-                str(mismatch_dir),
-                "--model",
-                "fake/model",
-                "--revision",
-                "rev2",
-                "--prefix",
-                "p: ",
-                "--chunk-rows",
-                "2",
-                "--max-seq-length",
-                "256",
-            ]
-        )
-        assert rc_mismatch != 0
-        assert mock_loader.call_count == 0
-        assert "run.json" in capsys.readouterr().err
-
-        # Version mismatch in run.json also fails before model load
+        # 2. Version mismatch in run.json fails before model load
         ver_dir = tmp_path / "ver_mismatch_dir"
         encode_corpus(
             input_path=in_path,
@@ -951,55 +1203,72 @@ def test_encode_cli_validates_cheap_guards_before_loading_model(
         assert mock_loader.call_count == 0
         capsys.readouterr()
 
-        # 4. Concurrent lock fails before model load
-        lock_dir = tmp_path / "cli_locked"
-        lock_dir.mkdir()
-        ready_file = tmp_path / "cli_lock_ready"
-        locker_script = (
-            "import fcntl, sys\n"
-            "from pathlib import Path\n"
-            "fh = open(sys.argv[1], 'a+')\n"
-            "fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
-            "Path(sys.argv[2]).write_text('ok', encoding='utf-8')\n"
-            "sys.stdin.read()\n"
-        )
-        proc = subprocess.Popen(
-            [sys.executable, "-c", locker_script, str(lock_dir / ".encode.lock"), str(ready_file)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        try:
-            deadline = time.monotonic() + 10.0
-            while not ready_file.exists():
-                if proc.poll() is not None:
-                    raise AssertionError(proc.stderr.read())
-                if time.monotonic() > deadline:
-                    raise TimeoutError("Timed out waiting for lock")
-                time.sleep(0.02)
+    # 4. Concurrent lock fails before model load (run in subprocess with timeout so blocking fails)
+    lock_dir = tmp_path / "cli_locked"
+    lock_dir.mkdir()
+    ready_file = tmp_path / "cli_lock_ready"
+    locker_script = (
+        "import fcntl, sys\n"
+        "from pathlib import Path\n"
+        "fh = open(sys.argv[1], 'a+')\n"
+        "fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+        "Path(sys.argv[2]).write_text('ok', encoding='utf-8')\n"
+        "sys.stdin.read()\n"
+    )
+    cli_probe_script = (
+        "import sys\n"
+        "from unittest.mock import patch\n"
+        "from evaluation.battery.vectors import main\n"
+        "with patch(\n"
+        "    'evaluation.battery.vectors.load_sentence_transformer_encoder',\n"
+        "    side_effect=AssertionError('model load should not run while locked'),\n"
+        "):\n"
+        "    raise SystemExit(main(sys.argv[1:]))\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", locker_script, str(lock_dir / ".encode.lock"), str(ready_file)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 10.0
+        while not ready_file.exists():
+            if proc.poll() is not None:
+                raise AssertionError(proc.stderr.read())
+            if time.monotonic() > deadline:
+                raise TimeoutError("Timed out waiting for lock")
+            time.sleep(0.02)
 
-            rc_lock = main(
-                [
-                    "encode",
-                    "--input",
-                    str(in_path),
-                    "--output-dir",
-                    str(lock_dir),
-                    "--model",
-                    "fake/model",
-                    "--revision",
-                    "rev1",
-                ]
-            )
-            assert rc_lock != 0
-            assert mock_loader.call_count == 0
-            assert "lock" in capsys.readouterr().err.lower()
-        finally:
-            if proc.stdin is not None:
-                proc.stdin.close()
-            proc.kill()
-            proc.wait(timeout=10)
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                cli_probe_script,
+                "encode",
+                "--input",
+                str(in_path),
+                "--output-dir",
+                str(lock_dir),
+                "--model",
+                "fake/model",
+                "--revision",
+                "rev1",
+            ],
+            cwd=code_dir,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        assert probe.returncode != 0
+        assert "lock" in probe.stderr.lower()
+    finally:
+        if proc.stdin is not None:
+            proc.stdin.close()
+        proc.kill()
+        proc.wait(timeout=10)
 
 
 def test_encode_writes_complete_manifest_with_hashes_and_logs(tmp_path: Path):
