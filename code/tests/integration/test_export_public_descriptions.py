@@ -200,6 +200,41 @@ def test_export_cleans_tmp_on_failure(tmp_path: Path):
 
 @pytest.mark.integration
 @pytest.mark.django_db
+def test_export_overwrite_midway_failure_preserves_existing_file(tmp_path: Path):
+    from evaluation.battery.export import export_public_descriptions
+
+    _create_public_item(seq=1, description="Item 1", modality=6)
+    _create_public_item(seq=2, description="Item 2", modality=6)
+
+    out_path = tmp_path / "descriptions.jsonl.gz"
+    out_path.write_bytes(b"previous-valid-archive")
+    manifest_path = Path(f"{out_path}.manifest.json")
+    manifest_path.write_text('{"rows": 99}\n', encoding="utf-8")
+
+    real_dumps = json.dumps
+    calls = 0
+
+    def fail_on_second_row(obj, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("midway-boom")
+        return real_dumps(obj, **kwargs)
+
+    with (
+        patch("evaluation.battery.export.json.dumps", side_effect=fail_on_second_row),
+        pytest.raises(RuntimeError, match="midway-boom"),
+    ):
+        export_public_descriptions(out_path, overwrite=True)
+
+    assert out_path.read_bytes() == b"previous-valid-archive"
+    assert manifest_path.read_text(encoding="utf-8") == '{"rows": 99}\n'
+    assert not Path(f"{out_path}.tmp").exists()
+    assert not Path(f"{manifest_path}.tmp").exists()
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
 def test_export_reports_progress_and_final_count(tmp_path: Path):
     from evaluation.battery.export import export_public_descriptions
 

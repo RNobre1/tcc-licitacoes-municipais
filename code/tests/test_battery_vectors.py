@@ -33,6 +33,12 @@ def _fake_encode(texts: list[str], dim: int = 16, dtype: np.dtype = np.float32) 
     return np.vstack(rows).astype(dtype)
 
 
+def _save_npy(path: Path, arr: np.ndarray) -> str:
+    with open(path, "wb") as fh:
+        np.save(fh, arr)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def test_vectors_module_has_no_heavy_or_project_imports():
     script = (
         "import sys; "
@@ -156,6 +162,8 @@ def test_encode_resume_skips_existing_chunks_and_ignores_leftover_tmp(tmp_path: 
     assert not leftover_tmp.exists()
     assert manifest["rows"] == 7
     assert len(manifest["chunks"]) == 3
+    real_sha0 = hashlib.sha256((out_dir / "chunk-00000.npy").read_bytes()).hexdigest()
+    assert manifest["chunks"][0]["sha256"] == real_sha0
 
 
 def test_encode_refuses_run_json_mismatch_but_allows_batch_size_and_device_change(tmp_path: Path):
@@ -189,14 +197,187 @@ def test_encode_refuses_run_json_mismatch_but_allows_batch_size_and_device_chang
         encode_fn=lambda texts: _fake_encode(texts, dim=8),
     )
 
-    # Vector-affecting changes must be refused
+
+@pytest.mark.parametrize(
+    ("field", "override_value"),
+    [
+        ("model", "other/model"),
+        ("revision", "rev2"),
+        ("prefix", "other: "),
+        ("trust_remote_code", True),
+        ("config_kwargs", {"unpad_inputs": True}),
+        ("max_seq_length", 128),
+        ("chunk_rows", 3),
+        ("limit", 3),
+        ("input_sha256", "different_input"),
+    ],
+)
+def test_encode_refuses_every_vector_relevant_run_json_mismatch(
+    tmp_path: Path, field: str, override_value: object
+):
+    from evaluation.battery.vectors import encode_corpus
+
+    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+    out_dir = tmp_path / "out"
+
+    base_kwargs = {
+        "input_path": in_path,
+        "output_dir": out_dir,
+        "model": "fake/model",
+        "revision": "rev1",
+        "prefix": "p: ",
+        "trust_remote_code": False,
+        "config_kwargs": None,
+        "max_seq_length": 256,
+        "chunk_rows": 2,
+        "limit": None,
+    }
+    encode_corpus(**base_kwargs, encode_fn=lambda texts: _fake_encode(texts, dim=8))
+
+    resume_kwargs = dict(base_kwargs)
+    if field == "input_sha256":
+        other_in = _write_export(
+            tmp_path / "in_other.jsonl.gz", [(i, f"changed {i}") for i in range(4)]
+        )
+        resume_kwargs["input_path"] = other_in
+    else:
+        resume_kwargs[field] = override_value
+
     with pytest.raises(ValueError, match="run.json"):
+        encode_corpus(**resume_kwargs, encode_fn=lambda texts: _fake_encode(texts, dim=8))
+
+
+def test_encode_writes_run_json_before_first_chunk(tmp_path: Path):
+    from evaluation.battery.vectors import encode_corpus
+
+    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+
+    # Failure on the very first chunk: run.json is already on disk, no chunk, no manifest
+    out_zero = tmp_path / "fail_chunk_0"
+
+    def fail_immediately(texts: list[str]) -> np.ndarray:
+        assert (out_zero / "run.json").is_file()
+        raise RuntimeError("boom-0")
+
+    with pytest.raises(RuntimeError, match="boom-0"):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=out_zero,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=fail_immediately,
+        )
+    assert (out_zero / "run.json").is_file()
+    assert not (out_zero / "chunk-00000.npy").exists()
+    assert not (out_zero / "manifest.json").exists()
+
+    # Failure on chunk 1: run.json and chunk-00000.npy exist, no manifest.json
+    out_one = tmp_path / "fail_chunk_1"
+    calls = 0
+
+    def fail_second(texts: list[str]) -> np.ndarray:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("boom-1")
+        return _fake_encode(texts, dim=8)
+
+    with pytest.raises(RuntimeError, match="boom-1"):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=out_one,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=fail_second,
+        )
+    assert (out_one / "run.json").is_file()
+    assert (out_one / "chunk-00000.npy").is_file()
+    assert not (out_one / "chunk-00001.npy").exists()
+    assert not (out_one / "manifest.json").exists()
+
+
+def test_encode_resume_refuses_corrupt_or_mismatched_existing_chunk(tmp_path: Path):
+    from evaluation.battery.vectors import encode_corpus
+
+    in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
+
+    def setup_dir(name: str) -> Path:
+        out_dir = tmp_path / name
         encode_corpus(
             input_path=in_path,
             output_dir=out_dir,
             model="fake/model",
             revision="rev1",
-            prefix="other: ",
+            chunk_rows=2,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+        )
+        (out_dir / "manifest.json").unlink()
+        return out_dir
+
+    # Wrong row count in chunk 0
+    d_rows = setup_dir("bad_resume_rows")
+    _save_npy(d_rows / "chunk-00000.npy", _fake_encode(["a"], dim=8))
+    with pytest.raises(ValueError, match="row count"):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=d_rows,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+        )
+
+    # float64 dtype in chunk 0
+    d_dtype = setup_dir("bad_resume_dtype")
+    _save_npy(d_dtype / "chunk-00000.npy", _fake_encode(["a", "b"], dim=8, dtype=np.float64))
+    with pytest.raises(ValueError, match="dtype"):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=d_dtype,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+        )
+
+    # 1-D array in chunk 0
+    d_ndim = setup_dir("bad_resume_ndim")
+    _save_npy(d_ndim / "chunk-00000.npy", np.zeros(2, dtype=np.float32))
+    with pytest.raises(ValueError, match="ndim|dtype"):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=d_ndim,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+        )
+
+    # Different dim in chunk 1 vs chunk 0
+    d_dim = setup_dir("bad_resume_dim")
+    _save_npy(d_dim / "chunk-00001.npy", _fake_encode(["c", "d"], dim=12))
+    with pytest.raises(ValueError, match="dim"):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=d_dim,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+        )
+
+    # Truncated .npy file in chunk 0
+    d_trunc = setup_dir("bad_resume_trunc")
+    raw_bytes = (d_trunc / "chunk-00000.npy").read_bytes()
+    (d_trunc / "chunk-00000.npy").write_bytes(raw_bytes[: len(raw_bytes) // 2])
+    with pytest.raises(ValueError):
+        encode_corpus(
+            input_path=in_path,
+            output_dir=d_trunc,
+            model="fake/model",
+            revision="rev1",
             chunk_rows=2,
             encode_fn=lambda texts: _fake_encode(texts, dim=8),
         )
@@ -353,24 +534,63 @@ def test_encode_writes_complete_manifest_with_hashes_and_logs(tmp_path: Path):
     assert len(logs) == 2
 
 
-def test_verify_catches_corrupted_and_missing_chunk(tmp_path: Path):
+def test_verify_catches_corrupted_missing_and_metadata_mismatches(tmp_path: Path):
     from evaluation.battery.vectors import encode_corpus, main, verify_output_dir
 
     in_path = _write_export(tmp_path / "in.jsonl.gz", [(i, f"doc {i}") for i in range(4)])
-    out_dir = tmp_path / "out"
-    encode_corpus(
-        input_path=in_path,
-        output_dir=out_dir,
-        model="fake/model",
-        revision="rev1",
-        chunk_rows=2,
-        encode_fn=lambda texts: _fake_encode(texts, dim=8),
-    )
 
+    def make_valid_dir(name: str) -> Path:
+        out_dir = tmp_path / name
+        encode_corpus(
+            input_path=in_path,
+            output_dir=out_dir,
+            model="fake/model",
+            revision="rev1",
+            chunk_rows=2,
+            encode_fn=lambda texts: _fake_encode(texts, dim=8),
+        )
+        return out_dir
+
+    # Missing manifest.json
+    d_missing_manifest = make_valid_dir("missing_manifest")
+    (d_missing_manifest / "manifest.json").unlink()
+    with pytest.raises(ValueError, match="manifest.json"):
+        verify_output_dir(d_missing_manifest)
+    assert main(["verify", str(d_missing_manifest)]) != 0
+
+    # Wrong dtype with matching sha256 in manifest (exercises dtype guard directly)
+    d_bad_dtype = make_valid_dir("verify_bad_dtype")
+    manifest = json.loads((d_bad_dtype / "manifest.json").read_text(encoding="utf-8"))
+    manifest["chunks"][0]["sha256"] = _save_npy(
+        d_bad_dtype / "chunk-00000.npy", _fake_encode(["a", "b"], dim=8, dtype=np.float64)
+    )
+    (d_bad_dtype / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="Dtype mismatch.*chunk-00000.npy"):
+        verify_output_dir(d_bad_dtype)
+
+    # Wrong shape with matching sha256 in manifest (exercises shape guard directly)
+    d_bad_shape = make_valid_dir("verify_bad_shape")
+    manifest = json.loads((d_bad_shape / "manifest.json").read_text(encoding="utf-8"))
+    manifest["chunks"][0]["sha256"] = _save_npy(
+        d_bad_shape / "chunk-00000.npy", _fake_encode(["a", "b"], dim=4)
+    )
+    (d_bad_shape / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="Shape mismatch.*chunk-00000.npy"):
+        verify_output_dir(d_bad_shape)
+
+    # Row sum differs from manifest["rows"] (with valid chunks & sha256s)
+    d_bad_sum = make_valid_dir("verify_bad_sum")
+    manifest = json.loads((d_bad_sum / "manifest.json").read_text(encoding="utf-8"))
+    manifest["rows"] = 999
+    (d_bad_sum / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="Total chunk rows"):
+        verify_output_dir(d_bad_sum)
+
+    # Corrupted and missing chunk
+    out_dir = make_valid_dir("valid_then_corrupt")
     verify_output_dir(out_dir)
     assert main(["verify", str(out_dir)]) == 0
 
-    # Corrupt chunk 1
     chunk_1 = out_dir / "chunk-00001.npy"
     original_bytes = chunk_1.read_bytes()
     chunk_1.write_bytes(b"corrupted" + original_bytes[9:])
@@ -378,7 +598,6 @@ def test_verify_catches_corrupted_and_missing_chunk(tmp_path: Path):
         verify_output_dir(out_dir)
     assert main(["verify", str(out_dir)]) != 0
 
-    # Missing chunk 1
     chunk_1.unlink()
     with pytest.raises(ValueError, match="chunk-00001.npy"):
         verify_output_dir(out_dir)
@@ -438,6 +657,111 @@ def test_compare_identical_and_perturbed_directories(tmp_path: Path, capsys: pyt
     assert report_fail["min_cosine"] < 0.9999
     assert report_fail["mean_top10_overlap"] < 0.99
     assert report_fail["passed"] is False
+
+
+def test_compare_circle_antipode_exact_overlap_max_abs_diff_and_gate_semantics(tmp_path: Path):
+    from evaluation.battery.vectors import compare_output_dirs, main
+
+    angles = np.linspace(0, 2 * np.pi, 20, endpoint=False) + 1e-3 * np.arange(20)
+    pts_a = np.stack([np.cos(angles), np.sin(angles)], axis=1).astype(np.float32)
+    pts_b = pts_a.copy()
+    pts_b[0] = -pts_b[0]
+
+    dir_a = tmp_path / "circle_a"
+    dir_b = tmp_path / "circle_b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    _save_npy(dir_a / "chunk-00000.npy", pts_a)
+    _save_npy(dir_b / "chunk-00000.npy", pts_b)
+
+    report = compare_output_dirs(dir_a, dir_b, rows=20, min_cosine=-1.0, min_overlap=0.86)
+    assert report["mean_top10_overlap"] == pytest.approx(0.87, abs=1e-12)
+    assert report["min_top10_overlap"] == pytest.approx(0.10, abs=1e-12)
+    # Passes using mean_top10_overlap (0.87) even though min_top10_overlap is 0.10 < 0.86
+    assert report["passed"] is True
+
+    # Negative differences only: max_abs_diff must still be positive (absolute value)
+    neg_a = tmp_path / "neg_a"
+    neg_b = tmp_path / "neg_b"
+    neg_a.mkdir()
+    neg_b.mkdir()
+    base = np.tile(np.array([[0.6, 0.8]], dtype=np.float32), (12, 1))
+    shifted = np.tile(np.array([[0.8, 0.8]], dtype=np.float32), (12, 1))
+    _save_npy(neg_a / "chunk-00000.npy", base)
+    _save_npy(neg_b / "chunk-00000.npy", shifted)
+    neg_report = compare_output_dirs(neg_a, neg_b, rows=12)
+    assert neg_report["max_abs_diff"] == pytest.approx(0.2, abs=1e-6)
+
+    # Gate checks: min_cosine (not mean) AND mean_overlap, with >= boundary
+    gate_a = tmp_path / "gate_a"
+    gate_b = tmp_path / "gate_b"
+    gate_a.mkdir()
+    gate_b.mkdir()
+    vecs_a = np.eye(15, dtype=np.float32)
+    vecs_b = vecs_a.copy()
+    # Rotate only row 0 slightly (angle 0.1 rad -> cos ~0.995, while mean cosine is ~0.9997)
+    theta = 0.1
+    vecs_b[0, 0] = np.float32(np.cos(theta))
+    vecs_b[0, 1] = np.float32(np.sin(theta))
+    _save_npy(gate_a / "chunk-00000.npy", vecs_a)
+    _save_npy(gate_b / "chunk-00000.npy", vecs_b)
+
+    exact = compare_output_dirs(gate_a, gate_b, rows=15, min_cosine=0.0, min_overlap=0.0)
+    exact_min_cos = exact["min_cosine"]
+    exact_mean_ov = exact["mean_top10_overlap"]
+    assert exact_min_cos < 0.996
+
+    # Exact boundary on both -> passes
+    assert (
+        main(
+            [
+                "compare",
+                str(gate_a),
+                str(gate_b),
+                "--rows",
+                "15",
+                "--min-cosine",
+                repr(exact_min_cos),
+                "--min-overlap",
+                repr(exact_mean_ov),
+            ]
+        )
+        == 0
+    )
+    # min_cosine passes, mean_overlap fails -> fails (AND, not OR)
+    assert (
+        main(
+            [
+                "compare",
+                str(gate_a),
+                str(gate_b),
+                "--rows",
+                "15",
+                "--min-cosine",
+                repr(exact_min_cos),
+                "--min-overlap",
+                repr(exact_mean_ov + 1e-4),
+            ]
+        )
+        != 0
+    )
+    # min_cosine fails (though mean cosine ~0.9997 > 0.999), mean_overlap passes -> fails
+    assert (
+        main(
+            [
+                "compare",
+                str(gate_a),
+                str(gate_b),
+                "--rows",
+                "15",
+                "--min-cosine",
+                "0.999",
+                "--min-overlap",
+                repr(exact_mean_ov),
+            ]
+        )
+        != 0
+    )
 
 
 def test_encode_cli_parses_config_kwargs_and_passes_model_options(tmp_path: Path):
