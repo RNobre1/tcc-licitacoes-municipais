@@ -1079,6 +1079,14 @@ def test_national_r1_refuses_format1_items_index_without_price_or_unit(tmp_path:
 
         with pytest.raises(ValueError, match="unit_vocab"):
             run_national_r1(**base_kwargs)
+
+        # 4. Format-3 manifest with otherwise valid format-2 npz + unit_vocab (kills N14)
+        m3 = json.loads(orig_manifest)
+        m3["format"] = 3
+        manifest_path.write_text(json.dumps(m3), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="has format 3"):
+            run_national_r1(**base_kwargs)
     finally:
         items_path.write_bytes(orig_npz)
         manifest_path.write_text(orig_manifest, encoding="utf-8")

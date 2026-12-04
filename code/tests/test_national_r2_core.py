@@ -306,10 +306,76 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
         )
 
 
-def test_price_log_distance_single_source_and_scan_guard():
-    """Rounded log distance has one defining module in code/evaluation/ and no literal copies."""
+def _scan_price_log_distance_violations(
+    eval_root: Path,
+    *,
+    defining_path: Path,
+) -> tuple[int, list[str]]:
+    """Return (defining_hits, violation_descriptions) under eval_root via AST + regex."""
+    import ast
     import re
 
+    regex_net = re.compile(r"round\s*\(\s*abs\s*\(\s*(?:math\.)?log\b")
+    violations: list[str] = []
+    defining_hits = 0
+    resolved_def = defining_path.resolve()
+
+    def _is_int_nine(node: ast.AST) -> bool:
+        return isinstance(node, ast.Constant) and type(node.value) is int and node.value == 9
+
+    def _is_constant_ref(node: ast.AST) -> bool:
+        return (isinstance(node, ast.Name) and node.id == "PRICE_LOG_DISTANCE_DECIMALS") or (
+            isinstance(node, ast.Attribute) and node.attr == "PRICE_LOG_DISTANCE_DECIMALS"
+        )
+
+    for py_file in sorted(eval_root.rglob("*.py")):
+        src = py_file.read_text(encoding="utf-8")
+        rel = str(py_file.relative_to(eval_root))
+        regex_matches = regex_net.findall(src)
+        if py_file.resolve() == resolved_def:
+            defining_hits = len(regex_matches)
+            continue
+
+        if regex_matches:
+            violations.append(f"{rel}: regex literal match")
+
+        tree = ast.parse(src, filename=str(py_file))
+        for node in ast.walk(tree):
+            if _is_constant_ref(node):
+                violations.append(
+                    f"{rel}:{getattr(node, 'lineno', 0)}: "
+                    "PRICE_LOG_DISTANCE_DECIMALS used outside defining module"
+                )
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name == "PRICE_LOG_DISTANCE_DECIMALS":
+                        violations.append(
+                            f"{rel}:{node.lineno}: "
+                            "imported PRICE_LOG_DISTANCE_DECIMALS outside defining module"
+                        )
+            elif isinstance(node, ast.Call):
+                is_round_call = (isinstance(node.func, ast.Name) and node.func.id == "round") or (
+                    isinstance(node.func, ast.Attribute)
+                    and node.func.attr in {"round", "round_", "around"}
+                )
+                if not is_round_call:
+                    continue
+                second_pos = node.args[1] if len(node.args) >= 2 else None
+                kw_prec = next(
+                    (kw.value for kw in node.keywords if kw.arg in {"ndigits", "decimals"}),
+                    None,
+                )
+                for arg in (second_pos, kw_prec):
+                    if arg is not None and (_is_int_nine(arg) or _is_constant_ref(arg)):
+                        violations.append(
+                            f"{rel}:{node.lineno}: precision-9 rounding call {ast.unparse(node)}"
+                        )
+
+    return defining_hits, violations
+
+
+def test_price_log_distance_single_source_and_scan_guard(tmp_path: Path):
+    """Rounded log distance has one defining module and AST+regex guard catches bypasses."""
     import evaluation.benchmark as benchmark_mod
     from evaluation.battery import price_index
     from evaluation.battery.price_index import PRICE_LOG_DISTANCE_DECIMALS, price_log_distance
@@ -323,19 +389,51 @@ def test_price_log_distance_single_source_and_scan_guard():
 
     eval_root = Path(price_index.__file__).resolve().parent.parent
     defining_path = Path(price_index.__file__).resolve()
-    pattern = re.compile(r"round\s*\(\s*abs\s*\(\s*(?:math\.)?log\b")
-
-    offenders: list[str] = []
-    defining_hits = 0
-    for py_file in sorted(eval_root.rglob("*.py")):
-        matches = pattern.findall(py_file.read_text(encoding="utf-8"))
-        if py_file.resolve() == defining_path:
-            defining_hits = len(matches)
-        elif matches:
-            offenders.append(str(py_file.relative_to(eval_root)))
-
+    defining_hits, offenders = _scan_price_log_distance_violations(
+        eval_root, defining_path=defining_path
+    )
     assert defining_hits == 1
     assert offenders == []
+
+    # Self-test AST + regex guard on synthetic modules covering bypass variants
+    fake_eval = tmp_path / "fake_eval"
+    fake_eval.mkdir()
+    fake_def = fake_eval / "price_index.py"
+    fake_def.write_text(
+        "import math\nPRICE_LOG_DISTANCE_DECIMALS = 9\n"
+        "def price_log_distance(p, a):\n"
+        "    return round(abs(math.log(p / a)), PRICE_LOG_DISTANCE_DECIMALS)\n",
+        encoding="utf-8",
+    )
+    (fake_eval / "np_variant.py").write_text(
+        "import numpy as np\ndef f(p, a):\n    return np.round(np.abs(np.log(p / a)), 9)\n",
+        encoding="utf-8",
+    )
+    (fake_eval / "two_stmt_variant.py").write_text(
+        "import math\ndef f(p, a):\n    v = abs(math.log(p / a))\n    return round(v, 9)\n",
+        encoding="utf-8",
+    )
+    (fake_eval / "alias_and_fabs_variant.py").write_text(
+        "import math as m\n"
+        "def f(p, a):\n    return round(m.fabs(m.log(p / a)), 9)\n"
+        "def g(p, a):\n    return abs(round(m.log(p / a), 9))\n",
+        encoding="utf-8",
+    )
+    (fake_eval / "const_leak.py").write_text(
+        "from .price_index import PRICE_LOG_DISTANCE_DECIMALS\n"
+        "import math\n"
+        "def f(p, a):\n"
+        "    return round(abs(math.log(p / a)), PRICE_LOG_DISTANCE_DECIMALS)\n",
+        encoding="utf-8",
+    )
+    fake_def_hits, fake_violations = _scan_price_log_distance_violations(
+        fake_eval, defining_path=fake_def
+    )
+    assert fake_def_hits == 1
+    assert any(v.startswith("np_variant.py:") for v in fake_violations)
+    assert any(v.startswith("two_stmt_variant.py:") for v in fake_violations)
+    assert sum(1 for v in fake_violations if v.startswith("alias_and_fabs_variant.py:")) >= 2
+    assert any(v.startswith("const_leak.py:") for v in fake_violations)
 
 
 def test_national_r2_large_boundary_group_avoids_materializing_all_members(
@@ -451,10 +549,17 @@ def test_national_r2_large_boundary_group_avoids_materializing_all_members(
             log_fn=lambda _msg: None,
         )
 
+    import tracemalloc
+
+    import evaluation.battery.national as nat_mod
+
     finalist_cand_inits = 0
     mutable_cand_inits = 0
+    r2_peak_bytes: list[int] = []
     orig_fc_init = bm.R2FinalistCandidate.__init__
     orig_mc_init = bm._MutablePriceCandidate.__init__
+    orig_build_groups = nat_mod._build_groups_and_top_ids_from_scored_descriptions
+    orig_eval_r2 = nat_mod.evaluate_item_r2
 
     def count_fc(self, *args, **kwargs):
         nonlocal finalist_cand_inits
@@ -466,30 +571,58 @@ def test_national_r2_large_boundary_group_avoids_materializing_all_members(
         mutable_cand_inits += 1
         return orig_mc_init(self, *args, **kwargs)
 
+    def traced_build_groups(*args, **kwargs):
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+        else:
+            tracemalloc.reset_peak()
+        return orig_build_groups(*args, **kwargs)
+
+    def traced_eval_r2(*args, **kwargs):
+        try:
+            return orig_eval_r2(*args, **kwargs)
+        finally:
+            if tracemalloc.is_tracing():
+                _, peak = tracemalloc.get_traced_memory()
+                r2_peak_bytes.append(peak)
+                tracemalloc.stop()
+
     monkeypatch.setattr(bm.R2FinalistCandidate, "__init__", count_fc)
     monkeypatch.setattr(bm._MutablePriceCandidate, "__init__", count_mc)
-
-    res = run_national_r1(
-        eval_items=queries,
-        all_query_items=queries,
-        descriptions_path=desc_path,
-        items_index_path=items_npz,
-        model_dirs={"e5": c_dir},
-        query_dirs={"e5": q_dir},
-        empty_dirs={"e5": e_dir},
-        queries_manifest_path=q_manifest,
-        split_name="tuning",
-        split_hash="h",
-        synthetic=True,
-        top_n=20,
-        n_noise_draws=5,
-        n_bootstrap_resamples=20,
-        seed=42,
-        length_tokenizer=WhitespaceSpecialTokenizer(),
+    monkeypatch.setattr(
+        nat_mod, "_build_groups_and_top_ids_from_scored_descriptions", traced_build_groups
     )
+    monkeypatch.setattr(nat_mod, "evaluate_item_r2", traced_eval_r2)
+
+    try:
+        res = run_national_r1(
+            eval_items=queries,
+            all_query_items=queries,
+            descriptions_path=desc_path,
+            items_index_path=items_npz,
+            model_dirs={"e5": c_dir},
+            query_dirs={"e5": q_dir},
+            empty_dirs={"e5": e_dir},
+            queries_manifest_path=q_manifest,
+            split_name="tuning",
+            split_hash="h",
+            synthetic=True,
+            top_n=20,
+            n_noise_draws=5,
+            n_bootstrap_resamples=20,
+            seed=42,
+            length_tokenizer=WhitespaceSpecialTokenizer(),
+        )
+    finally:
+        if tracemalloc.is_tracing():
+            tracemalloc.stop()
 
     assert finalist_cand_inits == 0
     assert mutable_cand_inits <= 20 * 5
+    # Real peak for prefix build + evaluate_item_r2 on 200k members is ~151 KiB;
+    # .copy() on slices (~4 MiB) and list(range)/tolist (~7 MiB) exceed 1.5 MiB.
+    assert len(r2_peak_bytes) == 1
+    assert max(r2_peak_bytes) < 1_500_000
     assert isinstance(res["r2"]["g_sigma"]["0.25"], float)
 
 
@@ -843,29 +976,62 @@ def test_r2_rf23_rounds_anchor_to_four_decimals_and_provider_rounds_nine_decimal
         evaluate_item_r2,
     )
 
-    # B07: chosen=[10.00, 10.55] -> geo=10.271319292..., round(geo, 4)=10.2713.
-    # 10 distractors at 10.2713 tie at distance 0, pushing GT 10.27132 to rank 11 (R@10=0.0).
-    # Without round(a, 4), GT would be closer to unrounded 10.271319... (rank 1 -> R@10=1.0).
-    chosen = [Decimal("10.00"), Decimal("10.55")]
-    fin_cands = [
-        R2FinalistCandidate(id=i, price=Decimal("10.2713"), unit="unidade") for i in range(10)
-    ]
-    fin_cands.append(R2FinalistCandidate(id=10, price=Decimal("10.27132"), unit="unidade"))
-    whole = [PublicItemSim(id=i, price=c.price, unit="UNIDADE") for i, c in enumerate(fin_cands)]
-    prov = build_in_memory_price_only_group_provider(whole, {10}, k=10)
-    _, sys_r10, _ = evaluate_item_r2(
-        item_id="b07",
-        chosen_prices=chosen,
-        item_unit="UNIDADE",
-        ground_truth_ids={10},
-        finalist_score_groups=[(0.9, fin_cands)],
-        price_only_group_provider=prov,
-        sigmas=(0.0,),
-        n_noise_draws=1,
-        seed=42,
-        top_n=20,
+    def _eval_b07_case(
+        case_id: str, chosen: list[Decimal], distractor: Decimal, gt_price: Decimal
+    ) -> float:
+        fin_cands = [R2FinalistCandidate(id=i, price=distractor, unit="unidade") for i in range(10)]
+        fin_cands.append(R2FinalistCandidate(id=10, price=gt_price, unit="unidade"))
+        whole = [
+            PublicItemSim(id=i, price=c.price, unit="UNIDADE") for i, c in enumerate(fin_cands)
+        ]
+        prov = build_in_memory_price_only_group_provider(whole, {10}, k=10)
+        _, sys_r10, _ = evaluate_item_r2(
+            item_id=case_id,
+            chosen_prices=chosen,
+            item_unit="UNIDADE",
+            ground_truth_ids={10},
+            finalist_score_groups=[(0.9, fin_cands)],
+            price_only_group_provider=prov,
+            sigmas=(0.0,),
+            n_noise_draws=1,
+            seed=42,
+            top_n=20,
+        )
+        return sys_r10[0.0]
+
+    # B07a (finer precision / unrounded): chosen=[10.00, 10.55] -> geo=10.27131929...,
+    # round(a, 4)=10.2713 ties distractors (R@10=0); unrounded / round(>=5) puts GT at rank 1.
+    assert (
+        _eval_b07_case(
+            "b07_finer",
+            [Decimal("10.00"), Decimal("10.55")],
+            Decimal("10.2713"),
+            Decimal("10.27132"),
+        )
+        == 0.0
     )
-    assert sys_r10[0.0] == 0.0
+    # B07b (coarser precision, reviewer fixture): round(4)=10.2713 gives R@10=0;
+    # round(3)=10.271 and round(2)=10.27 give R@10=1.
+    assert (
+        _eval_b07_case(
+            "b07_rev",
+            [Decimal("10.00"), Decimal("10.55")],
+            Decimal("10.2713"),
+            Decimal("10.2709"),
+        )
+        == 0.0
+    )
+    # B07c (round 3/2/1 AND truncation to 4 decimals): chosen=[5.00, 5.25] -> geo=5.12347538...,
+    # round(a,4)=5.1235 gives R@10=0; round(3/2/1)=5.123/5.12/5.1 and trunc(4)=5.1234 give R@10=1.
+    assert (
+        _eval_b07_case(
+            "b07_trunc_r1",
+            [Decimal("5.00"), Decimal("5.25")],
+            Decimal("5.1235"),
+            Decimal("5.1234"),
+        )
+        == 0.0
+    )
 
     # B22: 9-decimal rounding ties within 5e-10 and separates >= 1e-9 on both providers
     anchor = 100.0
