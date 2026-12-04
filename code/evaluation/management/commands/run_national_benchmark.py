@@ -1,0 +1,245 @@
+"""Management command to run national-scale R1 evaluation without changing metrics."""
+
+import hashlib
+import json
+import os
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+
+from evaluation.battery.export import (
+    DEFAULT_DESCRIPTIONS_PATH,
+    DEFAULT_ITEMS_INDEX_PATH,
+    DEFAULT_QUERIES_PATH,
+    write_queries_jsonl_gz,
+)
+from evaluation.battery.national import parse_named_dir_specs, run_national_r1
+from evaluation.benchmark import check_thresholds_note_guard
+from evaluation.real_data import load_real_benchmark_items
+
+
+class DecimalEncoder(json.JSONEncoder):
+    def default(self, obj: Any) -> Any:
+        if isinstance(obj, Decimal):
+            return str(obj)
+        return super().default(obj)
+
+
+class Command(BaseCommand):
+    help = "Run national-scale R1 evaluation using BM25Okapi replica and ExactVectorScorer."
+
+    def add_arguments(self, parser):
+        default_eval = os.environ.get("EVALUATION_DATA_DIR") or str(
+            Path(settings.BASE_DIR).parent / "dados-dominio" / "avaliacao"
+        )
+        parser.add_argument(
+            "--split",
+            type=str,
+            choices=["tuning", "measurement"],
+            default="tuning",
+            help="Dataset split to evaluate.",
+        )
+        parser.add_argument(
+            "--thresholds-note",
+            type=str,
+            default=None,
+            help="Path to decision note in TCC/decisões/ defining thresholds.",
+        )
+        parser.add_argument(
+            "--eval-dir",
+            type=str,
+            default=default_eval,
+            help="Evaluation directory containing split, ground truth, and report JSON files.",
+        )
+        parser.add_argument(
+            "--pattern",
+            type=str,
+            default=None,
+            help="Explicit filename glob pattern for parsed quotation report JSON files.",
+        )
+        parser.add_argument(
+            "--finalist",
+            type=str,
+            default=None,
+            help="Optional confirmation of pinned finalist method from tuning output.",
+        )
+        parser.add_argument(
+            "--tuning-output",
+            type=str,
+            default=None,
+            help=(
+                "Path to national_benchmark_tuning_results.json used to verify pinned finalist "
+                "during measurement."
+            ),
+        )
+        parser.add_argument(
+            "--output",
+            type=str,
+            default=None,
+            help="Path to output JSON file.",
+        )
+        parser.add_argument(
+            "--allow-real-data",
+            "--go-real",
+            dest="allow_real_data",
+            action="store_true",
+            help="Explicitly permit real benchmark execution.",
+        )
+        parser.add_argument(
+            "-n",
+            "--top-n",
+            dest="top_n",
+            type=int,
+            default=20,
+            help="Screening page depth (default: 20).",
+        )
+        parser.add_argument(
+            "--descriptions",
+            type=str,
+            default=str(DEFAULT_DESCRIPTIONS_PATH),
+            help=f"Path to descriptions.jsonl.gz (default: {DEFAULT_DESCRIPTIONS_PATH}).",
+        )
+        parser.add_argument(
+            "--items-index",
+            type=str,
+            default=str(DEFAULT_ITEMS_INDEX_PATH),
+            help=f"Path to items.npz (default: {DEFAULT_ITEMS_INDEX_PATH}).",
+        )
+        parser.add_argument(
+            "--queries-output",
+            type=str,
+            default=str(DEFAULT_QUERIES_PATH),
+            help=f"Path to write eligible queries gzip JSONL (default: {DEFAULT_QUERIES_PATH}).",
+        )
+        parser.add_argument(
+            "--model-dir",
+            action="append",
+            default=[],
+            help="Repeatable name=/path/to/corpus_vectors_dir pair.",
+        )
+        parser.add_argument(
+            "--query-dir",
+            action="append",
+            default=[],
+            help="Repeatable name=/path/to/query_vectors_dir pair.",
+        )
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help=(
+                "Verify split, guards, load real items, write queries.jsonl.gz, "
+                "and stop before scoring."
+            ),
+        )
+        parser.add_argument("--bm25-k1", type=float, default=1.5)
+        parser.add_argument("--bm25-b", type=float, default=0.75)
+        parser.add_argument("--bm25-epsilon", type=float, default=0.25)
+
+    def handle(self, *args, **options):
+        split_name = options["split"]
+        eval_dir = Path(options["eval_dir"])
+        thresholds_note = options["thresholds_note"]
+        output_path = options.get("output")
+        finalist = options.get("finalist")
+        tuning_output = options.get("tuning_output")
+        report_pattern = options.get("pattern")
+        allow_real_data = options.get("allow_real_data", False)
+        top_n = options.get("top_n", 20)
+        dry_run = bool(options.get("dry_run", False))
+        queries_output = Path(options["queries_output"])
+
+        if split_name == "measurement":
+            if not thresholds_note:
+                raise CommandError(
+                    "Thresholds note must be provided via --thresholds-note for measurement split"
+                )
+            try:
+                check_thresholds_note_guard(Path(thresholds_note))
+            except ValueError as exc:
+                raise CommandError(str(exc)) from exc
+            self.stdout.write(f"Guard passed: verified thresholds note at {thresholds_note}")
+
+        try:
+            dataset = load_real_benchmark_items(
+                split_name=split_name,
+                eval_dir=eval_dir,
+                thresholds_note=thresholds_note,
+                finalist=finalist,
+                tuning_output=tuning_output,
+                report_pattern=report_pattern,
+                allow_real_data=allow_real_data,
+                base_dir=Path(settings.BASE_DIR),
+                default_tuning_filename="national_benchmark_tuning_results.json",
+                thresholds_guard_fn=check_thresholds_note_guard,
+                collect_all_queries=True,
+            )
+            queries_manifest = write_queries_jsonl_gz(
+                dataset.all_query_items,
+                queries_output,
+                overwrite=True,
+            )
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+
+        if dry_run:
+            self.stdout.write(
+                f"Dry-run complete ({split_name}): loaded {len(dataset.benchmark_items)} active "
+                f"items; wrote {queries_manifest['rows']} eligible queries to {queries_output} "
+                f"(split SHA-256: {dataset.split_hash}, "
+                f"queries SHA-256: {queries_manifest['file_sha256']})."
+            )
+            return
+
+        try:
+            model_dirs = parse_named_dir_specs(options["model_dir"], flag_name="--model-dir")
+            query_dirs = parse_named_dir_specs(options["query_dir"], flag_name="--query-dir")
+            if not model_dirs:
+                raise ValueError(
+                    "At least one --model-dir name=path must be provided unless --dry-run is set"
+                )
+            if not query_dirs:
+                raise ValueError(
+                    f"Missing --query-dir for model(s): {', '.join(sorted(model_dirs))}"
+                )
+
+            results = run_national_r1(
+                eval_items=dataset.benchmark_items,
+                all_query_items=dataset.all_query_items,
+                descriptions_path=Path(options["descriptions"]),
+                items_index_path=Path(options["items_index"]),
+                model_dirs=model_dirs,
+                query_dirs=query_dirs,
+                queries_manifest_path=Path(f"{queries_output}.manifest.json"),
+                split_name=split_name,
+                split_hash=dataset.split_hash,
+                finalist=dataset.finalist,
+                synthetic=False,
+                top_n=top_n,
+                bm25_k1=options["bm25_k1"],
+                bm25_b=options["bm25_b"],
+                bm25_epsilon=options["bm25_epsilon"],
+            )
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+
+        out_file = (
+            Path(output_path)
+            if output_path
+            else eval_dir / f"national_benchmark_{split_name}_results.json"
+        )
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp_out = Path(f"{out_file}.tmp")
+        tmp_out.write_text(json.dumps(results, indent=2, cls=DecimalEncoder), encoding="utf-8")
+        os.replace(tmp_out, out_file)
+
+        output_sha256 = hashlib.sha256(out_file.read_bytes()).hexdigest()
+        self.stdout.write(
+            f"National {split_name} R1 benchmark completed for {results['items_count']} items; "
+            f"split SHA-256: {dataset.split_hash}. Results written to {out_file.name} "
+            f"(output SHA-256: {output_sha256})."
+        )
+        if split_name == "tuning":
+            self.stdout.write(f"resumo SHA-256 do ajuste `{output_sha256}`")
