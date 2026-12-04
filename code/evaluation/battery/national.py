@@ -529,12 +529,14 @@ def run_national_r1(
     bm25_epsilon: float = 0.25,
     n_bootstrap_resamples: int = 10000,
     seed: int = 42,
+    length_tokenizer: Any,
     length_model: str = DEFAULT_LENGTH_MODEL,
     length_revision: str = DEFAULT_LENGTH_REVISION,
     length_threshold: int = DEFAULT_LENGTH_THRESHOLD,
-    length_tokenizer: Any | None = None,
 ) -> dict[str, Any]:
     """Run national-scale R1 evaluation without changing metric definitions or exposing labels."""
+    if length_tokenizer is None:
+        raise ValueError("length_tokenizer is required")
     if (
         isinstance(length_threshold, bool)
         or not isinstance(length_threshold, int)
@@ -968,14 +970,9 @@ def run_national_r1(
     needed_desc_indices: set[int] = set().union(*eval_rel_desc_indices)
     is_long_by_desc: dict[int, bool] = {}
     if needed_desc_indices:
-        active_tokenizer = (
-            length_tokenizer
-            if length_tokenizer is not None
-            else load_length_tokenizer(length_model, length_revision)
-        )
         needed_texts = _read_descriptions_subset(desc_path, needed_desc_indices)
         is_long_by_desc = {
-            desc_idx: is_long_description(desc_text, active_tokenizer, threshold=length_threshold)
+            desc_idx: is_long_description(desc_text, length_tokenizer, threshold=length_threshold)
             for desc_idx, desc_text in needed_texts.items()
         }
 
@@ -1012,7 +1009,7 @@ def run_national_r1(
                         sum(method_item_metrics[m]["recall_at_10"][idx] for idx in indices)
                         / len(indices)
                         if indices
-                        else 0.0
+                        else None
                     )
                 }
                 for m in all_method_names

@@ -3,219 +3,29 @@
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-import numpy as np
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 
-from evaluation.battery.export import write_queries_jsonl_gz
 from evaluation.battery.national import (
     DEFAULT_LENGTH_MODEL,
     DEFAULT_LENGTH_REVISION,
     DEFAULT_LENGTH_THRESHOLD,
+    _read_descriptions_subset,
     is_long_description,
     run_national_r1,
 )
-from evaluation.battery.vectors import encode_corpus
-from evaluation.benchmark import ALLOWED_MODALITIES, PublicItemSim, create_dataset_split
-
-
-class _WhitespaceSpecialTokenizer:
-    """Fake tokenizer returning 1 token per word plus 2 special tokens."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    def __call__(self, text: str, *, add_special_tokens: bool = False) -> dict[str, list[int]]:
-        assert add_special_tokens is True
-        self.calls.append(text)
-        tokens = text.split()
-        ids = [101] + list(range(1, len(tokens) + 1)) + [102]
-        return {"input_ids": ids}
-
-
-class _AxisEmbedder:
-    name: str = "axis-embed"
-    revision: str = "v1"
-    dimension: int = 4
-
-    def embed_queries(self, queries: list[str]) -> list[list[float]]:
-        return self._encode(queries)
-
-    def embed_passages(self, passages: list[str]) -> list[list[float]]:
-        return self._encode(passages)
-
-    def _encode(self, texts: list[str]) -> list[list[float]]:
-        vectors = []
-        for text in texts:
-            low = text.lower()
-            if "caneta" in low:
-                vectors.append([1.0, 0.0, 0.0, 0.0])
-            elif "caderno" in low:
-                vectors.append([0.0, 1.0, 0.0, 0.0])
-            elif low.strip():
-                vectors.append([0.0, 0.0, 1.0, 0.0])
-            else:
-                vectors.append([0.0, 0.0, 0.0, 1.0])
-        return vectors
-
-
-def _build_battery(
-    corpus: list[PublicItemSim],
-    queries: list[dict],
-    base_dir: Path,
-) -> dict[str, Path]:
-    embedder = _AxisEmbedder()
-    distinct_descs = sorted(
-        {it.description for it in corpus if it.modality in ALLOWED_MODALITIES and it.description},
-        key=lambda s: s.encode("utf-8"),
-    )
-    desc_to_idx = {d: idx for idx, d in enumerate(distinct_descs)}
-
-    desc_path = base_dir / "descriptions.jsonl.gz"
-    desc_path.parent.mkdir(parents=True, exist_ok=True)
-    content_hasher = hashlib.sha256()
-    file_hasher = hashlib.sha256()
-    with open(desc_path, "wb") as raw_fh:
-
-        class _HW:
-            def write(self, data):
-                raw = bytes(data)
-                file_hasher.update(raw)
-                return raw_fh.write(raw)
-
-            def flush(self):
-                raw_fh.flush()
-
-            def tell(self):
-                return raw_fh.tell()
-
-        with gzip.GzipFile(filename="", mode="wb", fileobj=_HW(), mtime=0) as gz:
-            for idx, text in enumerate(distinct_descs):
-                line_bytes = (json.dumps({"i": idx, "t": text}, ensure_ascii=False) + "\n").encode(
-                    "utf-8"
-                )
-                content_hasher.update(line_bytes)
-                gz.write(line_bytes)
-
-    desc_manifest = {
-        "format": 1,
-        "rows": len(distinct_descs),
-        "file_sha256": file_hasher.hexdigest(),
-        "content_sha256": content_hasher.hexdigest(),
-        "source": "synthetic",
-        "order": 'description COLLATE "C" ascending',
-    }
-    Path(f"{desc_path}.manifest.json").write_text(json.dumps(desc_manifest), encoding="utf-8")
-
-    allowed_items = sorted(
-        [it for it in corpus if it.modality in ALLOWED_MODALITIES],
-        key=lambda it: it.id,
-    )
-    epoch = date(1970, 1, 1)
-    items_npz_path = base_dir / "items.npz"
-    np.savez(
-        items_npz_path,
-        item_id=np.array([it.id for it in allowed_items], dtype=np.int64),
-        description_index=np.array(
-            [-1 if it.description == "" else desc_to_idx[it.description] for it in allowed_items],
-            dtype=np.int32,
-        ),
-        published_on=np.array(
-            [(it.published_on - epoch).days for it in allowed_items], dtype=np.int32
-        ),
-        modality=np.array([it.modality for it in allowed_items], dtype=np.int8),
-    )
-    items_manifest = {
-        "format": 1,
-        "rows": len(allowed_items),
-        "distinct_description_index_count": len(distinct_descs),
-        "descriptions_rows": len(distinct_descs),
-        "descriptions_content_sha256": desc_manifest["content_sha256"],
-        "empty_description_count": sum(1 for it in allowed_items if it.description == ""),
-        "null_description_count": 0,
-        "dtypes": {
-            "item_id": "int64",
-            "description_index": "int32",
-            "published_on": "int32",
-            "modality": "int8",
-        },
-        "allowed_modalities": list(ALLOWED_MODALITIES),
-        "order": "item_id ascending",
-    }
-    Path(f"{items_npz_path}.manifest.json").write_text(json.dumps(items_manifest), encoding="utf-8")
-
-    queries_path = base_dir / "queries.jsonl.gz"
-    queries_manifest = write_queries_jsonl_gz(queries, queries_path)
-
-    corpus_vec_dir = base_dir / "vectors" / "e5"
-    encode_corpus(
-        input_path=desc_path,
-        output_dir=corpus_vec_dir,
-        model=embedder.name,
-        revision=embedder.revision,
-        prefix="",
-        encode_fn=lambda texts: np.array(embedder.embed_passages(texts), dtype=np.float32),
-        chunk_rows=4,
-        log_fn=lambda _msg: None,
-    )
-
-    query_vec_dir = base_dir / "queries_vec" / "e5"
-    encode_corpus(
-        input_path=queries_path,
-        output_dir=query_vec_dir,
-        model=embedder.name,
-        revision=embedder.revision,
-        prefix="",
-        encode_fn=lambda texts: np.array(embedder.embed_queries(texts), dtype=np.float32),
-        chunk_rows=4,
-        log_fn=lambda _msg: None,
-    )
-
-    empty_vec_dir = base_dir / "empty_vec" / "e5"
-    empty_vec_dir.mkdir(parents=True, exist_ok=True)
-    empty_chunk = empty_vec_dir / "chunk-00000.npy"
-    empty_arr = np.array(embedder.embed_passages([""]), dtype=np.float32)
-    with open(empty_chunk, "wb") as fh:
-        np.save(fh, empty_arr)
-    empty_manifest = {
-        "model": embedder.name,
-        "revision": embedder.revision,
-        "prefix": "",
-        "input_sha256": queries_manifest["empty_passage_file_sha256"],
-        "rows": 1,
-        "dim": int(empty_arr.shape[1]),
-        "dtype": "float32",
-        "normalized": True,
-        "chunks": [
-            {
-                "file": "chunk-00000.npy",
-                "rows": 1,
-                "sha256": hashlib.sha256(empty_chunk.read_bytes()).hexdigest(),
-            }
-        ],
-    }
-    (empty_vec_dir / "manifest.json").write_text(json.dumps(empty_manifest), encoding="utf-8")
-
-    return {
-        "descriptions": desc_path,
-        "items_index": items_npz_path,
-        "queries": queries_path,
-        "queries_manifest": Path(f"{queries_path}.manifest.json"),
-        "corpus_vectors": corpus_vec_dir,
-        "query_vectors": query_vec_dir,
-        "empty_vectors": empty_vec_dir,
-    }
+from evaluation.benchmark import PublicItemSim, create_dataset_split
+from tests.battery_test_helpers import WhitespaceSpecialTokenizer, build_synthetic_battery
 
 
 def test_is_long_description_threshold_and_empty_handling():
     """Boundary at > 128 tokens (no truncation, no prefix) and empty descriptions stay short."""
-    tok = _WhitespaceSpecialTokenizer()
+    tok = WhitespaceSpecialTokenizer()
     at_limit = " ".join(["termo"] * 126)  # 126 words + 2 special tokens = 128
     over_limit = " ".join(["termo"] * 127)  # 127 words + 2 special tokens = 129
     very_long = " ".join(["termo"] * 300)  # must not truncate before counting
@@ -225,6 +35,105 @@ def test_is_long_description_threshold_and_empty_handling():
     assert is_long_description(very_long, tok, threshold=301) is True
     assert is_long_description("", tok, threshold=0) is False
     assert tok.calls == [at_limit, over_limit, very_long]
+
+
+def test_read_descriptions_subset_index_mismatch_raises(tmp_path: Path):
+    """_read_descriptions_subset fails closed when line index i mismatches file row index."""
+    desc_path = tmp_path / "descriptions.jsonl.gz"
+    with gzip.open(desc_path, "wt", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"i": 99, "t": "item errado"}) + "\n")
+
+    with pytest.raises(ValueError, match="index mismatch at row 0"):
+        _read_descriptions_subset(desc_path, {0})
+
+
+def test_run_national_r1_requires_length_tokenizer(tmp_path: Path):
+    """run_national_r1 requires an explicit length_tokenizer and rejects None."""
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="caneta azul",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("2.00"),
+        ),
+    ]
+    queries = [
+        {
+            "item_id": "q_1",
+            "description": "caneta azul",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("2.00")],
+            "ground_truth": {1},
+        },
+    ]
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+    base_kwargs = dict(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=50,
+        seed=42,
+    )
+
+    with pytest.raises(TypeError, match="length_tokenizer"):
+        run_national_r1(**base_kwargs)
+
+    with pytest.raises(ValueError, match="length_tokenizer"):
+        run_national_r1(**base_kwargs, length_tokenizer=None)
+
+
+@pytest.mark.parametrize("bad_threshold", [-1, True, False, "128", 128.5])
+def test_run_national_r1_length_threshold_validation(tmp_path: Path, bad_threshold):
+    """run_national_r1 rejects negative, boolean, or non-integer length_threshold values."""
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="caneta azul",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("2.00"),
+        ),
+    ]
+    queries = [
+        {
+            "item_id": "q_1",
+            "description": "caneta azul",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("2.00")],
+            "ground_truth": {1},
+        },
+    ]
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+    with pytest.raises(ValueError, match="length_threshold"):
+        run_national_r1(
+            eval_items=queries,
+            all_query_items=queries,
+            descriptions_path=paths["descriptions"],
+            items_index_path=paths["items_index"],
+            model_dirs={"e5": paths["corpus_vectors"]},
+            query_dirs={"e5": paths["query_vectors"]},
+            empty_dirs={"e5": paths["empty_vectors"]},
+            queries_manifest_path=paths["queries_manifest"],
+            split_name="tuning",
+            split_hash="h",
+            synthetic=True,
+            length_threshold=bad_threshold,
+            length_tokenizer=WhitespaceSpecialTokenizer(),
+        )
 
 
 def test_run_national_r1_length_strata_rules_and_hand_computed_means(tmp_path: Path):
@@ -328,8 +237,8 @@ def test_run_national_r1_length_strata_rules_and_hand_computed_means(tmp_path: P
         },
     ]
 
-    paths = _build_battery(corpus, queries, tmp_path)
-    tok = _WhitespaceSpecialTokenizer()
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+    tok = WhitespaceSpecialTokenizer()
     res = run_national_r1(
         eval_items=queries,
         all_query_items=queries,
@@ -405,8 +314,90 @@ def test_run_national_r1_length_strata_rules_and_hand_computed_means(tmp_path: P
         assert weighted == pytest.approx(res["methods"][method]["metrics"]["recall_at_10"])
 
 
+def test_multidate_strata_and_interleaved_eval_order(tmp_path: Path):
+    """Strata preserve eval_items index order across multiple dates and enforce C(q) windows."""
+    long_1 = "caneta azul ponta fina retratil escolar"  # 8 tokens > 6
+    long_3 = "caderno espiral universitario duzentas folhas pautado"  # 8 tokens > 6
+    short = "borracha branca"
+
+    def _item(item_id: int, text: str, pub_date: date) -> PublicItemSim:
+        return PublicItemSim(
+            id=item_id,
+            description=text,
+            unit="UNIDADE",
+            published_on=pub_date,
+            modality=6,
+            price=Decimal("2.00"),
+        )
+
+    corpus = [
+        _item(1, long_1, date(2025, 7, 1)),  # inside dA window, outside dB window
+        _item(2, "caneta azul", date(2026, 9, 1)),  # inside dB, outside dA
+        _item(3, long_3, date(2026, 9, 2)),  # inside dB, outside dA
+        _item(4, short, date(2026, 1, 15)),  # inside both
+        _item(5, "lapis preto", date(2026, 2, 1)),  # inside both
+    ]
+    d_a, d_b = date(2026, 6, 1), date(2026, 12, 1)
+
+    def _q(item_id: str, survey_day: date, gt: set[int]) -> dict:
+        return {
+            "item_id": item_id,
+            "description": "caneta azul",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("2.00")],
+            "ground_truth": gt,
+        }
+
+    # Interleaved dates across eval_items (dB, dA, dB, dA)
+    queries = [
+        _q("qb", d_b, {1, 2}),  # id 1 is outside dB window -> short
+        _q("qa", d_a, {1}),  # id 1 is inside dA window -> long
+        _q("qc", d_b, {3}),  # id 3 is inside dB window -> long
+        _q("qd", d_a, {3, 4}),  # id 3 is outside dA window -> short
+    ]
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+    tok = WhitespaceSpecialTokenizer()
+    res = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=50,
+        seed=42,
+        length_model="fake/m",
+        length_revision="r",
+        length_threshold=6,
+        length_tokenizer=tok,
+    )
+    got = {k: v["length_stratum"] for k, v in res["per_item"].items()}
+    assert got == {"qb": "short", "qa": "long", "qc": "long", "qd": "short"}
+
+    strata = res["length_strata"]["strata"]
+    assert (strata["short"]["items_count"], strata["long"]["items_count"]) == (2, 2)
+    per_item = res["per_item"]
+    for method in ("bm25", "e5"):
+        short_mean = (
+            per_item["qb"]["recall_at_10"][method] + per_item["qd"]["recall_at_10"][method]
+        ) / 2
+        long_mean = (
+            per_item["qa"]["recall_at_10"][method] + per_item["qc"]["recall_at_10"][method]
+        ) / 2
+        assert strata["short"]["methods"][method]["recall_at_10"] == pytest.approx(short_mean)
+        assert strata["long"]["methods"][method]["recall_at_10"] == pytest.approx(long_mean)
+        overall = sum(per_item[k]["recall_at_10"][method] for k in per_item) / 4
+        assert overall == pytest.approx(res["methods"][method]["metrics"]["recall_at_10"])
+
+
 def test_run_national_r1_empty_long_stratum(tmp_path: Path):
-    """When no item falls in long stratum, count is 0 and mean recall_at_10 is 0.0."""
+    """When no item falls in long stratum, count is 0 and recall_at_10 is None (null)."""
     survey_day = date(2026, 6, 1)
     corpus = [
         PublicItemSim(
@@ -427,7 +418,7 @@ def test_run_national_r1_empty_long_stratum(tmp_path: Path):
             "ground_truth": {1},
         },
     ]
-    paths = _build_battery(corpus, queries, tmp_path)
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
     res = run_national_r1(
         eval_items=queries,
         all_query_items=queries,
@@ -444,19 +435,15 @@ def test_run_national_r1_empty_long_stratum(tmp_path: Path):
         n_bootstrap_resamples=50,
         seed=42,
         length_threshold=128,
-        length_tokenizer=_WhitespaceSpecialTokenizer(),
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
     assert res["length_strata"]["strata"]["short"]["items_count"] == 1
     assert res["length_strata"]["strata"]["long"]["items_count"] == 0
-    assert res["length_strata"]["strata"]["long"]["methods"]["bm25"]["recall_at_10"] == 0.0
-    assert res["length_strata"]["strata"]["long"]["methods"]["e5"]["recall_at_10"] == 0.0
+    assert res["length_strata"]["strata"]["long"]["methods"]["bm25"]["recall_at_10"] is None
+    assert res["length_strata"]["strata"]["long"]["methods"]["e5"]["recall_at_10"] is None
 
 
-@pytest.mark.django_db
-def test_run_national_benchmark_cli_length_flags_and_no_dry_run_load(monkeypatch, tmp_path: Path):
-    """CLI exposes --length-* flags, skips tokenizer in --dry-run, passes it when scoring."""
-    from transformers import AutoTokenizer
-
+def _setup_cli_fixture(monkeypatch, tmp_path: Path):
     from ingestion.models import PublicItem
 
     survey_day = date(2026, 6, 1)
@@ -569,14 +556,7 @@ def test_run_national_benchmark_cli_length_flags_and_no_dry_run_load(monkeypatch
     )
 
     battery_dir = tmp_path / "battery"
-    paths = _build_battery(corpus, queries, battery_dir)
-
-    loader_calls: list[tuple[str, str | None]] = []
-    fake_tok = _WhitespaceSpecialTokenizer()
-
-    def _fake_from_pretrained(model_name: str, *, revision: str | None = None):
-        loader_calls.append((model_name, revision))
-        return fake_tok
+    paths = build_synthetic_battery(corpus, queries, battery_dir)
 
     note_path = tmp_path / "synthetic-thresholds.md"
     note_path.write_text("---\nstatus: aceita\n---\n", encoding="utf-8")
@@ -584,6 +564,23 @@ def test_run_national_benchmark_cli_length_flags_and_no_dry_run_load(monkeypatch
         "evaluation.management.commands.run_national_benchmark.check_thresholds_note_guard",
         lambda _p, split_hash=None, tuning_output_hash=None: "synthetic note",
     )
+    return eval_dir, note_path, paths
+
+
+@pytest.mark.django_db
+def test_run_national_benchmark_cli_length_flags_and_no_dry_run_load(monkeypatch, tmp_path: Path):
+    """CLI exposes --length-* flags, skips tokenizer in --dry-run, passes it when scoring."""
+    from transformers import AutoTokenizer
+
+    eval_dir, note_path, paths = _setup_cli_fixture(monkeypatch, tmp_path)
+
+    loader_calls: list[tuple[str, str | None]] = []
+    fake_tok = WhitespaceSpecialTokenizer()
+
+    def _fake_from_pretrained(model_name: str, *, revision: str | None = None):
+        loader_calls.append((model_name, revision))
+        return fake_tok
+
     monkeypatch.setattr(AutoTokenizer, "from_pretrained", staticmethod(_fake_from_pretrained))
 
     # 1. --dry-run must NOT call AutoTokenizer.from_pretrained
@@ -652,3 +649,60 @@ def test_run_national_benchmark_cli_length_flags_and_no_dry_run_load(monkeypatch
     assert custom_data["per_item"]["rep1_2"]["length_stratum"] == "short"
     assert custom_data["length_strata"]["strata"]["long"]["items_count"] == 1
     assert custom_data["length_strata"]["strata"]["short"]["items_count"] == 1
+
+
+@pytest.mark.django_db
+def test_run_national_benchmark_cli_length_threshold_validation(monkeypatch, tmp_path: Path):
+    """CLI turns negative --length-threshold into CommandError without loading tokenizer."""
+    eval_dir, note_path, paths = _setup_cli_fixture(monkeypatch, tmp_path)
+
+    with pytest.raises(CommandError, match="--length-threshold"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(eval_dir),
+            pattern="report_*.json",
+            thresholds_note=str(note_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            length_threshold=-1,
+            allow_real_data=True,
+        )
+
+
+@pytest.mark.django_db
+def test_run_national_benchmark_tokenizer_load_error_raises_command_error(
+    monkeypatch, tmp_path: Path
+):
+    """OSError from load_length_tokenizer is turned into CommandError with a clear message."""
+    eval_dir, note_path, paths = _setup_cli_fixture(monkeypatch, tmp_path)
+
+    def _fail_loader(*, model: str, revision: str):
+        raise OSError("revision not cached and offline")
+
+    monkeypatch.setattr(
+        "evaluation.management.commands.run_national_benchmark.load_length_tokenizer",
+        _fail_loader,
+    )
+
+    with pytest.raises(CommandError, match="Failed to load length tokenizer"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(eval_dir),
+            pattern="report_*.json",
+            thresholds_note=str(note_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            length_model="bad/model",
+            length_revision="bad-rev",
+            allow_real_data=True,
+        )

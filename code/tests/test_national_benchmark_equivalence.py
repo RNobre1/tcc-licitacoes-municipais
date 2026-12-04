@@ -24,6 +24,7 @@ from evaluation.benchmark import (
     create_dataset_split,
     filter_candidate_corpus,
 )
+from tests.battery_test_helpers import WhitespaceSpecialTokenizer
 
 
 class _AltWeakEmbeddingModel:
@@ -664,6 +665,7 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         top_n=5,
         n_bootstrap_resamples=1000,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
 
     assert nat["finalist"] == "zeta_e5"
@@ -697,6 +699,7 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         top_n=20,
         n_bootstrap_resamples=1000,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
     _assert_equivalence(nat_20, ref_20)
 
@@ -717,6 +720,7 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
         top_n=20,
         n_bootstrap_resamples=1000,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
     _assert_equivalence(nat_large_group, ref_20)
 
@@ -823,6 +827,7 @@ def test_national_r1_with_nonzero_empty_passage_vector_and_refusal(tmp_path: Pat
             top_n=20,
             n_bootstrap_resamples=100,
             seed=42,
+            length_tokenizer=WhitespaceSpecialTokenizer(),
         )
 
     res = run_national_r1(
@@ -840,6 +845,7 @@ def test_national_r1_with_nonzero_empty_passage_vector_and_refusal(tmp_path: Pat
         top_n=10,
         n_bootstrap_resamples=100,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
 
     # Items 260, 261, 262 have description="" inside C(q), so all 3 rank #1..#3
@@ -884,6 +890,7 @@ def test_national_r1_fails_closed_on_missing_or_mismatched_sha256(tmp_path: Path
         top_n=20,
         n_bootstrap_resamples=100,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
 
     # 1. queries_manifest_path omitted (must fail closed, never silently skip)
@@ -995,6 +1002,7 @@ def test_national_r1_rehashes_jsonl_gz_files_on_load_without_rehashing_chunks(tm
         top_n=20,
         n_bootstrap_resamples=100,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
 
     def _tamper_gzip_first_row_text(gz_path: Path, suffix: str) -> bytes:
@@ -1096,6 +1104,7 @@ def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
         top_n=20,
         n_bootstrap_resamples=100,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
     res_b = run_national_r1(
         eval_items=queries_b,
@@ -1112,6 +1121,7 @@ def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
         top_n=20,
         n_bootstrap_resamples=100,
         seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
     )
 
     assert res_a["ranked_ids_by_method"] == res_b["ranked_ids_by_method"]
@@ -1218,6 +1228,10 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     monkeypatch.setattr(
         "evaluation.management.commands.run_national_benchmark.check_thresholds_note_guard",
         lambda _p, split_hash=None, tuning_output_hash=None: "synthetic note",
+    )
+    monkeypatch.setattr(
+        "evaluation.management.commands.run_national_benchmark.load_length_tokenizer",
+        lambda *, model, revision: WhitespaceSpecialTokenizer(),
     )
 
     # 1. Dry-run with NO vector dirs writes queries + empty_passage.jsonl.gz before scoring

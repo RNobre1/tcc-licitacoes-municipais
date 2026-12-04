@@ -265,7 +265,15 @@ class Command(BaseCommand):
             length_threshold = options["length_threshold"]
             if length_threshold < 0:
                 raise ValueError(f"--length-threshold must be non-negative, got {length_threshold}")
-            length_tokenizer = load_length_tokenizer(model=length_model, revision=length_revision)
+            try:
+                length_tokenizer = load_length_tokenizer(
+                    model=length_model, revision=length_revision
+                )
+            except OSError as exc:
+                raise CommandError(
+                    f"Failed to load length tokenizer '{length_model}' "
+                    f"(revision '{length_revision}'): {exc}"
+                ) from exc
 
             results = run_national_r1(
                 eval_items=dataset.benchmark_items,
