@@ -962,6 +962,17 @@ def test_national_r1_fails_closed_on_missing_or_mismatched_sha256(tmp_path: Path
             run_national_r1(**base_kwargs)
 
 
+def test_stream_file_sha256_matches_whole_file_across_multiple_chunks(tmp_path: Path):
+    """Streaming SHA-256 reads every chunk beyond the first read."""
+    from evaluation.battery.national import _stream_file_sha256
+
+    payload = bytes((idx * 37) % 256 for idx in range(100))
+    target = tmp_path / "payload.bin"
+    target.write_bytes(payload)
+
+    assert _stream_file_sha256(target, chunk_size=7) == hashlib.sha256(payload).hexdigest()
+
+
 def test_national_r1_rehashes_jsonl_gz_files_on_load_without_rehashing_chunks(tmp_path: Path):
     """Streaming SHA-256 re-hash catches edited .jsonl.gz files without re-hashing vector chunks."""
     from evaluation.battery.national import run_national_r1
