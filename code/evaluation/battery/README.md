@@ -246,9 +246,9 @@ uv run python evaluation/battery/vectors.py compare \
 colab stop -s battery
 ```
 
-## National R1
+## National R1 and R2
 
-Run national-scale R1 across `<query-count>` queries and `<count>` candidate items per `<survey-date>` on the Mac once all candidate corpus vector directories are downloaded and verified. All commands below run from `code/`.
+Run national-scale R1 and R2 across `<query-count>` queries and `<count>` candidate items per `<survey-date>` on the Mac once all candidate corpus vector directories are downloaded and verified. All commands below run from `code/`.
 
 Query text is composed from each report item as `short_description` followed by a single space and `description` (both stripped) when `short_description` is non-empty and not already contained case-insensitively in `description`, and `description` unchanged otherwise.
 
@@ -273,7 +273,7 @@ uv run --env-file .env python manage.py export_public_items_index \
   --output ~/.local/share/preparatory-phase-support/battery/items.npz
 ```
 
-Pass `--overwrite` to regenerate. `items.npz.manifest.json` verifies row count (`<item-count>`), distinct non-empty descriptions (`<distinct-description-count>`), `empty_description_count` (`<empty-count>`), `null_description_count` (`0`), `descriptions_content_sha256`, and a 1,000-row sample check against `descriptions.jsonl.gz` and PostgreSQL.
+Pass `--overwrite` to regenerate. Format 2 exports `price` (`float64`, `NaN` when unpriced or `secret_budget`, matching `resolve_candidate_price(prefer_awarded=True)`) and `unit` (`int32` codes mapped via `unit_vocab`, matching `_normalized_candidate_unit`). `items.npz.manifest.json` verifies `format` (`2`), row count (`<item-count>`), distinct non-empty descriptions (`<distinct-description-count>`), `empty_description_count` (`<empty-count>`), `null_description_count` (`0`), `descriptions_content_sha256`, `unit_vocab`, and deterministic 1,000-row sample checks (`sample_mismatches == 0` and `price_unit_sample_mismatches == 0`) against `descriptions.jsonl.gz` and PostgreSQL.
 
 ### 2. Write `queries.jsonl.gz` and `empty_passage.jsonl.gz`
 
@@ -384,9 +384,9 @@ uv run --env-file .env python manage.py check_bm25_replica \
   --seed 42
 ```
 
-### 5. Run National R1 (`tuning` then `measurement`)
+### 5. Run National R1 and R2 (`tuning` then `measurement`)
 
-Run the tuning split across BM25 baseline + all four candidate vector directories (`r2` and `r2_acceptance` remain `null` with `r2_status = "not computed at national scale (pending decision)"`). Output JSONs also include `per_item` (`recall_at_10` per method and `length_stratum` per evaluation item) and `length_strata` (`short` vs `long` item counts and per-method mean `recall_at_10`, returning `null` when a stratum has zero items; configurable via `--length-model`, `--length-revision`, and `--length-threshold`, defaulting to `PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir` at `f27c45d197ea6541dd071b1d992ec91776ee76bd` with threshold `128`):
+Run the tuning split across BM25 baseline + all four candidate vector directories. Both `tuning` and `measurement` write R1 results together with national R2 outputs (`r2` with `g_sigma`, `price_only_baseline`, and `easy_items_count`; `r2_acceptance` with `accepted`, `sigma_025_ci`, and `hard_gain_ci`; plus `constants.n_noise_draws` and `constants.r2_tie_break_seed`), using the shared R2 core with exact expected price-only Recall@10 over equal-distance groups (configurable via `--noise-draws`, default `200`). Output JSONs also include `per_item` (`recall_at_10` per method and `length_stratum` per evaluation item) and `length_strata` (`short` vs `long` item counts and per-method mean `recall_at_10`, returning `null` when a stratum has zero items; configurable via `--length-model`, `--length-revision`, and `--length-threshold`, defaulting to `PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir` at `f27c45d197ea6541dd071b1d992ec91776ee76bd` with threshold `128`):
 
 ```bash
 BATTERY="$HOME/.local/share/preparatory-phase-support/battery"
