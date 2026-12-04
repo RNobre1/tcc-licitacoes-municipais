@@ -645,7 +645,24 @@ def _assert_equivalence(nat: dict, ref: dict) -> None:
     assert nat["r2"]["easy_items_count"] == ref["r2"]["easy_items_count"]
     assert nat["r2"]["g_sigma"] == ref["r2"]["g_sigma"]
     assert nat["r2"]["gain_over_price_only_sigma"] == ref["r2"]["gain_over_price_only_sigma"]
+    expected_r2_keys = {
+        "g_sigma",
+        "gain_over_price_only_sigma",
+        "system_recall_at_10",
+        "system_no_anchor_recall_at_10",
+        "proximity_defined_fraction",
+        "definitions",
+        "price_only_baseline",
+        "easy_items_count",
+    }
+    assert set(ref["r2"].keys()) == expected_r2_keys
+    assert set(nat["r2"].keys()) == expected_r2_keys
     assert nat["r2"]["definitions"] == ref["r2"]["definitions"]
+    assert set(ref["r2"]["definitions"].keys()) == {
+        "r2_schema",
+        "g_sigma",
+        "gain_over_price_only_sigma",
+    }
     assert nat["r2"]["definitions"]["r2_schema"] == 2
     for s_key in ref["r2"]["system_recall_at_10"]:
         assert nat["r2"]["system_recall_at_10"][s_key] == pytest.approx(
@@ -654,9 +671,12 @@ def _assert_equivalence(nat: dict, ref: dict) -> None:
     assert nat["r2"]["system_no_anchor_recall_at_10"] == pytest.approx(
         ref["r2"]["system_no_anchor_recall_at_10"], rel=1e-12, abs=1e-12
     )
-    assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(
-        ref["r2"]["proximity_defined_fraction"], rel=1e-12, abs=1e-12
-    )
+    if ref["r2"]["proximity_defined_fraction"] is None:
+        assert nat["r2"]["proximity_defined_fraction"] is None
+    else:
+        assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(
+            ref["r2"]["proximity_defined_fraction"], rel=1e-12, abs=1e-12
+        )
     assert nat["r2"]["price_only_baseline"] == pytest.approx(
         ref["r2"]["price_only_baseline"], rel=1e-12, abs=1e-12
     )

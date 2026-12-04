@@ -889,7 +889,9 @@ def run_national_r1(
         m: [{} for _ in range(n_eval)] for m in r2_target_methods
     }
     no_anchor_r10_by_method: dict[str, list[float]] = {m: [0.0] * n_eval for m in r2_target_methods}
-    prox_frac_by_method: dict[str, list[float]] = {m: [0.0] * n_eval for m in r2_target_methods}
+    prox_frac_by_method: dict[str, list[float | None]] = {
+        m: [None] * n_eval for m in r2_target_methods
+    }
     empty_descriptions_in_c_q: dict[str, int] = {}
     eval_rel_desc_indices: list[set[int]] = [set() for _ in range(n_eval)]
 
@@ -1076,7 +1078,7 @@ def run_national_r1(
                         date_po_providers[local_idx] = None
                     else:
                         precomputed_po = (is_easy_by_item[eval_idx], cached_po)
-                    is_easy, sys_means, po_means, no_anchor_mean, prox_frac = evaluate_item_r2(
+                    item_r2 = evaluate_item_r2(
                         item_id=item_id,
                         chosen_prices=chosen_prices_by_item[eval_idx],
                         item_unit=item.get("unit", "UNIDADE"),
@@ -1091,11 +1093,11 @@ def run_national_r1(
                     )
                     del r2_prefix, po_provider
                     if cached_po is None:
-                        is_easy_by_item[eval_idx] = is_easy
-                        po_means_by_item[eval_idx] = po_means
-                    sys_r10_by_method[name][eval_idx] = sys_means
-                    no_anchor_r10_by_method[name][eval_idx] = no_anchor_mean
-                    prox_frac_by_method[name][eval_idx] = prox_frac
+                        is_easy_by_item[eval_idx] = item_r2.is_easy
+                        po_means_by_item[eval_idx] = item_r2.price_only_r10
+                    sys_r10_by_method[name][eval_idx] = item_r2.system_r10
+                    no_anchor_r10_by_method[name][eval_idx] = item_r2.no_anchor_r10
+                    prox_frac_by_method[name][eval_idx] = item_r2.proximity_defined_fraction
                 _record_item_metrics(name, eval_idx, item_id, group_counts, top_ids, total_relevant)
             del ranked_descs, date_q_vecs
             if collect_prefix and date_price_index is not None:

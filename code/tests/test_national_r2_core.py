@@ -21,6 +21,7 @@ def test_shared_r2_core_exact_price_only_and_system_tie_stream():
     """Shared evaluate_item_r2 computes exact price-only Recall@10 and keeps tie_rng stream."""
     from evaluation.benchmark import (
         R2FinalistCandidate,
+        R2ItemResult,
         build_in_memory_price_only_group_provider,
         evaluate_item_r2,
     )
@@ -38,7 +39,7 @@ def test_shared_r2_core_exact_price_only_and_system_tie_stream():
         )
     ]
 
-    is_easy, sys_r10, po_r10, no_anchor_r10, prox_frac = evaluate_item_r2(
+    item_res = evaluate_item_r2(
         item_id="core_1",
         chosen_prices=[Decimal("10.00")],
         item_unit="UNIDADE",
@@ -51,13 +52,18 @@ def test_shared_r2_core_exact_price_only_and_system_tie_stream():
         top_n=15,
     )
 
-    assert is_easy is True
+    assert isinstance(item_res, R2ItemResult)
+    with pytest.raises(TypeError):
+        _, _, _, _, _ = item_res  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        item_res.is_easy = False  # type: ignore[misc]
+    assert item_res.is_easy is True
     # 2 relevant out of 15 all tied at price 10.0 -> expected Recall@10 = (2 * (10 / 15)) / 2 = 2/3
-    assert po_r10[0.0] == pytest.approx(10.0 / 15.0, abs=1e-12)
-    assert po_r10[0.25] == pytest.approx(10.0 / 15.0, abs=1e-12)
-    assert set(sys_r10.keys()) == {0.0, 0.25}
-    assert 0.0 <= no_anchor_r10 <= 1.0
-    assert prox_frac == 1.0
+    assert item_res.price_only_r10[0.0] == pytest.approx(10.0 / 15.0, abs=1e-12)
+    assert item_res.price_only_r10[0.25] == pytest.approx(10.0 / 15.0, abs=1e-12)
+    assert set(item_res.system_r10.keys()) == {0.0, 0.25}
+    assert 0.0 <= item_res.no_anchor_r10 <= 1.0
+    assert item_res.proximity_defined_fraction == 1.0
 
 
 def test_run_national_r1_computes_r2_fields_and_removes_r2_status(tmp_path: Path):
@@ -885,7 +891,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
     ]
 
     mem_prov = build_in_memory_price_only_group_provider(cands, gt, k=10)
-    is_easy_mem, _, _, _, _ = evaluate_item_r2(
+    is_easy_mem = evaluate_item_r2(
         item_id="geo_mem",
         chosen_prices=chosen,
         item_unit="UNIDADE",
@@ -896,12 +902,12 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
         n_noise_draws=1,
         seed=1,
         top_n=20,
-    )
+    ).is_easy
     assert is_easy_mem is True
 
     idx = DatePriceIndex.from_prices(np.array(prices, dtype=np.float64))
     nat_prov = idx.build_query_provider([20.0])
-    is_easy_nat, _, _, _, _ = evaluate_item_r2(
+    is_easy_nat = evaluate_item_r2(
         item_id="geo_nat",
         chosen_prices=chosen,
         item_unit="UNIDADE",
@@ -912,7 +918,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
         n_noise_draws=1,
         seed=1,
         top_n=20,
-    )
+    ).is_easy
     assert is_easy_nat is True
 
     # Seeded sweep vs reference oracle classify_easy_hard_items(anchor=geometric_mean)
@@ -953,7 +959,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
                 ],
             )
         ]
-        e1, _, _, _, _ = evaluate_item_r2(
+        e1 = evaluate_item_r2(
             item_id=f"sw_{t}",
             chosen_prices=q_chosen,
             item_unit="UNIDADE",
@@ -966,9 +972,9 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
             n_noise_draws=1,
             seed=1,
             top_n=20,
-        )
+        ).is_easy
         arr = np.array([p if p else np.nan for p in pool_prices], dtype=np.float64)
-        e2, _, _, _, _ = evaluate_item_r2(
+        e2 = evaluate_item_r2(
             item_id=f"sw_{t}",
             chosen_prices=q_chosen,
             item_unit="UNIDADE",
@@ -981,7 +987,7 @@ def test_r2_easy_hard_uses_geometric_mean_not_arithmetic_or_first_price():
             n_noise_draws=1,
             seed=1,
             top_n=20,
-        )
+        ).is_easy
         assert e1 is oracle_geo
         assert e2 is oracle_geo
     assert arith_diffs > 0
@@ -1007,7 +1013,7 @@ def test_r2_rf23_rounds_anchor_to_four_decimals_and_provider_rounds_nine_decimal
             PublicItemSim(id=i, price=c.price, unit="UNIDADE") for i, c in enumerate(fin_cands)
         ]
         prov = build_in_memory_price_only_group_provider(whole, {10}, k=10)
-        _, sys_r10, _, _, _ = evaluate_item_r2(
+        eval_res = evaluate_item_r2(
             item_id=case_id,
             chosen_prices=chosen,
             item_unit="UNIDADE",
@@ -1019,7 +1025,7 @@ def test_r2_rf23_rounds_anchor_to_four_decimals_and_provider_rounds_nine_decimal
             seed=42,
             top_n=20,
         )
-        return sys_r10[0.0]
+        return eval_res.system_r10[0.0]
 
     # B07a (finer precision / unrounded): chosen=[10.00, 10.55] -> geo=10.27131929...,
     # round(a, 4)=10.2713 ties distractors (R@10=0); unrounded / round(>=5) puts GT at rank 1.
@@ -1141,6 +1147,21 @@ def test_r2_hand_computed_g_sigma_with_vs_without_anchor():
     )
 
     r2 = res["r2"]
+    assert set(r2.keys()) == {
+        "g_sigma",
+        "gain_over_price_only_sigma",
+        "system_recall_at_10",
+        "system_no_anchor_recall_at_10",
+        "proximity_defined_fraction",
+        "definitions",
+        "price_only_baseline",
+        "easy_items_count",
+    }
+    assert set(r2["definitions"].keys()) == {
+        "r2_schema",
+        "g_sigma",
+        "gain_over_price_only_sigma",
+    }
     assert r2["definitions"]["r2_schema"] == 2
     assert isinstance(r2["definitions"]["g_sigma"], str)
     assert isinstance(r2["definitions"]["gain_over_price_only_sigma"], str)
@@ -1271,7 +1292,7 @@ def test_r2_no_anchor_reuses_same_draw_ranks_and_kills_separate_draw_or_r1_expec
 
     sigmas = (0.0, 0.25)
     n_draws = 3
-    _, sys_means, po_means, no_anchor_mean, _ = evaluate_item_r2(
+    eval_res = evaluate_item_r2(
         item_id="same_draws_item",
         chosen_prices=[Decimal("10.00")],
         item_unit="UNIDADE",
@@ -1284,6 +1305,7 @@ def test_r2_no_anchor_reuses_same_draw_ranks_and_kills_separate_draw_or_r1_expec
         top_n=20,
         rank_rf23_fn=spy_rf23,
     )
+    no_anchor_mean = eval_res.no_anchor_r10
 
     # Discrete draw average of {0, 1} over 3 draws cannot be 0.4 (the R1 expected value)
     assert abs(no_anchor_mean - 0.4) > 0.05
@@ -1469,3 +1491,516 @@ def test_r2_proximity_defined_fraction_exact_unit_mismatches_and_missing_price(t
         length_tokenizer=WhitespaceSpecialTokenizer(),
     )
     assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(0.4, abs=1e-12)
+
+
+def test_r2_no_anchor_mean_over_400_draws_kills_draw_zero_mutant():
+    """25 tied items over 400 draws averages ~0.4 (kills G05 draw-0-only mutant)."""
+    from evaluation.benchmark import (
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+
+    whole = [PublicItemSim(id=i, price=Decimal("10.00"), unit="UNIDADE") for i in range(1, 26)]
+    gt = {25}
+    prov = build_in_memory_price_only_group_provider(whole, gt, k=10)
+    fin = [
+        (
+            0.9,
+            [
+                R2FinalistCandidate(id=i, price=Decimal("10.00"), unit="unidade")
+                for i in range(1, 26)
+            ],
+        )
+    ]
+
+    res = evaluate_item_r2(
+        item_id="core_25",
+        chosen_prices=[Decimal("10.00")],
+        item_unit="UNIDADE",
+        ground_truth_ids=gt,
+        finalist_score_groups=fin,
+        price_only_group_provider=prov,
+        sigmas=(0.0, 0.25, 1.0),
+        n_noise_draws=400,
+        seed=42,
+        top_n=20,
+    )
+    assert abs(res.no_anchor_r10 - 0.4) < 0.10
+    assert res.no_anchor_r10 == pytest.approx(0.385, abs=1e-12)
+    for sigma in (0.0, 0.25, 1.0):
+        assert res.system_r10[sigma] == res.no_anchor_r10
+
+
+def test_r2_hand_computed_g_sigma_10_vs_36_kills_last_sigma_mutant():
+    """With GT at 36.00 and distractors at 10.00, sigma=1.0 hits 1.0 while no-anchor is 0.0."""
+    from evaluation.benchmark import BenchmarkOrchestrator, BM25SearchMethod
+
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description=f"distractor {i}",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 11)
+    ] + [
+        PublicItemSim(
+            id=11,
+            description="relevant target",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("36.00"),
+        )
+    ]
+
+    class DistinctHighBandMethod:
+        name = "high_sem"
+
+        def rank(self, query, candidates):
+            scores = {i: 1.0 - 0.01 * i for i in range(1, 11)}
+            scores[11] = 0.85
+            return [(c, scores[c.id]) for c in candidates]
+
+    res = BenchmarkOrchestrator(
+        n_noise_draws=1, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=[
+            {
+                "item_id": "hand_g_6",
+                "description": "query item",
+                "unit": "UNIDADE",
+                "survey_date": survey_day,
+                "chosen_prices": [Decimal("10.00")],
+                "ground_truth": {11},
+            }
+        ],
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[DistinctHighBandMethod()],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+
+    r2 = res["r2"]
+    assert r2["system_no_anchor_recall_at_10"] == 0.0
+    assert r2["system_recall_at_10"] == {
+        "0.0": 0.0,
+        "0.1": 0.0,
+        "0.25": 0.0,
+        "0.5": 0.0,
+        "1.0": 1.0,
+    }
+    assert r2["g_sigma"] == {
+        "0.0": 0.0,
+        "0.1": 0.0,
+        "0.25": 0.0,
+        "0.5": 0.0,
+        "1.0": 1.0,
+    }
+
+
+def test_r2_proximity_defined_fraction_averages_across_items_not_max():
+    """proximity_defined_fraction averages item fractions (0.75 and 0.25 -> 0.5, kills G18 max)."""
+    from evaluation.benchmark import BenchmarkOrchestrator, BM25SearchMethod
+
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description=f"cand {i}",
+            unit="UNIDADE" if i <= 6 else "CAIXA",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 9)
+    ]
+
+    class RankAllMethod:
+        name = "rank_all"
+
+        def rank(self, query, candidates):
+            return [(c, 0.9 - 0.01 * c.id) for c in candidates]
+
+    res = BenchmarkOrchestrator(
+        n_noise_draws=5, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=[
+            {
+                "item_id": "item_unidade",
+                "description": "q1",
+                "unit": "UNIDADE",
+                "survey_date": survey_day,
+                "chosen_prices": [Decimal("10.00")],
+                "ground_truth": {1},
+            },
+            {
+                "item_id": "item_caixa",
+                "description": "q2",
+                "unit": "CAIXA",
+                "survey_date": survey_day,
+                "chosen_prices": [Decimal("10.00")],
+                "ground_truth": {7},
+            },
+        ],
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[RankAllMethod()],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+    assert res["r2"]["proximity_defined_fraction"] == pytest.approx(0.5, abs=1e-12)
+
+
+def test_national_r2_proximity_defined_fraction_uses_finalist_not_first_method(tmp_path: Path):
+    """National proximity_defined_fraction uses finalist rather than first candidate (kills G20)."""
+    from evaluation.battery.national import run_national_r1
+    from evaluation.benchmark import (
+        BenchmarkOrchestrator,
+        BM25SearchMethod,
+        SemanticSearchMethod,
+    )
+
+    survey_day = date(2026, 6, 1)
+    # Query unit UNIDADE.
+    # Candidates 1..5 are UNIDADE ("target unidade", contains GT id=1).
+    # Candidates 6..15 are CAIXA ("distractor caixa").
+    # "alpha_first" prefers "distractor caixa" (CAIXA -> prox fraction 0.0 at top_n=5).
+    # "zeta_finalist" prefers "target unidade" (UNIDADE -> prox fraction 1.0 at top_n=5, finalist).
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description="target unidade" if i <= 5 else "distractor caixa",
+            unit="UNIDADE" if i <= 5 else "CAIXA",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 16)
+    ]
+    queries = [
+        {
+            "item_id": "q_g20",
+            "description": "buscar target",
+            "unit": "UNIDADE",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        }
+    ]
+
+    class FixedMapEmbedder:
+        dimension = 4
+
+        def __init__(self, name: str, table: dict[str, list[float]]):
+            self.name = name
+            self.revision = "v1"
+            self._table = table
+
+        def embed_passages(self, texts, batch_size=64, max_length=None):
+            return [self._table.get(t, [0.0, 0.0, 1.0, 0.0]) for t in texts]
+
+        def embed_queries(self, texts, batch_size=64, max_length=None):
+            return [self._table.get(t, [1.0, 0.0, 0.0, 0.0]) for t in texts]
+
+    alpha_model = FixedMapEmbedder(
+        "alpha_first",
+        {
+            "buscar target": [1.0, 0.0, 0.0, 0.0],
+            "distractor caixa": [0.95, 0.3122499, 0.0, 0.0],
+            "target unidade": [0.1, 0.9949874, 0.0, 0.0],
+        },
+    )
+    zeta_model = FixedMapEmbedder(
+        "zeta_finalist",
+        {
+            "buscar target": [1.0, 0.0, 0.0, 0.0],
+            "target unidade": [0.95, 0.3122499, 0.0, 0.0],
+            "distractor caixa": [0.1, 0.9949874, 0.0, 0.0],
+        },
+    )
+
+    ref = BenchmarkOrchestrator(
+        n_noise_draws=5, n_bootstrap_resamples=20, seed=42, top_n=5
+    ).run_benchmark(
+        items=queries,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[
+            SemanticSearchMethod(model=alpha_model, name="alpha_first"),
+            SemanticSearchMethod(model=zeta_model, name="zeta_finalist"),
+        ],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=5,
+    )
+    assert ref["finalist"] == "zeta_finalist"
+    assert ref["r2"]["proximity_defined_fraction"] == pytest.approx(1.0, abs=1e-12)
+
+    alpha_paths = build_synthetic_battery(corpus, queries, tmp_path / "alpha", embedder=alpha_model)
+    zeta_paths = build_synthetic_battery(corpus, queries, tmp_path / "zeta", embedder=zeta_model)
+
+    nat = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=zeta_paths["descriptions"],
+        items_index_path=zeta_paths["items_index"],
+        model_dirs={
+            "alpha_first": alpha_paths["corpus_vectors"],
+            "zeta_finalist": zeta_paths["corpus_vectors"],
+        },
+        query_dirs={
+            "alpha_first": alpha_paths["query_vectors"],
+            "zeta_finalist": zeta_paths["query_vectors"],
+        },
+        empty_dirs={
+            "alpha_first": alpha_paths["empty_vectors"],
+            "zeta_finalist": zeta_paths["empty_vectors"],
+        },
+        queries_manifest_path=zeta_paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=5,
+        n_noise_draws=5,
+        n_bootstrap_resamples=20,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+    assert nat["finalist"] == "zeta_finalist"
+    assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(1.0, abs=1e-12)
+
+
+def test_r2_proximity_defined_fraction_mean_over_draws_on_boundary_tie_group():
+    """proximity_defined_fraction averages across all draws, not draw 0 only."""
+    from evaluation.benchmark import (
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+
+    whole = [
+        PublicItemSim(
+            id=i,
+            price=Decimal("10.00"),
+            unit="UNIDADE" if i < 10 else "CAIXA",
+        )
+        for i in range(40)
+    ]
+    fin = [
+        (
+            0.9,
+            [
+                R2FinalistCandidate(
+                    id=i,
+                    price=Decimal("10.00"),
+                    unit="unidade" if i < 10 else "caixa",
+                )
+                for i in range(40)
+            ],
+        )
+    ]
+    prov = build_in_memory_price_only_group_provider(whole, {0}, k=10)
+    res = evaluate_item_r2(
+        item_id="prox_40_c",
+        chosen_prices=[Decimal("10.00")],
+        item_unit="UNIDADE",
+        ground_truth_ids={0},
+        finalist_score_groups=fin,
+        price_only_group_provider=prov,
+        sigmas=(0.0,),
+        n_noise_draws=200,
+        seed=42,
+        top_n=20,
+    )
+    # Draw 0 alone is 0.35 (err 0.098); 200-draw mean is 0.25225 (true expectation 0.25).
+    assert res.proximity_defined_fraction == pytest.approx(0.25225, abs=1e-12)
+    assert abs(res.proximity_defined_fraction - 0.25) < 0.01
+
+
+def test_r2_empty_prefix_returns_none_and_guards_zero_division():
+    """Empty finalist prefix does not raise ZeroDivisionError and returns None fraction."""
+    from evaluation.benchmark import (
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+
+    prov = build_in_memory_price_only_group_provider(
+        [PublicItemSim(id=1, price=Decimal("10.00"), unit="UNIDADE")], {1}, k=10
+    )
+    empty_res = evaluate_item_r2(
+        item_id="empty_prefix",
+        chosen_prices=[Decimal("10.00")],
+        item_unit="UNIDADE",
+        ground_truth_ids={1},
+        finalist_score_groups=[],
+        price_only_group_provider=prov,
+        sigmas=(0.0,),
+        n_noise_draws=5,
+        seed=42,
+        top_n=20,
+    )
+    assert empty_res.proximity_defined_fraction is None
+
+
+def test_r2_proximity_defined_fraction_excludes_empty_items_and_reports_null_when_all_empty():
+    """Items with no candidates are excluded from mean; all-empty reports null."""
+    from evaluation.benchmark import BenchmarkOrchestrator, BM25SearchMethod
+
+    # 1. Mixed orchestrator: one populated item (3/4 = 0.75) + one item with empty C(q) (None)
+    # Empty item is excluded from mean, so overall fraction stays 0.75 (not 0.375).
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description=f"cand {i}",
+            unit="UNIDADE" if i <= 3 else "CAIXA",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 5)
+    ]
+
+    class RankAllMethod:
+        name = "rank_all"
+
+        def rank(self, query, candidates):
+            return [(c, 0.9 - 0.01 * c.id) for c in candidates]
+
+    mixed_res = BenchmarkOrchestrator(
+        n_noise_draws=5, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=[
+            {
+                "item_id": "populated",
+                "description": "q1",
+                "unit": "UNIDADE",
+                "survey_date": date(2026, 6, 1),
+                "chosen_prices": [Decimal("10.00")],
+                "ground_truth": {1},
+            },
+            {
+                "item_id": "empty_cq",
+                "description": "q2",
+                "unit": "UNIDADE",
+                "survey_date": date(2020, 1, 1),
+                "chosen_prices": [Decimal("10.00")],
+                "ground_truth": {1},
+            },
+        ],
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[RankAllMethod()],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+    assert mixed_res["r2"]["proximity_defined_fraction"] == pytest.approx(0.75, abs=1e-12)
+
+    # 3. All items empty -> None (null in JSON)
+    all_empty_res = BenchmarkOrchestrator(
+        n_noise_draws=5, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=[
+            {
+                "item_id": "empty_only",
+                "description": "q_empty",
+                "unit": "UNIDADE",
+                "survey_date": date(2020, 1, 1),
+                "chosen_prices": [Decimal("10.00")],
+                "ground_truth": {1},
+            }
+        ],
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[RankAllMethod()],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+    assert all_empty_res["r2"]["proximity_defined_fraction"] is None
+    assert (
+        json.loads(json.dumps(all_empty_res, default=str))["r2"]["proximity_defined_fraction"]
+        is None
+    )
+
+
+def test_r2_multi_draw_g_sigma_rounds_4_places_and_system_recall_unrounded():
+    """With >1 draws, g_sigma rounds to 4 places (G10) and system_recall_at_10 is raw (G11)."""
+    from evaluation.benchmark import (
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+        summarize_r2_results,
+    )
+
+    # 15 tied high-band items: id=15 (GT) at price 10.00, distractors at 30.00, top_n=15, 3 draws.
+    # No-anchor puts GT in top 10 in k/3 draws (1/3 or 2/3); sigma=0.0 ranks GT #1 (1.0).
+    whole = [
+        PublicItemSim(
+            id=i,
+            price=Decimal("10.00") if i == 15 else Decimal("30.00"),
+            unit="UNIDADE",
+        )
+        for i in range(1, 16)
+    ]
+    gt = {15}
+    prov = build_in_memory_price_only_group_provider(whole, gt, k=10)
+    fin = [
+        (
+            0.9,
+            [
+                R2FinalistCandidate(
+                    id=i,
+                    price=Decimal("10.00") if i == 15 else Decimal("30.00"),
+                    unit="unidade",
+                )
+                for i in range(1, 16)
+            ],
+        )
+    ]
+    res = evaluate_item_r2(
+        item_id="g10_g11_item",
+        chosen_prices=[Decimal("10.00")],
+        item_unit="UNIDADE",
+        ground_truth_ids=gt,
+        finalist_score_groups=fin,
+        price_only_group_provider=prov,
+        sigmas=(0.0, 0.25),
+        n_noise_draws=3,
+        seed=42,
+        top_n=15,
+    )
+    assert res.no_anchor_r10 in (pytest.approx(1.0 / 3.0), pytest.approx(2.0 / 3.0))
+    expected_diff = round(res.system_r10[0.0] - res.no_anchor_r10, 4)
+    assert expected_diff in (0.3333, 0.6667)
+
+    _, r2_block = summarize_r2_results(
+        sigmas=(0.0, 0.25),
+        item_system_r10={
+            0.0: [res.no_anchor_r10],
+            0.25: [res.system_r10[0.25]],
+        },
+        item_po_r10={0.0: [res.price_only_r10[0.0]], 0.25: [res.price_only_r10[0.25]]},
+        item_no_anchor_r10=[0.0],
+        item_proximity_defined_fractions=[res.proximity_defined_fraction],
+        easy_items_count=1,
+        hard_indices=[],
+        fin_r10=[1.0],
+        bm_r10=[0.0],
+        r1_acceptance={"outcome": "accepted", "ci_95": [0.1, 0.9], "ci_90": [0.2, 0.8]},
+        n_items=1,
+        n_bootstrap_resamples=10,
+        seed=42,
+    )
+    assert r2_block["g_sigma"]["0.0"] == round(res.no_anchor_r10, 4)
+    assert r2_block["g_sigma"]["0.0"] != round(res.no_anchor_r10, 3)
+    assert r2_block["system_recall_at_10"]["0.0"] == pytest.approx(res.no_anchor_r10, abs=1e-12)
+    assert r2_block["system_recall_at_10"]["0.0"] != round(res.no_anchor_r10, 4)

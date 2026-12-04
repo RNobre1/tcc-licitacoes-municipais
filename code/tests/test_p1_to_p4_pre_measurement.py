@@ -978,8 +978,38 @@ def test_p4_loop_inversion_bit_identical_to_pre_change_reference():
         "0.5": -0.0629,
         "1.0": -0.0682,
     }
+    assert set(res["r2"].keys()) == {
+        "g_sigma",
+        "gain_over_price_only_sigma",
+        "system_recall_at_10",
+        "system_no_anchor_recall_at_10",
+        "proximity_defined_fraction",
+        "definitions",
+        "price_only_baseline",
+        "easy_items_count",
+    }
     assert res["r2"]["definitions"]["r2_schema"] == 2
-    assert set(res["r2"]["g_sigma"].keys()) == {"0.0", "0.1", "0.25", "0.5", "1.0"}
+    assert res["r2"]["g_sigma"] == {
+        "0.0": -0.0606,
+        "0.1": -0.0573,
+        "0.25": -0.0348,
+        "0.5": -0.0081,
+        "1.0": 0.0069,
+    }
+    assert res["r2"]["system_recall_at_10"] == pytest.approx(
+        {
+            "0.0": 0.125,
+            "0.1": 0.12833333333333333,
+            "0.25": 0.15083333333333332,
+            "0.5": 0.1775,
+            "1.0": 0.1925,
+        },
+        abs=1e-15,
+    )
+    assert res["r2"]["system_no_anchor_recall_at_10"] == pytest.approx(
+        0.18562499999999998, abs=1e-15
+    )
+    assert res["r2"]["proximity_defined_fraction"] == 1.0
     assert res["r2"]["price_only_baseline"] == pytest.approx(0.22376736111111112, abs=1e-15)
     assert res["r2"]["easy_items_count"] == 2
     assert res["r2_acceptance"]["accepted"] is False

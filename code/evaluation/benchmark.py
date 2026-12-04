@@ -622,6 +622,15 @@ class R2PrefixGroup:
     unit_vocab: Sequence[str] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class R2ItemResult:
+    is_easy: bool
+    system_r10: dict[float, float]
+    price_only_r10: dict[float, float]
+    no_anchor_r10: float
+    proximity_defined_fraction: float | None
+
+
 def _default_rank_rf23(
     candidates: Sequence[Any],
     anchor: Decimal | float | None = None,
@@ -699,7 +708,7 @@ def evaluate_item_r2(
     seed: int = 42,
     top_n: int = 20,
     rank_rf23_fn: Callable[..., list[Any]] | None = None,
-) -> tuple[bool, dict[float, float], dict[float, float], float, float]:
+) -> R2ItemResult:
     """Shared per-item R2 core used by both BenchmarkOrchestrator and national runner."""
     if n_noise_draws <= 0:
         raise ValueError(f"n_noise_draws must be positive, got {n_noise_draws}")
@@ -752,7 +761,7 @@ def evaluate_item_r2(
     tie_rng = random.Random(derive_item_seed(seed, f"tie:{item_id}"))
     sys_recalls_by_sigma: dict[float, list[float]] = {s: [] for s in sigma_list}
     no_anchor_recalls: list[float] = []
-    proximity_defined_fraction = 0.0
+    draw_prox_fractions: list[float] = []
     po_recalls_by_sigma: dict[float, list[float]] = (
         {s: [] for s in sigma_list} if precomputed_po is None else {}
     )
@@ -820,13 +829,13 @@ def evaluate_item_r2(
             sys_id_map[rank_pos] = member_id
             sys_draw_candidates.append(cand_obj)
 
-        if draw_idx == 0 and sys_draw_candidates:
+        if sys_draw_candidates:
             defined_count = sum(
                 1
                 for cand in sys_draw_candidates
                 if compute_proximity(cand.price, Decimal("1"), cand.unit, norm_unit) is not None
             )
-            proximity_defined_fraction = defined_count / len(sys_draw_candidates)
+            draw_prox_fractions.append(defined_count / len(sys_draw_candidates))
 
         for s in sigma_list:
             a = anchors_by_sigma[s][draw_idx]
@@ -856,12 +865,21 @@ def evaluate_item_r2(
 
     sys_means = {s: sum(vals) / len(vals) for s, vals in sys_recalls_by_sigma.items()}
     no_anchor_mean = sum(no_anchor_recalls) / len(no_anchor_recalls)
+    proximity_defined_fraction: float | None = (
+        sum(draw_prox_fractions) / len(draw_prox_fractions) if draw_prox_fractions else None
+    )
     po_means = (
         dict(precomputed_po_means)
         if precomputed_po is not None
         else {s: sum(vals) / len(vals) for s, vals in po_recalls_by_sigma.items()}
     )
-    return is_easy, sys_means, po_means, no_anchor_mean, proximity_defined_fraction
+    return R2ItemResult(
+        is_easy=is_easy,
+        system_r10=sys_means,
+        price_only_r10=po_means,
+        no_anchor_r10=no_anchor_mean,
+        proximity_defined_fraction=proximity_defined_fraction,
+    )
 
 
 def summarize_r2_results(
@@ -870,7 +888,7 @@ def summarize_r2_results(
     item_system_r10: dict[float, list[float]],
     item_po_r10: dict[float, list[float]],
     item_no_anchor_r10: Sequence[float],
-    item_proximity_defined_fractions: Sequence[float],
+    item_proximity_defined_fractions: Sequence[float | None],
     easy_items_count: int,
     hard_indices: Sequence[int],
     fin_r10: Sequence[float],
@@ -882,7 +900,14 @@ def summarize_r2_results(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Aggregate per-item R2 metrics into r2_acceptance and r2 summary dicts."""
     mean_no_anchor = sum(item_no_anchor_r10) / n_items
-    mean_proximity_defined = sum(item_proximity_defined_fractions) / n_items
+    valid_proximity_fractions = [
+        frac for frac in item_proximity_defined_fractions if frac is not None
+    ]
+    mean_proximity_defined: float | None = (
+        sum(valid_proximity_fractions) / len(valid_proximity_fractions)
+        if valid_proximity_fractions
+        else None
+    )
     g_sigma: dict[str, float] = {}
     gain_over_price_only_sigma: dict[str, float] = {}
     system_recall_at_10: dict[str, float] = {}
@@ -1640,7 +1665,7 @@ class BenchmarkOrchestrator:
         item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
         item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
         item_no_anchor_r10: list[float] = []
-        item_proximity_defined_fractions: list[float] = []
+        item_proximity_defined_fractions: list[float | None] = []
         easy_items_count = 0
         hard_indices: list[int] = []
 
@@ -1687,7 +1712,7 @@ class BenchmarkOrchestrator:
                     pos = end
 
             po_provider = build_in_memory_price_only_group_provider(whole_cq, gt_ids, k=10)
-            is_easy, sys_means, po_means, no_anchor_mean, prox_frac = evaluate_item_r2(
+            item_r2 = evaluate_item_r2(
                 item_id=item_id,
                 chosen_prices=chosen_prices,
                 item_unit=item.get("unit", "UNIDADE"),
@@ -1700,16 +1725,16 @@ class BenchmarkOrchestrator:
                 top_n=effective_top_n,
                 rank_rf23_fn=self.rank_with_rf23,
             )
-            if is_easy:
+            if item_r2.is_easy:
                 easy_items_count += 1
             else:
                 hard_indices.append(idx)
 
             for s in sigmas:
-                item_system_r10[s].append(sys_means[s])
-                item_po_r10[s].append(po_means[s])
-            item_no_anchor_r10.append(no_anchor_mean)
-            item_proximity_defined_fractions.append(prox_frac)
+                item_system_r10[s].append(item_r2.system_r10[s])
+                item_po_r10[s].append(item_r2.price_only_r10[s])
+            item_no_anchor_r10.append(item_r2.no_anchor_r10)
+            item_proximity_defined_fractions.append(item_r2.proximity_defined_fraction)
 
         r2_acceptance, r2_block = summarize_r2_results(
             sigmas=sigmas,
