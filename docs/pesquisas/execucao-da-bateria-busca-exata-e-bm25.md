@@ -47,13 +47,13 @@ Os dois mudam como o R1 é medido, e por isso a decisão foi ao autor.
 
 O conjunto candidato C(q) é a janela de 12 meses até a data da pesquisa, nas
 modalidades 6, 7 e 8. Há só três datas de pesquisa distintas no gabarito,
-então só três conjuntos:
+todas entre junho e julho de 2026, então só três conjuntos:
 
-| Data da pesquisa | Itens em C(q) |
+| Pesquisa, em ordem de data | Itens em C(q) |
 |---|---|
-| 27/06/2026 | 14.543.444 |
-| 30/06/2026 | 14.561.487 |
-| 12/07/2026 | 14.318.917 |
+| Primeira | 14.543.444 |
+| Segunda | 14.561.487 |
+| Terceira | 14.318.917 |
 
 No primeiro conjunto, 8.883.339 descrições são distintas.
 
