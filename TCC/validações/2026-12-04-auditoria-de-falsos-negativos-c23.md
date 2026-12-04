@@ -4,7 +4,7 @@ data: 2026-12-04
 alvo: "R1 na escala nacional: quanto do chão do Recall@10 é falso negativo do gabarito"
 participantes: [autor, como julgador]
 tags: [validação, c23, r1, auditoria, falsos-negativos, julgamento-cego]
-status: protocolo fixado, julgamento pendente
+status: concluída
 ---
 
 # Validação: auditoria de falsos negativos no topo (C23)
@@ -79,21 +79,68 @@ decide.
 
 ## Resultado
 
-Pendente. O julgamento ainda não começou.
+O julgamento terminou em 04/12/2026, com os 298 pares respondidos. A chave só
+foi aberta depois do último. O *pool* teve de 10 a 20 descrições por item,
+mediana de 15,5, e nenhuma descrição vazia apareceu no topo.
 
 | Métrica | E5 | BM25 |
 |---|---|---|
-| Taxa de buracos | — | — |
-| Itens com falso negativo (de 20) | — | — |
-| Precisão por julgamento no top-10 | — | — |
-| Concordância com o controle | — | — |
-| Indecisão | — | — |
+| Taxa de buracos | 0,68 (96 de 142 decididos) | 0,60 (80 de 133) |
+| Itens com falso negativo (de 20) | 19 | 18 |
+| Precisão por julgamento no top-10 | 0,68 | 0,60 |
+| Concordância com o controle | 3 de 3 decididos | sem rotulado no topo |
+| Indecisão | 7,6% | 13,6% |
+
+O controle teve 4 descrições rotuladas no *pool*, todas vindas do E5: três
+julgadas "sim", uma "não dá para saber" e nenhuma "não". O BM25 não pôs nenhuma
+descrição rotulada entre os seus 10 primeiros nesses 20 itens.
+
+**Sensibilidade.** O julgador deixou observação em 185 dos 298 pares, várias
+delas em respostas "sim". Duas leituras extremas cercam o resultado:
+
+| Leitura | E5: itens com falso negativo | BM25: itens com falso negativo |
+|---|---|---|
+| Estrita: só "sim" sem nenhuma observação | 17 | 15 |
+| Leniente: "não dá para saber" conta como "sim" | 19 | 19 |
+
+Pelo critério de leitura, o chão seria do sistema se menos de 2 dos 20 itens
+tivessem falso negativo. Nas duas leituras, a contagem passa de 15. O chão do
+Recall\@10 vem do gabarito, e o julgamento raso de um *pool* da partição de
+medição passa a ser a proposta para o R1 que decide, a levar à orientação com
+a C23.
 
 ## Observações
 
 Os 20 itens são poucos para estimar uma taxa com precisão. A auditoria serve
 para decidir a ordem de grandeza: se o problema existe e se compensa gastar o
 tempo da servidora.
+
+As observações do julgador mostram três situações em que a mesma pergunta teve
+respostas diferentes. Elas precisam de regra escrita antes do julgamento que
+decide:
+
+1. **Quantidade por embalagem.** Pacote com metade das unidades pedidas foi
+   julgado "sim" num item e "não" em outro; embalagem em gramas, para item
+   pedido em unidades, foi "não". O protocolo deixa a unidade de fora, e a
+   embalagem é unidade de fornecimento.
+2. **Atributo que a descrição candidata não menciona.** Às vezes "sim", às vezes
+   "não dá para saber". Num item, a mesma observação, a falta de dois
+   atributos, recebeu as três respostas.
+3. **Medida próxima de uma especificação "aproximada".** Uma diferença de 10 mm
+   foi aceita num candidato e recusada em outros dois do mesmo item.
+
+Atributo contraditório, como capacidade, cor, ponta ou material diferentes, foi
+julgado "não" de forma consistente.
+
+Alguns "sim" parecem deslizes de leitura, como forma do produto diferente da
+pedida. As respostas não foram corrigidas: depois de aberta a chave, com pares
+apontados um a um, qualquer releitura sai contaminada. O registro fica como foi
+respondido, com a faixa estrita e leniente acima.
+
+O julgamento que decide, se vier, precisa de um guia com as três regras, e
+quem as fixa é a servidora (C5), porque é dela o critério do que serve para a
+pesquisa de preços. As respostas, a chave e as observações ficam em
+`dados-dominio/`, fora do versionamento.
 
 ## O que muda por causa disto
 
