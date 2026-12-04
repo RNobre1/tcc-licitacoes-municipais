@@ -248,11 +248,13 @@ colab stop -s battery
 
 ## National R1
 
-Run national-scale R1 (`C(q)` ~14.5M items per survey date across 231 queries) on the Mac once all candidate corpus vector directories are downloaded and verified. All commands below run from `code/`.
+Run national-scale R1 across `<query-count>` queries and `<count>` candidate items per `<survey-date>` on the Mac once all candidate corpus vector directories are downloaded and verified. All commands below run from `code/`.
+
+Note: `run_national_r1` raises `ValueError` if any survey date has an empty candidate corpus `C(q)` (stricter than `BenchmarkOrchestrator`).
 
 ### Empty Descriptions Decision (Option 1)
 
-`PublicItem` in `ALLOWED_MODALITIES` `(6, 7, 8)` contains `204` items with `description = ""` and `0` NULL descriptions (`168`, `168`, and `178` empty-description items inside the three real survey-date candidate corpora `C(q)` for `2026-06-27`, `2026-06-30`, and `2026-07-12`).
+`PublicItem` in `ALLOWED_MODALITIES` `(6, 7, 8)` contains `<empty-count>` items with `description = ""` and `0` NULL descriptions across the candidate corpora `C(q)` for each `<survey-date>` (exact per-date counts are written only to the local output JSON provenance).
 
 To keep what is measured unchanged without dropping items from `C(q)`:
 
@@ -269,7 +271,7 @@ uv run --env-file .env python manage.py export_public_items_index \
   --output ~/.local/share/preparatory-phase-support/battery/items.npz
 ```
 
-Pass `--overwrite` to regenerate. `items.npz.manifest.json` verifies row count (`16,407,848`), distinct non-empty descriptions (`9,929,067`), `empty_description_count` (`204`), `null_description_count` (`0`), `descriptions_content_sha256`, and a 1,000-row sample check against `descriptions.jsonl.gz` and PostgreSQL.
+Pass `--overwrite` to regenerate. `items.npz.manifest.json` verifies row count (`<item-count>`), distinct non-empty descriptions (`<distinct-description-count>`), `empty_description_count` (`<empty-count>`), `null_description_count` (`0`), `descriptions_content_sha256`, and a 1,000-row sample check against `descriptions.jsonl.gz` and PostgreSQL.
 
 ### 2. Write `queries.jsonl.gz` and `empty_passage.jsonl.gz`
 
@@ -285,7 +287,7 @@ uv run --env-file .env python manage.py run_national_benchmark \
 ```
 
 This verifies the split guard, loads active items, and writes:
-- `~/.local/share/preparatory-phase-support/battery/queries.jsonl.gz` (231 eligible queries sorted by `item_id`)
+- `~/.local/share/preparatory-phase-support/battery/queries.jsonl.gz` (`<query-count>` eligible queries sorted by `item_id`)
 - `~/.local/share/preparatory-phase-support/battery/empty_passage.jsonl.gz` (`{"i": 0, "t": ""}`)
 
 ### 3. Encode query vectors (Query prefix) and empty-passage vector (Document prefix)
@@ -370,7 +372,7 @@ Encode both `queries.jsonl.gz` (**Query prefix**) and `empty_passage.jsonl.gz` (
 
 ### 4. Check the BM25 replica against `rank_bm25`
 
-Sample 1,000,000 `C(q)` items from one survey date and compare aggregate differences across all 231 queries (prints only aggregate statistics, never descriptions):
+Sample 1,000,000 `C(q)` items from one `<survey-date>` and compare aggregate differences across all eligible queries (prints only aggregate statistics and `queries_with_negative_idf_terms`, never descriptions). Note: `SparseBM25Corpus` computes `average_idf` using NumPy pairwise summation (`raw_idfs.sum()`), whereas `rank_bm25.BM25Okapi` sums sequentially in first-appearance order; this affects floating-point parity only at `<= 1e-15` when a query contains an epsilon-floored term (`nd > N / 2`):
 
 ```bash
 uv run --env-file .env python manage.py check_bm25_replica \
