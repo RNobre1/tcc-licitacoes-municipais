@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+import math
 import os
 import random
 from array import array
@@ -15,7 +16,11 @@ import numpy as np
 from django.db import connection, transaction
 from django.db.models.functions import Collate
 
-from evaluation.benchmark import ALLOWED_MODALITIES
+from evaluation.benchmark import (
+    ALLOWED_MODALITIES,
+    _normalized_candidate_unit,
+    resolve_candidate_price,
+)
 from ingestion.models import PublicItem
 
 DEFAULT_BATTERY_DIR = Path.home() / ".local" / "share" / "preparatory-phase-support" / "battery"
@@ -228,6 +233,74 @@ def _verify_sample_against_descriptions(
     return checked_non_empty, distinct_checked
 
 
+def _verify_sample_price_and_unit(
+    *,
+    item_id_arr: np.ndarray,
+    price_arr: np.ndarray,
+    unit_arr: np.ndarray,
+    unit_vocab: Sequence[str],
+    sample_size: int,
+    seed: int,
+) -> int:
+    """Verify exported price and unit on a deterministic item sample against DB model methods."""
+    if len(item_id_arr) == 0:
+        return 0
+
+    n_to_sample = min(sample_size, len(item_id_arr))
+    rng = random.Random(seed)
+    sampled_positions = sorted(rng.sample(range(len(item_id_arr)), n_to_sample))
+    sampled_item_ids = [int(item_id_arr[pos]) for pos in sampled_positions]
+
+    db_items = {
+        item.pk: item
+        for item in PublicItem.objects.filter(pk__in=sampled_item_ids).only(
+            "pk",
+            "awarded_unit_price",
+            "estimated_unit_price",
+            "secret_budget",
+            "unit",
+            "unit_normalized",
+        )
+    }
+    if len(db_items) != len(sampled_item_ids):
+        raise ValueError(
+            f"Price/unit sample verification failed: loaded {len(db_items)} of "
+            f"{len(sampled_item_ids)} items from database"
+        )
+
+    for pos in sampled_positions:
+        item_id = int(item_id_arr[pos])
+        db_item = db_items[item_id]
+
+        expected_price = resolve_candidate_price(db_item, prefer_awarded=True)
+        actual_price = float(price_arr[pos])
+        if expected_price is None:
+            if not math.isnan(actual_price):
+                raise ValueError(
+                    f"Price mismatch for item_id={item_id}: expected NaN, got {actual_price!r}"
+                )
+        else:
+            expected_price_f = float(expected_price)
+            if math.isnan(actual_price) or actual_price != expected_price_f:
+                raise ValueError(
+                    f"Price mismatch for item_id={item_id}: expected {expected_price_f!r}, "
+                    f"got {actual_price!r}"
+                )
+
+        expected_unit = _normalized_candidate_unit(db_item)
+        unit_code = int(unit_arr[pos])
+        if unit_code < 0 or unit_code >= len(unit_vocab) or unit_vocab[unit_code] != expected_unit:
+            actual_unit = (
+                unit_vocab[unit_code] if 0 <= unit_code < len(unit_vocab) else f"<code:{unit_code}>"
+            )
+            raise ValueError(
+                f"Unit mismatch for item_id={item_id}: expected {expected_unit!r}, "
+                f"got {actual_unit!r}"
+            )
+
+    return n_to_sample
+
+
 def export_public_items_index(
     output_path: Path | str = DEFAULT_ITEMS_INDEX_PATH,
     *,
@@ -285,7 +358,17 @@ def export_public_items_index(
         "id, "
         '(DENSE_RANK() OVER (ORDER BY description COLLATE "C") - %s)::integer AS desc_idx, '
         "(published_on - DATE '1970-01-01')::integer AS pub_days, "
-        "modality::smallint "
+        "modality::smallint, "
+        "CASE "
+        "WHEN secret_budget THEN NULL::double precision "
+        "WHEN awarded_unit_price IS NOT NULL AND awarded_unit_price > 0 "
+        "THEN awarded_unit_price::double precision "
+        "WHEN estimated_unit_price IS NOT NULL AND estimated_unit_price > 0 "
+        "THEN estimated_unit_price::double precision "
+        "ELSE NULL::double precision "
+        "END AS resolved_price, "
+        "unit_normalized, "
+        "unit "
         f"FROM {table_name} "
         "WHERE modality = ANY(%s) "
         "AND description IS NOT NULL "
@@ -296,6 +379,12 @@ def export_public_items_index(
     desc_indices = array("i")
     published_days = array("i")
     modalities = array("b")
+    prices = array("d")
+    unit_codes = array("i")
+    raw_unit_cache: dict[tuple[str, str], int] = {}
+    norm_unit_to_temp: dict[str, int] = {}
+    temp_vocab: list[str] = []
+
     seen_desc = np.zeros(expected_desc_rows, dtype=bool)
     observed_empty_count = 0
     row_count = 0
@@ -308,7 +397,7 @@ def export_public_items_index(
         ):
             cur.itersize = chunk_size
             cur.execute(sql, [rank_offset, list(ALLOWED_MODALITIES)])
-            for item_id, desc_idx, pub_days, mod in cur:
+            for item_id, desc_idx, pub_days, mod, resolved_price, unit_norm_raw, unit_raw in cur:
                 d_idx = int(desc_idx)
                 if d_idx == -1:
                     observed_empty_count += 1
@@ -319,10 +408,29 @@ def export_public_items_index(
                     )
                 else:
                     seen_desc[d_idx] = True
+
+                raw_key = (
+                    "" if unit_norm_raw is None else str(unit_norm_raw),
+                    "" if unit_raw is None else str(unit_raw),
+                )
+                u_code = raw_unit_cache.get(raw_key)
+                if u_code is None:
+                    norm_unit = _normalized_candidate_unit(
+                        {"unit_normalized": raw_key[0], "unit": raw_key[1]}
+                    )
+                    u_code = norm_unit_to_temp.get(norm_unit)
+                    if u_code is None:
+                        u_code = len(temp_vocab)
+                        norm_unit_to_temp[norm_unit] = u_code
+                        temp_vocab.append(norm_unit)
+                    raw_unit_cache[raw_key] = u_code
+
                 item_ids.append(int(item_id))
                 desc_indices.append(d_idx)
                 published_days.append(int(pub_days))
                 modalities.append(int(mod))
+                prices.append(math.nan if resolved_price is None else float(resolved_price))
+                unit_codes.append(u_code)
                 row_count += 1
                 if (
                     progress_fn is not None
@@ -353,12 +461,32 @@ def export_public_items_index(
         del published_days
         modality_arr = np.frombuffer(modalities, dtype=np.int8).copy()
         del modalities
+        price_arr = np.frombuffer(prices, dtype=np.float64).copy()
+        del prices
+
+        unit_vocab = sorted(temp_vocab)
+        sorted_pos = {u: idx for idx, u in enumerate(unit_vocab)}
+        raw_unit_arr = np.frombuffer(unit_codes, dtype=np.int32)
+        if temp_vocab:
+            remap = np.array([sorted_pos[u] for u in temp_vocab], dtype=np.int32)
+            unit_arr = remap[raw_unit_arr]
+        else:
+            unit_arr = raw_unit_arr.copy()
+        del unit_codes, raw_unit_arr
 
         sample_checked, sample_distinct_checked = _verify_sample_against_descriptions(
             desc_path=desc_path,
             item_id_arr=item_id_arr,
             desc_idx_arr=desc_idx_arr,
             expected_desc_rows=expected_desc_rows,
+            sample_size=sample_size,
+            seed=seed,
+        )
+        price_unit_sample_checked = _verify_sample_price_and_unit(
+            item_id_arr=item_id_arr,
+            price_arr=price_arr,
+            unit_arr=unit_arr,
+            unit_vocab=unit_vocab,
             sample_size=sample_size,
             seed=seed,
         )
@@ -370,12 +498,14 @@ def export_public_items_index(
                 description_index=desc_idx_arr,
                 published_on=published_arr,
                 modality=modality_arr,
+                price=price_arr,
+                unit=unit_arr,
             )
             npz_fh.flush()
         os.replace(tmp_path, out_path)
 
         manifest = {
-            "format": 1,
+            "format": 2,
             "rows": row_count,
             "distinct_description_index_count": distinct_desc_count,
             "descriptions_rows": expected_desc_rows,
@@ -386,11 +516,19 @@ def export_public_items_index(
             "sample_checked": sample_checked,
             "sample_distinct_indices_checked": sample_distinct_checked,
             "sample_mismatches": 0,
+            "price_unit_sample_checked": price_unit_sample_checked,
+            "price_unit_sample_mismatches": 0,
+            "price_rule": "resolve_candidate_price(prefer_awarded=True)",
+            "unit_rule": "_normalized_candidate_unit",
+            "unit_vocab": unit_vocab,
+            "unit_vocab_size": len(unit_vocab),
             "dtypes": {
                 "item_id": "int64",
                 "description_index": "int32",
                 "published_on": "int32",
                 "modality": "int8",
+                "price": "float64",
+                "unit": "int32",
             },
             "allowed_modalities": list(ALLOWED_MODALITIES),
             "order": "item_id ascending",
@@ -407,7 +545,8 @@ def export_public_items_index(
         progress_fn(
             f"Export complete: {row_count} items ({distinct_desc_count} distinct descriptions, "
             f"empty_description_count={empty_description_count}, "
-            f"null_description_count={null_description_count}) written to {out_path}."
+            f"null_description_count={null_description_count}, "
+            f"unit_vocab_size={len(unit_vocab)}) written to {out_path}."
         )
     return manifest
 

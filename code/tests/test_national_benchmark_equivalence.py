@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+import math
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -21,8 +22,10 @@ from evaluation.benchmark import (
     FakeDeterministicEmbeddingModel,
     PublicItemSim,
     SemanticSearchMethod,
+    _normalized_candidate_unit,
     create_dataset_split,
     filter_candidate_corpus,
+    resolve_candidate_price,
 )
 from tests.battery_test_helpers import WhitespaceSpecialTokenizer
 
@@ -208,6 +211,19 @@ def _write_synthetic_vectors(
         [(it.published_on - epoch).days for it in allowed_items], dtype=np.int32
     )
     mod_arr = np.array([it.modality for it in allowed_items], dtype=np.int8)
+    resolved_prices = []
+    for it in allowed_items:
+        p_val = getattr(it, "price", None)
+        if p_val is None:
+            p_val = resolve_candidate_price(it, prefer_awarded=True)
+        resolved_prices.append(
+            float(p_val) if (p_val is not None and float(p_val) > 0) else math.nan
+        )
+    price_arr = np.array(resolved_prices, dtype=np.float64)
+    norm_units = [_normalized_candidate_unit(it) for it in allowed_items]
+    unit_vocab = sorted(set(norm_units))
+    unit_to_code = {u: idx for idx, u in enumerate(unit_vocab)}
+    unit_arr = np.array([unit_to_code[u] for u in norm_units], dtype=np.int32)
 
     items_npz_path = base_dir / "items.npz"
     np.savez(
@@ -216,9 +232,11 @@ def _write_synthetic_vectors(
         description_index=desc_idx_arr,
         published_on=pub_days_arr,
         modality=mod_arr,
+        price=price_arr,
+        unit=unit_arr,
     )
     items_manifest = {
-        "format": 1,
+        "format": 2,
         "rows": len(allowed_items),
         "distinct_description_index_count": len(distinct_descs),
         "descriptions_rows": len(distinct_descs),
@@ -229,11 +247,17 @@ def _write_synthetic_vectors(
         "sample_checked": len(distinct_descs),
         "sample_distinct_indices_checked": len(distinct_descs),
         "sample_mismatches": 0,
+        "price_unit_sample_checked": len(allowed_items),
+        "price_unit_sample_mismatches": 0,
+        "unit_vocab": unit_vocab,
+        "unit_vocab_size": len(unit_vocab),
         "dtypes": {
             "item_id": "int64",
             "description_index": "int32",
             "published_on": "int32",
             "modality": "int8",
+            "price": "float64",
+            "unit": "int32",
         },
         "allowed_modalities": list(ALLOWED_MODALITIES),
         "order": "item_id ascending",
@@ -967,6 +991,74 @@ def test_national_r1_fails_closed_on_missing_or_mismatched_sha256(tmp_path: Path
     for _ in _mutate_json(qm_path, lambda d: d.__setitem__("empty_passage_file_sha256", "b" * 64)):
         with pytest.raises(ValueError, match="empty_passage_file_sha256"):
             run_national_r1(**base_kwargs)
+
+
+def test_national_r1_refuses_format1_items_index_without_price_or_unit(tmp_path: Path):
+    """D1: run_national_r1 refuses format-1 items.npz or missing price/unit/unit_vocab."""
+    from evaluation.battery.national import run_national_r1
+
+    corpus, queries = _build_equivalence_fixture()
+    paths = _write_synthetic_vectors(corpus, queries, tmp_path)
+
+    base_kwargs = dict(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=100,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+
+    items_path = Path(paths["items_index"])
+    manifest_path = Path(f"{items_path}.manifest.json")
+    orig_npz = items_path.read_bytes()
+    orig_manifest = manifest_path.read_text(encoding="utf-8")
+
+    try:
+        # 1. Legacy format-1 items.npz (missing price, unit, unit_vocab, format == 1)
+        with np.load(items_path) as data:
+            legacy_arrays = {
+                k: data[k] for k in ("item_id", "description_index", "published_on", "modality")
+            }
+        np.savez(items_path, **legacy_arrays)
+        m1 = json.loads(orig_manifest)
+        m1["format"] = 1
+        m1.pop("unit_vocab", None)
+        manifest_path.write_text(json.dumps(m1), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="format 2|price|unit"):
+            run_national_r1(**base_kwargs)
+
+        # 2. Format-2 manifest with unit_vocab, but npz missing price/unit arrays
+        m2 = json.loads(orig_manifest)
+        m2["format"] = 2
+        m2.setdefault("unit_vocab", ["unidade"])
+        manifest_path.write_text(json.dumps(m2), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="missing arrays.*price|price.*unit"):
+            run_national_r1(**base_kwargs)
+
+        # 3. Format-2 npz restored, but manifest missing unit_vocab
+        items_path.write_bytes(orig_npz)
+        m2_no_vocab = json.loads(orig_manifest)
+        m2_no_vocab["format"] = 2
+        m2_no_vocab.pop("unit_vocab", None)
+        manifest_path.write_text(json.dumps(m2_no_vocab), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="unit_vocab"):
+            run_national_r1(**base_kwargs)
+    finally:
+        items_path.write_bytes(orig_npz)
+        manifest_path.write_text(orig_manifest, encoding="utf-8")
 
 
 def test_stream_file_sha256_matches_whole_file_across_multiple_chunks(tmp_path: Path):

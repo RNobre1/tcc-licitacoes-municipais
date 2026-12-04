@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import math
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,12 @@ import numpy as np
 
 from evaluation.battery.export import write_queries_jsonl_gz
 from evaluation.battery.vectors import encode_corpus
-from evaluation.benchmark import ALLOWED_MODALITIES, PublicItemSim
+from evaluation.benchmark import (
+    ALLOWED_MODALITIES,
+    PublicItemSim,
+    _normalized_candidate_unit,
+    resolve_candidate_price,
+)
 
 
 class WhitespaceSpecialTokenizer:
@@ -56,6 +62,16 @@ class KeywordAxisEmbedder:
             else:
                 vectors.append([0.0, 0.0, 0.0, 1.0])
         return vectors
+
+
+def _resolved_price_float(item: PublicItemSim) -> float:
+    p_val = getattr(item, "price", None)
+    if p_val is None:
+        p_val = resolve_candidate_price(item, prefer_awarded=True)
+    if p_val is None:
+        return math.nan
+    p_f = float(p_val)
+    return p_f if p_f > 0 else math.nan
 
 
 def build_synthetic_battery(
@@ -113,6 +129,9 @@ def build_synthetic_battery(
         [it for it in corpus if it.modality in ALLOWED_MODALITIES],
         key=lambda it: it.id,
     )
+    norm_units = [_normalized_candidate_unit(it) for it in allowed_items]
+    unit_vocab = sorted(set(norm_units))
+    unit_to_code = {u: idx for idx, u in enumerate(unit_vocab)}
     epoch = date(1970, 1, 1)
     items_npz_path = base_dir / "items.npz"
     np.savez(
@@ -126,20 +145,26 @@ def build_synthetic_battery(
             [(it.published_on - epoch).days for it in allowed_items], dtype=np.int32
         ),
         modality=np.array([it.modality for it in allowed_items], dtype=np.int8),
+        price=np.array([_resolved_price_float(it) for it in allowed_items], dtype=np.float64),
+        unit=np.array([unit_to_code[u] for u in norm_units], dtype=np.int32),
     )
     items_manifest = {
-        "format": 1,
+        "format": 2,
         "rows": len(allowed_items),
         "distinct_description_index_count": len(distinct_descs),
         "descriptions_rows": len(distinct_descs),
         "descriptions_content_sha256": desc_manifest["content_sha256"],
         "empty_description_count": sum(1 for it in allowed_items if it.description == ""),
         "null_description_count": 0,
+        "unit_vocab": unit_vocab,
+        "unit_vocab_size": len(unit_vocab),
         "dtypes": {
             "item_id": "int64",
             "description_index": "int32",
             "published_on": "int32",
             "modality": "int8",
+            "price": "float64",
+            "unit": "int32",
         },
         "allowed_modalities": list(ALLOWED_MODALITIES),
         "order": "item_id ascending",

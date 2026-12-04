@@ -151,7 +151,16 @@ def _load_items_index(
     items_index_path: Path,
     *,
     desc_manifest: dict[str, Any],
-) -> tuple[dict[str, Any], np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[
+    dict[str, Any],
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    list[str],
+]:
     if not items_index_path.is_file():
         raise ValueError(f"Items index file does not exist: {items_index_path}")
     manifest_path = Path(f"{items_index_path}.manifest.json")
@@ -165,6 +174,21 @@ def _load_items_index(
     if not isinstance(items_manifest, dict):
         raise ValueError(f"Malformed items index manifest: {manifest_path}")
 
+    if items_manifest.get("format") != 2:
+        raise ValueError(
+            f"Items index manifest {manifest_path} has format {items_manifest.get('format')!r}; "
+            "format 2 with 'price', 'unit', and 'unit_vocab' is required for national R2 "
+            "evaluation (re-export items.npz with export_public_items_index)"
+        )
+
+    raw_vocab = items_manifest.get("unit_vocab")
+    if not isinstance(raw_vocab, list) or not all(isinstance(u, str) for u in raw_vocab):
+        raise ValueError(
+            f"Items index manifest {manifest_path} is missing a valid 'unit_vocab' list "
+            "required for national R2 evaluation"
+        )
+    unit_vocab = list(raw_vocab)
+
     desc_rows = int(desc_manifest["rows"])
     if items_manifest.get("descriptions_rows") != desc_rows:
         raise ValueError(
@@ -177,14 +201,34 @@ def _load_items_index(
         )
 
     with np.load(items_index_path, allow_pickle=False) as npz:
-        required_arrays = {"item_id", "description_index", "published_on", "modality"}
+        required_arrays = {
+            "item_id",
+            "description_index",
+            "published_on",
+            "modality",
+            "price",
+            "unit",
+        }
         if not required_arrays.issubset(npz.files):
             missing = sorted(required_arrays - set(npz.files))
-            raise ValueError(f"Items index {items_index_path} missing arrays: {missing}")
+            raise ValueError(
+                f"Items index {items_index_path} missing arrays required for R2 evaluation: "
+                f"{missing} (re-export items.npz with export_public_items_index)"
+            )
+        if not np.issubdtype(npz["price"].dtype, np.floating):
+            raise ValueError(
+                f"Items index 'price' array must have floating dtype, got {npz['price'].dtype}"
+            )
+        if not np.issubdtype(npz["unit"].dtype, np.integer):
+            raise ValueError(
+                f"Items index 'unit' array must have integer dtype, got {npz['unit'].dtype}"
+            )
         item_ids = np.asarray(npz["item_id"], dtype=np.int64)
         desc_indices = np.asarray(npz["description_index"], dtype=np.int32)
         pub_days = np.asarray(npz["published_on"], dtype=np.int32)
         modalities = np.asarray(npz["modality"], dtype=np.int8)
+        prices = np.asarray(npz["price"], dtype=np.float64)
+        unit_codes = np.asarray(npz["unit"], dtype=np.int32)
 
     expected_rows = int(items_manifest["rows"])
     for name, arr in (
@@ -192,6 +236,8 @@ def _load_items_index(
         ("description_index", desc_indices),
         ("published_on", pub_days),
         ("modality", modalities),
+        ("price", prices),
+        ("unit", unit_codes),
     ):
         if arr.ndim != 1 or arr.shape[0] != expected_rows:
             raise ValueError(
@@ -206,7 +252,28 @@ def _load_items_index(
     ):
         raise ValueError("Items index contains out-of-range description_index values")
 
-    return items_manifest, item_ids, desc_indices, pub_days, modalities
+    if unit_codes.size > 0 and (
+        int(unit_codes.min()) < 0 or int(unit_codes.max()) >= len(unit_vocab)
+    ):
+        raise ValueError("Items index contains out-of-range unit codes relative to unit_vocab")
+
+    if prices.size > 0:
+        if bool(np.any(np.isinf(prices))):
+            raise ValueError("Items index contains infinite price values")
+        finite_prices = prices[np.isfinite(prices)]
+        if finite_prices.size > 0 and bool(np.any(finite_prices <= 0)):
+            raise ValueError("Items index contains non-positive finite price values")
+
+    return (
+        items_manifest,
+        item_ids,
+        desc_indices,
+        pub_days,
+        modalities,
+        prices,
+        unit_codes,
+        unit_vocab,
+    )
 
 
 def _resolve_query_row_map(
@@ -598,9 +665,16 @@ def run_national_r1(
     q_path = Path(queries_path) if queries_path is not None else None
 
     desc_manifest = _load_descriptions_manifest(desc_path)
-    items_manifest, item_ids, item_desc_indices, item_pub_days, item_modalities = _load_items_index(
-        items_path, desc_manifest=desc_manifest
-    )
+    (
+        items_manifest,
+        item_ids,
+        item_desc_indices,
+        item_pub_days,
+        item_modalities,
+        _item_prices,
+        _item_unit_codes,
+        _unit_vocab,
+    ) = _load_items_index(items_path, desc_manifest=desc_manifest)
     num_descriptions = int(desc_manifest["rows"])
 
     has_empty_items = bool(np.any(item_desc_indices == -1))
