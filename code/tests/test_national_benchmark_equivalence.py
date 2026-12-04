@@ -956,6 +956,105 @@ def test_national_r1_fails_closed_on_missing_or_mismatched_sha256(tmp_path: Path
     finally:
         ep_m_path.write_text(ep_backup, encoding="utf-8")
 
+    # 8. Cross-check: queries manifest empty_passage_file_sha256 mutated -> ValueError
+    for _ in _mutate_json(qm_path, lambda d: d.__setitem__("empty_passage_file_sha256", "b" * 64)):
+        with pytest.raises(ValueError, match="empty_passage_file_sha256"):
+            run_national_r1(**base_kwargs)
+
+
+def test_national_r1_rehashes_jsonl_gz_files_on_load_without_rehashing_chunks(tmp_path: Path):
+    """Streaming SHA-256 re-hash catches edited .jsonl.gz files without re-hashing vector chunks."""
+    from evaluation.battery.national import run_national_r1
+
+    corpus, queries = _build_equivalence_fixture()
+    paths = _write_synthetic_vectors(corpus, queries, tmp_path)
+
+    base_kwargs = dict(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=100,
+        seed=42,
+    )
+
+    def _tamper_gzip_first_row_text(gz_path: Path, suffix: str) -> bytes:
+        orig_bytes = gz_path.read_bytes()
+        with gzip.open(gz_path, "rt", encoding="utf-8", newline="\n") as fh:
+            rows = [json.loads(line) for line in fh]
+        rows[0]["t"] = f"{rows[0]['t']}{suffix}"
+        with (
+            open(gz_path, "wb") as raw_fh,
+            gzip.GzipFile(filename="", mode="wb", fileobj=raw_fh, mtime=0) as gz,
+        ):
+            for row in rows:
+                gz.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8"))
+        return orig_bytes
+
+    # 1. descriptions.jsonl.gz edited after export (valid gzip, same row count, manifest untouched)
+    desc_path = Path(paths["descriptions"])
+    desc_orig = _tamper_gzip_first_row_text(desc_path, " editado")
+    try:
+        with pytest.raises(ValueError, match="descriptions|Descriptions.*SHA-256|file_sha256"):
+            run_national_r1(**base_kwargs)
+    finally:
+        desc_path.write_bytes(desc_orig)
+
+    # 2. queries.jsonl.gz edited after export (manifest untouched)
+    queries_path = Path(paths["queries"])
+    queries_orig = _tamper_gzip_first_row_text(queries_path, " editado")
+    try:
+        with pytest.raises(ValueError, match="queries|Queries.*SHA-256|file_sha256"):
+            run_national_r1(**base_kwargs)
+    finally:
+        queries_path.write_bytes(queries_orig)
+
+    # 3. Missing queries.jsonl.gz on disk must fail closed
+    try:
+        queries_path.unlink()
+        with pytest.raises(ValueError, match="Queries file|does not exist"):
+            run_national_r1(**base_kwargs)
+    finally:
+        queries_path.write_bytes(queries_orig)
+
+    # 4. empty_passage.jsonl.gz edited after export (manifest untouched)
+    ep_path = Path(paths["empty_passage"])
+    ep_orig = _tamper_gzip_first_row_text(ep_path, "nao vazio")
+    try:
+        with pytest.raises(ValueError, match="empty|Empty passage.*SHA-256|file_sha256"):
+            run_national_r1(**base_kwargs)
+    finally:
+        ep_path.write_bytes(ep_orig)
+
+    # 5. Missing empty_passage.jsonl.gz on disk must fail closed
+    try:
+        ep_path.unlink()
+        with pytest.raises(ValueError, match="Empty passage file|does not exist"):
+            run_national_r1(**base_kwargs)
+    finally:
+        ep_path.write_bytes(ep_orig)
+
+    # 6. Vector .npy chunk bytes are NOT re-hashed (valid shape/dtype with modified values runs)
+    chunk0_path = Path(paths["corpus_vectors"]) / "chunk-00000.npy"
+    chunk0_orig = chunk0_path.read_bytes()
+    try:
+        arr = np.load(chunk0_path).copy()
+        arr[0, 0] = -arr[0, 0] if arr[0, 0] != 0 else 0.5
+        with open(chunk0_path, "wb") as fh:
+            np.save(fh, arr)
+        res = run_national_r1(**base_kwargs)
+        assert res["items_count"] == len(queries)
+    finally:
+        chunk0_path.write_bytes(chunk0_orig)
+
 
 def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
     """Mutating ground_truth and chosen_prices leaves all ranked outputs identical."""

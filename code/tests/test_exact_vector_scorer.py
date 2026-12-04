@@ -252,6 +252,78 @@ def test_exact_vector_scorer_requires_and_scores_nonzero_empty_passage_vector(tm
     assert kept_scores[0] == pytest.approx(0.9, rel=1e-6)
 
 
+def test_exact_vector_scorer_mixed_empty_counts_batch_never_leaks_sentinel(tmp_path: Path):
+    """Query with empty_count=0 in a mixed batch [0, k] must never receive -1 sentinel."""
+    doc_dir = tmp_path / "doc_vecs"
+    doc_dir.mkdir()
+    doc_vecs = np.array(
+        [
+            [0.5, float(np.sqrt(0.75)), 0.0, 0.0],
+            [0.2, float(np.sqrt(0.96)), 0.0, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    with open(doc_dir / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, doc_vecs)
+    (doc_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "hand-model",
+                "revision": "r1",
+                "prefix": "passage: ",
+                "rows": 2,
+                "dim": 4,
+                "dtype": "float32",
+                "chunks": [{"file": "chunk-00000.npy", "rows": 2, "sha256": "abc"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    empty_dir = tmp_path / "empty_vec"
+    empty_dir.mkdir()
+    # Empty vector outscores every non-empty row (0.95 > 0.5 > 0.2)
+    empty_vec = np.array([[0.95, float(np.sqrt(1.0 - 0.95**2)), 0.0, 0.0]], dtype=np.float32)
+    with open(empty_dir / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, empty_vec)
+    (empty_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "hand-model",
+                "revision": "r1",
+                "prefix": "passage: ",
+                "rows": 1,
+                "dim": 4,
+                "dtype": "float32",
+                "chunks": [{"file": "chunk-00000.npy", "rows": 1, "sha256": "emptysha"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    q_vec = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    q_batch = np.vstack([q_vec, q_vec])
+    counts = np.array([1, 1], dtype=np.int32)
+    scorer = ExactVectorScorer(doc_dir, name="hand", empty_vectors_dir=empty_dir)
+
+    results = scorer.rank_top_descriptions(
+        q_batch,
+        [counts, counts],
+        empty_counts_per_query=[0, 2],
+        top_depth=2,
+    )
+
+    kept_idx_q0, kept_scores_q0 = results[0]
+    kept_idx_q1, kept_scores_q1 = results[1]
+
+    assert -1 not in kept_idx_q0.tolist()
+    assert kept_idx_q0.tolist() == [0, 1]
+    assert kept_scores_q0.tolist() == pytest.approx([0.5, 0.2], rel=1e-6)
+
+    assert kept_idx_q1.tolist() == [-1]
+    assert kept_scores_q1.tolist() == pytest.approx([0.95], rel=1e-6)
+
+
 def test_exact_vector_scorer_gemm_tie_with_empty_and_multichunk_cutoff_tie(tmp_path: Path):
     # Chunk 0 fills top_depth=4 at score cutoff, and Chunk 1 has a description with the EXACT same
     # score (testing >= vs > at cutoff boundary across chunks), plus one description identical to

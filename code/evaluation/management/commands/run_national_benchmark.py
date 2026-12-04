@@ -238,6 +238,7 @@ class Command(BaseCommand):
                 query_dirs=query_dirs,
                 empty_dirs=empty_dirs,
                 queries_manifest_path=Path(f"{queries_output}.manifest.json"),
+                queries_path=queries_output,
                 empty_passage_path=queries_manifest["empty_passage_path"],
                 split_name=split_name,
                 split_hash=dataset.split_hash,

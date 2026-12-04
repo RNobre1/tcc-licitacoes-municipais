@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import heapq
 import itertools
 import json
@@ -33,6 +34,16 @@ from evaluation.benchmark import (
 
 R2_NATIONAL_STATUS = "not computed at national scale (pending decision)"
 _LARGE_TIE_GROUP_DESC_THRESHOLD = 1000
+_HASH_CHUNK_BYTES = 1024 * 1024
+
+
+def _stream_file_sha256(path: Path, *, chunk_size: int = _HASH_CHUNK_BYTES) -> str:
+    """Compute SHA-256 hex digest of a file by streaming raw bytes."""
+    hasher = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(chunk_size):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def parse_named_dir_specs(specs: Sequence[str], *, flag_name: str) -> dict[str, Path]:
@@ -76,6 +87,12 @@ def _load_descriptions_manifest(descriptions_path: Path) -> dict[str, Any]:
     file_sha = manifest.get("file_sha256")
     if not isinstance(file_sha, str) or not file_sha.strip():
         raise ValueError(f"Descriptions manifest missing file_sha256: {manifest_path}")
+    actual_sha = _stream_file_sha256(descriptions_path)
+    if actual_sha != file_sha:
+        raise ValueError(
+            f"Descriptions file SHA-256 ({actual_sha}) does not match manifest "
+            f"file_sha256 ({file_sha}): {descriptions_path}"
+        )
     return manifest
 
 
@@ -145,6 +162,7 @@ def _resolve_query_row_map(
     eval_items: Sequence[dict[str, Any]],
     all_query_items: Sequence[dict[str, Any]] | None,
     queries_manifest_path: Path | None,
+    queries_path: Path | None = None,
 ) -> tuple[dict[str, int], dict[str, Any]]:
     del all_query_items
     if queries_manifest_path is None:
@@ -162,6 +180,25 @@ def _resolve_query_row_map(
     q_file_sha = queries_manifest.get("file_sha256")
     if not isinstance(q_file_sha, str) or not q_file_sha.strip():
         raise ValueError(f"Queries manifest missing file_sha256: {queries_manifest_path}")
+
+    if queries_path is not None:
+        resolved_q_path = queries_path
+    elif queries_manifest_path.name.endswith(".manifest.json"):
+        resolved_q_path = Path(str(queries_manifest_path).removesuffix(".manifest.json"))
+    else:
+        raise ValueError(
+            f"Queries file path cannot be inferred from manifest {queries_manifest_path}; "
+            "pass queries_path explicitly"
+        )
+    if not resolved_q_path.is_file():
+        raise ValueError(f"Queries file does not exist: {resolved_q_path}")
+    actual_q_sha = _stream_file_sha256(resolved_q_path)
+    if actual_q_sha != q_file_sha:
+        raise ValueError(
+            f"Queries file SHA-256 ({actual_q_sha}) does not match manifest "
+            f"file_sha256 ({q_file_sha}): {resolved_q_path}"
+        )
+
     ordered_ids = [str(x) for x in queries_manifest["item_ids"]]
 
     if len(set(ordered_ids)) != len(ordered_ids):
@@ -212,6 +249,14 @@ def _load_empty_passage_manifest(
         raise ValueError(
             "Empty passage manifest file_sha256 does not match queries manifest "
             "empty_passage_file_sha256"
+        )
+    if not resolved_ep_path.is_file():
+        raise ValueError(f"Empty passage file does not exist: {resolved_ep_path}")
+    actual_ep_sha = _stream_file_sha256(resolved_ep_path)
+    if actual_ep_sha != ep_file_sha:
+        raise ValueError(
+            f"Empty passage file SHA-256 ({actual_ep_sha}) does not match manifest "
+            f"file_sha256 ({ep_file_sha}): {resolved_ep_path}"
         )
     return ep_manifest
 
@@ -421,6 +466,7 @@ def run_national_r1(
     empty_dirs: dict[str, Path | str] | None = None,
     all_query_items: Sequence[dict[str, Any]] | None = None,
     queries_manifest_path: Path | str | None = None,
+    queries_path: Path | str | None = None,
     empty_passage_path: Path | str | None = None,
     split_name: str = "tuning",
     split_hash: str = "",
@@ -484,6 +530,7 @@ def run_national_r1(
     desc_path = Path(descriptions_path)
     items_path = Path(items_index_path)
     q_manifest_path = Path(queries_manifest_path) if queries_manifest_path is not None else None
+    q_path = Path(queries_path) if queries_path is not None else None
 
     desc_manifest = _load_descriptions_manifest(desc_path)
     items_manifest, item_ids, item_desc_indices, item_pub_days, item_modalities = _load_items_index(
@@ -499,11 +546,14 @@ def run_national_r1(
         )
 
     query_row_map, queries_manifest = _resolve_query_row_map(
-        eval_items, all_query_items, q_manifest_path
+        eval_items, all_query_items, q_manifest_path, queries_path=q_path
     )
     assert q_manifest_path is not None
     empty_passage_manifest: dict[str, Any] | None = None
-    if empty_dirs is not None or empty_passage_path is not None:
+    has_ep_in_queries_manifest = isinstance(
+        queries_manifest.get("empty_passage_file_sha256"), str
+    ) and bool(queries_manifest["empty_passage_file_sha256"].strip())
+    if empty_dirs is not None or empty_passage_path is not None or has_ep_in_queries_manifest:
         resolved_ep_arg = Path(empty_passage_path) if empty_passage_path is not None else None
         empty_passage_manifest = _load_empty_passage_manifest(
             resolved_ep_arg,
