@@ -108,6 +108,8 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Ordenação dos candidatos (RF23) | Lexicográfica por faixa de comparabilidade; proximidade de valor como \|ln(preço/esperado)\|, sem fusão num escore único |
 | Modelos da bateria (C3) | multilingual-E5-base, como referência, contra Arctic-embed-M v2.0, EmbeddingGemma-300m e Serafim-100m-IR |
 | Execução da bateria (C20) | Busca exata em numpy sobre um vetor por descrição distinta; BM25Okapi replicado em matriz esparsa, com contraprova contra o `rank_bm25`; Serafim em 128 tokens |
+| Texto da consulta (C22) | Nome do item seguido da especificação, separados por espaço, quando o nome ainda não aparece nela |
+| R2 na escala nacional (C21) | Empates da linha de base só-preço por valor esperado exato, dentro de cada sorteio de ruído |
 
 ## Política de dados
 
