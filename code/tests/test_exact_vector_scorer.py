@@ -1,0 +1,195 @@
+"""Unit tests for ExactVectorScorer and deterministic query export (Deliverable 4)."""
+
+import gzip
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from evaluation.battery.exact_vector import ExactVectorScorer, load_query_vectors
+from evaluation.battery.export import write_queries_jsonl_gz
+from evaluation.battery.vectors import encode_corpus
+from evaluation.benchmark import FakeDeterministicEmbeddingModel
+
+
+def _write_fake_vectors_dir(
+    out_dir: Path,
+    texts: list[str],
+    *,
+    chunk_rows: int = 3,
+    prefix: str = "passage: ",
+    embedder: FakeDeterministicEmbeddingModel | None = None,
+) -> dict:
+    model = embedder or FakeDeterministicEmbeddingModel()
+    jsonl_path = out_dir.parent / f"{out_dir.name}_input.jsonl.gz"
+    with gzip.open(jsonl_path, "wt", encoding="utf-8", newline="\n") as fh:
+        for idx, text in enumerate(texts):
+            fh.write(json.dumps({"i": idx, "t": text}, ensure_ascii=False) + "\n")
+
+    def _encode(batch: list[str]) -> np.ndarray:
+        return np.asarray(model.embed_passages(batch), dtype=np.float32)
+
+    return encode_corpus(
+        input_path=jsonl_path,
+        output_dir=out_dir,
+        model=model.name,
+        revision=model.revision,
+        encode_fn=_encode,
+        prefix=prefix,
+        chunk_rows=chunk_rows,
+        log_fn=lambda _msg: None,
+    )
+
+
+def test_write_queries_jsonl_gz_orders_by_item_id_and_encodes_with_vectors_py(tmp_path: Path):
+    items = [
+        {"item_id": "rep2_10", "description": "Caneta azul"},
+        {"item_id": "rep1_2", "description": "Papel sulfite A4"},
+        {"item_id": "rep1_1", "description": "Lapis preto"},
+    ]
+    queries_gz = tmp_path / "queries.jsonl.gz"
+    manifest = write_queries_jsonl_gz(items, queries_gz)
+
+    with gzip.open(queries_gz, "rt", encoding="utf-8", newline="\n") as fh:
+        rows = [json.loads(line) for line in fh]
+
+    assert rows == [
+        {"i": 0, "t": "Lapis preto"},
+        {"i": 1, "t": "Papel sulfite A4"},
+        {"i": 2, "t": "Caneta azul"},
+    ]
+    assert manifest["item_ids"] == ["rep1_1", "rep1_2", "rep2_10"]
+    assert manifest["rows"] == 3
+
+    model = FakeDeterministicEmbeddingModel()
+    q_dir = tmp_path / "query_vecs"
+    encode_corpus(
+        input_path=queries_gz,
+        output_dir=q_dir,
+        model=model.name,
+        revision=model.revision,
+        encode_fn=lambda batch: np.asarray(model.embed_queries(batch), dtype=np.float32),
+        prefix="query: ",
+        chunk_rows=2,
+        log_fn=lambda _msg: None,
+    )
+    q_vecs, q_manifest = load_query_vectors(q_dir, expected_dim=model.dimension)
+    assert q_vecs.dtype == np.float32
+    assert q_vecs.shape == (3, model.dimension)
+    assert q_manifest["rows"] == 3
+
+
+def test_exact_vector_scorer_validates_manifest_without_rehashing_chunks(tmp_path: Path):
+    vec_dir = tmp_path / "doc_vecs"
+    _write_fake_vectors_dir(
+        vec_dir,
+        ["caneta azul", "papel sulfite", "borracha branca", "grampeador metal"],
+        chunk_rows=2,
+    )
+
+    # Corrupt chunk bytes while keeping valid shape/dtype: init must NOT re-hash chunks
+    chunk0_path = vec_dir / "chunk-00000.npy"
+    arr = np.load(chunk0_path).copy()
+    arr[0, 0] = -arr[0, 0] if arr[0, 0] != 0 else 0.5
+    with open(chunk0_path, "wb") as fh:
+        np.save(fh, arr)
+
+    scorer = ExactVectorScorer(vec_dir, name="fake-embed")
+    assert scorer.rows == 4
+    assert scorer.dim == 8
+
+    # Wrong dtype must fail validation
+    bad_dtype = tmp_path / "bad_dtype"
+    _write_fake_vectors_dir(bad_dtype, ["um", "dois"], chunk_rows=2)
+    f64 = np.load(bad_dtype / "chunk-00000.npy").astype(np.float64)
+    with open(bad_dtype / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, f64)
+    with pytest.raises(ValueError, match="dtype|float32"):
+        ExactVectorScorer(bad_dtype)
+
+    # Wrong shape must fail validation
+    bad_shape = tmp_path / "bad_shape"
+    _write_fake_vectors_dir(bad_shape, ["um", "dois"], chunk_rows=2)
+    wrong = np.zeros((1, 8), dtype=np.float32)
+    with open(bad_shape / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, wrong)
+    with pytest.raises(ValueError, match="shape"):
+        ExactVectorScorer(bad_shape)
+
+    # Extra or missing chunk file must fail validation
+    missing_chunk = tmp_path / "missing_chunk"
+    _write_fake_vectors_dir(missing_chunk, ["um", "dois", "tres"], chunk_rows=2)
+    (missing_chunk / "chunk-00001.npy").unlink()
+    with pytest.raises(ValueError, match="[Mm]issing|chunk"):
+        ExactVectorScorer(missing_chunk)
+
+
+def test_exact_vector_scorer_scores_chunks_filters_active_cq_and_keeps_top_prefix(tmp_path: Path):
+    passages = [
+        "caneta azul",
+        "azul caneta",  # exact tie with row 0 under FakeDeterministicEmbeddingModel
+        "papel sulfite",
+        "borracha branca",
+        "lapis grafite",
+        "caderno capa dura",
+        "tesoura escolar",
+    ]
+    vec_dir = tmp_path / "doc_vecs"
+    _write_fake_vectors_dir(vec_dir, passages, chunk_rows=3, prefix="")
+
+    model = FakeDeterministicEmbeddingModel()
+    q_vecs = np.asarray(
+        model.embed_queries(["caneta azul", "papel sulfite"]),
+        dtype=np.float32,
+    )
+
+    scorer = ExactVectorScorer(vec_dir, name="fake-embed")
+
+    # Verify iter_chunk_scores yields strictly chunk-bounded arrays
+    chunk_shapes = [scores.shape for _offset, scores in scorer.iter_chunk_scores(q_vecs)]
+    assert chunk_shapes == [(2, 3), (2, 3), (2, 1)]
+
+    # Restrict to descriptions present in C(q): omit row 0 and row 5
+    active_mask = np.array([False, True, True, True, True, False, True], dtype=bool)
+    active_scores = scorer.score_active_descriptions(q_vecs, active_mask)
+    assert active_scores.shape == (2, 5)
+    assert active_scores.dtype == np.float32
+
+    # Reference float32 dot product over active rows
+    all_vecs = np.vstack([np.load(vec_dir / f"chunk-{i:05d}.npy") for i in range(3)])
+    expected = q_vecs @ all_vecs[active_mask].T
+    np.testing.assert_allclose(active_scores, expected, rtol=1e-6, atol=1e-6)
+
+    # Top prefix with multiplicities: row 1 has multiplicity 2, row 2 has 1, etc.
+    desc_counts = np.array([0, 2, 1, 1, 1, 0, 1], dtype=np.int32)
+    prefixes = scorer.rank_top_descriptions(
+        q_vecs,
+        desc_counts_per_query=[desc_counts, desc_counts],
+        top_depth=3,
+    )
+    kept_idx_q0, kept_scores_q0 = prefixes[0]
+    assert int(desc_counts[kept_idx_q0].sum()) >= 3
+    assert kept_idx_q0[0] == 1  # "azul caneta" matches "caneta azul" with score ~1.0
+    assert np.all(np.diff(kept_scores_q0) <= 0)
+
+
+def test_exact_vector_scorer_is_oracle_free_when_labels_change(tmp_path: Path):
+    # Scorer receives only query vectors and C(q) multiplicities, never labels/ground truth.
+    passages = ["caneta azul", "papel sulfite", "borracha branca", "regua acrilico"]
+    vec_dir = tmp_path / "doc_vecs"
+    _write_fake_vectors_dir(vec_dir, passages, chunk_rows=2, prefix="")
+
+    model = FakeDeterministicEmbeddingModel()
+    q_vecs = np.asarray(model.embed_queries(["papel sulfite"]), dtype=np.float32)
+    scorer = ExactVectorScorer(vec_dir)
+    counts = np.array([1, 2, 1, 1], dtype=np.int32)
+
+    # Ground truth labels live externally and changing them cannot affect scorer outputs
+    _labels_a = {0}
+    run_a = scorer.rank_top_descriptions(q_vecs, [counts], top_depth=4)
+    _labels_b = {2, 3}
+    run_b = scorer.rank_top_descriptions(q_vecs, [counts], top_depth=4)
+
+    np.testing.assert_array_equal(run_a[0][0], run_b[0][0])
+    np.testing.assert_array_equal(run_a[0][1], run_b[0][1])

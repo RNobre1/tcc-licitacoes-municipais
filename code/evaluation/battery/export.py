@@ -1,4 +1,4 @@
-"""Streaming export of distinct public item descriptions and item index."""
+"""Streaming export of distinct public item descriptions, item index, and query texts."""
 
 import gzip
 import hashlib
@@ -6,7 +6,7 @@ import json
 import os
 import random
 from array import array
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO, Protocol
@@ -22,6 +22,7 @@ from ingestion.models import PublicItem
 DEFAULT_BATTERY_DIR = Path.home() / ".local" / "share" / "preparatory-phase-support" / "battery"
 DEFAULT_DESCRIPTIONS_PATH = DEFAULT_BATTERY_DIR / "descriptions.jsonl.gz"
 DEFAULT_ITEMS_INDEX_PATH = DEFAULT_BATTERY_DIR / "items.npz"
+DEFAULT_QUERIES_PATH = DEFAULT_BATTERY_DIR / "queries.jsonl.gz"
 
 
 class _Hasher(Protocol):
@@ -357,4 +358,69 @@ def export_public_items_index(
             f"Export complete: {row_count} items ({distinct_desc_count} distinct descriptions, "
             f"empty_description_count={empty_description_count}) written to {out_path}."
         )
+    return manifest
+
+
+def write_queries_jsonl_gz(
+    items: Sequence[dict[str, Any]],
+    output_path: Path | str = DEFAULT_QUERIES_PATH,
+    *,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Write query texts in deterministic item_id order to gzip JSONL matching vectors.py schema."""
+    if not items:
+        raise ValueError("Cannot write queries file for empty item list")
+
+    ordered = sorted(items, key=lambda item: str(item["item_id"]))
+    item_ids = [str(item["item_id"]) for item in ordered]
+    if len(set(item_ids)) != len(item_ids):
+        raise ValueError("Duplicate item_id entries detected when exporting queries")
+
+    out_path = Path(output_path)
+    if out_path.exists() and not overwrite:
+        raise FileExistsError(f"Output file already exists: {out_path}")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = Path(f"{out_path}.tmp")
+    manifest_path = Path(f"{out_path}.manifest.json")
+    manifest_tmp_path = Path(f"{manifest_path}.tmp")
+
+    file_hasher = hashlib.sha256()
+    content_hasher = hashlib.sha256()
+
+    try:
+        with open(tmp_path, "wb") as raw_fh:
+            hashing_writer = _HashingWriter(raw_fh, file_hasher)
+            with gzip.GzipFile(filename="", mode="wb", fileobj=hashing_writer, mtime=0) as gz:
+                for row_idx, item in enumerate(ordered):
+                    line = (
+                        json.dumps(
+                            {"i": row_idx, "t": str(item.get("description", ""))},
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    )
+                    line_bytes = line.encode("utf-8")
+                    content_hasher.update(line_bytes)
+                    gz.write(line_bytes)
+            raw_fh.flush()
+
+        os.replace(tmp_path, out_path)
+
+        manifest = {
+            "format": 1,
+            "rows": len(ordered),
+            "file_sha256": file_hasher.hexdigest(),
+            "content_sha256": content_hasher.hexdigest(),
+            "item_ids": item_ids,
+            "order": "item_id ascending",
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        manifest_tmp_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        os.replace(manifest_tmp_path, manifest_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        manifest_tmp_path.unlink(missing_ok=True)
+        raise
+
     return manifest
