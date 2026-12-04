@@ -22,7 +22,36 @@ from evaluation.benchmark import (
     PublicItemSim,
     SemanticSearchMethod,
     create_dataset_split,
+    filter_candidate_corpus,
 )
+
+
+class _AltWeakEmbeddingModel:
+    """Second deterministic model that differs from FakeDeterministicEmbeddingModel."""
+
+    name: str = "alt-weak-embed"
+    revision: str = "v1"
+    dimension: int = 8
+
+    def embed_queries(self, queries):
+        vectors = []
+        for text in queries:
+            vector = [0.0] * self.dimension
+            if text.strip():
+                vector[0] = 1.0
+            vectors.append(vector)
+        return vectors
+
+    def embed_passages(self, passages):
+        vectors = []
+        for text in passages:
+            vector = [0.0] * self.dimension
+            if text.strip():
+                # Only matches "caneta" docs on axis 0; other passages sit on orthogonal axis 1
+                idx = 0 if "caneta" in text.lower() else 1
+                vector[idx] = 1.0
+            vectors.append(vector)
+        return vectors
 
 
 def _write_vectors_dir_raw(
@@ -55,15 +84,65 @@ def _write_vectors_dir_raw(
     return out_dir
 
 
+def _encode_model_artifact_dirs(
+    *,
+    embedder,
+    desc_path: Path,
+    queries_path: Path,
+    empty_passage_sha256: str,
+    model_root: Path,
+) -> dict[str, Path]:
+    corpus_vec_dir = model_root / "corpus"
+    encode_corpus(
+        input_path=desc_path,
+        output_dir=corpus_vec_dir,
+        model=embedder.name,
+        revision=embedder.revision,
+        prefix="",
+        encode_fn=lambda texts: np.array(embedder.embed_passages(texts), dtype=np.float32),
+        chunk_rows=3,
+        log_fn=lambda _msg: None,
+    )
+
+    query_vec_dir = model_root / "queries"
+    encode_corpus(
+        input_path=queries_path,
+        output_dir=query_vec_dir,
+        model=embedder.name,
+        revision=embedder.revision,
+        prefix="",
+        encode_fn=lambda texts: np.array(embedder.embed_queries(texts), dtype=np.float32),
+        chunk_rows=2,
+        log_fn=lambda _msg: None,
+    )
+
+    empty_vec_dir = _write_vectors_dir_raw(
+        model_root / "empty",
+        np.array(embedder.embed_passages([""]), dtype=np.float32),
+        model_name=embedder.name,
+        revision=embedder.revision,
+        prefix="",
+        input_sha256=empty_passage_sha256,
+    )
+    return {
+        "corpus": corpus_vec_dir,
+        "queries": query_vec_dir,
+        "empty": empty_vec_dir,
+    }
+
+
 def _write_synthetic_vectors(
     items_corpus: list[PublicItemSim],
     queries: list[dict],
     base_dir: Path,
     model_name: str = "fake-embed",
     revision: str = "v1",
-) -> dict[str, Path]:
+    extra_models: dict[str, object] | None = None,
+) -> dict[str, object]:
     """Build descriptions.jsonl.gz, items.npz (with -1 for empty), and vectors dirs."""
     embedder = FakeDeterministicEmbeddingModel()
+    embedder.name = model_name
+    embedder.revision = revision
 
     # Non-empty distinct descriptions for allowed modalities, sorted by UTF-8 bytes (C collation)
     distinct_descs = sorted(
@@ -77,6 +156,7 @@ def _write_synthetic_vectors(
     desc_to_idx = {d: idx for idx, d in enumerate(distinct_descs)}
 
     desc_path = base_dir / "descriptions.jsonl.gz"
+    desc_path.parent.mkdir(parents=True, exist_ok=True)
     content_hasher = hashlib.sha256()
     file_hasher = hashlib.sha256()
     with open(desc_path, "wb") as raw_fh:
@@ -159,168 +239,284 @@ def _write_synthetic_vectors(
     }
     Path(f"{items_npz_path}.manifest.json").write_text(json.dumps(items_manifest), encoding="utf-8")
 
-    # Encode passage vectors into two chunks to exercise multi-chunk boundary
-    corpus_vec_dir = base_dir / "vectors_corpus"
-    encode_corpus(
-        input_path=desc_path,
-        output_dir=corpus_vec_dir,
-        model=model_name,
-        revision=revision,
-        prefix="",
-        encode_fn=lambda texts: np.array(embedder.embed_passages(texts), dtype=np.float32),
-        chunk_rows=3,
-        log_fn=lambda _msg: None,
-    )
-
     queries_path = base_dir / "queries.jsonl.gz"
-    write_queries_jsonl_gz(queries, queries_path)
-    query_vec_dir = base_dir / "vectors_queries"
-    encode_corpus(
-        input_path=queries_path,
-        output_dir=query_vec_dir,
-        model=model_name,
-        revision=revision,
-        prefix="",
-        encode_fn=lambda texts: np.array(embedder.embed_queries(texts), dtype=np.float32),
-        chunk_rows=2,
-        log_fn=lambda _msg: None,
+    queries_manifest = write_queries_jsonl_gz(queries, queries_path)
+    empty_sha = queries_manifest["empty_passage_file_sha256"]
+
+    primary_dirs = _encode_model_artifact_dirs(
+        embedder=embedder,
+        desc_path=desc_path,
+        queries_path=queries_path,
+        empty_passage_sha256=empty_sha,
+        model_root=base_dir / "vectors_primary",
     )
 
-    # Empty passage vector matching FakeDeterministicEmbeddingModel.embed_passages([""])
-    empty_vec_dir = _write_vectors_dir_raw(
-        base_dir / "vectors_empty",
-        np.array(embedder.embed_passages([""]), dtype=np.float32),
-        model_name=model_name,
-        revision=revision,
-        prefix="",
-    )
+    extra_dirs: dict[str, dict[str, Path]] = {}
+    if extra_models:
+        for key, extra_embedder in extra_models.items():
+            extra_dirs[key] = _encode_model_artifact_dirs(
+                embedder=extra_embedder,
+                desc_path=desc_path,
+                queries_path=queries_path,
+                empty_passage_sha256=empty_sha,
+                model_root=base_dir / f"vectors_{key}",
+            )
 
     return {
         "descriptions": desc_path,
         "items_index": items_npz_path,
-        "corpus_vectors": corpus_vec_dir,
-        "query_vectors": query_vec_dir,
-        "empty_vectors": empty_vec_dir,
+        "corpus_vectors": primary_dirs["corpus"],
+        "query_vectors": primary_dirs["queries"],
+        "empty_vectors": primary_dirs["empty"],
         "queries": queries_path,
+        "empty_passage": Path(queries_manifest["empty_passage_path"]),
+        "extra_dirs": extra_dirs,
     }
 
 
 def _build_equivalence_fixture():
-    """Build synthetic fixture with ties, dupes, empty descs, <20 hits, out-of-window."""
-    corpus = [
-        # Exact duplicates & ties for paper query (q1)
-        PublicItemSim(
-            id=101,
-            description="Papel sulfite A4 75g branco",
-            price=Decimal("20"),
-            unit="UNIDADE",
-            published_on=date(2026, 5, 1),
-            modality=6,
-        ),
-        PublicItemSim(
-            id=102,
-            description="Papel sulfite A4 75g branco",  # duplicate -> exact tie with 101
-            price=Decimal("21"),
-            unit="UNIDADE",
-            published_on=date(2026, 5, 10),
-            modality=7,
-        ),
-        PublicItemSim(
-            id=103,
-            description="Caderno capa dura A4",
-            price=Decimal("15"),
-            unit="UNIDADE",
-            published_on=date(2026, 5, 12),
-            modality=8,
-        ),
-        PublicItemSim(
-            id=104,
-            description="Borracha branca escolar macia",
-            price=Decimal("2"),
-            unit="UNIDADE",
-            published_on=date(2026, 4, 1),
-            modality=6,
-        ),
-        # Another exact tie pair (same words reordered -> identical embedding vector)
-        PublicItemSim(
-            id=105,
-            description="Caneta azul esferografica fina",
-            price=Decimal("2"),
-            unit="UNIDADE",
-            published_on=date(2026, 4, 15),
-            modality=6,
-        ),
-        PublicItemSim(
-            id=106,
-            description="Fina esferografica azul caneta",
-            price=Decimal("3"),
-            unit="UNIDADE",
-            published_on=date(2026, 4, 16),
-            modality=6,
-        ),
-        # Item from earlier date (inside 2025-05-20..2026-05-20 window)
-        PublicItemSim(
-            id=107,
-            description="Grampeador metalico grande mesa",
-            price=Decimal("30"),
-            unit="UNIDADE",
-            published_on=date(2025, 6, 15),
-            modality=6,
-        ),
-        # Out-of-window items (too old for 2026-06-01, and future relative to 2026-06-01)
-        PublicItemSim(
-            id=108,
-            description="Papel sulfite A4 75g branco",  # OUT OF WINDOW for 2026-06-01
-            price=Decimal("19"),
-            unit="UNIDADE",
-            published_on=date(2025, 5, 31),
-            modality=6,
-        ),
-        PublicItemSim(
-            id=109,
-            description="Papel sulfite A4 75g branco",  # future relative to 2026-06-01
-            price=Decimal("22"),
-            unit="UNIDADE",
-            published_on=date(2026, 6, 2),
-            modality=6,
-        ),
-        # Disallowed modality item
-        PublicItemSim(
-            id=110,
-            description="Caneta azul esferografica fina",
-            price=Decimal("1.5"),
-            unit="UNIDADE",
-            published_on=date(2026, 5, 1),
-            modality=5,  # NOT in ALLOWED_MODALITIES (6, 7, 8)
-        ),
-        # Empty-description items inside C(q) and outside C(q)
-        PublicItemSim(
-            id=111,
-            description="",
-            price=Decimal("4"),
-            unit="UNIDADE",
-            published_on=date(2026, 5, 15),
-            modality=6,
-        ),
-        PublicItemSim(
-            id=112,
-            description="",
-            price=Decimal("4"),
-            unit="UNIDADE",
-            published_on=date(2025, 5, 1),  # outside window for both survey dates
-            modality=6,
-        ),
-    ]
-    # Add 22 unrelated filler items inside window & modality so corpus size > 20 and BM25 queries
-    # get fewer than 20 non-zero matches (creating a large 0-score tail group!)
-    for idx in range(22):
+    """Build synthetic fixture covering ties, >16 dupes, cross-chunk cutoffs, empty, and neg IDF."""
+    corpus: list[PublicItemSim] = []
+
+    # 1. Interleaved 18 identical descriptions (>16 defeats numpy quicksort insertion threshold!)
+    #    Even IDs 100..134 use "Papel sulfite A4 75g branco"; interleaved odd IDs 101..135 use
+    #    filler/other descriptions so cq_non_empty_desc is unsorted prior to argsort.
+    for idx in range(18):
         corpus.append(
             PublicItemSim(
-                id=200 + idx,
-                description=f"Parafuso sextavado galvanizado lote {idx}",
+                id=100 + 2 * idx,
+                description="Papel sulfite A4 75g branco",
+                price=Decimal("20"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 1 + (idx % 15)),
+                modality=6 if idx % 2 == 0 else 7,
+            )
+        )
+        corpus.append(
+            PublicItemSim(
+                id=101 + 2 * idx,
+                description=f"Parafuso sextavado galvanizado lote {idx:02d}",
                 price=Decimal("5"),
                 unit="UNIDADE",
-                published_on=date(2026, 3, 1),
+                published_on=date(2026, 3, 1 + (idx % 20)),
+                modality=6,
+            )
+        )
+
+    # 2. Cross-chunk cutoff tie for q_1 AND >2 tied descriptions:
+    #    18 items of "Papel sulfite A4 75g branco" rank #1..18 for q_1;
+    #    then three permutations of the same words ("Caderno...", "Escolar...", "Sulfite...")
+    #    span different chunks and tie at cutoff_q around rank 19..21!
+    corpus.extend(
+        [
+            PublicItemSim(
+                id=201,
+                description="Caderno sulfite escolar azul",
+                price=Decimal("15"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 12),
+                modality=8,
+            ),
+            PublicItemSim(
+                id=202,
+                description="Escolar sulfite caderno azul",
+                price=Decimal("15"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 12),
+                modality=8,
+            ),
+            PublicItemSim(
+                id=203,
+                description="Sulfite escolar azul caderno",
+                price=Decimal("15"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 12),
+                modality=8,
+            ),
+            # Interleaved item IDs across tied descriptions (catches itertools.chain vs heapq.merge)
+            PublicItemSim(
+                id=210,
+                description="Caneta azul esferografica fina",
+                price=Decimal("2"),
+                unit="UNIDADE",
+                published_on=date(2026, 4, 15),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=211,
+                description="Fina esferografica azul caneta",
+                price=Decimal("3"),
+                unit="UNIDADE",
+                published_on=date(2026, 4, 16),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=214,
+                description="Caneta azul esferografica fina",
+                price=Decimal("2"),
+                unit="UNIDADE",
+                published_on=date(2026, 4, 17),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=215,
+                description="Fina esferografica azul caneta",
+                price=Decimal("3"),
+                unit="UNIDADE",
+                published_on=date(2026, 4, 18),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=218,
+                description="Caneta azul esferografica fina",
+                price=Decimal("2"),
+                unit="UNIDADE",
+                published_on=date(2026, 4, 19),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=219,
+                description="Fina esferografica azul caneta",
+                price=Decimal("3"),
+                unit="UNIDADE",
+                published_on=date(2026, 4, 20),
+                modality=6,
+            ),
+            # Relevant item in rank 6..15 for q_1 & q_2 (kills top_depth=top_n=5!)
+            PublicItemSim(
+                id=230,
+                description="Agenda resma papel",
+                price=Decimal("12"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 1),
+                modality=6,
+            ),
+            # Earlier date item (inside 2025-05-20..2026-05-20 window)
+            PublicItemSim(
+                id=240,
+                description="Grampeador metalico grande mesa",
+                price=Decimal("30"),
+                unit="UNIDADE",
+                published_on=date(2025, 6, 15),
+                modality=6,
+            ),
+            # Out-of-window items (too old for 2026-06-01, and future relative to 2026-06-01)
+            PublicItemSim(
+                id=250,
+                description="Papel sulfite A4 75g branco",  # OUT OF WINDOW for 2026-06-01
+                price=Decimal("19"),
+                unit="UNIDADE",
+                published_on=date(2025, 5, 31),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=251,
+                description="Papel sulfite A4 75g branco",  # future relative to 2026-06-01
+                price=Decimal("22"),
+                unit="UNIDADE",
+                published_on=date(2026, 6, 2),
+                modality=6,
+            ),
+            # Disallowed modality item
+            PublicItemSim(
+                id=252,
+                description="Caneta azul esferografica fina",
+                price=Decimal("1.5"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 1),
+                modality=5,  # NOT in ALLOWED_MODALITIES (6, 7, 8)
+            ),
+            # 3 empty-description items inside 2026 C(q) so empty_count (3) != desc_counts[-1] (1)!
+            PublicItemSim(
+                id=260,
+                description="",
+                price=Decimal("4"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 15),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=261,
+                description="",
+                price=Decimal("4"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 16),
+                modality=6,
+            ),
+            PublicItemSim(
+                id=262,
+                description="",
+                price=Decimal("4"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 17),
+                modality=6,
+            ),
+            # Empty item outside 2026 window
+            PublicItemSim(
+                id=263,
+                description="",
+                price=Decimal("4"),
+                unit="UNIDADE",
+                published_on=date(2025, 5, 1),
+                modality=6,
+            ),
+            # Unique last description in C-collation order (desc_counts[-1] == 1)
+            PublicItemSim(
+                id=270,
+                description="Zebra unica etiqueta final",
+                price=Decimal("9"),
+                unit="UNIDADE",
+                published_on=date(2026, 5, 1),
+                modality=6,
+            ),
+        ]
+    )
+
+    # 3. Disjoint 2020 C(q) where EVERY active term appears in > 50% of documents -> average_idf < 0
+    #    14 items total in 2020 window:
+    #      "unificado": 12/14, "geral": 10/14, "base": 8/14 (all > 7 -> all negative raw IDF)
+    #      2 empty items (id 300, 301) get BM25 0.0 and rank ABOVE negative-score docs!
+    for idx in range(2):
+        corpus.append(
+            PublicItemSim(
+                id=300 + idx,
+                description="",
+                price=Decimal("5"),
+                unit="UNIDADE",
+                published_on=date(2020, 5, 10),
+                modality=6,
+            )
+        )
+    for idx in range(6):
+        corpus.append(
+            PublicItemSim(
+                id=310 + idx,
+                description="unificado geral base",
+                price=Decimal("10"),
+                unit="UNIDADE",
+                published_on=date(2020, 5, 10),
+                modality=6,
+            )
+        )
+    for idx in range(4):
+        corpus.append(
+            PublicItemSim(
+                id=320 + idx,
+                description="unificado geral",
+                price=Decimal("11"),
+                unit="UNIDADE",
+                published_on=date(2020, 5, 11),
+                modality=6,
+            )
+        )
+    for idx in range(2):
+        corpus.append(
+            PublicItemSim(
+                id=330 + idx,
+                description="unificado base",
+                price=Decimal("12"),
+                unit="UNIDADE",
+                published_on=date(2020, 5, 12),
                 modality=6,
             )
         )
@@ -334,7 +530,8 @@ def _build_equivalence_fixture():
             "unit": "UNIDADE",
             "survey_date": date(2026, 6, 1),
             "chosen_prices": [Decimal("20.0")],
-            "ground_truth": {101, 102},
+            # In-C(q) items + out-of-window (250) + disallowed modality (252) + chunk tie (203)
+            "ground_truth": {100, 203, 250, 252},
         },
         {
             "item_id": "q_2",
@@ -344,7 +541,8 @@ def _build_equivalence_fixture():
             "unit": "UNIDADE",
             "survey_date": date(2026, 6, 1),
             "chosen_prices": [Decimal("2.0")],
-            "ground_truth": {105},
+            # Interleaved tied group 210/211/214/215/218/219 + disallowed modality 252
+            "ground_truth": {210, 211, 252},
         },
         {
             "item_id": "q_3",
@@ -352,9 +550,9 @@ def _build_equivalence_fixture():
             "item_kind": "product",
             "description": "Grampeador metalico mesa",
             "unit": "UNIDADE",
-            "survey_date": date(2026, 5, 20),  # second survey date! includes 107 (2025-06-15)
+            "survey_date": date(2026, 5, 20),  # includes 240 (2025-06-15)
             "chosen_prices": [Decimal("30.0")],
-            "ground_truth": {107},
+            "ground_truth": {240, 260},
         },
         {
             "item_id": "q_4",
@@ -364,56 +562,26 @@ def _build_equivalence_fixture():
             "unit": "UNIDADE",
             "survey_date": date(2026, 6, 1),
             "chosen_prices": [Decimal("10.0")],
-            "ground_truth": {205},
+            "ground_truth": {105, 260},
+        },
+        {
+            "item_id": "q_5",
+            "report_id": "rep_c",
+            "item_kind": "product",
+            "description": "unificado geral base",
+            "unit": "UNIDADE",
+            "survey_date": date(2020, 6, 1),  # all terms > 50% -> average_idf < 0
+            "chosen_prices": [Decimal("10.0")],
+            "ground_truth": {310, 320, 330},
         },
     ]
     return corpus, queries
 
 
-def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(tmp_path: Path):
-    """GATE: National R1 matches BenchmarkOrchestrator on metrics, ties, finalist, and R1."""
-    from evaluation.battery.national import run_national_r1
-
-    corpus, queries = _build_equivalence_fixture()
-    paths = _write_synthetic_vectors(corpus, queries, tmp_path, model_name="fake-embed")
-
-    orch = BenchmarkOrchestrator(
-        n_noise_draws=50,
-        n_bootstrap_resamples=1000,
-        seed=42,
-        top_n=20,
-    )
-    ref = orch.run_benchmark(
-        items=queries,
-        corpus=corpus,
-        split_name="tuning",
-        candidate_methods=[
-            SemanticSearchMethod(model=FakeDeterministicEmbeddingModel(), name="e5")
-        ],
-        baseline_method=BM25SearchMethod(name="bm25"),
-        synthetic=True,
-        top_n=20,
-    )
-
-    nat = run_national_r1(
-        eval_items=queries,
-        all_query_items=queries,
-        descriptions_path=paths["descriptions"],
-        items_index_path=paths["items_index"],
-        model_dirs={"e5": paths["corpus_vectors"]},
-        query_dirs={"e5": paths["query_vectors"]},
-        empty_dirs={"e5": paths["empty_vectors"]},
-        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
-        split_name="tuning",
-        split_hash="synthetic-hash",
-        synthetic=True,
-        top_n=20,
-        n_bootstrap_resamples=1000,
-        seed=42,
-    )
-
+def _assert_equivalence(nat: dict, ref: dict) -> None:
     assert nat["finalist"] == ref["finalist"]
     assert set(nat["methods"].keys()) == set(ref["methods"].keys())
+    assert nat["ranked_ids_by_method"] == ref["ranked_ids_by_method"]
 
     for method_name in ref["methods"]:
         ref_m = ref["methods"][method_name]["metrics"]
@@ -442,16 +610,137 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(tmp_p
         ref["r1_acceptance"]["p_value"], rel=1e-12, abs=1e-12
     )
 
+
+def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(
+    monkeypatch, tmp_path: Path
+):
+    """GATE: National R1 matches BenchmarkOrchestrator on IDs, metrics, ties, finalist, R1."""
+    import evaluation.battery.national as national_mod
+    from evaluation.battery.national import run_national_r1
+
+    corpus, queries = _build_equivalence_fixture()
+    alt_model = _AltWeakEmbeddingModel()
+    paths = _write_synthetic_vectors(
+        corpus,
+        queries,
+        tmp_path,
+        model_name="fake-embed",
+        extra_models={"alpha_weak": alt_model},
+    )
+    alt_dirs = paths["extra_dirs"]["alpha_weak"]
+
+    # Non-alphabetical finalist test: "alpha_weak" is alphabetically first, "zeta_e5" is stronger
+    orch = BenchmarkOrchestrator(
+        n_noise_draws=50,
+        n_bootstrap_resamples=1000,
+        seed=42,
+        top_n=5,
+    )
+    ref = orch.run_benchmark(
+        items=queries,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[
+            SemanticSearchMethod(model=alt_model, name="alpha_weak"),
+            SemanticSearchMethod(model=FakeDeterministicEmbeddingModel(), name="zeta_e5"),
+        ],
+        baseline_method=BM25SearchMethod(name="bm25"),
+        synthetic=True,
+        top_n=5,
+    )
+
+    nat = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"alpha_weak": alt_dirs["corpus"], "zeta_e5": paths["corpus_vectors"]},
+        query_dirs={"alpha_weak": alt_dirs["queries"], "zeta_e5": paths["query_vectors"]},
+        empty_dirs={"alpha_weak": alt_dirs["empty"], "zeta_e5": paths["empty_vectors"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="synthetic-hash",
+        synthetic=True,
+        top_n=5,
+        n_bootstrap_resamples=1000,
+        seed=42,
+    )
+
+    assert nat["finalist"] == "zeta_e5"
+    _assert_equivalence(nat, ref)
+
+    # Also verify exact equivalence at top_n=20 (covering multi-chunk cutoff ties around rank 20)
+    ref_20 = orch.run_benchmark(
+        items=queries,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[
+            SemanticSearchMethod(model=alt_model, name="alpha_weak"),
+            SemanticSearchMethod(model=FakeDeterministicEmbeddingModel(), name="zeta_e5"),
+        ],
+        baseline_method=BM25SearchMethod(name="bm25"),
+        synthetic=True,
+        top_n=20,
+    )
+    nat_20 = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"alpha_weak": alt_dirs["corpus"], "zeta_e5": paths["corpus_vectors"]},
+        query_dirs={"alpha_weak": alt_dirs["queries"], "zeta_e5": paths["query_vectors"]},
+        empty_dirs={"alpha_weak": alt_dirs["empty"], "zeta_e5": paths["empty_vectors"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="synthetic-hash",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=1000,
+        seed=42,
+    )
+    _assert_equivalence(nat_20, ref_20)
+
+    # Cover the > _LARGE_TIE_GROUP_DESC_THRESHOLD path by lowering threshold to 2
+    monkeypatch.setattr(national_mod, "_LARGE_TIE_GROUP_DESC_THRESHOLD", 2)
+    nat_large_group = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"alpha_weak": alt_dirs["corpus"], "zeta_e5": paths["corpus_vectors"]},
+        query_dirs={"alpha_weak": alt_dirs["queries"], "zeta_e5": paths["query_vectors"]},
+        empty_dirs={"alpha_weak": alt_dirs["empty"], "zeta_e5": paths["empty_vectors"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="synthetic-hash",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=1000,
+        seed=42,
+    )
+    _assert_equivalence(nat_large_group, ref_20)
+
+    expected_union_ids = {
+        it.id
+        for q in queries
+        for it in filter_candidate_corpus(corpus, q["survey_date"], ALLOWED_MODALITIES)
+    }
     assert nat["r2"] is None
     assert nat["r2_status"] == "not computed at national scale (pending decision)"
-    assert "provenance" in nat
-    assert nat["provenance"]["vectors"]["e5"]["corpus"]["model"] == "fake-embed"
-    assert nat["provenance"]["vectors"]["e5"]["corpus"]["revision"] == "v1"
-    assert "chunks_sha256_list_digest" in nat["provenance"]["vectors"]["e5"]["corpus"]
-    assert "vector_file_sha256" in nat["provenance"]["vectors"]["e5"]["corpus"]["empty_passage"]
+    assert nat["index_coverage"]["zeta_e5"]["expected_count"] == len(expected_union_ids)
+    assert nat["index_coverage"]["zeta_e5"]["present_count"] == len(expected_union_ids)
+    assert nat["index_coverage"]["zeta_e5"]["missing_count"] == 0
+    assert nat["index_coverage"]["zeta_e5"]["coverage_ratio"] == 1.0
+    assert nat["provenance"]["vectors"]["zeta_e5"]["corpus"]["model"] == "fake-embed"
+    assert nat["provenance"]["vectors"]["zeta_e5"]["corpus"]["revision"] == "v1"
+    assert "chunks_sha256_list_digest" in nat["provenance"]["vectors"]["zeta_e5"]["corpus"]
+    assert (
+        "vector_file_sha256" in nat["provenance"]["vectors"]["zeta_e5"]["corpus"]["empty_passage"]
+    )
     assert nat["provenance"]["empty_descriptions_in_c_q"] == {
-        "2026-05-20": 1,
-        "2026-06-01": 1,
+        "2020-06-01": 2,
+        "2026-05-20": 3,
+        "2026-06-01": 3,
     }
     assert "items_manifest" in nat["provenance"]
     assert "descriptions_manifest" in nat["provenance"]
@@ -461,35 +750,49 @@ def test_national_r1_matches_orchestrator_on_synthetic_equivalence_fixture(tmp_p
 
 
 def test_national_r1_with_nonzero_empty_passage_vector_and_refusal(tmp_path: Path):
-    """Hand-written non-zero empty-passage vector scores -1 items and empty_dirs is required."""
+    """Non-zero empty-passage vector scores -1 group properly (empty_count != desc_counts[-1])."""
     from evaluation.battery.national import run_national_r1
 
     corpus, queries = _build_equivalence_fixture()
-    paths = _write_synthetic_vectors(corpus, queries, tmp_path, model_name="hand-model")
+    q_2026 = [q for q in queries if q["survey_date"].year == 2026]
+    paths = _write_synthetic_vectors(corpus, q_2026, tmp_path, model_name="hand-model")
 
-    # Overwrite corpus, query, and empty dirs with hand-written dim=4 normalized float32 vectors
-    # Query vectors = [1, 0, 0, 0]; empty passage vector = [0.99, sqrt(1-0.99^2), 0, 0]
-    # All non-empty passages = [0.1, sqrt(1-0.01), 0, 0] -> dot=0.1, whereas empty (-1) gives 0.99!
     desc_manifest = json.loads(
         Path(f"{paths['descriptions']}.manifest.json").read_text(encoding="utf-8")
     )
     queries_manifest = json.loads(
         Path(f"{paths['queries']}.manifest.json").read_text(encoding="utf-8")
     )
+    empty_manifest = json.loads(
+        Path(f"{paths['empty_passage']}.manifest.json").read_text(encoding="utf-8")
+    )
     n_desc = int(desc_manifest["rows"])
+
+    # Empty vector scores 0.99; desc 0 scores 0.8 (18 items at ranks 4..21); others score 0.1.
+    # On 2026 C(q), empty_count == 3 while desc_counts[-1] == 1.
+    vec_high = np.array([0.8, float(np.sqrt(1.0 - 0.64)), 0.0, 0.0], dtype=np.float32)
+    vec_low = np.array([0.1, float(np.sqrt(0.99)), 0.0, 0.0], dtype=np.float32)
+    desc_vecs = np.tile(vec_low, (n_desc, 1))
+    # Find index of "Papel sulfite A4 75g branco" (not assumed to be 0)
+    with gzip.open(paths["descriptions"], "rt", encoding="utf-8") as fh:
+        papel_idx = next(
+            json.loads(line)["i"]
+            for line in fh
+            if json.loads(line)["t"] == "Papel sulfite A4 75g branco"
+        )
+    desc_vecs[papel_idx] = vec_high
+
     hand_corpus = _write_vectors_dir_raw(
         tmp_path / "hand_corpus",
-        np.tile(
-            np.array([[0.1, float(np.sqrt(0.99)), 0.0, 0.0]], dtype=np.float32),
-            (n_desc, 1),
-        ),
+        desc_vecs,
         model_name="hand-model",
         revision="v1",
         prefix="passage: ",
+        input_sha256=desc_manifest["file_sha256"],
     )
     hand_queries = _write_vectors_dir_raw(
         tmp_path / "hand_queries",
-        np.tile(np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32), (len(queries), 1)),
+        np.tile(np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32), (len(q_2026), 1)),
         model_name="hand-model",
         revision="v1",
         prefix="query: ",
@@ -501,13 +804,14 @@ def test_national_r1_with_nonzero_empty_passage_vector_and_refusal(tmp_path: Pat
         model_name="hand-model",
         revision="v1",
         prefix="passage: ",
+        input_sha256=empty_manifest["file_sha256"],
     )
 
     # Missing empty_dirs must refuse because items.npz contains description_index == -1
     with pytest.raises(ValueError, match="empty"):
         run_national_r1(
-            eval_items=queries,
-            all_query_items=queries,
+            eval_items=q_2026,
+            all_query_items=q_2026,
             descriptions_path=paths["descriptions"],
             items_index_path=paths["items_index"],
             model_dirs={"hand": hand_corpus},
@@ -522,8 +826,8 @@ def test_national_r1_with_nonzero_empty_passage_vector_and_refusal(tmp_path: Pat
         )
 
     res = run_national_r1(
-        eval_items=queries,
-        all_query_items=queries,
+        eval_items=q_2026,
+        all_query_items=q_2026,
         descriptions_path=paths["descriptions"],
         items_index_path=paths["items_index"],
         model_dirs={"hand": hand_corpus},
@@ -533,18 +837,124 @@ def test_national_r1_with_nonzero_empty_passage_vector_and_refusal(tmp_path: Pat
         split_name="tuning",
         split_hash="h",
         synthetic=True,
-        top_n=20,
+        top_n=10,
         n_bootstrap_resamples=100,
         seed=42,
     )
-    # Item 111 has description="" inside C(q), so it ranks #1 for every query under "hand"
-    for q in queries:
-        assert res["ranked_ids_by_method"]["hand"][q["item_id"]][0] == 111
+
+    # Items 260, 261, 262 have description="" inside C(q), so all 3 rank #1..#3
+    for q in q_2026:
+        assert res["ranked_ids_by_method"]["hand"][q["item_id"]][:3] == [260, 261, 262]
+
+    # Exact literal MRR@20 across q_1..q_4 (sensitive to empty_count=3 vs desc_counts[-1]=1)
+    expected_q1_mrr = sum((1.0 / 18.0) / (3 + j) for j in range(1, 18))
+    expected_q3_mrr = (1.0 / 3.0) * (1.0 + 0.5 + 1.0 / 3.0)
+    expected_hand_mrr = (expected_q1_mrr + 0.0 + expected_q3_mrr + expected_q3_mrr) / 4.0
+    assert res["methods"]["hand"]["metrics"]["mrr_at_20"] == pytest.approx(
+        expected_hand_mrr, abs=1e-12
+    )
+    assert res["methods"]["hand"]["tie_sensitivity"]["mrr_at_20"] == 0.75
+
     empty_sha = json.loads((hand_empty / "manifest.json").read_text())["chunks"][0]["sha256"]
     assert (
         res["provenance"]["vectors"]["hand"]["corpus"]["empty_passage"]["vector_file_sha256"]
         == empty_sha
     )
+
+
+def test_national_r1_fails_closed_on_missing_or_mismatched_sha256(tmp_path: Path):
+    """S1: Any missing or mismatched input_sha256/file_sha256 or manifest must refuse to run."""
+    from evaluation.battery.national import run_national_r1
+
+    corpus, queries = _build_equivalence_fixture()
+    paths = _write_synthetic_vectors(corpus, queries, tmp_path)
+
+    base_kwargs = dict(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=Path(f"{paths['queries']}.manifest.json"),
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_bootstrap_resamples=100,
+        seed=42,
+    )
+
+    # 1. queries_manifest_path omitted (must fail closed, never silently skip)
+    with pytest.raises(ValueError, match="queries.*manifest|Queries manifest"):
+        run_national_r1(**{**base_kwargs, "queries_manifest_path": None})
+
+    def _mutate_json(path: Path, transform):
+        orig = path.read_text(encoding="utf-8")
+        try:
+            data = json.loads(orig)
+            transform(data)
+            path.write_text(json.dumps(data), encoding="utf-8")
+            yield
+        finally:
+            path.write_text(orig, encoding="utf-8")
+
+    # 2. Corpus vectors manifest: mismatched and missing input_sha256
+    corpus_m_path = Path(paths["corpus_vectors"]) / "manifest.json"
+    for fn in (
+        lambda d: d.__setitem__("input_sha256", "0" * 64),
+        lambda d: d.pop("input_sha256", None),
+    ):
+        for _ in _mutate_json(corpus_m_path, fn):
+            with pytest.raises(ValueError, match="input_sha256|descriptions"):
+                run_national_r1(**base_kwargs)
+
+    # 3. Descriptions manifest: missing file_sha256
+    desc_m_path = Path(f"{paths['descriptions']}.manifest.json")
+    for _ in _mutate_json(desc_m_path, lambda d: d.pop("file_sha256", None)):
+        with pytest.raises(ValueError, match="file_sha256|descriptions manifest"):
+            run_national_r1(**base_kwargs)
+
+    # 4. Query vectors manifest: mismatched and missing input_sha256
+    qvec_m_path = Path(paths["query_vectors"]) / "manifest.json"
+    for fn in (
+        lambda d: d.__setitem__("input_sha256", "f" * 64),
+        lambda d: d.pop("input_sha256", None),
+    ):
+        for _ in _mutate_json(qvec_m_path, fn):
+            with pytest.raises(ValueError, match="input_sha256|queries"):
+                run_national_r1(**base_kwargs)
+
+    # 5. Queries manifest: missing file_sha256
+    qm_path = Path(f"{paths['queries']}.manifest.json")
+    for _ in _mutate_json(qm_path, lambda d: d.pop("file_sha256", None)):
+        with pytest.raises(ValueError, match="file_sha256|queries manifest"):
+            run_national_r1(**base_kwargs)
+
+    # 6. Empty-passage vectors manifest: mismatched and missing input_sha256
+    evec_m_path = Path(paths["empty_vectors"]) / "manifest.json"
+    for fn in (
+        lambda d: d.__setitem__("input_sha256", "a" * 64),
+        lambda d: d.pop("input_sha256", None),
+    ):
+        for _ in _mutate_json(evec_m_path, fn):
+            with pytest.raises(ValueError, match="input_sha256|empty"):
+                run_national_r1(**base_kwargs)
+
+    # 7. Empty-passage jsonl manifest: missing file_sha256 and missing manifest file
+    ep_m_path = Path(f"{paths['empty_passage']}.manifest.json")
+    for _ in _mutate_json(ep_m_path, lambda d: d.pop("file_sha256", None)):
+        with pytest.raises(ValueError, match="file_sha256|empty"):
+            run_national_r1(**base_kwargs)
+
+    ep_backup = ep_m_path.read_text(encoding="utf-8")
+    try:
+        ep_m_path.unlink()
+        with pytest.raises(ValueError, match="empty.*manifest"):
+            run_national_r1(**base_kwargs)
+    finally:
+        ep_m_path.write_text(ep_backup, encoding="utf-8")
 
 
 def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
@@ -557,7 +967,7 @@ def test_national_r1_no_oracle_scorers_never_see_labels(tmp_path: Path):
     queries_b = []
     for q in queries_a:
         mutated = dict(q)
-        mutated["ground_truth"] = {200, 201}
+        mutated["ground_truth"] = {101, 103}
         mutated["chosen_prices"] = [Decimal("999.99")]
         queries_b.append(mutated)
 

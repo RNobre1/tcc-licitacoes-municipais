@@ -150,16 +150,19 @@ def test_bm25_replica_builds_from_jsonl_gz_and_handles_sparse_zero_tail(tmp_path
 
 
 def test_compare_bm25_against_reference_returns_aggregates_without_descriptions():
+    # "comum" appears in 3/4 items (> 4/2 = 2 -> nd > N/2 -> negative raw IDF)
     item_ids = [1, 2, 3, 4]
-    item_descs = ["caneta azul", "caneta azul", "papel sulfite", "lapis preto"]
-    queries = ["caneta azul", "papel"]
+    item_descs = ["comum caneta azul", "comum caneta azul", "comum papel sulfite", "lapis preto"]
+    queries = ["caneta azul", "comum papel", "lapis", "comum"]
     report = compare_bm25_against_reference(item_ids, item_descs, queries)
 
     assert report["sample_items"] == 4
-    assert report["queries_count"] == 2
+    assert report["queries_count"] == 4
+    assert report["queries_with_negative_idf_terms"] == 2
     assert report["max_abs_diff"] < 1e-12
     assert report["max_rel_diff"] < 1e-12
     assert report["identical_top20_tie_group_share"] == 1.0
+    assert report["parameters"] == {"k1": 1.5, "b": 0.75, "epsilon": 0.25}
     serialized = json.dumps(report)
     assert "caneta" not in serialized
     assert "papel" not in serialized

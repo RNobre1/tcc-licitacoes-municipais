@@ -252,6 +252,85 @@ def test_exact_vector_scorer_requires_and_scores_nonzero_empty_passage_vector(tm
     assert kept_scores[0] == pytest.approx(0.9, rel=1e-6)
 
 
+def test_exact_vector_scorer_gemm_tie_with_empty_and_multichunk_cutoff_tie(tmp_path: Path):
+    # Chunk 0 fills top_depth=4 at score cutoff, and Chunk 1 has a description with the EXACT same
+    # score (testing >= vs > at cutoff boundary across chunks), plus one description identical to
+    # empty_vector so it ties bit-for-bit via the same gemm call (batch M>=2 invokes sgemm).
+    rng = np.random.default_rng(7)
+    dim = 768
+    q_raw = rng.normal(size=(dim,)).astype(np.float32)
+    q_vec = (q_raw / np.linalg.norm(q_raw)).astype(np.float32)
+
+    u_raw = rng.normal(size=(dim,)).astype(np.float32)
+    u_raw -= float(np.dot(u_raw, q_vec)) * q_vec
+    ortho = (u_raw / np.linalg.norm(u_raw)).astype(np.float32)
+
+    v_high = (0.8 * q_vec + np.sqrt(1.0 - 0.8**2) * ortho).astype(np.float32)
+    v_cut = (0.5 * q_vec + np.sqrt(1.0 - 0.5**2) * ortho).astype(np.float32)
+    v_low = (0.2 * q_vec + np.sqrt(1.0 - 0.2**2) * ortho).astype(np.float32)
+
+    doc_dir = tmp_path / "doc_vecs"
+    doc_dir.mkdir()
+    chunk0 = np.vstack([v_high, v_cut])  # rows 0, 1
+    chunk1 = np.vstack([v_cut, v_low])  # row 2 ties chunk0's v_cut exactly across chunk boundary
+    with open(doc_dir / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, chunk0)
+    with open(doc_dir / "chunk-00001.npy", "wb") as fh:
+        np.save(fh, chunk1)
+    (doc_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "gemm-model",
+                "revision": "r1",
+                "prefix": "passage: ",
+                "rows": 4,
+                "dim": dim,
+                "dtype": "float32",
+                "chunks": [
+                    {"file": "chunk-00000.npy", "rows": 2, "sha256": "s0"},
+                    {"file": "chunk-00001.npy", "rows": 2, "sha256": "s1"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    empty_dir = tmp_path / "empty_vec"
+    empty_dir.mkdir()
+    with open(empty_dir / "chunk-00000.npy", "wb") as fh:
+        np.save(fh, v_high[None, :])
+    (empty_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "gemm-model",
+                "revision": "r1",
+                "prefix": "passage: ",
+                "rows": 1,
+                "dim": dim,
+                "dtype": "float32",
+                "chunks": [{"file": "chunk-00000.npy", "rows": 1, "sha256": "se"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    counts = np.array([1, 2, 2, 2], dtype=np.int32)
+    scorer = ExactVectorScorer(doc_dir, name="gemm", empty_vectors_dir=empty_dir)
+    q_batch = np.vstack([q_vec, q_vec])
+    results = scorer.rank_top_descriptions(
+        q_batch,
+        [counts, counts],
+        empty_counts_per_query=[1, 1],
+        top_depth=4,
+    )
+
+    for kept_idx, kept_scores in results:
+        # Empty (-1) and row 0 tie bit-for-bit, followed by BOTH row 1 (chunk 0) and row 2 (chunk 1)
+        assert set(kept_idx.tolist()) == {-1, 0, 1, 2}
+        assert kept_scores[0] == kept_scores[1]
+        assert kept_scores[2] == kept_scores[3]
+
+
 def test_exact_vector_scorer_is_oracle_free_when_labels_change(tmp_path: Path):
     # Scorer receives only query vectors and C(q) multiplicities, never labels/ground truth.
     passages = ["caneta azul", "papel sulfite", "borracha branca", "regua acrilico"]

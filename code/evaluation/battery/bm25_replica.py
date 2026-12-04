@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import math
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -397,15 +396,22 @@ def compare_bm25_against_reference(
         query_terms=query_terms,
     )
 
+    nd = corpus._document_frequencies(desc_counts)
+    half_corpus = len(item_ids) / 2.0
+    neg_idf_cols = set(np.flatnonzero((nd > 0) & (nd > half_corpus)).tolist())
+
     ref_corpus_tokens = [tokenize_bm25(d) for d in item_descriptions]
     ref_bm25 = BM25Okapi(ref_corpus_tokens, k1=k1, b=b, epsilon=epsilon)
 
     max_abs_diff = 0.0
     max_rel_diff = 0.0
     identical_top20 = 0
+    queries_with_negative_idf_terms = 0
 
     for query in queries:
         q_tokens = tokenize_bm25(query)
+        if any(corpus.term_to_col.get(tok) in neg_idf_cols for tok in q_tokens):
+            queries_with_negative_idf_terms += 1
         ref_scores = np.asarray(ref_bm25.get_scores(q_tokens), dtype=np.float64)
         rep_desc_scores = date_model.score_descriptions(query)
         rep_scores = np.where(
@@ -444,9 +450,10 @@ def compare_bm25_against_reference(
         "empty_items": empty_count,
         "distinct_descriptions": len(distinct_descriptions),
         "queries_count": len(queries),
+        "queries_with_negative_idf_terms": queries_with_negative_idf_terms,
         "max_abs_diff": max_abs_diff,
         "max_rel_diff": max_rel_diff,
         "identical_top20_tie_group_count": identical_top20,
         "identical_top20_tie_group_share": identical_top20 / len(queries),
-        "parameters": {"k1": k1, "b": b, "epsilon": epsilon, "math": math.e},
+        "parameters": {"k1": k1, "b": b, "epsilon": epsilon},
     }

@@ -155,6 +155,7 @@ class Command(BaseCommand):
             "empty_items": report["empty_items"],
             "distinct_descriptions": report["distinct_descriptions"],
             "queries_count": report["queries_count"],
+            "queries_with_negative_idf_terms": report["queries_with_negative_idf_terms"],
             "seed": seed,
             "max_abs_diff": report["max_abs_diff"],
             "max_rel_diff": report["max_rel_diff"],

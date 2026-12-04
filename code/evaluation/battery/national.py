@@ -32,6 +32,7 @@ from evaluation.benchmark import (
 )
 
 R2_NATIONAL_STATUS = "not computed at national scale (pending decision)"
+_LARGE_TIE_GROUP_DESC_THRESHOLD = 1000
 
 
 def parse_named_dir_specs(specs: Sequence[str], *, flag_name: str) -> dict[str, Path]:
@@ -66,8 +67,15 @@ def _load_descriptions_manifest(descriptions_path: Path) -> dict[str, Any]:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"Invalid descriptions manifest: {manifest_path}") from exc
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("rows"), int):
+    if (
+        not isinstance(manifest, dict)
+        or isinstance(manifest.get("rows"), bool)
+        or not isinstance(manifest.get("rows"), int)
+    ):
         raise ValueError(f"Malformed descriptions manifest: {manifest_path}")
+    file_sha = manifest.get("file_sha256")
+    if not isinstance(file_sha, str) or not file_sha.strip():
+        raise ValueError(f"Descriptions manifest missing file_sha256: {manifest_path}")
     return manifest
 
 
@@ -137,22 +145,24 @@ def _resolve_query_row_map(
     eval_items: Sequence[dict[str, Any]],
     all_query_items: Sequence[dict[str, Any]] | None,
     queries_manifest_path: Path | None,
-) -> tuple[dict[str, int], dict[str, Any] | None]:
-    queries_manifest: dict[str, Any] | None = None
-    if queries_manifest_path is not None and queries_manifest_path.is_file():
-        try:
-            queries_manifest = json.loads(queries_manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError(f"Invalid queries manifest: {queries_manifest_path}") from exc
-        if not isinstance(queries_manifest, dict) or not isinstance(
-            queries_manifest.get("item_ids"), list
-        ):
-            raise ValueError(f"Malformed queries manifest: {queries_manifest_path}")
-        ordered_ids = [str(x) for x in queries_manifest["item_ids"]]
-    elif all_query_items is not None:
-        ordered_ids = sorted(str(it["item_id"]) for it in all_query_items)
-    else:
-        ordered_ids = sorted(str(it["item_id"]) for it in eval_items)
+) -> tuple[dict[str, int], dict[str, Any]]:
+    del all_query_items
+    if queries_manifest_path is None:
+        raise ValueError("Queries manifest path is required to verify query vector alignment")
+    if not queries_manifest_path.is_file():
+        raise ValueError(f"Queries manifest does not exist: {queries_manifest_path}")
+    try:
+        queries_manifest = json.loads(queries_manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid queries manifest: {queries_manifest_path}") from exc
+    if not isinstance(queries_manifest, dict) or not isinstance(
+        queries_manifest.get("item_ids"), list
+    ):
+        raise ValueError(f"Malformed queries manifest: {queries_manifest_path}")
+    q_file_sha = queries_manifest.get("file_sha256")
+    if not isinstance(q_file_sha, str) or not q_file_sha.strip():
+        raise ValueError(f"Queries manifest missing file_sha256: {queries_manifest_path}")
+    ordered_ids = [str(x) for x in queries_manifest["item_ids"]]
 
     if len(set(ordered_ids)) != len(ordered_ids):
         raise ValueError("Duplicate item_id values in query ordering")
@@ -163,6 +173,47 @@ def _resolve_query_row_map(
         if item_id not in row_map:
             raise ValueError(f"Evaluation item '{item_id}' is missing from queries index")
     return row_map, queries_manifest
+
+
+def _load_empty_passage_manifest(
+    empty_passage_path: Path | None,
+    *,
+    queries_manifest: dict[str, Any],
+    queries_manifest_path: Path,
+) -> dict[str, Any]:
+    if empty_passage_path is not None:
+        resolved_ep_path = empty_passage_path
+    elif (
+        isinstance(queries_manifest.get("empty_passage_path"), str)
+        and queries_manifest["empty_passage_path"].strip()
+    ):
+        resolved_ep_path = Path(queries_manifest["empty_passage_path"])
+    else:
+        resolved_ep_path = queries_manifest_path.parent / "empty_passage.jsonl.gz"
+
+    ep_manifest_path = Path(f"{resolved_ep_path}.manifest.json")
+    if not ep_manifest_path.is_file():
+        raise ValueError(f"Missing empty passage manifest: {ep_manifest_path}")
+    try:
+        ep_manifest = json.loads(ep_manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid empty passage manifest: {ep_manifest_path}") from exc
+    if not isinstance(ep_manifest, dict):
+        raise ValueError(f"Malformed empty passage manifest: {ep_manifest_path}")
+    ep_file_sha = ep_manifest.get("file_sha256")
+    if not isinstance(ep_file_sha, str) or not ep_file_sha.strip():
+        raise ValueError(f"Empty passage manifest missing file_sha256: {ep_manifest_path}")
+    expected_from_queries = queries_manifest.get("empty_passage_file_sha256")
+    if (
+        isinstance(expected_from_queries, str)
+        and expected_from_queries.strip()
+        and expected_from_queries != ep_file_sha
+    ):
+        raise ValueError(
+            "Empty passage manifest file_sha256 does not match queries manifest "
+            "empty_passage_file_sha256"
+        )
+    return ep_manifest
 
 
 def _top_ids_for_desc_group(
@@ -187,7 +238,7 @@ def _top_ids_for_desc_group(
 
     if len(group_descs) == 1:
         return _slice_for_desc(group_descs[0]).astype(int).tolist()
-    if len(group_descs) > 1000:
+    if len(group_descs) > _LARGE_TIE_GROUP_DESC_THRESHOLD:
         wanted = set(group_descs)
         out: list[int] = []
         for item_pk, d_idx in zip(cq_item_ids, cq_desc_idx, strict=True):
@@ -370,6 +421,7 @@ def run_national_r1(
     empty_dirs: dict[str, Path | str] | None = None,
     all_query_items: Sequence[dict[str, Any]] | None = None,
     queries_manifest_path: Path | str | None = None,
+    empty_passage_path: Path | str | None = None,
     split_name: str = "tuning",
     split_hash: str = "",
     finalist: str | None = None,
@@ -449,10 +501,22 @@ def run_national_r1(
     query_row_map, queries_manifest = _resolve_query_row_map(
         eval_items, all_query_items, q_manifest_path
     )
+    assert q_manifest_path is not None
+    empty_passage_manifest: dict[str, Any] | None = None
+    if empty_dirs is not None or empty_passage_path is not None:
+        resolved_ep_arg = Path(empty_passage_path) if empty_passage_path is not None else None
+        empty_passage_manifest = _load_empty_passage_manifest(
+            resolved_ep_arg,
+            queries_manifest=queries_manifest,
+            queries_manifest_path=q_manifest_path,
+        )
 
     scorers: dict[str, ExactVectorScorer] = {}
     query_vectors_by_model: dict[str, np.ndarray] = {}
     query_manifests_by_model: dict[str, dict[str, Any]] = {}
+    expected_desc_sha = str(desc_manifest["file_sha256"])
+    expected_q_sha = str(queries_manifest["file_sha256"])
+
     for name in candidate_names:
         empty_dir = empty_dirs[name] if empty_dirs is not None else None
         scorer = ExactVectorScorer(model_dirs[name], name=name, empty_vectors_dir=empty_dir)
@@ -461,6 +525,15 @@ def run_national_r1(
                 f"Vector directory '{name}' rows ({scorer.rows}) != "
                 f"descriptions rows ({num_descriptions})"
             )
+        corpus_input_sha = scorer.manifest.get("input_sha256")
+        if not isinstance(corpus_input_sha, str) or not corpus_input_sha.strip():
+            raise ValueError(f"Corpus vectors manifest for '{name}' is missing input_sha256")
+        if corpus_input_sha != expected_desc_sha:
+            raise ValueError(
+                f"Corpus vectors input_sha256 for '{name}' ({corpus_input_sha}) does not "
+                f"match descriptions file_sha256 ({expected_desc_sha})"
+            )
+
         q_vecs, q_manifest = load_query_vectors(query_dirs[name], expected_dim=scorer.dim)
         if q_manifest.get("model") != scorer.manifest.get("model") or q_manifest.get(
             "revision"
@@ -475,13 +548,29 @@ def run_national_r1(
                 f"Query vector rows ({q_vecs.shape[0]}) for '{name}' != "
                 f"expected queries ({len(query_row_map)})"
             )
-        if queries_manifest is not None:
-            expected_q_sha = queries_manifest.get("file_sha256")
-            actual_q_sha = q_manifest.get("input_sha256")
-            if expected_q_sha and actual_q_sha and expected_q_sha != actual_q_sha:
+        query_input_sha = q_manifest.get("input_sha256")
+        if not isinstance(query_input_sha, str) or not query_input_sha.strip():
+            raise ValueError(f"Query vectors manifest for '{name}' is missing input_sha256")
+        if query_input_sha != expected_q_sha:
+            raise ValueError(
+                f"Query vectors input_sha256 for '{name}' ({query_input_sha}) does not "
+                f"match queries file_sha256 ({expected_q_sha})"
+            )
+
+        if scorer.empty_manifest is not None:
+            assert empty_passage_manifest is not None
+            expected_ep_sha = str(empty_passage_manifest["file_sha256"])
+            empty_input_sha = scorer.empty_manifest.get("input_sha256")
+            if not isinstance(empty_input_sha, str) or not empty_input_sha.strip():
                 raise ValueError(
-                    f"Query vectors input_sha256 for '{name}' does not match queries.jsonl.gz"
+                    f"Empty passage vectors manifest for '{name}' is missing input_sha256"
                 )
+            if empty_input_sha != expected_ep_sha:
+                raise ValueError(
+                    f"Empty passage vectors input_sha256 for '{name}' ({empty_input_sha}) "
+                    f"does not match empty passage file_sha256 ({expected_ep_sha})"
+                )
+
         scorers[name] = scorer
         query_vectors_by_model[name] = q_vecs
         query_manifests_by_model[name] = q_manifest
@@ -711,17 +800,28 @@ def run_national_r1(
     r1_acceptance = evaluate_r1_acceptance(diff_mean, ci_95_l, ci_95_u, ci_90_l, ci_90_u)
     r1_acceptance["p_value"] = p_val
 
-    union_cq_count = int(np.count_nonzero(union_cq_mask))
-    index_coverage = {
-        name: {
-            "collection": scorers[name].vectors_dir.name,
+    union_cq_desc = item_desc_indices[union_cq_mask]
+    union_cq_count = int(union_cq_desc.size)
+    index_coverage: dict[str, dict[str, Any]] = {}
+    for name in candidate_names:
+        scorer = scorers[name]
+        non_empty_present = (union_cq_desc >= 0) & (union_cq_desc < scorer.rows)
+        empty_present = (union_cq_desc == -1) & (scorer.empty_vector is not None)
+        present_count = int(np.count_nonzero(non_empty_present | empty_present))
+        missing_count = union_cq_count - present_count
+        if missing_count > 0:
+            raise ValueError(
+                f"Vector index coverage incomplete for '{name}': {missing_count} missing item(s)"
+            )
+        coverage_ratio = (present_count / union_cq_count) if union_cq_count > 0 else 0.0
+        index_coverage[name] = {
+            "collection": scorer.vectors_dir.name,
             "expected_count": union_cq_count,
-            "present_count": union_cq_count,
-            "missing_count": 0,
-            "coverage_ratio": 1.0,
+            "present_count": present_count,
+            "missing_count": missing_count,
+            "coverage_ratio": coverage_ratio,
         }
-        for name in candidate_names
-    }
+    del union_cq_desc
 
     provenance: dict[str, Any] = {
         "vectors": {
@@ -746,8 +846,9 @@ def run_national_r1(
             "epsilon": bm25_epsilon,
         },
     }
-    if queries_manifest is not None:
-        provenance["queries_manifest"] = queries_manifest
+    provenance["queries_manifest"] = queries_manifest
+    if empty_passage_manifest is not None:
+        provenance["empty_passage_manifest"] = empty_passage_manifest
 
     return {
         "split": split_name,

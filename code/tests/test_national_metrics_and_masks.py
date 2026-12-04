@@ -24,8 +24,8 @@ from evaluation.benchmark import (
 _EPOCH = date(1970, 1, 1)
 
 
-def test_tie_group_metric_cores_match_wrappers_and_prefix_cutoff():
-    # Groups: (4, 0), (8, 2), (6, 1), (10, 1), tail (50, 2)
+def test_tie_group_metric_cores_match_literal_expectations_and_wrappers():
+    # Groups: (4, 0), (8, 2), (6, 1), (10, 1), tail (50, 2); total_rel = 6
     ranked_scored = (
         [(i, 0.9) for i in range(1, 5)]
         + [(i, 0.7) for i in range(5, 13)]
@@ -37,36 +37,82 @@ def test_tie_group_metric_cores_match_wrappers_and_prefix_cutoff():
     full_groups = [(4, 0), (8, 2), (6, 1), (10, 1), (50, 2)]
     # Prefix stops at first boundary >= max(20, top_n=20): 4 + 8 + 6 + 10 = 28 >= 20
     prefix_groups = [(4, 0), (8, 2), (6, 1), (10, 1)]
-    total_rel = len(gt_ids)
+    total_rel = 6
+
+    expected_recalls = {
+        1: 0.0,
+        5: (2.0 * (1.0 / 8.0)) / 6.0,
+        10: (2.0 * (6.0 / 8.0)) / 6.0,
+        20: (2.0 + 1.0 + 1.0 * (2.0 / 10.0)) / 6.0,
+    }
+    expected_successes = {
+        1: 0.0,
+        5: 1.0 - (6.0 / 8.0),
+        10: 1.0 - (2.0 * 1.0) / (8.0 * 7.0),
+        20: 1.0,
+    }
+    # First relevant group is (8, 2) at offset=4 -> ranks 5..11
+    expected_mrr_20 = ((7 / 5) + (6 / 6) + (5 / 7) + (4 / 8) + (3 / 9) + (2 / 10) + (1 / 11)) / 28.0
+    expected_sens_20 = {
+        "recall_at_10": True,  # group (8, 2) spans 4..12 crossing 10 with 0 < 2 < 8
+        "mrr_at_20": True,  # first rel group (8, 2) has m=8 > 1 and r=2 < 8
+        "r2_pool": True,  # group (10, 1) spans 18..28 crossing top_n=20
+    }
 
     for k in (1, 5, 10, 20):
-        expected_recall = compute_expected_recall_at_k(ranked_scored, gt_ids, k=k)
+        lit_recall = expected_recalls[k]
         assert compute_expected_recall_at_k_from_groups(full_groups, total_rel, k=k) == (
-            pytest.approx(expected_recall, abs=1e-12)
+            pytest.approx(lit_recall, abs=1e-12)
         )
         assert compute_expected_recall_at_k_from_groups(prefix_groups, total_rel, k=k) == (
-            pytest.approx(expected_recall, abs=1e-12)
+            pytest.approx(lit_recall, abs=1e-12)
+        )
+        assert compute_expected_recall_at_k(ranked_scored, gt_ids, k=k) == pytest.approx(
+            lit_recall, abs=1e-12
         )
 
-        expected_success = compute_expected_success_at_k(ranked_scored, gt_ids, k=k)
+        lit_success = expected_successes[k]
         assert compute_expected_success_at_k_from_groups(full_groups, total_rel, k=k) == (
-            pytest.approx(expected_success, abs=1e-12)
+            pytest.approx(lit_success, abs=1e-12)
         )
         assert compute_expected_success_at_k_from_groups(prefix_groups, total_rel, k=k) == (
-            pytest.approx(expected_success, abs=1e-12)
+            pytest.approx(lit_success, abs=1e-12)
+        )
+        assert compute_expected_success_at_k(ranked_scored, gt_ids, k=k) == pytest.approx(
+            lit_success, abs=1e-12
         )
 
-    expected_mrr = compute_expected_mrr_at_k(ranked_scored, gt_ids, k=20)
     assert compute_expected_mrr_at_k_from_groups(full_groups, total_rel, k=20) == pytest.approx(
-        expected_mrr, abs=1e-12
+        expected_mrr_20, abs=1e-12
     )
     assert compute_expected_mrr_at_k_from_groups(prefix_groups, total_rel, k=20) == pytest.approx(
-        expected_mrr, abs=1e-12
+        expected_mrr_20, abs=1e-12
+    )
+    assert compute_expected_mrr_at_k(ranked_scored, gt_ids, k=20) == pytest.approx(
+        expected_mrr_20, abs=1e-12
     )
 
-    expected_sens = compute_tie_sensitivity(ranked_scored, gt_ids, top_n=20)
-    assert compute_tie_sensitivity_from_groups(full_groups, total_rel, top_n=20) == expected_sens
-    assert compute_tie_sensitivity_from_groups(prefix_groups, total_rel, top_n=20) == expected_sens
+    assert compute_tie_sensitivity_from_groups(full_groups, total_rel, top_n=20) == expected_sens_20
+    assert (
+        compute_tie_sensitivity_from_groups(prefix_groups, total_rel, top_n=20) == expected_sens_20
+    )
+    assert compute_tie_sensitivity(ranked_scored, gt_ids, top_n=20) == expected_sens_20
+
+    # Group crossing positions 16..22 only (catches mutant cutting tie-sensitivity prefix at 15)
+    late_ranked = (
+        [(i, 0.9) for i in range(1, 17)]
+        + [(i, 0.5) for i in range(17, 23)]
+        + [(i, 0.1) for i in range(23, 33)]
+    )
+    late_groups = [(16, 0), (6, 2), (10, 1)]
+    late_gt = {18, 20, 25}
+    expected_late_sens = {
+        "recall_at_10": False,
+        "mrr_at_20": True,
+        "r2_pool": True,
+    }
+    assert compute_tie_sensitivity_from_groups(late_groups, 3, top_n=20) == expected_late_sens
+    assert compute_tie_sensitivity(late_ranked, late_gt, top_n=20) == expected_late_sens
 
 
 def test_tie_group_metric_cores_handle_huge_last_group_without_materializing_ids():

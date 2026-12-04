@@ -300,20 +300,28 @@ class ExactVectorScorer:
         kept_counts: list[np.ndarray] = [np.empty(0, dtype=np.int32) for _ in range(n_queries)]
         cutoffs = np.full(n_queries, -np.inf, dtype=np.float32)
 
-        if has_empty_items:
-            assert self.empty_vector is not None
-            empty_scores = np.matmul(q_f32, self.empty_vector)
-            for q_idx, e_count in enumerate(empty_counts):
-                if e_count > 0:
-                    e_score = np.float32(empty_scores[q_idx])
-                    kept_idx[q_idx] = np.array([-1], dtype=np.int32)
-                    kept_scores[q_idx] = np.array([e_score], dtype=np.float32)
-                    kept_counts[q_idx] = np.array([e_count], dtype=np.int32)
-                    if e_count >= top_depth:
-                        cutoffs[q_idx] = e_score
-
-        for offset, chunk_scores in self.iter_chunk_scores(q_f32):
-            chunk_rows = chunk_scores.shape[1]
+        offset = 0
+        for chunk_path, chunk_rows in self._chunk_specs:
+            chunk_arr = np.load(chunk_path, mmap_mode="r")
+            if has_empty_items and offset == 0:
+                assert self.empty_vector is not None
+                combined = np.vstack([chunk_arr, self.empty_vector[None, :]])
+                del chunk_arr
+                full_scores = np.matmul(q_f32, combined.T)
+                del combined
+                chunk_scores = full_scores[:, :chunk_rows]
+                empty_scores = full_scores[:, chunk_rows]
+                for q_idx, e_count in enumerate(empty_counts):
+                    if e_count > 0:
+                        e_score = np.float32(empty_scores[q_idx])
+                        kept_idx[q_idx] = np.array([-1], dtype=np.int32)
+                        kept_scores[q_idx] = np.array([e_score], dtype=np.float32)
+                        kept_counts[q_idx] = np.array([e_count], dtype=np.int32)
+                        if e_count >= top_depth:
+                            cutoffs[q_idx] = e_score
+            else:
+                chunk_scores = np.matmul(q_f32, chunk_arr.T)
+                del chunk_arr
             local_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
             for q_idx in range(n_queries):
@@ -372,5 +380,7 @@ class ExactVectorScorer:
                     kept_scores[q_idx] = cand_scores
                     kept_idx[q_idx] = cand_idx
                     kept_counts[q_idx] = cand_counts
+
+            offset += chunk_rows
 
         return list(zip(kept_idx, kept_scores, strict=True))
