@@ -435,3 +435,75 @@ uv run --env-file .env python manage.py run_national_benchmark \
   --empty-dir "serafim=$BATTERY/empty/serafim" \
   --allow-real-data
 ```
+
+To run R1 only without computing R2 (no noise draws, no price-only baseline, no `G(sigma)`, and no `r2_acceptance`), pass `--skip-r2`. The output records `"r2": {"skipped": true}` and `"r2_acceptance": null` while keeping every R1 key identical (including `r1_top10_ties`, which stores compact top-10 `full_groups` and `boundary_group` metadata per method and item for blind pool export):
+
+```bash
+uv run --env-file .env python manage.py run_national_benchmark \
+  --split measurement \
+  --skip-r2 \
+  ...
+```
+
+### 6. BM25 Grid Tuning (`tuning` only)
+
+Run BM25 R1 over the fixed grid `BM25_GRID_K1 = (0.9, 1.2, 1.5, 2.0)` × `BM25_GRID_B = (0.4, 0.75, 0.9)` with `BM25_GRID_EPSILON = 0.25` via the single-source BM25 R1 path. Refuses `--split measurement`:
+
+```bash
+uv run --env-file .env python manage.py tune_national_bm25 \
+  --eval-dir "$EVAL_DIR" \
+  --pattern "*Cotacao*.json" \
+  --allow-real-data
+```
+
+Output JSON (`national_bm25_tuning_results.json` by default): `split`, `items_count`, `top_n`, `split_hash`, `grid` (`k1`, `b`, `epsilon`), `combinations` (`k1`, `b`, `epsilon`, `metrics` with `recall_at_1`/`5`/`10`/`20`, `mrr_at_20`, `success_at_10`, `tie_sensitivity`, `elapsed_seconds`), `selected` (`k1`, `b`, `epsilon`, `metrics`, `tie_sensitivity`, `rule` picking highest mean `recall_at_10`, breaking ties by `mrr_at_20`, then smaller `|k1 - 1.5|`, then smaller `|b - 0.75|`), and `provenance` (`split_hash`, `descriptions_manifest_sha256`, `items_manifest_sha256`, `queries_manifest_sha256`, `epsilon`, `seed`, `timing`).
+
+### 7. Blind Judgment Pool Export and Offline Judging Page
+
+Export the blind top-10 judging pool for `finalist` and `bm25` from a measurement R1 run JSON (refuses `split != "measurement"` unless `--rehearsal`, and refuses `--rehearsal` when `split == "measurement"`; keeps `chave-nao-abrir.json` in a separate `--key-dir` and refuses if the key folder equals or lies inside the pairs/page folder):
+
+```bash
+uv run --env-file .env python manage.py export_judgment_pool \
+  --run-output "$EVAL_DIR/national_benchmark_measurement_results.json" \
+  --eval-dir "$EVAL_DIR" \
+  --boundary-cap 20 \
+  --sample-min-pairs 100
+```
+
+Writes judge-facing files under `<eval_dir>/julgamento/` (or `julgamento_rehearsal/` with `--rehearsal`) and the private key under `<eval_dir>/julgamento_chave/` (or `julgamento_rehearsal_chave/`):
+- `<output_dir>/pares.json`: JSON array containing only `par` (opaque id), `item` (opaque item code), `consulta` (C22 query text), and `candidato` (non-empty description text), with item and per-item candidate order randomized using an independent RNG stream derived from `order_seed`.
+- `<output_dir>/pares-amostra.json`: whole-item sample drawn using an independent RNG stream derived from `sample_seed` until at least `--sample-min-pairs` pairs, reusing the exact `par` and `item` identifiers from `pares.json`.
+- `<key_dir>/chave-nao-abrir.json`: `rehearsal`, `split`, `split_hash`, `finalist`, `methods`, `provenance` (`run_output_sha256`, `split_hash`, `pares_sha256`, `pares_file_sha256`, `pares_amostra_sha256`, `pares_amostra_file_sha256`, `boundary_seed`, `order_seed`, `sample_seed`, `boundary_cap`), `empty_descriptions` (`total_excluded_records`, `by_item`), `items` (`full_groups` with `desc_index`/`count` and `boundary_group` with `slots`/`size`/`sampled_records`), `pairs` (`item_id`, `item_code`, `desc_index`, `labelled`, `methods`), `sample` (`min_pairs`, `seed`, `item_ids`, `item_codes`, `pairs_count`), and `aggregates`.
+
+Build single-file offline HTML judging pages (`julgamento.html` next to `pares.json`, `julgamento-amostra.html` next to `pares-amostra.json`; refuses if `chave-nao-abrir.json` is present in or inside the pairs or page folder) with sticky item query card, `sim` / `nao` / `nao_sei` buttons, observation note, judge-name input, `localStorage` autosave wrapped in `try/catch`, JSON export (carrying `rehearsal` and canonical `pool_sha256`)/import, zero external requests, single-pass safe JSON script embedding, and an optional plain-text `--guide`:
+
+```bash
+uv run --env-file .env python manage.py build_judgment_page \
+  --input "$EVAL_DIR/julgamento/pares-amostra.json" \
+  --guide "/path/to/guide.txt"
+```
+
+### 8. Scoring Blind Judgments (`score_judged_pool`)
+
+Score one or more exported judgment JSON files against `chave-nao-abrir.json` (never reads descriptions or prints candidate text; fails loudly on missing/invalid judgments, mismatched `rehearsal` origin flags, `REHEARSAL-` prefix mismatches, mismatched or missing `pool_sha256` when `pares_sha256` is in key provenance unless `--allow-missing-pool-hash` is explicitly passed for legacy files, or multiple full-pool judges without `--primary-judge NAME`):
+
+```bash
+uv run --env-file .env python manage.py score_judged_pool \
+  --key "$EVAL_DIR/julgamento_chave/chave-nao-abrir.json" \
+  --judgments "$EVAL_DIR/julgamento/julgamentos-r1.json" "$EVAL_DIR/julgamento/julgamentos-amostra.json" \
+  --bootstrap-resamples 10000 \
+  --permutation-resamples 10000 \
+  --seed 42
+```
+
+Writes `scored_judgments.json` (or `scored_judgments_rehearsal.json` when `rehearsal=true`, configurable via `--output`):
+- `pool_provenance`: `rehearsal`, `split`, `split_hash`, `key_sha256`, `key_file`, `key_provenance` (including `run_output_sha256`, `pares_sha256`, `pares_amostra_sha256`), and per-judge `judgments_origin` (`judge`, `file`, `rehearsal`, `pool_sha256`, `pool_scope` [`full` or `sample`], `origin_source` [`pool_hash` or `key_provenance`], `exported_at`, `pairs_judged_count`, `items_judged_count`).
+- `pool_diagnostics`: `items_count`, `pairs_count`, `corpus_lt_10_count`, `empty_descriptions_total_records`, `boundary_groups_sampled_by_method`, `items_with_any_boundary_sampling`, `answer_counts_primary`, and `control_labelled_primary`.
+- `decisive`: primary full-pool P@10 by record position (C17 expected value; `nao_sei` counts as `nao`; `corpus_size < 10` still divides by 10), `mean_p_at_10`, `diff_mean` (`finalist - bm25`), `ci_95` and `ci_90` (bootstrap over items), `permutation_p_value`, `acceptance` (C11 `outcome`: `accepted` / `tie` / `inconclusive`, plus `direction`: `positive` when 95% CI lower > 0, `negative` when 95% CI upper < 0, else `indeterminate`), and `per_item` (`item_code`, `report_id`, `corpus_size`, `finalist`, `bm25`, `diff`).
+- `sensitivity`:
+  - `nao_sei_removed`: "decided only" sensitivity defined as a ratio of expectations per item (`E[sim] / E[decided]` across the boundary group), not the expectation of a ratio (`E[sim / decided]`); empty-description positions (`desc_index == -1`) count as decided and not relevant (`evaluated_items_by_method`, `paired_items_count`, `excluded_all_nao_sei_items`, `indecision_position_fraction`, `mean_p_at_10`, `diff_mean`, CIs, p-value, C11 `acceptance`).
+  - `distinct_description`: precision over distinct judged candidate descriptions per item and method (`nao_sei_as_nao`, `nao_sei_removed`, and audit-style `audit_pooled` aggregates).
+  - `by_report`: per quotation report `items_count`, `corpus_lt_10_count`, `mean_p_at_10`, `diff_mean`, plus macro summary across reports.
+- `per_full_judge`: decisive contrast summary per complete full-pool judge.
+- `sample_by_judge`: P@10 per method on `key["sample"]` under every judge (`sample_items_count`, `sample_pairs_count`, `judges`).
+- `agreement`: pairwise inter-judge agreement on shared pairs for `three_category` (`sim`, `nao`, `nao_sei`) and `binary_sim_vs_rest` (`sim` vs rest), each with `confusion_matrix`, `raw_agreement`, `cohens_kappa`, and item-resampled 95% bootstrap CIs (`raw_agreement_ci_95`, `cohens_kappa_ci_95`), plus `overlap_p_at_10_by_judge`.

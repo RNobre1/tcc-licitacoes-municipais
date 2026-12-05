@@ -1175,6 +1175,7 @@ def test_r2_hand_computed_g_sigma_with_vs_without_anchor():
     assert isinstance(r2["definitions"]["proximity_defined_fraction"], str)
     assert "draws" in r2["definitions"]["proximity_defined_fraction"]
     assert "null" in r2["definitions"]["proximity_defined_fraction"]
+    assert "Mean over items" in r2["definitions"]["proximity_defined_fraction"]
     assert r2["system_no_anchor_recall_at_10"] == 0.0
     assert r2["system_recall_at_10"] == {
         "0.0": 1.0,
