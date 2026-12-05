@@ -902,3 +902,484 @@ def test_score_judged_pool_cli_command_and_no_descriptions_in_stdout(tmp_path: P
     reh_key, _, _, _ = _make_synthetic_key_and_pools(reh_dir, rehearsal=True, split="tuning")
     with pytest.raises(CommandError, match="rehearsal"):
         call_command("score_judged_pool", key=str(reh_key), judgments=[str(j_path)])
+
+
+def _build_multi_item_flat_key_and_pools(
+    tmp_path: Path,
+    *,
+    items_spec: list[tuple[str, int, int, int, int]],
+    rehearsal: bool = False,
+) -> tuple[Path, str, str | None, dict[str, Any]]:
+    """Build a multi-item key where each item has 10 slots for finalist and 10 slots for bm25.
+
+    items_spec: list of (item_id, fin_sim, fin_nao, bm_sim, bm_nao) summing to 10 per method.
+    Pair count per item: 2 (when 1 sim + 1 nao_or_sim) or exact distinct descriptions per slot.
+    """
+    prefix = "REHEARSAL-" if rehearsal else ""
+    pairs_public: list[dict[str, str]] = []
+    pairs_key: dict[str, dict[str, Any]] = {}
+    items_key: dict[str, dict[str, Any]] = {}
+    answers: dict[str, dict[str, str]] = {}
+
+    par_counter = 0
+    for idx, (iid, f_sim, f_nao, b_sim, b_nao) in enumerate(items_spec, start=1):
+        assert f_sim + f_nao == 10 and b_sim + b_nao == 10
+        item_code = f"{prefix}I{idx:03d}"
+
+        def _make_method(
+            m_name: str,
+            n_sim: int,
+            n_nao: int,
+            d_base: int,
+            *,
+            iid: str = iid,
+            item_code: str = item_code,
+        ) -> dict[str, Any]:
+            nonlocal par_counter
+            descs: list[dict[str, int]] = []
+            for d_off, (cnt, label) in enumerate(((n_sim, "sim"), (n_nao, "nao"))):
+                if cnt == 0:
+                    continue
+                d_idx = d_base + d_off
+                par_counter += 1
+                pid = f"{prefix}P{par_counter:04d}"
+                pairs_public.append(
+                    {
+                        "par": pid,
+                        "item": item_code,
+                        "consulta": f"QUERY_{iid}",
+                        "candidato": f"CAND_{iid}_{m_name}_{d_idx}",
+                    }
+                )
+                pairs_key[pid] = {
+                    "item_id": iid,
+                    "item_code": item_code,
+                    "desc_index": d_idx,
+                    "labelled": False,
+                    "methods": {
+                        m_name: {"positions": [1, 10], "in_boundary": False, "record_count": cnt}
+                    },
+                }
+                answers[pid] = {"r": label}
+                descs.append({"desc_index": d_idx, "count": cnt})
+            return {
+                "full_groups": [{"start_pos": 1, "end_pos": 10, "size": 10, "descriptions": descs}],
+                "boundary_group": None,
+            }
+
+        items_key[iid] = {
+            "survey_date": "2026-06-01",
+            "corpus_size": 10,
+            "item_code": item_code,
+            "methods": {
+                "e5": _make_method("e5", f_sim, f_nao, 0),
+                "bm25": _make_method("bm25", b_sim, b_nao, 10),
+            },
+        }
+
+    pares_sha256 = compute_pairs_sha256(pairs_public)
+    sample_item_id = items_spec[0][0]
+    sample_code = items_key[sample_item_id]["item_code"]
+    sample_pairs = [p for p in pairs_public if p["item"] == sample_code]
+    sample_sha = compute_pairs_sha256(sample_pairs)
+
+    key_payload = {
+        "rehearsal": rehearsal,
+        "split": "tuning" if rehearsal else "measurement",
+        "split_hash": "hash-multi",
+        "finalist": "e5",
+        "methods": ["e5", "bm25"],
+        "provenance": {
+            "run_output_sha256": "a" * 64,
+            "pares_sha256": pares_sha256,
+            "pares_amostra_sha256": sample_sha,
+        },
+        "empty_descriptions": {"total_excluded_records": 0, "by_item": {}},
+        "items": items_key,
+        "pairs": pairs_key,
+        "sample": {
+            "min_pairs": len(sample_pairs),
+            "seed": 42,
+            "item_ids": [sample_item_id],
+            "item_codes": [sample_code],
+            "pairs_count": len(sample_pairs),
+        },
+    }
+    key_path = tmp_path / "chave-nao-abrir.json"
+    key_path.write_text(json.dumps(key_payload), encoding="utf-8")
+    return key_path, pares_sha256, sample_sha, answers
+
+
+def test_score_judged_pool_refuses_missing_pool_hash_unless_explicitly_allowed(tmp_path: Path):
+    """PB-F1: pool 2 key + pool 1 judgment without pool_sha256 refuses unless allowed."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    dir1 = tmp_path / "pool1"
+    dir2 = tmp_path / "pool2"
+    dir1.mkdir()
+    dir2.mkdir()
+    _k1, _s1, _a1, meta1 = _make_synthetic_key_and_pools(dir1, rehearsal=False)
+    k2, _s2, _a2, meta2 = _make_synthetic_key_and_pools(dir2, rehearsal=False)
+    # Give pool 2 a different pares_sha256 even though pair IDs are sequential P0001..P0023
+    k2_data = json.loads(k2.read_text(encoding="utf-8"))
+    k2_data["provenance"]["pares_sha256"] = "9" * 64
+    k2.write_text(json.dumps(k2_data), encoding="utf-8")
+
+    # Pool 1 judgment with pool_sha256 stripped out
+    j_no_hash = _write_judgment_file(
+        tmp_path / "pool1_stripped.json",
+        judge="autor",
+        rehearsal=False,
+        answers=meta1["answers"],
+        pool_sha256=None,
+    )
+    with pytest.raises(ValueError, match="pool_sha256"):
+        score_judged_pool(key_path=k2, judgment_paths=[j_no_hash])
+
+    with pytest.raises(CommandError, match="pool_sha256"):
+        call_command("score_judged_pool", key=str(k2), judgments=[str(j_no_hash)])
+
+    # Explicit legacy flag allows scoring hashless judgment export
+    out_legacy = tmp_path / "legacy_scored.json"
+    call_command(
+        "score_judged_pool",
+        key=str(k2),
+        judgments=[str(j_no_hash)],
+        output=str(out_legacy),
+        bootstrap_resamples=100,
+        permutation_resamples=100,
+        allow_missing_pool_hash=True,
+    )
+    assert out_legacy.is_file()
+
+    # Even with allow_missing_pool_hash=True, an explicit mismatched hash must still refuse
+    j_wrong_hash = _write_judgment_file(
+        tmp_path / "pool1_wrong_hash.json",
+        judge="autor",
+        rehearsal=False,
+        answers=meta2["answers"],
+        pool_sha256=meta1["pares_sha256"],
+    )
+    with pytest.raises(ValueError, match="pool_sha256"):
+        score_judged_pool(
+            key_path=k2,
+            judgment_paths=[j_wrong_hash],
+            allow_missing_pool_hash=True,
+        )
+
+
+def test_score_judged_pool_acceptance_direction_and_cli_reporting(tmp_path: Path):
+    """PB-F2: acceptance includes negative/positive/indeterminate direction, printed on CLI."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    # Negative significant configuration: 12 items with diff in {-0.1, -0.2} (~ -0.167, CI95 < 0)
+    neg_spec = [(f"neg_{i}", 5, 5, 7, 3) for i in range(8)] + [
+        (f"neg_{i}", 6, 4, 7, 3) for i in range(8, 12)
+    ]
+    neg_dir = tmp_path / "neg"
+    neg_dir.mkdir()
+    neg_key, neg_sha, _, neg_ans = _build_multi_item_flat_key_and_pools(
+        neg_dir, items_spec=neg_spec
+    )
+    j_neg = _write_judgment_file(
+        neg_dir / "j.json",
+        judge="autor",
+        rehearsal=False,
+        answers=neg_ans,
+        pool_sha256=neg_sha,
+    )
+    out_neg = neg_dir / "out.json"
+    buf_neg = StringIO()
+    call_command(
+        "score_judged_pool",
+        key=str(neg_key),
+        judgments=[str(j_neg)],
+        output=str(out_neg),
+        bootstrap_resamples=1000,
+        permutation_resamples=500,
+        seed=42,
+        stdout=buf_neg,
+    )
+    res_neg = json.loads(out_neg.read_text(encoding="utf-8"))
+    acc_neg = res_neg["decisive"]["acceptance"]
+    assert acc_neg["diff_mean"] == pytest.approx(-1 / 6, abs=1e-12)
+    assert acc_neg["ci_95"][1] < 0.0
+    assert acc_neg["outcome"] == "inconclusive"
+    assert acc_neg["direction"] == "negative"
+    assert "negative" in buf_neg.getvalue()
+
+    # Positive significant configuration: CI95 lower > 0 -> direction == positive
+    pos_spec = [(f"pos_{i}", 7, 3, 5, 5) for i in range(8)] + [
+        (f"pos_{i}", 7, 3, 6, 4) for i in range(8, 12)
+    ]
+    pos_dir = tmp_path / "pos"
+    pos_dir.mkdir()
+    pos_key, pos_sha, _, pos_ans = _build_multi_item_flat_key_and_pools(
+        pos_dir, items_spec=pos_spec
+    )
+    j_pos = _write_judgment_file(
+        pos_dir / "j.json",
+        judge="autor",
+        rehearsal=False,
+        answers=pos_ans,
+        pool_sha256=pos_sha,
+    )
+    res_pos = score_judged_pool(
+        key_path=pos_key,
+        judgment_paths=[j_pos],
+        n_bootstrap_resamples=1000,
+        n_permutation_resamples=500,
+        seed=42,
+    )
+    assert res_pos["decisive"]["acceptance"]["ci_95"][0] > 0.0
+    assert res_pos["decisive"]["acceptance"]["outcome"] == "accepted"
+    assert res_pos["decisive"]["acceptance"]["direction"] == "positive"
+
+    # Indeterminate configuration: CI95 straddles 0 -> direction == indeterminate
+    ind_spec = [(f"ind_{i}", 7, 3, 5, 5) for i in range(6)] + [
+        (f"ind_{i}", 5, 5, 7, 3) for i in range(6, 12)
+    ]
+    ind_dir = tmp_path / "ind"
+    ind_dir.mkdir()
+    ind_key, ind_sha, _, ind_ans = _build_multi_item_flat_key_and_pools(
+        ind_dir, items_spec=ind_spec
+    )
+    j_ind = _write_judgment_file(
+        ind_dir / "j.json",
+        judge="autor",
+        rehearsal=False,
+        answers=ind_ans,
+        pool_sha256=ind_sha,
+    )
+    res_ind = score_judged_pool(
+        key_path=ind_key,
+        judgment_paths=[j_ind],
+        n_bootstrap_resamples=1000,
+        n_permutation_resamples=500,
+        seed=42,
+    )
+    assert res_ind["decisive"]["acceptance"]["ci_95"][0] <= 0.0
+    assert res_ind["decisive"]["acceptance"]["ci_95"][1] >= 0.0
+    assert res_ind["decisive"]["acceptance"]["direction"] == "indeterminate"
+
+
+def test_score_judged_pool_requires_primary_judge_when_multiple_full_judges(tmp_path: Path):
+    """PB-F3: one full judge auto-selects; >1 full judges refuses without --primary-judge."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    key_path, _pares, _amostra, meta = _make_synthetic_key_and_pools(tmp_path)
+    j_a = _write_judgment_file(
+        tmp_path / "j_a.json",
+        judge="autor",
+        rehearsal=False,
+        answers=meta["answers"],
+        pool_sha256=meta["pares_sha256"],
+    )
+    flipped = {
+        pid: {"r": "nao" if val["r"] == "sim" else "sim"} for pid, val in meta["answers"].items()
+    }
+    j_b = _write_judgment_file(
+        tmp_path / "j_b.json",
+        judge="revisor",
+        rehearsal=False,
+        answers=flipped,
+        pool_sha256=meta["pares_sha256"],
+    )
+
+    # Multiple full judges without primary_judge -> refuse clearly
+    with pytest.raises(ValueError, match="primary_judge|--primary-judge"):
+        score_judged_pool(key_path=key_path, judgment_paths=[j_a, j_b])
+
+    with pytest.raises(CommandError, match="primary-judge"):
+        call_command("score_judged_pool", key=str(key_path), judgments=[str(j_a), str(j_b)])
+
+    # With explicit primary_judge, order of files does not change decisive result
+    res_ab = score_judged_pool(
+        key_path=key_path,
+        judgment_paths=[j_a, j_b],
+        primary_judge="revisor",
+        n_bootstrap_resamples=100,
+        n_permutation_resamples=100,
+        seed=42,
+    )
+    res_ba = score_judged_pool(
+        key_path=key_path,
+        judgment_paths=[j_b, j_a],
+        primary_judge="revisor",
+        n_bootstrap_resamples=100,
+        n_permutation_resamples=100,
+        seed=42,
+    )
+    assert res_ab["primary_judge"] == "revisor"
+    assert res_ab["decisive"] == res_ba["decisive"]
+
+
+def test_score_judged_pool_rejects_unknown_pair_duplicate_judge_and_outside_sample_pair(
+    tmp_path: Path,
+):
+    """M10 (unknown pair ID), M20 (duplicate judge), and M19 (extra pair outside sample)."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    key_path, _pares, _amostra, meta = _make_synthetic_key_and_pools(tmp_path)
+
+    # M10: unknown pair ID raises ValueError (never KeyError)
+    unknown_ans = dict(meta["answers"])
+    unknown_ans["P9999"] = {"r": "sim"}
+    j_unknown = _write_judgment_file(
+        tmp_path / "j_unknown.json",
+        judge="autor",
+        rehearsal=False,
+        answers=unknown_ans,
+        pool_sha256=meta["pares_sha256"],
+    )
+    with pytest.raises(ValueError, match="unknown"):
+        score_judged_pool(key_path=key_path, judgment_paths=[j_unknown])
+
+    # M20: duplicate judge name (even with surrounding whitespace) is refused
+    j_a1 = _write_judgment_file(
+        tmp_path / "j_a1.json",
+        judge="autor",
+        rehearsal=False,
+        answers=meta["answers"],
+        pool_sha256=meta["pares_sha256"],
+    )
+    j_a2 = _write_judgment_file(
+        tmp_path / "j_a2.json",
+        judge=" autor ",
+        rehearsal=False,
+        answers=meta["answers"],
+        pool_sha256=meta["pares_sha256"],
+    )
+    with pytest.raises(ValueError, match="Duplicate"):
+        score_judged_pool(key_path=key_path, judgment_paths=[j_a1, j_a2])
+
+    # M19: sample export containing a valid key pair outside sample is refused
+    sample_item_ids = set(meta["key_payload"]["sample"]["item_ids"])
+    outside_pid = next(
+        pid
+        for pid, pmeta in meta["key_payload"]["pairs"].items()
+        if pmeta["item_id"] not in sample_item_ids
+    )
+    sample_with_extra = {
+        pid: dict(meta["answers"][pid])
+        for pid, pmeta in meta["key_payload"]["pairs"].items()
+        if pmeta["item_id"] in sample_item_ids
+    }
+    sample_with_extra[outside_pid] = dict(meta["answers"][outside_pid])
+    j_extra_sample = _write_judgment_file(
+        tmp_path / "j_extra_sample.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=sample_with_extra,
+        pool_sha256=meta["pares_amostra_sha256"],
+    )
+    with pytest.raises(ValueError, match="outside key sample"):
+        score_judged_pool(key_path=key_path, judgment_paths=[j_a1, j_extra_sample])
+
+
+def test_score_judged_pool_bootstrap_kappa_resamples_m_items_and_ci90_alpha_10(tmp_path: Path):
+    """M13 (cluster bootstrap draws m items) and M14 (CI90 uses alpha=0.10 to drive tie)."""
+    from evaluation.battery.judgment_score import _bootstrap_kappa_over_items, score_judged_pool
+
+    # M13: m = 8 items (4 all-agree 2-pair items, 4 all-disagree 2-pair items).
+    # Only draw_size == m produces exact Binomial(8, 0.5)/8 bounds [1/8, 7/8] & kappa [-0.75, 0.75].
+    agree_mat = [[1, 0, 0], [0, 1, 0], [0, 0, 0]]
+    disagree_mat = [[0, 1, 0], [1, 0, 0], [0, 0, 0]]
+    raw_ci, kap_ci = _bootstrap_kappa_over_items(
+        [agree_mat] * 4 + [disagree_mat] * 4,
+        alpha=0.05,
+        n_resamples=2000,
+        seed=42,
+    )
+    assert list(raw_ci) == [pytest.approx(0.125, abs=1e-12), pytest.approx(0.875, abs=1e-12)]
+    assert list(kap_ci) == [pytest.approx(-0.75, abs=1e-12), pytest.approx(0.75, abs=1e-12)]
+
+    # End-to-end M13 + M14:
+    # Build m=16 items: 8 diff=+0.2, 8 diff=-0.2 -> ci_95=[-0.1, 0.1], ci_90=[-0.075, 0.075].
+    # Because ci_95 exceeds +-0.08 while ci_90 fits inside +-0.08, outcome MUST be tie (alpha=0.10).
+    # First 8 items form the agreement subset (4 agree, 4 disagree).
+    m14_spec = [(f"m_{i}", 7, 3, 5, 5) for i in range(8)] + [
+        (f"m_{i}", 5, 5, 7, 3) for i in range(8, 16)
+    ]
+    k_dir = tmp_path / "m13_m14"
+    k_dir.mkdir()
+    key_path, full_sha, _, full_ans = _build_multi_item_flat_key_and_pools(
+        k_dir, items_spec=m14_spec
+    )
+    key_data = json.loads(key_path.read_text(encoding="utf-8"))
+
+    # Expand sample in key to first 8 items (each item has 4 pairs: 2 e5 + 2 bm25).
+    # M13 end-to-end kappa with 8 items: 4 items agree on all pairs, 4 disagree on all pairs.
+    first8_ids = [f"m_{i}" for i in range(8)]
+    first8_codes = [key_data["items"][iid]["item_code"] for iid in first8_ids]
+    pares_sample_rows = [
+        {
+            "par": pid,
+            "item": pmeta["item_code"],
+            "consulta": f"QUERY_{pmeta['item_id']}",
+            "candidato": f"CAND_{pmeta['item_id']}_{pmeta['desc_index']}",
+        }
+        for pid, pmeta in key_data["pairs"].items()
+        if pmeta["item_id"] in set(first8_ids)
+    ]
+    sample_sha = compute_pairs_sha256(pares_sample_rows)
+    key_data["provenance"]["pares_amostra_sha256"] = sample_sha
+    key_data["sample"] = {
+        "min_pairs": len(pares_sample_rows),
+        "seed": 42,
+        "item_ids": first8_ids,
+        "item_codes": first8_codes,
+        "pairs_count": len(pares_sample_rows),
+    }
+    key_path.write_text(json.dumps(key_data), encoding="utf-8")
+
+    j_full = _write_judgment_file(
+        k_dir / "full.json",
+        judge="autor",
+        rehearsal=False,
+        answers=full_ans,
+        pool_sha256=full_sha,
+    )
+    sample_ans: dict[str, dict[str, str]] = {}
+    disagree_set = {f"m_{i}" for i in range(4, 8)}
+    for pid, pmeta in key_data["pairs"].items():
+        if pmeta["item_id"] not in set(first8_ids):
+            continue
+        r = full_ans[pid]["r"]
+        if pmeta["item_id"] in disagree_set:
+            r = "nao" if r == "sim" else "sim"
+        sample_ans[pid] = {"r": r}
+    j_sample = _write_judgment_file(
+        k_dir / "sample.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=sample_ans,
+        pool_sha256=sample_sha,
+    )
+
+    res = score_judged_pool(
+        key_path=key_path,
+        judgment_paths=[j_full, j_sample],
+        n_bootstrap_resamples=2000,
+        n_permutation_resamples=500,
+        seed=42,
+    )
+    # M14: ci_95 straddles outside +-0.08, ci_90 inside +-0.08 -> acceptance == tie
+    assert res["decisive"]["ci_95"] == [
+        pytest.approx(-0.1, abs=1e-12),
+        pytest.approx(0.1, abs=1e-12),
+    ]
+    assert res["decisive"]["ci_90"] == [
+        pytest.approx(-0.075, abs=1e-12),
+        pytest.approx(0.075, abs=1e-12),
+    ]
+    assert res["decisive"]["acceptance"]["ci_90"] == res["decisive"]["ci_90"]
+    assert res["decisive"]["acceptance"]["outcome"] == "tie"
+
+    # M13 end-to-end: 8 shared items -> raw CI [0.125, 0.875] (vs 1/7 or 1/9 if m+-1)
+    agr = res["agreement"][0]
+    assert agr["shared_items_count"] == 8
+    assert agr["three_category"]["raw_agreement_ci_95"] == [
+        pytest.approx(0.125, abs=1e-12),
+        pytest.approx(0.875, abs=1e-12),
+    ]

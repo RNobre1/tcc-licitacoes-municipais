@@ -155,6 +155,7 @@ def _load_and_validate_judgments(
     judgment_paths: Sequence[Path | str],
     *,
     key_data: dict[str, Any],
+    allow_missing_pool_hash: bool = False,
 ) -> list[dict[str, Any]]:
     if not judgment_paths:
         raise ValueError("At least one judgment export file is required")
@@ -233,6 +234,12 @@ def _load_and_validate_judgments(
         origin_source = "key_provenance"
         hash_matched_scope: str | None = None
         has_key_pool_hashes = bool(expected_full_sha or expected_sample_sha)
+        if expected_full_sha and not pool_sha256_str and not allow_missing_pool_hash:
+            raise ValueError(
+                f"Refusing to score: judgment {j_path.name!r} is missing 'pool_sha256' "
+                "(required when key provenance carries pares_sha256; pass "
+                "--allow-missing-pool-hash only for legacy files without a pool hash)"
+            )
         if pool_sha256_str and has_key_pool_hashes:
             if expected_full_sha and pool_sha256_str == expected_full_sha:
                 origin_source = "pool_hash"
@@ -479,6 +486,12 @@ def _compute_paired_contrast(
         seed=seed,
     )
     acceptance = evaluate_r1_acceptance(diff_mean, ci95_l, ci95_u, ci90_l, ci90_u)
+    if ci95_u < 0.0:
+        direction = "negative"
+    elif ci95_l > 0.0:
+        direction = "positive"
+    else:
+        direction = "indeterminate"
     return {
         "items_count": len(fin_scores),
         "mean_fin": mean_fin,
@@ -489,6 +502,7 @@ def _compute_paired_contrast(
         "permutation_p_value": p_value,
         "acceptance": {
             "outcome": acceptance["outcome"],
+            "direction": direction,
             "diff_mean": acceptance["diff_mean"],
             "ci_95": list(acceptance["ci_95"]),
             "ci_90": list(acceptance["ci_90"]),
@@ -696,6 +710,7 @@ def score_judged_pool(
     judgment_paths: Sequence[Path | str],
     output_path: Path | str | None = None,
     primary_judge: str | None = None,
+    allow_missing_pool_hash: bool = False,
     n_bootstrap_resamples: int = 10000,
     n_permutation_resamples: int = 10000,
     seed: int = 42,
@@ -708,7 +723,11 @@ def score_judged_pool(
 
     k_path = Path(key_path)
     key_data, key_sha256 = _load_key(k_path)
-    loaded_judgments = _load_and_validate_judgments(judgment_paths, key_data=key_data)
+    loaded_judgments = _load_and_validate_judgments(
+        judgment_paths,
+        key_data=key_data,
+        allow_missing_pool_hash=allow_missing_pool_hash,
+    )
 
     full_judges = [j for j in loaded_judgments if j["pool_scope"] == "full"]
     if primary_judge is not None:
@@ -719,8 +738,13 @@ def score_judged_pool(
                 f"{[j['judge'] for j in full_judges]}"
             )
         primary_entry = matched[0]
-    else:
+    elif len(full_judges) == 1:
         primary_entry = full_judges[0]
+    else:
+        raise ValueError(
+            f"Multiple full-pool judges supplied ({[j['judge'] for j in full_judges]}); "
+            "pass primary_judge / --primary-judge NAME to select the decisive judge."
+        )
 
     key_items: dict[str, dict[str, Any]] = key_data["items"]
     pairs: dict[str, dict[str, Any]] = key_data["pairs"]

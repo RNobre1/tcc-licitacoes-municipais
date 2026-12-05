@@ -36,8 +36,17 @@ class Command(BaseCommand):
             type=str,
             default=None,
             help=(
-                "Optional judge name to use as primary full-pool judge "
-                "(defaults to first full judge)."
+                "Judge name to use as primary full-pool judge (auto-selected when one "
+                "full-pool judge is given; required when multiple full-pool judges are supplied)."
+            ),
+        )
+        parser.add_argument(
+            "--allow-missing-pool-hash",
+            action="store_true",
+            default=False,
+            help=(
+                "Legacy compatibility only: allow judgment exports missing pool_sha256 "
+                "even when the key carries pares_sha256."
             ),
         )
         parser.add_argument(
@@ -86,6 +95,7 @@ class Command(BaseCommand):
                 judgment_paths=[Path(p) for p in raw_judgments],
                 output_path=explicit_out,
                 primary_judge=options.get("primary_judge"),
+                allow_missing_pool_hash=bool(options.get("allow_missing_pool_hash")),
                 n_bootstrap_resamples=int(options["bootstrap_resamples"]),
                 n_permutation_resamples=int(options["permutation_resamples"]),
                 seed=int(options["seed"]),
@@ -123,7 +133,7 @@ class Command(BaseCommand):
             f"P@10[bm25]={dec['mean_p_at_10']['bm25']:.4f}, "
             f"diff={dec['diff_mean']:+.4f}, 95%CI=[{ci95[0]:+.4f},{ci95[1]:+.4f}], "
             f"90%CI=[{ci90[0]:+.4f},{ci90[1]:+.4f}], p={dec['permutation_p_value']:.4f}, "
-            f"outcome={dec['acceptance']['outcome']}; "
+            f"outcome={dec['acceptance']['outcome']} ({dec['acceptance']['direction']}); "
             f"nao_sei_removed diff={nsr_diff} (n={nsr['paired_items_count']}). "
             f"Written to {output_path}."
         )
