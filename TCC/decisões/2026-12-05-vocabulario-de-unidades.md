@@ -96,6 +96,29 @@ O termo "unidade de fornecimento" já está no glossário do código.
   esta nota supõe: que "CX" e "caixa" são a mesma unidade, e como ela trata
   dúzia e unidade.
 
+## Resultado da implementação (05/12)
+
+O código entrou no `master` em 05/12, depois de revisão independente. A revisão
+achou falsa igualdade nos dados. "ser" lia seringa, mas descrevia serviço em 48%
+dos itens com essa grafia. "lt" lia lata, mas era litro em cerca de três quartos
+deles. "pte" misturava pote e pacote. Essas grafias e "tb" passaram a ser
+declaradas uma vez, com o motivo de cada uma, e caem sempre na classe não
+reconhecida. Na dúvida, a regra prefere perder cobertura a juntar unidades
+diferentes.
+
+| Medida, na base de 16,4 milhões de itens | Valor |
+|---|---|
+| Grafias distintas reconhecidas | 14.811 de 29.403 (50,37%) |
+| Massa de itens reconhecida | 96,85% |
+| Massa não reconhecida | 3,15% |
+| Proximidade definida nos 20 primeiros do ensaio de ajuste | de 3,5% para 61,3% |
+| Pares de medida pura nesses 20 primeiros | 2 de 1.840, ambos dúzia e unidade |
+
+A massa não reconhecida é pequena o bastante para o R2 ser lido, então o
+primeiro critério de revisão não se aplica. Os pares de medida pura quase não
+aparecem. A recomendação ao autor é fechar sem conversão de medida, e ela
+aguarda a decisão dele no backlog.
+
 ## Critério de revisão
 
 - Se a massa "não reconhecida" for grande demais para o R2 ser lido, a decisão
