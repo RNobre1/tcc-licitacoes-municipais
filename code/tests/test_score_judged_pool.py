@@ -758,6 +758,22 @@ def test_score_judged_pool_refuses_rehearsal_and_pool_hash_mismatch(tmp_path: Pa
     with pytest.raises(ValueError, match="pool_sha256"):
         score_judged_pool(key_path=meas_key, judgment_paths=[j_wrong_hash])
 
+    # S07: key with rehearsal=True and split=measurement -> REFUSE
+    bad_key_dir = tmp_path / "bad_rehearsal_meas_key"
+    bad_key_dir.mkdir()
+    bad_key, _, _, bad_meta = _make_synthetic_key_and_pools(
+        bad_key_dir, rehearsal=True, split="measurement"
+    )
+    j_bad_key = _write_judgment_file(
+        tmp_path / "j_for_bad_key.json",
+        judge="autor",
+        rehearsal=True,
+        answers=bad_meta["answers"],
+        pool_sha256=bad_meta["pares_sha256"],
+    )
+    with pytest.raises(ValueError, match="rehearsal=True with split='measurement'"):
+        score_judged_pool(key_path=bad_key, judgment_paths=[j_bad_key])
+
 
 def test_score_judged_pool_kappa_hand_computed_tables_and_item_bootstrap(tmp_path: Path):
     """Exact 3x3 & 2x2 kappa, item-level bootstrap CI, and sample P@10 per judge."""
@@ -1161,6 +1177,29 @@ def test_score_judged_pool_acceptance_direction_and_cli_reporting(tmp_path: Path
     assert res_ind["decisive"]["acceptance"]["ci_95"][0] <= 0.0
     assert res_ind["decisive"]["acceptance"]["ci_95"][1] >= 0.0
     assert res_ind["decisive"]["acceptance"]["direction"] == "indeterminate"
+
+    # S03 & S04: exact zero-diff tie (ci_95 == [0.0, 0.0]) MUST be indeterminate, never neg/pos
+    eq_spec = [(f"eq_{i}", 5, 5, 5, 5) for i in range(6)]
+    eq_dir = tmp_path / "eq"
+    eq_dir.mkdir()
+    eq_key, eq_sha, _, eq_ans = _build_multi_item_flat_key_and_pools(eq_dir, items_spec=eq_spec)
+    j_eq = _write_judgment_file(
+        eq_dir / "j.json",
+        judge="autor",
+        rehearsal=False,
+        answers=eq_ans,
+        pool_sha256=eq_sha,
+    )
+    res_eq = score_judged_pool(
+        key_path=eq_key,
+        judgment_paths=[j_eq],
+        n_bootstrap_resamples=200,
+        n_permutation_resamples=200,
+        seed=42,
+    )
+    assert res_eq["decisive"]["acceptance"]["ci_95"] == [0.0, 0.0]
+    assert res_eq["decisive"]["acceptance"]["outcome"] == "tie"
+    assert res_eq["decisive"]["acceptance"]["direction"] == "indeterminate"
 
 
 def test_score_judged_pool_requires_primary_judge_when_multiple_full_judges(tmp_path: Path):
