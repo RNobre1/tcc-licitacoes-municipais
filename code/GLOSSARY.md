@@ -45,6 +45,7 @@ the code, not about interface text.
 | grafia de unidade | `unit_spelling` | Free-text string representing a supply unit as written in PNCP or a quotation report |
 | chave canônica de unidade | `canonical_unit_key` | Closed canonical identifier derived from the `unit_catalog` (or a `project_unit_key`) |
 | chave de unidade do projeto | `project_unit_key` | Closed canonical key declared in `unit_manifest` outside `unit_catalog` (`PROJ:SERVICO`, `PROJ:KIT`, `PROJ:DIARIA`), kept distinct from catalog keys pending domain-expert review |
+| grafia curta ambígua | `ambiguous_short_form` | A short `unit_spelling` with two or more plausible readings among comparable units, such as `lt` for litro or lata. Declared once in `AMBIGUOUS_SHORT_FORMS` with its reason, and blocked on every lookup path, so it always lands in `unrecognized_unit` |
 | classe não reconhecida | `unrecognized_unit` | Explicit fallback class for any `unit_spelling` that maps to no `canonical_unit_key` |
 | embalagem | `packaging` | Packaging treated as its own supply unit (box, bottle, packet); never converted to its content |
 | conteúdo da embalagem | `packaging_content` | Quantity or measure metadata extracted from a `unit_spelling` (e.g., `100 UN` in `CAIXA 100 UN`); stored as an attribute and excluded from comparison |
