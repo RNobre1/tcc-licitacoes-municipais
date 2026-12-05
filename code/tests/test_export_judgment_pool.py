@@ -204,7 +204,14 @@ def test_export_judgment_pool_union_dedup_boundary_cap_and_empty_count(tmp_path:
     assert not (out1 / "chave-nao-abrir.json").exists()
     key_path1 = tmp_path / "pool1_chave" / "chave-nao-abrir.json"
     key = json.loads(key_path1.read_text(encoding="utf-8"))
-    assert key["provenance"]["rng_scheme"] == "SeedSequence(seed).spawn(3)[0|1|2]"
+    from evaluation.battery.judgment_pool import RNG_SCHEME
+
+    assert key["provenance"]["rng_scheme"] == RNG_SCHEME
+    assert (
+        key["provenance"]["rng_scheme"]
+        == "np.random.SeedSequence(seed).spawn(3)[boundary=0, order=1, sample=2]"
+        ".generate_state(4, uint32) -> random.Random(int.from_bytes(..., 'little'))"
+    )
     assert key["provenance"]["boundary_seed"] == 101
     assert key["provenance"]["order_seed"] == 202
     assert key["provenance"]["sample_seed"] == 303
@@ -968,6 +975,17 @@ def test_export_judgment_pool_shuffles_candidates_within_item_and_sample_items(t
     assert pares_a == pares_b
     assert samp_a != samp_b
     assert amostra_a != amostra_b
+
+
+def test_spawn_rng_golden_values():
+    """Pin exact SeedSequence -> generate_state(4, uint32) -> random.Random golden draws."""
+    from evaluation.battery.judgment_pool import _spawn_rng
+
+    assert [_spawn_rng(42, stream_index=i, num_streams=3).random() for i in range(3)] == [
+        0.251277700124525,
+        0.9954951807212579,
+        0.4923216351175639,
+    ]
 
 
 def test_export_judgment_pool_spawns_distinct_stream_indices_when_all_seeds_equal(tmp_path: Path):

@@ -26,15 +26,32 @@ DEFAULT_BOUNDARY_SEED = 42
 DEFAULT_ORDER_SEED = 42
 DEFAULT_SAMPLE_SEED = 42
 DEFAULT_SAMPLE_MIN_PAIRS = 100
-RNG_SCHEME = "SeedSequence(seed).spawn(3)[0|1|2]"
+RNG_NUM_STREAMS = 3
+RNG_STREAM_BOUNDARY = 0
+RNG_STREAM_ORDER = 1
+RNG_STREAM_SAMPLE = 2
+RNG_STATE_WORDS = 4
+RNG_SCHEME = (
+    f"np.random.SeedSequence(seed).spawn({RNG_NUM_STREAMS})"
+    f"[boundary={RNG_STREAM_BOUNDARY}, order={RNG_STREAM_ORDER}, sample={RNG_STREAM_SAMPLE}]"
+    f".generate_state({RNG_STATE_WORDS}, uint32) -> "
+    "random.Random(int.from_bytes(..., 'little'))"
+)
 
 
-def _spawn_rng(seed: int, *, stream_index: int, num_streams: int = 3) -> random.Random:
+def _spawn_rng(
+    seed: int,
+    *,
+    stream_index: int,
+    num_streams: int = RNG_NUM_STREAMS,
+) -> random.Random:
     """Derive an independent RNG stream from `seed` via np.random.SeedSequence."""
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError(f"Seed must be a non-negative integer, got {seed!r}")
     child = np.random.SeedSequence(seed).spawn(num_streams)[stream_index]
-    child_seed = int.from_bytes(child.generate_state(4, dtype=np.uint32).tobytes(), "little")
+    child_seed = int.from_bytes(
+        child.generate_state(RNG_STATE_WORDS, dtype=np.uint32).tobytes(), "little"
+    )
     return random.Random(child_seed)
 
 
@@ -124,9 +141,13 @@ def export_judgment_pool(
             "already exists inside it"
         )
 
-    boundary_rng = _spawn_rng(boundary_seed, stream_index=0, num_streams=3)
-    order_rng = _spawn_rng(order_seed, stream_index=1, num_streams=3)
-    sample_rng = _spawn_rng(sample_seed, stream_index=2, num_streams=3)
+    boundary_rng = _spawn_rng(
+        boundary_seed, stream_index=RNG_STREAM_BOUNDARY, num_streams=RNG_NUM_STREAMS
+    )
+    order_rng = _spawn_rng(order_seed, stream_index=RNG_STREAM_ORDER, num_streams=RNG_NUM_STREAMS)
+    sample_rng = _spawn_rng(
+        sample_seed, stream_index=RNG_STREAM_SAMPLE, num_streams=RNG_NUM_STREAMS
+    )
 
     run_path = Path(run_output_path)
     if not run_path.is_file():
