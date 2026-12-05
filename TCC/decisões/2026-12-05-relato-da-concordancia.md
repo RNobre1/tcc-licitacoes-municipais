@@ -17,12 +17,17 @@ com intervalo por reamostragem de itens
 levantou três pontos:
 
 - para inferir a confiabilidade de um procedimento de anotação, eles preferem π
-  ou α ao κ, embora a diferença encolha com poucos julgadores (p. 571 e 590);
+  ou α ao κ. O κ, dizem, informa a confiança nos dados que os julgadores
+  produziram, e não a reprodutibilidade. Na prática, a diferença entre π e κ
+  costuma ser pequena, e diminui quanto maior o acordo e quanto mais julgadores
+  há (p. 571 e 590);
 - quando uma categoria domina, como o "não" deve dominar aqui, o κ pode sair
   baixo mesmo com acordo alto, e por isso eles pedem a tabela de concordância
   (p. 573 e 591);
-- o α pede três ou mais julgadores independentes, e aqui são dois, com
-  calibração conjunta das regras antes (p. 575).
+- medir a reprodutibilidade de um procedimento pede, na recomendação de
+  Krippendorff que eles resumem, três ou mais julgadores, trabalhando de forma
+  independente sobre instruções escritas fixadas antes (p. 575). Aqui são
+  dois.
 
 A escolha muda como a concordância é medida e relatada, então foi ao autor.
 
@@ -31,8 +36,8 @@ A escolha muda como a concordância é medida e relatada, então foi ao autor.
 | Opção | Prós | Contras |
 |---|---|---|
 | A. Proporção e κ, mais a tabela de concordância, com o κ declarado como medida da confiança nos pares julgados pelos dois | Mantém o que o texto já diz, resolve a prevalência pela tabela, e é a medida usada em julgamento de relevância | Não mede a confiabilidade do procedimento como um todo |
-| B. Trocar o κ pelo α de Krippendorff | É a medida que a fonte prefere para o procedimento | Pede três ou mais julgadores independentes; aqui são dois, e calibrados juntos |
-| C. κ e α lado a lado | Cobre as duas leituras | Mais texto, mais uma fonte para defender, e o α continua mal servido por dois julgadores |
+| B. Trocar o κ pelo α de Krippendorff | É a medida que a fonte prefere para o procedimento | Medir o procedimento pede três ou mais julgadores, e aqui são dois. Com uma categoria sim ou não, o α não traz pesos que o κ não tenha |
+| C. κ e α lado a lado | Cobre as duas leituras | Mais texto, mais uma fonte para defender, e a fonte desaconselha relatar dois coeficientes em vez de escolher pela tarefa (p. 571) |
 
 ## Decisão
 
@@ -48,10 +53,22 @@ A escolha muda como a concordância é medida e relatada, então foi ao autor.
 
 ## Justificativa
 
-- Com dois julgadores, a diferença entre κ e π ou α encolhe (p. 590).
-- A tabela mostra o que o κ esconde quando o "não" domina.
-- O α foi pensado para três ou mais julgadores independentes, e o desenho tem
-  dois, com regras combinadas antes. Trocar de medida não resolveria isso.
+- O que o texto afirma é quanto confiar no julgamento dos pares julgados pelos
+  dois, e é isso que o κ informa, segundo a fonte (p. 571).
+- Na prática, a diferença entre π e κ costuma ser pequena e diminui com o acordo
+  (p. 571).
+- A tabela mostra o que o κ esconde quando o "não" domina (p. 573 e 591).
+- A reprodutibilidade do procedimento pede três ou mais julgadores (p. 575), e o
+  desenho tem dois. Trocar de medida não resolveria isso.
+
+**Correção de 05/12.** A recomendação levada ao autor dizia que, com dois
+julgadores, a diferença entre κ e π ou α encolhe. A fonte diz o contrário: ela
+encolhe com mais julgadores (p. 571 e 590). Dizia também que o α pede três ou
+mais julgadores, quando essa é a recomendação de Krippendorff para medir a
+reprodutibilidade de qualquer procedimento (p. 575), e que a calibração conjunta
+das regras era um problema, quando a recomendação é justamente instruções
+escritas fixadas antes. A releitura não muda a recomendação, pelos motivos
+acima, e o autor foi avisado.
 
 ## Consequência
 
