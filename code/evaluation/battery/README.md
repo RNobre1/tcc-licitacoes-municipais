@@ -460,7 +460,7 @@ Output JSON (`national_bm25_tuning_results.json` by default): `split`, `items_co
 
 ### 7. Blind Judgment Pool Export and Offline Judging Page
 
-Export the blind top-10 judging pool for `finalist` and `bm25` from a measurement R1 run JSON (refuses `split != "measurement"` unless `--rehearsal`, which writes to `<eval_dir>/julgamento_rehearsal` and marks every output file as rehearsal):
+Export the blind top-10 judging pool for `finalist` and `bm25` from a measurement R1 run JSON (refuses `split != "measurement"` unless `--rehearsal`, and refuses `--rehearsal` when `split == "measurement"`; keeps `chave-nao-abrir.json` in a separate `--key-dir` and refuses if the key folder equals or lies inside the pairs/page folder):
 
 ```bash
 uv run --env-file .env python manage.py export_judgment_pool \
@@ -470,12 +470,12 @@ uv run --env-file .env python manage.py export_judgment_pool \
   --sample-min-pairs 100
 ```
 
-Writes under `<eval_dir>/julgamento/` (or `julgamento_rehearsal/` with `--rehearsal`):
-- `pares.json`: JSON array containing only `par` (opaque id), `item` (opaque item code), `consulta` (C22 query text), and `candidato` (non-empty description text), with item and per-item candidate order randomized using recorded `order_seed`.
-- `pares-amostra.json`: whole-item sample drawn with `sample_seed` until at least `--sample-min-pairs` pairs, reusing the exact `par` and `item` identifiers from `pares.json`.
-- `chave-nao-abrir.json`: `rehearsal`, `split`, `split_hash`, `finalist`, `methods`, `provenance` (`run_output_sha256`, `split_hash`, `pares_sha256`, `pares_file_sha256`, `pares_amostra_sha256`, `pares_amostra_file_sha256`, `boundary_seed`, `order_seed`, `sample_seed`, `boundary_cap`), `empty_descriptions` (`total_excluded_records`, `by_item`), `items` (`full_groups` with `desc_index`/`count` and `boundary_group` with `slots`/`size`/`sampled_records`), `pairs` (`item_id`, `item_code`, `desc_index`, `labelled`, `methods`), `sample` (`min_pairs`, `seed`, `item_ids`, `item_codes`, `pairs_count`), and `aggregates`.
+Writes judge-facing files under `<eval_dir>/julgamento/` (or `julgamento_rehearsal/` with `--rehearsal`) and the private key under `<eval_dir>/julgamento_chave/` (or `julgamento_rehearsal_chave/`):
+- `<output_dir>/pares.json`: JSON array containing only `par` (opaque id), `item` (opaque item code), `consulta` (C22 query text), and `candidato` (non-empty description text), with item and per-item candidate order randomized using an independent RNG stream derived from `order_seed`.
+- `<output_dir>/pares-amostra.json`: whole-item sample drawn using an independent RNG stream derived from `sample_seed` until at least `--sample-min-pairs` pairs, reusing the exact `par` and `item` identifiers from `pares.json`.
+- `<key_dir>/chave-nao-abrir.json`: `rehearsal`, `split`, `split_hash`, `finalist`, `methods`, `provenance` (`run_output_sha256`, `split_hash`, `pares_sha256`, `pares_file_sha256`, `pares_amostra_sha256`, `pares_amostra_file_sha256`, `boundary_seed`, `order_seed`, `sample_seed`, `boundary_cap`), `empty_descriptions` (`total_excluded_records`, `by_item`), `items` (`full_groups` with `desc_index`/`count` and `boundary_group` with `slots`/`size`/`sampled_records`), `pairs` (`item_id`, `item_code`, `desc_index`, `labelled`, `methods`), `sample` (`min_pairs`, `seed`, `item_ids`, `item_codes`, `pairs_count`), and `aggregates`.
 
-Build single-file offline HTML judging pages (`julgamento.html` next to `pares.json`, `julgamento-amostra.html` next to `pares-amostra.json`) with sticky item query card, `sim` / `nao` / `nao_sei` buttons, observation note, judge-name input, `localStorage` autosave wrapped in `try/catch`, JSON export (carrying `rehearsal` and canonical `pool_sha256`)/import, zero external requests, and an optional plain-text `--guide`:
+Build single-file offline HTML judging pages (`julgamento.html` next to `pares.json`, `julgamento-amostra.html` next to `pares-amostra.json`; refuses if `chave-nao-abrir.json` is present in or inside the pairs or page folder) with sticky item query card, `sim` / `nao` / `nao_sei` buttons, observation note, judge-name input, `localStorage` autosave wrapped in `try/catch`, JSON export (carrying `rehearsal` and canonical `pool_sha256`)/import, zero external requests, single-pass safe JSON script embedding, and an optional plain-text `--guide`:
 
 ```bash
 uv run --env-file .env python manage.py build_judgment_page \
@@ -489,7 +489,7 @@ Score one or more exported judgment JSON files against `chave-nao-abrir.json` (n
 
 ```bash
 uv run --env-file .env python manage.py score_judged_pool \
-  --key "$EVAL_DIR/julgamento/chave-nao-abrir.json" \
+  --key "$EVAL_DIR/julgamento_chave/chave-nao-abrir.json" \
   --judgments "$EVAL_DIR/julgamento/julgamentos-r1.json" "$EVAL_DIR/julgamento/julgamentos-amostra.json" \
   --bootstrap-resamples 10000 \
   --permutation-resamples 10000 \
