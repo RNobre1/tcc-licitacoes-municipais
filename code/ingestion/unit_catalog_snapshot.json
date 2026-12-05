@@ -1,0 +1,1125 @@
+{
+  "payload": {
+    "material": [
+      {
+        "abbreviation": "A",
+        "active": true,
+        "description": "CORRENTE ELÉTRICA INVARIÁVEL QUE MANTIDA EM DOIS CONDUTORESRETILÍNEOS, PARALELOS, DE COMPRIMENTO INFINITO E, DE ÁREA DESEÇÃO TRANSVERSAL DESPREZÍVEL E SITUADOS NO VÁCUO DE 1 METRODE DISTÂNCIA UM DO OUTRO, PRODUZ ENTRE ESSES CONDUTORES UMAFORÇA IGUAL A 2 X 10 (A MENOS 7) NEWTON, POR METRO DE COMPRIMENTO DESSES CONDUTORES.",
+        "name": "AMPÈRE"
+      },
+      {
+        "abbreviation": "ADE",
+        "active": true,
+        "description": "Unidade de medida que indica a apresentação de forma farmacêutica sólida, que consiste em um sistema de liberação de fármaco de forma lenta e controlada na circulação sistêmica por via cutânea.",
+        "name": "ADESIVO"
+      },
+      {
+        "abbreviation": "AM",
+        "active": true,
+        "description": "PEQUENO TUBO DE VIDRO OU PLÁSTICO SELADO POR FUSÃO DEPOIS DECHEIO.",
+        "name": "AMPOLA"
+      },
+      {
+        "abbreviation": "ARR",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE PESO EQUIVALENTE A 15 KG.",
+        "name": "ARROBA"
+      },
+      {
+        "abbreviation": "BAR",
+        "active": true,
+        "description": "RECIPIENTE CILINDRICO DE METAL OU MADEIRA QUE APRESENTALATERALMENTE UM BOJO PARA FORA E COM AS EXTREMIDADES DEIGUAL DIâMETRO, INCLUI \"BARRICA\"..",
+        "name": "BARRIL"
+      },
+      {
+        "abbreviation": "BD",
+        "active": true,
+        "description": "RECIPIENTE GERALMENTE DE MATERIAL FLEXÍVEL, TAMANHO VARIADO,COM TAMPA E LACRE.",
+        "name": "BALDE"
+      },
+      {
+        "abbreviation": "BIS",
+        "active": true,
+        "description": "RECIPIENTE NORMALMENTE DO TIPO \"APERTO\" QUASE SEMPRE FABRICADO EM MATERIAL FLEXíVEL E UTILIZADO PARA EMBALAR PASTA DEDENTES, CREME DE BARBEAR, PRODUTOS FARMACêUTICOS ETC.",
+        "name": "BISNAGA"
+      },
+      {
+        "abbreviation": "BJ",
+        "active": true,
+        "description": "RECEPTÁCULO ABERTO QUE SERVE PARA APOIAR,SERVIR, TRANSPORTAROU APRESENTAR OBJETOS.",
+        "name": "BANDEJA"
+      },
+      {
+        "abbreviation": "BL",
+        "active": true,
+        "description": "BOCADO DE MATERIAL TAL COMO MADEIRA, PEDRA OU METAL, GERALMENTE COM UMA OU MAIS FACES PLANAS..",
+        "name": "BLOCO"
+      },
+      {
+        "abbreviation": "BLIS",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA MÚLTIPLA DE MEDICAMENTOS.",
+        "name": "BLISTER"
+      },
+      {
+        "abbreviation": "BOB",
+        "active": true,
+        "description": "CILINDRO SOBRE O QUAL é ENROLADO LINHA, FIO TEXTIL, FIO ELéTRICO..",
+        "name": "BOBINA"
+      },
+      {
+        "abbreviation": "BOL",
+        "active": true,
+        "description": "RECIPIENTE DE PLÁSTICO OU SIMILAR PARA ACONDICIONAMENTO DESUBSTÂNCIAS DIVERSAS.",
+        "name": "BOLSA"
+      },
+      {
+        "abbreviation": "BOM",
+        "active": true,
+        "description": "RESERVATÓRIO METÁLICO, COM PAREDES ESPESSAS.",
+        "name": "BOMBONA"
+      },
+      {
+        "abbreviation": "BR",
+        "active": true,
+        "description": "PEçA DE BLOCO SóLIDO, DE VáRIOS MATERIAIS QUE APRESENTA UMCOMPRIMENTO MAIOR QUE AS OUTRAS DIMENSõES, COMO, POR EXEMPLOSOLDA. NÃO SE APLICA A ARTIGOS, TASI COMO SABãO CERA, COM-POSTOS DE POLIMENTO..",
+        "name": "BARRA"
+      },
+      {
+        "abbreviation": "BRI",
+        "active": true,
+        "description": "VASILHA FEITA DE ADUELAS, EM FORMA DE PIPA OU PEQUENO BARRIL",
+        "name": "BARRICA"
+      },
+      {
+        "abbreviation": "BTJ",
+        "active": true,
+        "description": "RECIPIENTE METÁLICO OU DE OUTRO MATERIAL, USADO PARA ARMAZE-NAR PRODUTOS VOLÁTEIS.",
+        "name": "BOTIJÃO"
+      },
+      {
+        "abbreviation": "C",
+        "active": true,
+        "description": "CEM (100) UNIDADES DE UM ARTIGO.",
+        "name": "CENTENA"
+      },
+      {
+        "abbreviation": "CA",
+        "active": true,
+        "description": "RECIPIENTE, NORMALMENTE TUBULAR, QUE CONTéM MATERIAL SOLTOOU MALEáVEL E PROJETADO PARA PERMITIR UMA RáPIDA INTRODUçãONUM APARELHO, UTILIZADO PARA DISTRIBUçãO DO MATERIAL. ESTáNORMALMENTE ASSOCIADO COM COMPOSTOS ADESIVOS E DE VEDAçãO.",
+        "name": "CARTUCHO"
+      },
+      {
+        "abbreviation": "CAD",
+        "active": true,
+        "description": "CONJUNTO DE 5 (CINCO) FOLHAS DE PAPEL EM BRANCO, PAUTADO OUQUADRICULADO, DOBRADAS E METIDAS UMA NA OUTRA.",
+        "name": "CADERNO"
+      },
+      {
+        "abbreviation": "CAPS",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A FORMA FARMACÊUTICA UTILIZADAPARA VEICULAR SUBSTÂNCIA MEDICAMENTOSA.",
+        "name": "CÁPSULA"
+      },
+      {
+        "abbreviation": "CD",
+        "active": true,
+        "description": "INDICA A MEDIDA DA INTENSIDADE DA MEDIDA LUMINOSA, DEFINIDACOMO A INTENSIDADE LUMINOSA, NUMA DIREÇÃO DADA, DE UMA FONTEQUE EMITE UMA RADIAÇÃO MONOCROMÁTICA DE FREQUÊNCIA 540 X 10(ELEVADO À POTÊNCIA 12) HERTZ E CUJA INTENSIDADE ENERGÉTICANAQUELA DIREÇÃO É 1/683 WATTS POR ESTERRADIANO.",
+        "name": "CANDELA"
+      },
+      {
+        "abbreviation": "CH",
+        "active": true,
+        "description": "PEÇA PLANA DE METAL DE FORMA RETANGULAR OU QUADRADA E DE ES-PESSURA UNIFORME, NORMALMENTE DE 1/4 POLEGADA OU SUPERIOR.UTILIZAR APENAS QUANDO O TERMO \"CHAPA\" (CLASSES 9515 E 9535)FOR UTILIZADO PARA DAR A NOÇãO DE SUA FORMA.",
+        "name": "CHAPA"
+      },
+      {
+        "abbreviation": "CI",
+        "active": true,
+        "description": "UNIDADE DE RADIOATIVIDADE 1 CI = 3.7 X 10¬10",
+        "name": "CURIE"
+      },
+      {
+        "abbreviation": "CIL",
+        "active": true,
+        "description": "RECIPIENTE METáLICO RIGIDO E CILINDRICO, PROJETADO COMORECIPIENTE PORTáTIL PARA ARMAZENAGEM E TRASNPORTE DE GASESCOMPRIMIDOS, GERALMENTE EQUIPADO COM DISPOSITIVO DESEGURANçA DE DESCARGA DE PRESSãO E COM FECHAMENTO DE VáLVULAPROTEGIDO.",
+        "name": "CILINDRO"
+      },
+      {
+        "abbreviation": "CJ",
+        "active": true,
+        "description": "COLEçãO DE COMPONENTES MONTADOS PARA FORMAR UMA UNIDADE COMPLETA, CONSTITUINDO UM úNICO ARTIGO DE ABASTECIMENTO, COMO EXEMPLO, CONJUNTO PARA MANGUEIRA. UTILIZA-SE SOMENTE QUANDO OTERMO \"CONJUNTO\" FAZ PARTE DO NOME DE ARTIGO.",
+        "name": "CONJUNTO"
+      },
+      {
+        "abbreviation": "CM",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQUIVALENTE À CENTÉSIMA PARTE DE 1 METRO(0,0394 DE 1 POLEGADA).",
+        "name": "CENTÍMETRO"
+      },
+      {
+        "abbreviation": "CM2",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE SUPERFíCIE NO SISTEMA MéTRICO (áREA).",
+        "name": "CENTIMETRO QUADRADO"
+      },
+      {
+        "abbreviation": "CM3",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE VOLUME NO SISTEMA MÉTRICO.",
+        "name": "CENTÍMETRO CÚBICO"
+      },
+      {
+        "abbreviation": "CNT",
+        "active": true,
+        "description": "TERMO GERAL A UTILIZAR APENAS QUANDO UM ARTIGO PODE SER EMBALADO PARA FORNECIMENTO EM RECIPIENTES OPCIONAIS, POR EX:GARRAFA OU TUBO PARA UM úNICO NúMERO NATO DE ABASTECIMENTO(NSN)",
+        "name": "RECIPIENTE"
+      },
+      {
+        "abbreviation": "COL",
+        "active": true,
+        "description": "COLEÇãO DE ARTIGOS RELACIONADOS, FORNECIDOS COMO ÚNICO ARTI-GO DE ABASTECIMENTO, TAL COMO FERRAMENTAS, INSTRUMENTOS, PE-ÇAS PARA REPARAÇÕES, FOLHAS DE INSTRUÇÃO E, FREQUENTEMENTE,ARTIGOS DE ABASTECIMETO TRANSPORTADOS NUMA CAIXA OU MALETA.TAMBÉM INCLUI COLEÇÕES SELECIONADAS DE COMPONENTES DE EQUIPAMENTOS, FERRAMENTAS E/OU MATERIAIS PARA REPARAÇÃO, REVISãOOU MODIFICAÇÃO DE EQUIPAMENTO. UTILIZAR, APENAS, QUANDO OTERMO \"COLEÇÃO\" FIZER PARTE DA DESIGNAÇÃO DO ARTIGO.",
+        "name": "COLEÇÃO"
+      },
+      {
+        "abbreviation": "COMPR",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A FORMA FARMACÊUTICA UTILIZADAPARA VEICULAR SUBSTÂNCIA MEDICAMENTOSA.",
+        "name": "COMPRIMIDO"
+      },
+      {
+        "abbreviation": "COPO",
+        "active": true,
+        "description": "PEQUENO RECIPIENTE, GERALMENTE DE FORMA CILÍNDRICA.",
+        "name": "COPO"
+      },
+      {
+        "abbreviation": "CRT",
+        "active": true,
+        "description": "NúCLEO CILíNDRICO NO QUAL é ENROLADO UM MATERIAL FLEXíVEL,TAL COMO ARAME, FIO, CABO. NORMALMENTE TEM AS EXTREMIDADESCOM REBORDO.",
+        "name": "CARRETEL"
+      },
+      {
+        "abbreviation": "CT",
+        "active": true,
+        "description": "PEDACO LISO DE PAPEL GROSSO, CARTOLINA OU CARTAO NO QUAL PO-DEM SER FIXADOS OU EXPOSTOS VARIOS ARTIGOS.",
+        "name": "CARTAO"
+      },
+      {
+        "abbreviation": "CTE",
+        "active": true,
+        "description": "SUPERFÍCIE LISA, NORMALMENTE ELABORADA COM PAPELÃO OU PLÁSTICO, ONDE SE ACONDICIONAM MERCADORIAS MIÚDAS.",
+        "name": "CARTELA"
+      },
+      {
+        "abbreviation": "CV",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE POTÊNCIA, EQUIVALENTE AO VALOR DE 735,5WATTS.",
+        "name": "CAVALO VAPOR"
+      },
+      {
+        "abbreviation": "CX",
+        "active": true,
+        "description": "RECIPIENTE RIGIDO E TRIDIMENSIONAL DE VARIOS TAMANHOS E MA-TERIAIS. INCLUI CAIXOTE, CARTãO E GRADEADO DA JAULA.",
+        "name": "CAIXA"
+      },
+      {
+        "abbreviation": "CÓPIA",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A REPRODUÇÃO DO ORIGINAL",
+        "name": "CÓPIA"
+      },
+      {
+        "abbreviation": "DISCO",
+        "active": true,
+        "description": "UNIDADE MÍNIMA PARA AQUISIÇÃO DE TESTE DE SUSCEPTIBILIDADEANTIMICROBIANA POR DISCO-DIFUSÃO",
+        "name": "DISCO"
+      },
+      {
+        "abbreviation": "DM3",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE VOLUME NO SISTEMA MéTRICO (1/1000 DE UMMETRO CúBICO).",
+        "name": "DECIMETRO CUBICO"
+      },
+      {
+        "abbreviation": "DOSE",
+        "active": false,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A QUANTIDADE FIXA DE UMA SUBS-TÂNCIA QUE ENTRA NA COMPOSIÇÃO DEUM MEDICAMENTO OU EM UMACOMBINAÇÃO QUÍMICA.",
+        "name": "DOSE"
+      },
+      {
+        "abbreviation": "DOSE(S)",
+        "active": false,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A QUANTIDADE FIXA DE UMA SUBS-TÂNCIA QUE ENTRA NA COMPOSIÇÃO DE UM MEDICAMENTO OU EM UMACOMBINAÇÃO QUÍMICA.",
+        "name": "(DOSES)"
+      },
+      {
+        "abbreviation": "DOSES",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A QUANTIDADE FIXA DE UMA SUBS-TÂNCIA QUE ENTRA NA COMPOSIÇÃO DE UM MEDICAMENTO OU EM UMACOMBINAÇÃO QUÍMICA.",
+        "name": "DOSES"
+      },
+      {
+        "abbreviation": "DRAG",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A FORMA FARMACÊUTICA UTILIZADAPARA VEICULAR SUSBSTÂNCIA MEDICAMENTOSA.",
+        "name": "DRÁGEA"
+      },
+      {
+        "abbreviation": "DZ",
+        "active": true,
+        "description": "DOZE (12) UNIDADES DE UM ARTIGO DE ABASTECIMENTO.",
+        "name": "DUZIA"
+      },
+      {
+        "abbreviation": "EMB",
+        "active": true,
+        "description": "FORMA DE INVOLUCRO PROTETOR PARA DUAS OU MAIS UNIDADES DOMESMO ITEM DE ABASTECIMENTO. UTILIZAR APENAS QUANDO NÃO FORAPLICÁVEL A UNIDADE DE MEDIDA OU O TERMO INDICADOR DO TIPODE RECIPIENTE. INCLUI \"ENVELOPE\".",
+        "name": "EMBALAGEM"
+      },
+      {
+        "abbreviation": "EMP",
+        "active": true,
+        "description": "FORMA FARMACÊUTICA NA QUAL O MEDICAMENTO ESTÁ INSERIDO EM UMA SUPERFÍCIE ADESIVA",
+        "name": "EMPLASTRO"
+      },
+      {
+        "abbreviation": "ENV",
+        "active": true,
+        "description": "DEFINE A EMBALAGEM NA QUAL O ITEM É ADQUIRIDO.",
+        "name": "ENVELOPE"
+      },
+      {
+        "abbreviation": "EQP",
+        "active": true,
+        "description": "COLEçãO DE ARTIGOS RELACIONADOS, FORNECIDOS COMO UM úNICOITEM DE ABASTECIMENTO, TAIS COMO FERRAMENTAS, INSTRUMENTOS,MATERIAIS, EQUIPAMENTO E/OU MANUAIS DE INSTRUçãO PARA A PRá-TICA DE UM OFíCIO/PROFISSãO OU PARA A REALIZAçãO DE UM PROJETO OU FUNçãO PARTICULAR. UTILIZAR APENAS QUANDO O TERMO \"E-QUIPAMENTO\" FIZER PARTE DO NOME DO ARTIGO.",
+        "name": "EQUIPAMENTO"
+      },
+      {
+        "abbreviation": "F",
+        "active": true,
+        "description": "CAPACITÂNCIA DE UM ELEMENTO PASSIVO DE CIRCUÍTO ENTRE CUJOSTERMINAIS A TENSÃO ELÉTRICA VARIA UNIFORMEMENTE À RAZÃO DE 1VOLT POR SEGUNDO, QUANDO PERCORRIDO POR UMA CORRENTE INVARIÁVEL DE 1 AMPÈRE.",
+        "name": "FARAD"
+      },
+      {
+        "abbreviation": "FD",
+        "active": true,
+        "description": "UNIDADE ENFORMADA DE MATERIAIS COMPRESSIVEIS ATADOS COM CORDADS OU FITAS METáLICAS E NORMALMENTE EMBRULHADOS, COMO POREXEMPLO PAPEL E TRAPOS..",
+        "name": "FARDO"
+      },
+      {
+        "abbreviation": "FL",
+        "active": true,
+        "description": "PEçA DE MATERIAL PLANO, DE FORMA RETANGULAR E DE ESPESSURAUNIFORME, QUE é MUITO FINA COMPARADA COM O SEU COMPRIMENTO ELARGURA, TAL COMO METAL, PLáSTICO, PAPEL ETC. A UTILIZAçãODESTE TERMO NãO ESTá LIMITADA A QUALQUER GRUPO DE ARTIGOS OUCLASSES NATO DE ABASTECIMENTO. CONTUDO DEVERá SER SEMPRE A-PLICADO QUANDO O TERMO \"FOLHA\" FOR UTILIZADO NO NOME DE ARTIGO PARA DAR A IDéIA DA SUA FORMA, COMO POR EXEMPLO, FOLHA DEALUMíNIO, EXCETO OS DA CLASSE 7210.",
+        "name": "FOLHA"
+      },
+      {
+        "abbreviation": "FLAC",
+        "active": true,
+        "description": "PEQUENO RECIPIENTE DE PLÁSTICO COM TAMPA, GERALMENTE DE FOR-MATO TUBULAR.",
+        "name": "FLACONETE"
+      },
+      {
+        "abbreviation": "FR",
+        "active": true,
+        "description": "PEQUENO RECIPIENTE DE VIDRO, GERALMENTE COM MENOS DE UMA PO-LEGADA DE DIâMETRO. OS FRASCOS TEM FUNDO PLANO, FORMA TUBU-LAR E UMA GRANDE VARIEDADE DE GARGALOS.",
+        "name": "FRASCO"
+      },
+      {
+        "abbreviation": "FR-AM",
+        "active": true,
+        "description": "CONJUNTO DE FRASCO-AMPOLA NECESSÁRIO À MISTURA DE UMA SUBS-TÂNCIA CONTIDA NA AMPOLA COM A SUBSTÂNCIA CONTIDA NO FRASCO.",
+        "name": "FRASCO-AMPOLA"
+      },
+      {
+        "abbreviation": "G",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE MASSA, EQUIVALENTE À MILIONÉSIMA PARTEDO QUILOGRAMA.",
+        "name": "GRAMA"
+      },
+      {
+        "abbreviation": "G/KG",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQUIVALENTE À CONCENTRAÇÃO EM GRAMAS POR1 QUILOGRAMA.",
+        "name": "GRAMA POR QUILOGRAMA"
+      },
+      {
+        "abbreviation": "GBQ",
+        "active": true,
+        "description": "UNIDADE QUE MEDE RADIOATIVIDADE, VALE 1 MILHÃO DE BEQUEREL",
+        "name": "GIGABECQUERELL"
+      },
+      {
+        "abbreviation": "GL",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE LÍQUIDOS IGUAL A 3,78 LITROS.",
+        "name": "GALÃO"
+      },
+      {
+        "abbreviation": "GLOB",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A FORMA FARMACÊUTICA UTILIZADAPARA VEICULAR SUBSTÂNCIA MEDICAMENTOSA HOMEOPÁTICA.",
+        "name": "GLÓBULO"
+      },
+      {
+        "abbreviation": "GOM",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE FORMA FARMACÊUTICA SÓLIDA QUE CONTEM MEDICAMENTO E/OU ESSÊNCIA, EM GOMA COMESTÍVEL (TIPO \"GUMMIES\") GELATINOSA, EDULCORADA E AROMATIZADA.",
+        "name": "GOMA"
+      },
+      {
+        "abbreviation": "GR",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE MASSA, ONDE 15,28 GRAINS EQÜIVALE A 1GRAMA.",
+        "name": "GRAINS"
+      },
+      {
+        "abbreviation": "GRF",
+        "active": true,
+        "description": "RECIPIENTE DE VIDRO, PLáSTIVO OU LOUçA, DE VáRIAS DIMENSõESE FORMAS, TERMINANDO NUM ESTRANGULAMENTO MAS EXCLUINDOJARROS, AMPOLAS, FRASCOS E GARRAFõES E QUE TEM UMA TAMPAPARA RETENçãO DO CONTEúDO.",
+        "name": "GARRAFA"
+      },
+      {
+        "abbreviation": "GRR",
+        "active": true,
+        "description": "RECIPIENTE RESISTENTE, TIPO GARRAFA, UTILIZADO PARA TRANSPORTE E ARMAZENAMENTO DE LÍQUIDOS. NORMALMENTE DESENHADO PARASER ENCAIXADO NUM RECIPIENTE EXTERIOR RÍGIDO PROTETOR PARATRANSPORTE.",
+        "name": "GARRAFÃO"
+      },
+      {
+        "abbreviation": "H/REP",
+        "active": true,
+        "description": "DEFINE A QUANTIDADE DE TEMPO DE PROTEÇÃO CONTRA PICADA DE INSETOS.",
+        "name": "HORA DE REPELÊNCIA"
+      },
+      {
+        "abbreviation": "J",
+        "active": true,
+        "description": "INDICA A MEDIDA DO TRABALHO, DA ENERGIA OU DA QUANTIDADE DECALOR, DEFINIDO PELO TRABALHO UTILIZADO POR UMA FORÇA CONS-TANTE DE 1 NEWTON, QUE DESLOCA SEU PONTO DE APLICAÇÃO DE 1METRO NA SUA DIREÇÃO.",
+        "name": "JOULE"
+      },
+      {
+        "abbreviation": "JG",
+        "active": true,
+        "description": "COLEÇÃO DE ARTIGOS COMBINADOS OU RELACIONADOS FORNECIDOS CO-MO UM ÚNICO ITEM DE ABASTECIMENTO, COMO POR EXEMPLO, JOGOSDE CHAVES, JOGOS DE INSTRUMENTOS ETC. UTILIZAR APENAS QUANDOO TERMO \"JOGO\" FIZER PARTE DO NOME DO ARTIGO.",
+        "name": "JOGO"
+      },
+      {
+        "abbreviation": "K",
+        "active": true,
+        "description": "FRAÇÃO 1/273,16 DA TEMPERATURA TERMODINÂMICA DO PONTO TRÍPLICE DA ÁGUA.",
+        "name": "KELVIN"
+      },
+      {
+        "abbreviation": "KA",
+        "active": true,
+        "description": "CORRENTE ELÉTRICA INVARIÁVEL CORRESPONDENTE A 1.000 AMPÈRES.",
+        "name": "QUILOAMPÈRE"
+      },
+      {
+        "abbreviation": "KCAL",
+        "active": true,
+        "description": "QUANTIDADE DE UNIDADES DE MEDIDA DE ENERGIA EXISTENTE NASSUBSTÂNCIAS.",
+        "name": "QUILOCALORIAS"
+      },
+      {
+        "abbreviation": "KCAL/L",
+        "active": true,
+        "description": "QUANTIDADE DE CALORIAS CONTIDA EM 1 LITRO DO PRODUTO.",
+        "name": "QUILOCALORIA/LITRO"
+      },
+      {
+        "abbreviation": "KCAL/ML",
+        "active": true,
+        "description": "QUANTIDADE DE CALORIAS CONTIDA EM 1 MILILITRO DO PRODUTO.",
+        "name": "QUILOCALORIA/MILILIT"
+      },
+      {
+        "abbreviation": "KG",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE PESO EQUIVALENTE A 1000 GRAMAS.",
+        "name": "QUILOGRAMA"
+      },
+      {
+        "abbreviation": "KM",
+        "active": true,
+        "description": "MEDIDA DE COMPRIMENTO COM MIL (1.000) METROS.",
+        "name": "QUILOMETRO"
+      },
+      {
+        "abbreviation": "KVA",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE POTÊNCIA APARENTE EM CIRCUITOS DE CORRENTE ALTERNADA, IGUAL À POTÊNCIA APARENTE DE UM CIRCUITO CAPAZ DE FORNECER OU DE RECEBER UMA CORRENTE DE UM AMPÈRE NA TENSÃO DE 1000 VOLTS",
+        "name": "QUILOVOLT-AMPÈRE"
+      },
+      {
+        "abbreviation": "L",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE VOLUME EXPRESSA EM VALORES DE UM MILHAR( 1.000 ) DE PéS CúBICOS.",
+        "name": "LITRO"
+      },
+      {
+        "abbreviation": "LEN",
+        "active": true,
+        "description": "Unidade de medida que indica a apresentação de uma forma farmacêutica; ou cosmético; ou desinfetante; ou outro produto relacionado, que seja utilizado para veicular substância umedecida a esta base.",
+        "name": "LENÇO"
+      },
+      {
+        "abbreviation": "LISTA",
+        "active": true,
+        "description": "RELAÇÃO DE NOMES DE PESSOAS OU DE COISAS.",
+        "name": "LISTA"
+      },
+      {
+        "abbreviation": "LOTE",
+        "active": true,
+        "description": "UMA QUANTIDADE DE UM ARTIGO OU MATERIAL FORNECIDO EM SUBDIVISõES ESPECíFICAS.",
+        "name": "LOTE"
+      },
+      {
+        "abbreviation": "LT",
+        "active": true,
+        "description": "RECIPIENTE RIGIDO FEITO DE FIBRA ,METAL,PLASTICO OU UMA COMBINAçAO DESTES",
+        "name": "LATA"
+      },
+      {
+        "abbreviation": "M",
+        "active": true,
+        "description": "COMPRIMENTO DO TRAJETO PERCORRIDO PELA LUZ NO VÁCUO, DURANTEUM INTERVALO DE TEMPO DE 1/299 792 458 DE SEGUNDO.",
+        "name": "METRO"
+      },
+      {
+        "abbreviation": "M2",
+        "active": true,
+        "description": "ÁREA DE UM QUDRADO CUJO LADO TEM 1 METRO DE COMPRIMENTO.",
+        "name": "METRO QUADRADO"
+      },
+      {
+        "abbreviation": "M3",
+        "active": true,
+        "description": "VOLUME DE UM CUBO CUJA ARESTA TEM 1 METRO DE COMPRIMENTO.",
+        "name": "METRO CÚBICO"
+      },
+      {
+        "abbreviation": "M3/H",
+        "active": true,
+        "description": "VOLUME DE SUCÇÃO POR UNIDADE DE TEMPO.",
+        "name": "METRO CÚBICO/HORA"
+      },
+      {
+        "abbreviation": "M3/KG",
+        "active": true,
+        "description": "INDICA A RELAÇÃO VOLUME / PESO DO ITEM.",
+        "name": "METRO CÚBICO/QUILOGR"
+      },
+      {
+        "abbreviation": "MB",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE DISPOSITIVOS DE ARMAZENAMENTO, IGUAL A1.048.576 BYTES.",
+        "name": "MEGABYTE"
+      },
+      {
+        "abbreviation": "MBQ",
+        "active": true,
+        "description": "UNIDADE DO SISTEMA INTERNACIONAL DA ATIVIDADE DE RADIONUCLÍ-DEO, IGUAL À ATIVIDADE DE UMA QUANTIDADE DE UM RADIONUCLÍDEOCOM UMA TRANSIÇÃO NUCLEAR ESPONTÂNEA POR SEGUNDO.",
+        "name": "MEGABECQUEREL"
+      },
+      {
+        "abbreviation": "MCG",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQÜIVALENTE A UM MILÉSIMO DO MILIGRAMA.",
+        "name": "MICROGRAMA"
+      },
+      {
+        "abbreviation": "MCI",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE RADIOATIVIDADE IGUAL A 1 MILÉSIMO DE CURIE.",
+        "name": "MILICURIE"
+      },
+      {
+        "abbreviation": "MCL",
+        "active": true,
+        "description": "MICROLITRO",
+        "name": "MICROLITRO"
+      },
+      {
+        "abbreviation": "MCU",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE RADIOATIVIDADE EQUIVALENTE A 37 MBQ.",
+        "name": "MILICURIE"
+      },
+      {
+        "abbreviation": "MG",
+        "active": true,
+        "description": "MILéSIMA PARTE DE UMA GRAMA.",
+        "name": "MILIGRAMA"
+      },
+      {
+        "abbreviation": "MICROL",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE VOLUME EQUIVALENTE À MILIONÉSIMA PARTEDO LITRO.",
+        "name": "MICROLITRO"
+      },
+      {
+        "abbreviation": "MIL",
+        "active": true,
+        "description": "UNIDADE DE MILHAR EMPREGADA NA CONTAGEM DE COISAS QUE SEVENDEM POR MIÚDO, COMO FRUTAS, PLANTAS, TIJOLOS ETC.",
+        "name": "MILHEIRO"
+      },
+      {
+        "abbreviation": "MIL CTE",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQÜIVALENTE A 1.000 CARTELAS.",
+        "name": "MILHEIRO DE CARTELAS"
+      },
+      {
+        "abbreviation": "MIL UI",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQÜIVALENTE A 1.000 UNIDADES INTERNACIO-NAIS.",
+        "name": "MILHEIRO UNID.INTERN"
+      },
+      {
+        "abbreviation": "MIN",
+        "active": true,
+        "description": "MEDIDA DE INTERVALO DE TEMPO EQUIVALENTE A 60 SEGUNDOS.",
+        "name": "MINUTO"
+      },
+      {
+        "abbreviation": "ML",
+        "active": true,
+        "description": "MILéSIMA PARTE (1/1000) DO LITRO ( 0,061 DE UMA POLEGADA Cú-BICA ).",
+        "name": "MILILITRO"
+      },
+      {
+        "abbreviation": "MM",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQUIVALENTE À MILÉSIMA PARTE DE 1 METRO(0,0394 DE 1 POLEGADA).",
+        "name": "MILÍMETRO"
+      },
+      {
+        "abbreviation": "MM2",
+        "active": true,
+        "description": "CONSISTE NA UNIDADE DE AREA EQUIVALENTE A MILESIMA PARTE DOMETRO QUADRADO.",
+        "name": "MILÍMETRO QUADRADO"
+      },
+      {
+        "abbreviation": "MM3",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE VOLUME EQUIVALE A 1/1.000.000.000 DOM3.",
+        "name": "MILÍMETRO CÚBICO"
+      },
+      {
+        "abbreviation": "MO",
+        "active": true,
+        "description": "CONJUNTO DE COISAS UNIDAS OU ATADAS",
+        "name": "MOLHO"
+      },
+      {
+        "abbreviation": "MOL",
+        "active": true,
+        "description": "QUANTIDADE DE MATÉRIA DE UM SISTEMA QUE CONTEM TANTAS ENTIDADES ELEMENTARES QUANTOS SÃO OS ÁTOMOS CONTIDOS EM 0,012 QUI-LOGRAMA DE CARBONO 12.",
+        "name": "MOL"
+      },
+      {
+        "abbreviation": "MS",
+        "active": true,
+        "description": "MILIONÉSIMA PARTE DE SEGUNDO.",
+        "name": "MILISSEGUNDOS"
+      },
+      {
+        "abbreviation": "MUI",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQÜIVALENTE A 1.000.000 DE UNIDADES INTER-NACIONAIS.",
+        "name": "MILHÃO UNID. INTERN."
+      },
+      {
+        "abbreviation": "MW/H",
+        "active": true,
+        "description": "",
+        "name": "MW/hora"
+      },
+      {
+        "abbreviation": "MÇ",
+        "active": true,
+        "description": "CONJUNTO DE ITENS LIGADOS EM UM SÓ VOLUME.",
+        "name": "MAÇO"
+      },
+      {
+        "abbreviation": "NMOL",
+        "active": true,
+        "description": "INDICA QUANTIDADE DE MATÉRIA.",
+        "name": "NANO MOL"
+      },
+      {
+        "abbreviation": "P",
+        "active": true,
+        "description": "DOIS ARTIGOS SIMILARES E CORRESPONDENTES, COMO POR EXEMPLO,LUVAS, SAPATOS, ROLAMENTOS; OU ARTIGOS QUE CONSTAM DE DUASPARTES INTEGRANTES, TAIS COMO CALçAS, TESOURAS, óCULOS, ETC.",
+        "name": "PAR"
+      },
+      {
+        "abbreviation": "PAL",
+        "active": true,
+        "description": "PLATAFORMA DE MADEIRA SOBRE A QUAL SE PÕE A CARGA EMPILHADAA FIM DE SER TRANSPORTADA.QUANDO DIMENSIONADA UNITÁRIAMENTESUA CARGA E ENTREGUE AO USUÁRIO.",
+        "name": "PALETE"
+      },
+      {
+        "abbreviation": "PAR",
+        "active": true,
+        "description": "DOIS ITENS SIMILARES E CORRESPONDENTES COMO, POR EXEMPLO, LUVAS, SAPATOS, ROLAMENTOS, OU ITENS QUE CONSTAM DE DUAS PAR-TES INTEGRANTES, TAIS COMO, CALÇAS, TESOURAS, ÓCULOS ETC.",
+        "name": "PAR"
+      },
+      {
+        "abbreviation": "PAST",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE FORMA FARMACÊUTICA QUE CONTEM MEDICAMENTO E/OU ESSÊNCIA, EM FORMATO DE DISCO.",
+        "name": "PASTILHA"
+      },
+      {
+        "abbreviation": "PC",
+        "active": true,
+        "description": "PORÇÃO HOMOGÊNEA DO TODO E DE TAMANHO VARIÁVEL.",
+        "name": "PEÇA"
+      },
+      {
+        "abbreviation": "PCT",
+        "active": true,
+        "description": "RECIPIENTE UTILIZADO PARA VÍVERES (ARTIGOS DE SUBSISTÊNCIA).UTILIZAR APENAS QUANDO O TERMO \"PACOTE\" FAZ PARTE DO NOME DOARTIGO (GRUPO 89).",
+        "name": "PACOTE"
+      },
+      {
+        "abbreviation": "PE",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA LINEAR EQUIVALENTE A 12 POLEGADAS. POR VE-ZES TAMBEM DESIGNADA COMO \"PE LINEAR\".",
+        "name": "PÉ"
+      },
+      {
+        "abbreviation": "POL",
+        "active": true,
+        "description": "1/12 DE UM Pé (LINEAR).",
+        "name": "POLEGADA"
+      },
+      {
+        "abbreviation": "POTE",
+        "active": true,
+        "description": "RECIPIENTE, GERALMENTE ARREDONDADO, DE BARRO, PLÁSTICO,VIDROOU METAL, DE TAMANHO VARIÁVEL.",
+        "name": "POTE"
+      },
+      {
+        "abbreviation": "PSI",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA DE PRESSÃO, NO SISTEMA INTERNACIONAL, EQUIVALENTE À PRESSÃO DE UMA LIBRA POR POLEGADA AO QUADRADO.",
+        "name": "LIBRA/POL QUADRADA"
+      },
+      {
+        "abbreviation": "RES",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQUIVALENTE A 500 FOLHAS DE PAPEL.",
+        "name": "RESMA"
+      },
+      {
+        "abbreviation": "RO",
+        "active": true,
+        "description": "UMA CONFIGURAÇÃO CILÍNDRIA DE MATERIAL FLEXÍVEL QUE FOI ENROLADO SOBRE SI MESMO, TAL COMO, TECIDOS, FITA,PAPEL ABRASIVO,PAPEL HIGIÊNICO, PAPEL FOTOSENSÍVEL E FILME. PODE UTILIZARUM NÚCLEO COM OU SEM REBORDOS.",
+        "name": "ROLO"
+      },
+      {
+        "abbreviation": "SAC",
+        "active": true,
+        "description": "ALMOFADA OU SAQUINHO CONTENDO SUBSTÂNCIAS DIVERSAS..",
+        "name": "SACHÊ"
+      },
+      {
+        "abbreviation": "SC",
+        "active": true,
+        "description": "RECIPIENTE FLEXÍVEL DE VÁRIAS DIMENSÕES E FORMAS FABRICADOCOM DIFERENTES MATERIAIS, TAIS COMO, PAPEL, PLÁSTICO OU TECIDOS. INCLUI \"SACA\" E \"BOLSA\".",
+        "name": "SACO"
+      },
+      {
+        "abbreviation": "SER",
+        "active": true,
+        "description": "INSTRUMENTO PORTÁTIL, DE MATERIAL PLÁSTICO OU DE VIDRO, QUESERVE PARA APLICAR OU RETIRAR LÍQUIDOS DO ORGANISMO OU INTRODUZIR UMA SUBSTÂNCIA EM CAVIDADE OU ÓRGÃO DO CORPO.",
+        "name": "SERINGA"
+      },
+      {
+        "abbreviation": "SER-O",
+        "active": true,
+        "description": "INSTRUMENTO PORTÁTIL, DE MATERIAL PLÁSTICO OU DE VIDRO, QUESERVE PARA APLICAR SUBSTÂNCIAS ODONTOLÓGICAS",
+        "name": "SERINGA"
+      },
+      {
+        "abbreviation": "SUP",
+        "active": true,
+        "description": "FORMA FARMACÊUTICA QUE INDICA MEDICAMENTO SÓLIDO DE USO RE-TAL.",
+        "name": "SUPOSITÓRIO"
+      },
+      {
+        "abbreviation": "T",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA EQUIVALENTE A 2.000 LIBRAS (1.000 KG). IN-CLUI TONELADA CURTA \"SHORT TON\" E TONELADA LÍQUIDA\"NET TON\".",
+        "name": "TONELADA"
+      },
+      {
+        "abbreviation": "TAB",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A FORMA FARMACÊUTICA UTILIZADAPARA VEICULAR SUBSTÂNCIA MEDICAMENTOSA.",
+        "name": "TABLETE"
+      },
+      {
+        "abbreviation": "TABLE",
+        "active": true,
+        "description": "MEDICAMENTO, SUBSTâNCIA ALIMENTAR OU QUALQUER PRODUTO SóLIDOAPRESENTADO EM FORMA DE PLACA, GERALMENTE RETANGULAR",
+        "name": "TABLETE"
+      },
+      {
+        "abbreviation": "TB",
+        "active": true,
+        "description": "RECIPIENTE CILINDRICO PROJETADO COMO INVOLUCRO EXTERIOR PARAARMAZENAMENTO E TRANSPORTE DE MATERIAIS A GRANEL, TAIS COMOCOMBUSTIVEIS, PRODUTOS QUIMICOS, POLVORAS, ETC. OS TAMBORESPODEM SER FEITOS DE METAL, BORRACHA, POLIETILENO, CONTRAPLA-CADO, FIBRA COM MADEIRA, METAL OU FRAGMENTOS DE FIBRA.",
+        "name": "TAMBOR"
+      },
+      {
+        "abbreviation": "TBO",
+        "active": true,
+        "description": "UNIDADE DE EMBALAGEM DE FORMATO CILÍNDRICO PARA ARMAZENAMEN-TO DE FLUIDOS.",
+        "name": "TUBO"
+      },
+      {
+        "abbreviation": "TBTE",
+        "active": true,
+        "description": "PEQUENO TUBO DE PLÁSTICO CONTENDO SUBSTÂNCIA MEDICAMENTOSA,UTILIZADO EM SERINGA CARPULE.",
+        "name": "TUBETE"
+      },
+      {
+        "abbreviation": "TESTE",
+        "active": true,
+        "description": "QUANTIDADE SUFICIENTE DE REAGENTES PARA REALIZAÇÃO DE UM ENSAIO OU EXAME LABORATORIAL.",
+        "name": "TESTE"
+      },
+      {
+        "abbreviation": "TON",
+        "active": false,
+        "description": "O EQUIVALENTE A 2.000 LIBRAS ( 1.000 KG ). INCLUI TONELADACURTA \"SHORT TON\" E TONELADA LíQUIDA \"NET TON\".",
+        "name": "TONELADA"
+      },
+      {
+        "abbreviation": "UI",
+        "active": true,
+        "description": "INDICA UM VALOR INTERNACIONAL DE REFERÊNCIA PARA A MEDIDAUNITÁRIA DO ITEM.",
+        "name": "UNID. INTERNACIONAL"
+      },
+      {
+        "abbreviation": "UN",
+        "active": true,
+        "description": "UMA QUANTIDADE NORMALIZADA OU NUMERICA DE UM ITEM DE ABASTECIMENTO. NÃO UTILIZAR SE FOR APLICÁVEL DE UM TERMO MAIS ESPECÍFICO, TAL COMO, JOGO, CONJUNTO, COLEÇÃO, GRUPO, FOLHA, TIRA, COMPRIMENTO ETC.",
+        "name": "UNIDADE"
+      },
+      {
+        "abbreviation": "UTI",
+        "active": true,
+        "description": "INDICA UM VALOR INTERNACIONAL DE REFERÊNCIA PARA A MEDIDA TÓXICA UNITÁRIA DO ITEM",
+        "name": "UNIDADE TÓXICA INTER"
+      },
+      {
+        "abbreviation": "V",
+        "active": true,
+        "description": "TENSÃO ELÉTRICA ENTRE OS TERMINAIS DE UM ELEMENTO PASSIVO DECIRCUÍTO, QUE DISSIPA A POTÊNCIA DE 1 WATT QUANDO PERCORRI-DO POR UMA CORRENTE INVARIÁVEL DE 1 AMPÈRE.",
+        "name": "VOLT"
+      },
+      {
+        "abbreviation": "VAR",
+        "active": true,
+        "description": "MATERIAL DE FORMA RELATIVAMENTE COMPRIDA E DELAGADA, FREQUENTEMENTE CILíNDRICA, PARA FACILIDADE DE APLICAçãO, COMO POREXEMPLO, ABRASIVOS.",
+        "name": "VARETA"
+      },
+      {
+        "abbreviation": "VID",
+        "active": false,
+        "description": "PENDENTE - ROSE",
+        "name": "VIDRO"
+      },
+      {
+        "abbreviation": "W",
+        "active": true,
+        "description": "POTÊNCIA DESENVOLVIDA QUANDO SE REALIZA, DE MANEIRA CONTÍNUAE UNIFORME, O TRABALHO DE 1 JOULE EM 1 SEGUNDO.",
+        "name": "WATT"
+      },
+      {
+        "abbreviation": "W/H",
+        "active": true,
+        "description": "UNIDADE DE MEDIDA QUE INDICA A QUANTIDADE DE ENERGIA UTILIZADA DE 1 WATT POR HORA.",
+        "name": "WATT POR HORA"
+      }
+    ],
+    "service": [
+      {
+        "abbreviation": "ASSINAT",
+        "active": true,
+        "name": "ASSINATURA"
+      },
+      {
+        "abbreviation": "BOL",
+        "active": true,
+        "name": "BOLSA"
+      },
+      {
+        "abbreviation": "CH/KM/R",
+        "active": true,
+        "name": "P/CHAM + KM RODADO"
+      },
+      {
+        "abbreviation": "CHAMADO",
+        "active": true,
+        "name": "QUANT. DE CHAMADOS"
+      },
+      {
+        "abbreviation": "CONSMED",
+        "active": true,
+        "name": "CONSULTA MÉDICA"
+      },
+      {
+        "abbreviation": "CX.POST",
+        "active": true,
+        "name": "CAIXA POSTAL"
+      },
+      {
+        "abbreviation": "CÓPIA",
+        "active": true,
+        "name": "CÓPIA"
+      },
+      {
+        "abbreviation": "CÓPIA/M",
+        "active": true,
+        "name": "CÓPIA POR MÊS"
+      },
+      {
+        "abbreviation": "D",
+        "active": true,
+        "name": "DIA"
+      },
+      {
+        "abbreviation": "DESC",
+        "active": true,
+        "name": "PERC DESCONTO"
+      },
+      {
+        "abbreviation": "DFH",
+        "active": true,
+        "name": "DIÁRIA FRANQUIA HAB."
+      },
+      {
+        "abbreviation": "EQP",
+        "active": true,
+        "name": "EQUIPAMENTO"
+      },
+      {
+        "abbreviation": "GB",
+        "active": true,
+        "name": "GIGABYTE"
+      },
+      {
+        "abbreviation": "H",
+        "active": true,
+        "name": "HORA"
+      },
+      {
+        "abbreviation": "HOMEM/H",
+        "active": true,
+        "name": "HOMEM/HORA"
+      },
+      {
+        "abbreviation": "HST",
+        "active": true,
+        "name": "HORA SERVIÇO TECNICO"
+      },
+      {
+        "abbreviation": "KG",
+        "active": true,
+        "name": "KILOGRAMA"
+      },
+      {
+        "abbreviation": "KM",
+        "active": true,
+        "name": "QUILÔMETRO"
+      },
+      {
+        "abbreviation": "KM/POST",
+        "active": true,
+        "name": "KM RODADO/POSTO"
+      },
+      {
+        "abbreviation": "KMR",
+        "active": true,
+        "name": "KILÔMETRO RODADO"
+      },
+      {
+        "abbreviation": "L",
+        "active": true,
+        "name": "LITRO"
+      },
+      {
+        "abbreviation": "LAU",
+        "active": true,
+        "name": "LAUDAS"
+      },
+      {
+        "abbreviation": "LEITO",
+        "active": true,
+        "name": "LEITO"
+      },
+      {
+        "abbreviation": "M",
+        "active": true,
+        "name": "METRO LINEAR"
+      },
+      {
+        "abbreviation": "M2",
+        "active": true,
+        "name": "METRO QUADRADO"
+      },
+      {
+        "abbreviation": "M2/M",
+        "active": true,
+        "name": "METRO QUADRADO / MÊS"
+      },
+      {
+        "abbreviation": "M3",
+        "active": true,
+        "name": "METRO CÚBICO"
+      },
+      {
+        "abbreviation": "MB",
+        "active": true,
+        "name": "MEGABYTE"
+      },
+      {
+        "abbreviation": "MBPS",
+        "active": true,
+        "name": "MEGA BITS/SEGUNDO"
+      },
+      {
+        "abbreviation": "MIN",
+        "active": true,
+        "name": "MINUTOS"
+      },
+      {
+        "abbreviation": "MÊS",
+        "active": true,
+        "name": "MÊS / MESES"
+      },
+      {
+        "abbreviation": "NMS",
+        "active": true,
+        "name": "NÍVEL MIN SERVIÇO"
+      },
+      {
+        "abbreviation": "OUTRAS",
+        "active": true,
+        "name": "OUTRAS UNIDADES"
+      },
+      {
+        "abbreviation": "P/OBJ",
+        "active": true,
+        "name": "POR OBJETO"
+      },
+      {
+        "abbreviation": "PAG.",
+        "active": true,
+        "name": "PÁGINA"
+      },
+      {
+        "abbreviation": "PAG/MÊS",
+        "active": true,
+        "name": "PÁGINAS MÊS"
+      },
+      {
+        "abbreviation": "PF",
+        "active": true,
+        "name": "PONTO DE FUNÇÃO"
+      },
+      {
+        "abbreviation": "PFM",
+        "active": true,
+        "name": "FIXO MENSAL"
+      },
+      {
+        "abbreviation": "PFS",
+        "active": true,
+        "name": "PF DE SUSTENTAÇÃO"
+      },
+      {
+        "abbreviation": "POSTO",
+        "active": true,
+        "name": "POSTO"
+      },
+      {
+        "abbreviation": "POSTO/D",
+        "active": true,
+        "name": "POSTO/DIA"
+      },
+      {
+        "abbreviation": "POSTO/M",
+        "active": true,
+        "name": "POSTO/MÊS"
+      },
+      {
+        "abbreviation": "PPA",
+        "active": true,
+        "name": "PERFIL PROFISSIONAL"
+      },
+      {
+        "abbreviation": "PT/REDE",
+        "active": true,
+        "name": "PONTO DE REDE"
+      },
+      {
+        "abbreviation": "SPT",
+        "active": true,
+        "name": "SPRINT"
+      },
+      {
+        "abbreviation": "T",
+        "active": true,
+        "name": "TONELADA"
+      },
+      {
+        "abbreviation": "TB",
+        "active": true,
+        "name": "TERABYTE"
+      },
+      {
+        "abbreviation": "TB/M",
+        "active": true,
+        "name": "TERABYTE/MÊS"
+      },
+      {
+        "abbreviation": "UN",
+        "active": true,
+        "name": "UNIDADE"
+      },
+      {
+        "abbreviation": "USN",
+        "active": true,
+        "name": "UND SERVIÇO EM NUVEM"
+      },
+      {
+        "abbreviation": "UST",
+        "active": true,
+        "name": "UND SERVIÇO TÉCNICO"
+      },
+      {
+        "abbreviation": "VAL/MÊS",
+        "active": true,
+        "name": "VALOR FIXO MENSAL"
+      },
+      {
+        "abbreviation": "VEÍCULO",
+        "active": true,
+        "name": "VEÍCULO"
+      }
+    ]
+  },
+  "payload_sha256": "bc11327b1fc54dbbc7633521a39b06e280d8b6f3a2bc891b0194d7680c188f42",
+  "retrieved_on": "2026-12-05",
+  "sources": {
+    "material": "https://dadosabertos.compras.gov.br/modulo-material/6_consultarMaterialUnidadeFornecimento",
+    "service": "https://dadosabertos.compras.gov.br/modulo-servico/7_consultarUndMedidaServico"
+  }
+}

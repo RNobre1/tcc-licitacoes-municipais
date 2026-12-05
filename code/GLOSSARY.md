@@ -35,6 +35,22 @@ the code, not about interface text.
 | unidade de fornecimento | `unit` | The unit in which an item is supplied — box, kilogram, hour |
 | órgão | `agency` | A public body that published a contract or a price |
 
+### Supply units
+
+| Portuguese | Identifier | Meaning |
+| --- | --- | --- |
+| catálogo de unidades | `unit_catalog` | Official supply-unit catalog from Compras.gov.br (`CATMAT`/`CATSER`), the source of canonical unit keys |
+| instantâneo do catálogo | `catalog_snapshot` | Versioned JSON snapshot of the official `unit_catalog` with retrieval date, source URLs, and SHA-256 payload digest |
+| manifesto de unidades | `unit_manifest` | Single module declaring canonical unit keys and hand-added spellings with reasons |
+| grafia de unidade | `unit_spelling` | Free-text string representing a supply unit as written in PNCP or a quotation report |
+| chave canônica de unidade | `canonical_unit_key` | Closed canonical identifier derived from the `unit_catalog` (or a `project_unit_key`) |
+| chave de unidade do projeto | `project_unit_key` | Closed canonical key declared in `unit_manifest` outside `unit_catalog` (`PROJ:SERVICO`, `PROJ:KIT`, `PROJ:DIARIA`), kept distinct from catalog keys pending domain-expert review |
+| classe não reconhecida | `unrecognized_unit` | Explicit fallback class for any `unit_spelling` that maps to no `canonical_unit_key` |
+| embalagem | `packaging` | Packaging treated as its own supply unit (box, bottle, packet); never converted to its content |
+| conteúdo da embalagem | `packaging_content` | Quantity or measure metadata extracted from a `unit_spelling` (e.g., `100 UN` in `CAIXA 100 UN`); stored as an attribute and excluded from comparison |
+| par de medida pura | `pure_measure_pair` | Pair of different canonical non-packaging units with an exact arithmetic conversion factor (`g`/`kg`, `ml`/`l`, `dozen`/`unit`) |
+| equivalência de unidades | `units_equal` | Closed-vocabulary equality check: true iff both spellings resolve to the same `canonical_unit_key` or match under `normalize_unit` |
+
 ### Consolidating demands
 
 | Portuguese | Identifier | Meaning |
