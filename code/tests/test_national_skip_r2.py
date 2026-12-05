@@ -199,14 +199,17 @@ def test_run_national_benchmark_command_skip_r2_flag(tmp_path: Path):
     with (
         patch(
             "evaluation.management.commands.run_national_benchmark.load_real_benchmark_items",
+            autospec=True,
             return_value=dataset_stub,
         ),
         patch(
             "evaluation.management.commands.run_national_benchmark.load_length_tokenizer",
+            autospec=True,
             return_value=WhitespaceSpecialTokenizer(),
         ),
         patch(
             "evaluation.management.commands.run_national_benchmark.write_queries_jsonl_gz",
+            autospec=True,
             return_value={
                 "rows": len(queries),
                 "file_sha256": json.loads(paths["queries_manifest"].read_text(encoding="utf-8"))[

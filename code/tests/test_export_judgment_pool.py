@@ -405,6 +405,7 @@ def test_export_judgment_pool_command_refuses_tuning_without_rehearsal_and_marks
 
     with patch(
         "evaluation.management.commands.export_judgment_pool._resolve_ground_truth_for_items",
+        autospec=True,
         return_value={q["item_id"]: set(q["ground_truth"]) for q in queries},
     ):
         call_command(
@@ -795,6 +796,7 @@ def test_export_judgment_pool_separates_key_dir_and_refuses_overlap(tmp_path: Pa
     # CLI refuses equal and nested --key-dir
     with patch(
         "evaluation.management.commands.export_judgment_pool._resolve_ground_truth_for_items",
+        autospec=True,
         return_value=gt_by_item,
     ):
         with pytest.raises(CommandError, match="key_dir|separate"):
@@ -845,6 +847,7 @@ def test_export_judgment_pool_refuses_rehearsal_on_measurement_split(tmp_path: P
     with (
         patch(
             "evaluation.management.commands.export_judgment_pool._resolve_ground_truth_for_items",
+            autospec=True,
             return_value=gt_by_item,
         ),
         pytest.raises(CommandError, match="measurement"),

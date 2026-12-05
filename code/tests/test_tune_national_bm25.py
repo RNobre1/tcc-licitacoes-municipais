@@ -244,10 +244,12 @@ def test_tune_national_bm25_command_writes_output(tmp_path: Path):
     with (
         patch(
             "evaluation.management.commands.tune_national_bm25.load_real_benchmark_items",
+            autospec=True,
             return_value=dataset_stub,
         ),
         patch(
             "evaluation.management.commands.tune_national_bm25.write_queries_jsonl_gz",
+            autospec=True,
             return_value={
                 "rows": len(queries),
                 "file_sha256": json.loads(paths["queries_manifest"].read_text(encoding="utf-8"))[

@@ -133,6 +133,9 @@ class Command(BaseCommand):
             dataset = load_real_benchmark_items(
                 split_name="tuning",
                 eval_dir=eval_dir,
+                thresholds_note=None,
+                finalist=None,
+                tuning_output=None,
                 report_pattern=report_pattern,
                 allow_real_data=allow_real_data,
                 base_dir=Path(settings.BASE_DIR),
