@@ -1436,6 +1436,16 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
                 "split": "tuning",
                 "synthetic": False,
                 "split_hash": split.sha256_hash,
+                "top_n": 20,
+                "items_count": len(split.tuning_items),
+                "provenance": {
+                    "descriptions_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['descriptions']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                    "items_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['items_index']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                },
                 "selected": {
                     "k1": 1.2,
                     "b": 0.4,

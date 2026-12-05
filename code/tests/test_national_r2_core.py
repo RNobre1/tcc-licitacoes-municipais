@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import random
@@ -298,6 +299,7 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
         lambda _p, split_hash=None, tuning_output_hash=None: "synthetic note",
     )
 
+    paths = build_synthetic_battery(corpus, queries, tmp_path / "battery")
     grid_file = eval_dir / "national_bm25_tuning_results.json"
     grid_file.write_text(
         json.dumps(
@@ -305,6 +307,16 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
                 "split": "tuning",
                 "synthetic": False,
                 "split_hash": split.sha256_hash,
+                "top_n": 20,
+                "items_count": len(split.tuning_items),
+                "provenance": {
+                    "descriptions_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['descriptions']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                    "items_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['items_index']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                },
                 "selected": {
                     "k1": 1.5,
                     "b": 0.75,
@@ -315,7 +327,6 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
         ),
         encoding="utf-8",
     )
-    paths = build_synthetic_battery(corpus, queries, tmp_path / "battery")
     out_file = eval_dir / "tuning_r2.json"
 
     call_command(

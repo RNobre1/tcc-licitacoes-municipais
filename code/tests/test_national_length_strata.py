@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 from datetime import date
 from decimal import Decimal
@@ -555,6 +556,8 @@ def _setup_cli_fixture(monkeypatch, tmp_path: Path):
         encoding="utf-8",
     )
 
+    battery_dir = tmp_path / "battery"
+    paths = build_synthetic_battery(corpus, queries, battery_dir)
     grid_file = eval_dir / "national_bm25_tuning_results.json"
     grid_file.write_text(
         json.dumps(
@@ -562,6 +565,16 @@ def _setup_cli_fixture(monkeypatch, tmp_path: Path):
                 "split": "tuning",
                 "synthetic": False,
                 "split_hash": split.sha256_hash,
+                "top_n": 20,
+                "items_count": len(split.tuning_items),
+                "provenance": {
+                    "descriptions_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['descriptions']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                    "items_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['items_index']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                },
                 "selected": {
                     "k1": 1.5,
                     "b": 0.75,
@@ -572,9 +585,6 @@ def _setup_cli_fixture(monkeypatch, tmp_path: Path):
         ),
         encoding="utf-8",
     )
-
-    battery_dir = tmp_path / "battery"
-    paths = build_synthetic_battery(corpus, queries, battery_dir)
     paths["bm25_grid"] = grid_file
 
     note_path = tmp_path / "synthetic-thresholds.md"

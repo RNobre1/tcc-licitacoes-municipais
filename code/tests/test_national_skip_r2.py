@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date
 from decimal import Decimal
@@ -192,6 +193,16 @@ def test_run_national_benchmark_command_skip_r2_flag(tmp_path: Path):
                 "split": "tuning",
                 "synthetic": False,
                 "split_hash": "hash-cmd-1",
+                "top_n": 20,
+                "items_count": len(queries),
+                "provenance": {
+                    "descriptions_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['descriptions']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                    "items_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['items_index']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                },
                 "selected": {
                     "k1": 1.5,
                     "b": 0.75,
