@@ -26,6 +26,7 @@ DEFAULT_BOUNDARY_SEED = 42
 DEFAULT_ORDER_SEED = 42
 DEFAULT_SAMPLE_SEED = 42
 DEFAULT_SAMPLE_MIN_PAIRS = 100
+RNG_SCHEME = "SeedSequence(seed).spawn(3)[0|1|2]"
 
 
 def _spawn_rng(seed: int, *, stream_index: int, num_streams: int = 3) -> random.Random:
@@ -490,6 +491,7 @@ def export_judgment_pool(
             "pares_file_sha256": pares_file_sha256,
             "pares_amostra_sha256": pares_amostra_sha256,
             "pares_amostra_file_sha256": pares_amostra_file_sha256,
+            "rng_scheme": RNG_SCHEME,
             "boundary_seed": boundary_seed,
             "order_seed": order_seed,
             "sample_seed": sample_seed,

@@ -204,6 +204,10 @@ def test_export_judgment_pool_union_dedup_boundary_cap_and_empty_count(tmp_path:
     assert not (out1 / "chave-nao-abrir.json").exists()
     key_path1 = tmp_path / "pool1_chave" / "chave-nao-abrir.json"
     key = json.loads(key_path1.read_text(encoding="utf-8"))
+    assert key["provenance"]["rng_scheme"] == "SeedSequence(seed).spawn(3)[0|1|2]"
+    assert key["provenance"]["boundary_seed"] == 101
+    assert key["provenance"]["order_seed"] == 202
+    assert key["provenance"]["sample_seed"] == 303
 
     # Every entry in pares.json holds strictly the 4 public keys and non-empty candidate text
     for p in pares:
