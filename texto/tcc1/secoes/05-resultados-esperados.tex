@@ -46,12 +46,13 @@ resultado seria promessa sem medida.
     \textbf{\#} & \textbf{Dimensão} & \textbf{Resultado} &
       \textbf{Como se verifica} \\
     \midrule
-    R1 & \textbf{Recuperação} & A recuperação traz, entre os primeiros resultados, os
-      preços que a servidora de fato utilizou & Medição contra pesquisas já
-      realizadas, com gabarito extraído de processos encerrados \\
+    R1 & \textbf{Recuperação} & A recuperação traz, entre os primeiros resultados,
+      preços do mesmo produto que foi pedido & Precisão nos dez primeiros,
+      julgada às cegas sobre itens de pesquisas já realizadas, contra a busca por
+      palavra; a revocação dos preços que a servidora utilizou é diagnóstico \\
     R2 & \textbf{Recuperação} & O ganho não decorre apenas de o operador já conhecer o
-      preço & A mesma medição com e sem a estimativa de preço esperado, esta em
-      cinco níveis de ruído, todas reportadas \\
+      preço & A revocação dos preços utilizados, com e sem a estimativa de preço
+      esperado, esta em cinco níveis de ruído, todas reportadas \\
     R3 & \textbf{Esforço} & O tempo de decisão por item cai em relação ao
       processo atual & Cronometragem pareada sobre os mesmos itens, com e sem o
       sistema, contando o número de candidatos examinados até a escolha \\
@@ -110,12 +111,14 @@ Três limites são conhecidos desde já, e declará-los agora evita que sejam
 apresentados depois como se fossem conclusões.
 
 \paragraph{O que a medição de R1 alcança.} Os relatórios de cotação registram os
-preços escolhidos, nunca os descartados. Mede-se portanto \emph{recuperação}, e
-não precisão: um candidato que o sistema traga e que a servidora não tenha
-utilizado pode ser igualmente aceitável, e o registro não permite distinguir. Uma
-sessão de validação apresentando candidatos e perguntando quais ela aceitaria
-está prevista para reduzir essa lacuna, e seu resultado será reportado
-separadamente.
+preços escolhidos, nunca os descartados, e um candidato que a servidora não
+utilizou pode ser igualmente aceitável. Por isso R1 é decidido por julgamento: a
+precisão dos dez primeiros resultados, e não a revocação dos preços escolhidos,
+que fica como diagnóstico. O conjunto inteiro é julgado pelo autor, às cegas, e
+não pela fonte de domínio. A servidora julga uma amostra, e a concordância entre
+os dois acompanha o resultado. O que R1 permitirá afirmar é que o sistema traz o
+mesmo produto pedido, segundo esse julgamento, e não que traz os preços que a
+servidora teria escolhido.
 
 \paragraph{A que fatia do trabalho o resultado se aplica.} O caminho modelado não
 é o mais frequente entre os tipos de processo que o setor conduz, e a proporção
