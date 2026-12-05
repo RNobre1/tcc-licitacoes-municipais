@@ -17,9 +17,9 @@ def lookup(mapping: dict[Any, Any] | None, key: Any) -> Any:
 
 @register.filter
 def units_match(unit_a: Any, unit_b: Any) -> bool:
-    from ingestion.units import normalize_unit
+    from ingestion.units import units_equal
 
-    return normalize_unit(unit_a) == normalize_unit(unit_b)
+    return units_equal(unit_a, unit_b)
 
 
 @register.filter

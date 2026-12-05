@@ -2376,3 +2376,69 @@ def test_screening_formats_db_and_on_demand_prices_and_quantities_identically(cl
     assert '<td class="col-price num">17,55</td>' in row_demand
     assert '<td class="col-similarity num">0,81</td>' in row_demand
     assert "0,81234567" not in row_demand
+
+
+def test_build_estimate_panel_and_units_match_use_closed_vocabulary():
+    from pricing.demo_data import PriceCandidate
+    from pricing.templatetags.pricing_extras import units_match
+    from pricing.views import build_estimate_panel
+    from procurement.demo_data import RequestedItem
+
+    item = RequestedItem(
+        id=99,
+        description="Luva descartável",
+        quantity=Decimal("10"),
+        unit="caixa",
+        requesting_department="Secretaria de Saúde",
+    )
+    c_cx = PriceCandidate(
+        id=901,
+        item_id=99,
+        description="Luva CX",
+        unit="CX",
+        quantity=Decimal("10"),
+        agency="Org A",
+        date=datetime.date(2026, 4, 1),
+        source="PNCP",
+        price=Decimal("40.00"),
+        similarity=0.90,
+        provenance="P-1",
+    )
+    c_c12 = PriceCandidate(
+        id=902,
+        item_id=99,
+        description="Luva CX C/12",
+        unit="CX C/12",
+        quantity=Decimal("10"),
+        agency="Org B",
+        date=datetime.date(2026, 4, 2),
+        source="PNCP",
+        price=Decimal("60.00"),
+        similarity=0.88,
+        provenance="P-2",
+    )
+    c_un = PriceCandidate(
+        id=903,
+        item_id=99,
+        description="Luva UN",
+        unit="UN",
+        quantity=Decimal("10"),
+        agency="Org C",
+        date=datetime.date(2026, 4, 3),
+        source="PNCP",
+        price=Decimal("5.00"),
+        similarity=0.85,
+        provenance="P-3",
+    )
+
+    panel = build_estimate_panel(
+        item,
+        decisions={901: "accept", 902: "accept", 903: "accept"},
+        candidates=[c_cx, c_c12, c_un],
+    )
+    assert panel["count"] == 2
+    assert panel["counted_candidate_ids"] == {901, 902}
+    assert panel["mean"] == Decimal("50.00")
+    assert units_match("CX", "caixa") is True
+    assert units_match("CX C/12", "caixa") is True
+    assert units_match("CX C/12", "UN") is False

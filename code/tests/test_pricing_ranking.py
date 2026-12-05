@@ -318,3 +318,16 @@ def test_compute_proximity_is_undefined_when_the_expected_price_is_not_positive(
 @pytest.mark.parametrize("raw", ["0.01", "12500.00", "12500,00", "1000000", "0,005"])
 def test_parse_expected_price_accepts_the_realistic_range(raw):
     assert parse_expected_price(raw) == Decimal(raw.replace(",", "."))
+
+
+def test_compute_proximity_and_format_match_closed_vocabulary_units():
+    e = Decimal("20.00")
+    prox_cx = compute_proximity(Decimal("20.00"), e, candidate_unit="CX", item_unit="caixa")
+    assert prox_cx == 0.0
+    assert format_proximity(Decimal("20.00"), e, prox_cx, "CX", "caixa") == "1,00×"
+
+    prox_c12 = compute_proximity(Decimal("20.00"), e, candidate_unit="CX C/12", item_unit="caixa")
+    assert prox_c12 == 0.0
+
+    assert compute_proximity(Decimal("20.00"), e, candidate_unit="CX C/12", item_unit="UN") is None
+    assert format_proximity(Decimal("20.00"), e, None, "CX C/12", "UN") == "unidade diferente"

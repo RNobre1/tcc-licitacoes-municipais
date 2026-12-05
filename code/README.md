@@ -47,6 +47,22 @@ uv run --env-file .env python manage.py measure_sample --start 2026-10-26 --end 
 
 Fetched data is real and stays in the local database. It is never committed.
 
+## Supply-Unit Vocabulary
+
+Price proximity comparison (`RF23`) and screening estimate panels compare supply units through the closed vocabulary in [`ingestion/units.py`](ingestion/units.py) and [`ingestion/unit_manifest.py`](ingestion/unit_manifest.py):
+
+- **Catalog snapshot (`fetch_unit_catalog`):** Downloads both Compras.gov.br open-data endpoints (`modulo-material/6_consultarMaterialUnidadeFornecimento` and `modulo-servico/7_consultarUndMedidaServico`) and writes a deterministically sorted JSON snapshot with retrieval date, source URLs, and payload SHA-256 to [`ingestion/unit_catalog_snapshot.json`](ingestion/unit_catalog_snapshot.json):
+  ```bash
+  uv run --env-file .env python manage.py fetch_unit_catalog
+  ```
+- **Single manifest (`ingestion/unit_manifest.py`):** Derives canonical `CAT:...` keys programmatically from the snapshot on disk (unifying catalog synonym abbreviations, preserving `CAT:MAT:TB` `TAMBOR` vs `CAT:SRV:TB` `TERABYTE`, and keeping ambiguous bare `TB` unrecognized), pins the snapshot SHA-256 (verified by the freshness test in `tests/test_units.py`), declares separate `PROJ:...` keys (`PROJ:SERVICO`, `PROJ:KIT`, `PROJ:DIARIA`) for domain concepts absent from the federal catalog, and lists hand-added PNCP spellings with a reason per entry.
+- **Canonicalization & comparison (`canonicalize_unit`, `units_equal`):** Applies explicit normalization rules (case, whitespace, accents/mojibake/superscripts, punctuation/parentheses, leading unit-1 and trailing zero capacity, Portuguese plurals with invariant guards), extracts packaging content (e.g. `CAIXA 100 UN`, `CX C/12`) as an attribute without ever merging packaging with its content, classifies unknowns explicitly as `UNRECOGNIZED`, and preserves monotonicity with `normalize_unit`.
+- **No database migration:** `normalize_unit` and `PublicItem.unit_normalized` intentionally remain strip+casefold without a schema migration. Persisting canonical unit keys at ingestion time requires a database migration and explicit author approval, deferred to a separate change.
+- **Coverage report (`report_unit_coverage`):** Read-only aggregate report over `items.npz` / `unit_vocab` and a tuning run output (`split="tuning"` only; prints aggregates and top unrecognized spellings, never item descriptions or prices):
+  ```bash
+  uv run --env-file .env python manage.py report_unit_coverage --tuning-output <path/to/tuning.json> --eval-dir <eval_dir> --pattern "<glob>" --allow-real-data
+  ```
+
 ## Semantic Index
 
 Remove orphan points from a Qdrant collection whose `PublicItem` rows no longer exist in PostgreSQL (pass `--dry-run` first to inspect counts without deleting):
@@ -71,7 +87,7 @@ make up
 uv run --env-file .env pytest -m ""
 ```
 
-The integration tests share one test database, so two runs at the same time break each other. Run them one at a time.
+The integration tests share one test database, so two runs at the same time break each other. Run them one at a time (or set `DATABASE_TEST_NAME` to isolate concurrent runs).
 
 Check code style and formatting:
 ```bash

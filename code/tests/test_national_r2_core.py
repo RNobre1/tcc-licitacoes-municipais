@@ -2229,3 +2229,137 @@ def test_r2_proximity_defined_flag_computed_once_per_pool_member(monkeypatch):
     )
     assert res.proximity_defined_fraction == pytest.approx(0.5, abs=1e-12)
     assert prox_calls == 20
+
+
+def test_r2_proximity_defined_fraction_pins_none_item_unit_vs_unidade():
+    """item_unit=None matches empty candidate units (0.6); UNIDADE matches UNIDADE (0.4)."""
+    from evaluation.benchmark import (
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+
+    whole = [
+        PublicItemSim(
+            id=i,
+            price=Decimal("10.00"),
+            unit="" if i <= 3 else "UNIDADE",
+        )
+        for i in range(1, 6)
+    ]
+    groups = [
+        (
+            0.95 - 0.01 * i,
+            [
+                R2FinalistCandidate(
+                    id=i,
+                    price=Decimal("10.00"),
+                    unit="" if i <= 3 else "UNIDADE",
+                )
+            ],
+        )
+        for i in range(1, 6)
+    ]
+    prov = build_in_memory_price_only_group_provider(whole, {1}, k=10)
+
+    res_none = evaluate_item_r2(
+        item_id="pin_none",
+        chosen_prices=[Decimal("10.00")],
+        item_unit=None,
+        ground_truth_ids={1},
+        finalist_score_groups=groups,
+        price_only_group_provider=prov,
+        sigmas=(0.0,),
+        n_noise_draws=5,
+        seed=42,
+        top_n=20,
+    )
+    assert res_none.proximity_defined_fraction == pytest.approx(0.6, abs=1e-12)
+
+    res_unidade = evaluate_item_r2(
+        item_id="pin_unidade",
+        chosen_prices=[Decimal("10.00")],
+        item_unit="UNIDADE",
+        ground_truth_ids={1},
+        finalist_score_groups=groups,
+        price_only_group_provider=prov,
+        sigmas=(0.0,),
+        n_noise_draws=5,
+        seed=42,
+        top_n=20,
+    )
+    assert res_unidade.proximity_defined_fraction == pytest.approx(0.4, abs=1e-12)
+
+
+def test_r2_national_uses_closed_unit_vocabulary_over_unit_vocab(tmp_path: Path):
+    """National R2 harness matches CX / CX C/12 with caixa and excludes UN."""
+    from evaluation.battery.national import run_national_r1
+    from evaluation.benchmark import FakeDeterministicEmbeddingModel
+
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="luva descartavel",
+            unit="CX",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("40.00"),
+        ),
+        PublicItemSim(
+            id=2,
+            description="luva descartavel",
+            unit="CX C/12",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("42.00"),
+        ),
+        PublicItemSim(
+            id=3,
+            description="luva descartavel",
+            unit="UN",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("5.00"),
+        ),
+        PublicItemSim(
+            id=4,
+            description="luva descartavel",
+            unit="CAIXA 100 UN",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("50.00"),
+        ),
+    ]
+    queries = [
+        {
+            "item_id": "q_cx",
+            "description": "luva descartavel",
+            "unit": "caixa",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("40.00")],
+            "ground_truth": {1},
+        }
+    ]
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+    FakeDeterministicEmbeddingModel()
+    nat = run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs={"e5": paths["corpus_vectors"]},
+        query_dirs={"e5": paths["query_vectors"]},
+        empty_dirs={"e5": paths["empty_vectors"]},
+        queries_manifest_path=paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        top_n=20,
+        n_noise_draws=5,
+        n_bootstrap_resamples=20,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+    )
+    # 3 of 4 candidates are boxes (CX, CX C/12, CAIXA 100 UN); UN does not match box
+    assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(0.75, abs=1e-12)

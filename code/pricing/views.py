@@ -11,7 +11,7 @@ from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
-from ingestion.units import normalize_unit
+from ingestion.units import units_equal
 from procurement.demo_data import get_item, get_procurement_for_item
 
 from . import demo_data
@@ -420,7 +420,7 @@ def build_estimate_panel(
     for c in calculation_candidates:
         if (
             decisions.get(c.id) == "accept"
-            and normalize_unit(c.unit) == normalize_unit(item.unit)
+            and units_equal(c.unit, item.unit)
             and c.usable_calculation_price is not None
         ):
             counted_candidate_ids.add(c.id)
