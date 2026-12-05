@@ -75,6 +75,14 @@ def test_build_judgment_page_offline_controls_default_question_and_no_key_fields
     # Default has only the question (no extra guide section class or custom guide rules)
     assert 'id="custom-guide"' not in html_text
 
+    # Pool provenance hash embedded and included in exported payload (without key leaks)
+    from evaluation.battery.judgment_page import compute_pairs_sha256
+
+    expected_pool_sha = compute_pairs_sha256(_sample_pairs())
+    assert "POOL_SHA256" in html_text
+    assert expected_pool_sha in html_text
+    assert "pool_sha256: POOL_SHA256" in html_text
+
 
 def test_build_judgment_page_includes_guide_text_and_escapes_html(tmp_path: Path):
     pairs_path = tmp_path / "pares-amostra.json"

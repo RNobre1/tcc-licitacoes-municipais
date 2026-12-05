@@ -288,6 +288,13 @@ def test_export_judgment_pool_union_dedup_boundary_cap_and_empty_count(tmp_path:
     expected_from_full = [p for p in pares if p["item"] in sampled_codes]
     assert len(amostra) == len(expected_from_full)
 
+    from evaluation.battery.judgment_page import compute_pairs_sha256
+
+    assert key["provenance"]["pares_sha256"] == compute_pairs_sha256(pares)
+    assert key["provenance"]["pares_amostra_sha256"] == compute_pairs_sha256(amostra)
+    assert len(key["provenance"]["pares_file_sha256"]) == 64
+    assert len(key["provenance"]["pares_amostra_file_sha256"]) == 64
+
 
 def test_export_judgment_pool_under_cap_takes_all_and_cq_lt_10(tmp_path: Path):
     from evaluation.battery.judgment_pool import export_judgment_pool

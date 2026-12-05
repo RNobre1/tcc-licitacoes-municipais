@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from evaluation.battery.judgment_page import compute_pairs_sha256
 from evaluation.battery.national import (
     _load_descriptions_manifest,
     _load_items_index,
@@ -391,9 +392,14 @@ def export_judgment_pool(
 
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
-    _atomic_write_json(out_path / "pares.json", pares)
+    pares_path = out_path / "pares.json"
+    _atomic_write_json(pares_path, pares)
+    pares_sha256 = compute_pairs_sha256(pares)
+    pares_file_sha256 = _stream_file_sha256(pares_path)
 
     sample_meta: dict[str, Any] | None = None
+    pares_amostra_sha256: str | None = None
+    pares_amostra_file_sha256: str | None = None
     if sample_min_pairs > 0:
         sample_rng = random.Random(sample_seed)
         sample_pool_items = sorted(ties_items.keys())
@@ -410,7 +416,10 @@ def export_judgment_pool(
         sample_pares = [
             p for iid in shuffled_item_ids if iid in sampled_set for p in pares_by_item[iid]
         ]
-        _atomic_write_json(out_path / "pares-amostra.json", sample_pares)
+        amostra_path = out_path / "pares-amostra.json"
+        _atomic_write_json(amostra_path, sample_pares)
+        pares_amostra_sha256 = compute_pairs_sha256(sample_pares)
+        pares_amostra_file_sha256 = _stream_file_sha256(amostra_path)
         sample_meta = {
             "min_pairs": sample_min_pairs,
             "seed": sample_seed,
@@ -445,6 +454,10 @@ def export_judgment_pool(
             "split_hash": run_data.get("split_hash", ""),
             "descriptions_file_sha256": desc_manifest["file_sha256"],
             "queries_file_sha256": queries_prov.get("file_sha256", ""),
+            "pares_sha256": pares_sha256,
+            "pares_file_sha256": pares_file_sha256,
+            "pares_amostra_sha256": pares_amostra_sha256,
+            "pares_amostra_file_sha256": pares_amostra_file_sha256,
             "boundary_seed": boundary_seed,
             "order_seed": order_seed,
             "sample_seed": sample_seed,

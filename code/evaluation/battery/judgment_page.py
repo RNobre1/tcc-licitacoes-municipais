@@ -6,10 +6,27 @@ import hashlib
 import html
 import json
 import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 PUBLIC_PAIR_KEYS = frozenset({"par", "item", "consulta", "candidato"})
+
+
+def compute_pairs_sha256(pairs: Sequence[Mapping[str, Any]]) -> str:
+    """Compute canonical SHA-256 over the public (par, item, consulta, candidato) array."""
+    canonical_rows = [
+        {
+            "par": str(entry["par"]),
+            "item": str(entry["item"]),
+            "consulta": str(entry["consulta"]),
+            "candidato": str(entry["candidato"]),
+        }
+        for entry in pairs
+    ]
+    payload = json.dumps(canonical_rows, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
 
 _HTML_TEMPLATE = """<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
@@ -90,6 +107,7 @@ restaurar</label></nav>
 const PAIRS = __DATA__;
 const KEY = __STORAGE_KEY__;
 const IS_REHEARSAL = __IS_REHEARSAL__;
+const POOL_SHA256 = __POOL_SHA256__;
 const EXPORT_NAME = __EXPORT_NAME__;
 let ans = {};
 let judgeName = "";
@@ -185,6 +203,7 @@ document.getElementById("exp").onclick = () => {
     judge: (judgeInput.value || "").trim(),
     exported_at: new Date().toISOString(),
     rehearsal: IS_REHEARSAL,
+    pool_sha256: POOL_SHA256,
     answers: ans
   };
   const blob = new Blob([JSON.stringify(payload, null, 1)], {type: "application/json"});
@@ -297,7 +316,8 @@ def build_judgment_page(
         .replace("<script", "\\u003cscript")
         .replace("<SCRIPT", "\\u003cSCRIPT")
     )
-    data_hash = hashlib.sha256(serialized_pairs.encode("utf-8")).hexdigest()[:12]
+    pool_sha256 = compute_pairs_sha256(pairs)
+    data_hash = pool_sha256[:12]
     storage_key = f"julgamento-r1-{data_hash}"
     export_name = _default_export_filename(in_path)
 
@@ -309,6 +329,7 @@ def build_judgment_page(
         .replace("__DATA__", serialized_pairs)
         .replace("__STORAGE_KEY__", json.dumps(storage_key))
         .replace("__IS_REHEARSAL__", "true" if is_rehearsal else "false")
+        .replace("__POOL_SHA256__", json.dumps(pool_sha256))
         .replace("__EXPORT_NAME__", json.dumps(export_name))
     )
 
@@ -324,4 +345,5 @@ def build_judgment_page(
         "items_count": len({p["item"] for p in pairs}),
         "rehearsal": is_rehearsal,
         "has_guide": bool(guide_block),
+        "pool_sha256": pool_sha256,
     }
