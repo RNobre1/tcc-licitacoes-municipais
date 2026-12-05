@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from django.core.management import CommandError, call_command
 
-from evaluation.battery.national import run_national_r1
+from evaluation.battery.national import run_bm25_grid_tuning, run_national_r1
 from evaluation.benchmark import PublicItemSim
 from evaluation.management.commands.run_national_benchmark import Command as RunNationalCommand
 from tests.battery_test_helpers import WhitespaceSpecialTokenizer, build_synthetic_battery
@@ -73,9 +73,14 @@ def _make_battery_fixture(tmp_path: Path):
     return queries, paths
 
 
+def _manifest_sha256(artifact_path: Path) -> str:
+    return hashlib.sha256(Path(f"{artifact_path}.manifest.json").read_bytes()).hexdigest()
+
+
 def _write_grid_json(
     path: Path,
     *,
+    paths: dict[str, Path],
     split: str = "tuning",
     synthetic: bool = False,
     split_hash: str = "split-hash-1",
@@ -83,8 +88,24 @@ def _write_grid_json(
     b: float = 0.4,
     epsilon: float = 0.3,
     rule: str = "highest_mean_recall_at_10",
+    top_n: int | None = 20,
+    items_count: int | None = 2,
+    descriptions_manifest_sha256: str | None = None,
+    items_manifest_sha256: str | None = None,
+    queries_manifest_sha256: str | None = "stale-queries-sha",
+    include_provenance: bool = True,
 ) -> str:
-    payload = {
+    desc_sha = (
+        _manifest_sha256(paths["descriptions"])
+        if descriptions_manifest_sha256 is None
+        else descriptions_manifest_sha256
+    )
+    items_sha = (
+        _manifest_sha256(paths["items_index"])
+        if items_manifest_sha256 is None
+        else items_manifest_sha256
+    )
+    payload: dict = {
         "split": split,
         "synthetic": synthetic,
         "split_hash": split_hash,
@@ -97,6 +118,20 @@ def _write_grid_json(
             "rule": rule,
         },
     }
+    if top_n is not None:
+        payload["top_n"] = top_n
+    if items_count is not None:
+        payload["items_count"] = items_count
+    if include_provenance:
+        prov: dict = {}
+        if desc_sha != "__OMIT__":
+            prov["descriptions_manifest_sha256"] = desc_sha
+        if items_sha != "__OMIT__":
+            prov["items_manifest_sha256"] = items_sha
+        if queries_manifest_sha256 is not None:
+            prov["queries_manifest_sha256"] = queries_manifest_sha256
+        payload["provenance"] = prov
+
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -188,7 +223,9 @@ def test_real_tuning_run_without_grid_flag_is_refused(tmp_path: Path):
 def test_grid_split_hash_mismatch_is_refused(tmp_path: Path):
     queries, paths = _make_battery_fixture(tmp_path / "battery")
     grid_file = tmp_path / "grid.json"
-    _write_grid_json(grid_file, split="tuning", synthetic=False, split_hash="wrong-hash")
+    _write_grid_json(
+        grid_file, paths=paths, split="tuning", synthetic=False, split_hash="wrong-hash"
+    )
 
     p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="expected-hash")
     with p1, p2, p3, p4, pytest.raises(CommandError, match="split_hash"):
@@ -211,7 +248,9 @@ def test_grid_split_hash_mismatch_is_refused(tmp_path: Path):
 def test_grid_split_measurement_is_refused(tmp_path: Path):
     queries, paths = _make_battery_fixture(tmp_path / "battery")
     grid_file = tmp_path / "grid.json"
-    _write_grid_json(grid_file, split="measurement", synthetic=False, split_hash="split-hash-1")
+    _write_grid_json(
+        grid_file, paths=paths, split="measurement", synthetic=False, split_hash="split-hash-1"
+    )
 
     p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
     with p1, p2, p3, p4, pytest.raises(CommandError, match="tuning"):
@@ -241,7 +280,13 @@ def test_grid_split_measurement_is_refused(tmp_path: Path):
 def test_grid_synthetic_mismatch_is_refused(tmp_path: Path, allow_real: bool, grid_synthetic: bool):
     queries, paths = _make_battery_fixture(tmp_path / "battery")
     grid_file = tmp_path / "grid.json"
-    _write_grid_json(grid_file, split="tuning", synthetic=grid_synthetic, split_hash="split-hash-1")
+    _write_grid_json(
+        grid_file,
+        paths=paths,
+        split="tuning",
+        synthetic=grid_synthetic,
+        split_hash="split-hash-1",
+    )
 
     p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
     with p1, p2, p3, p4, pytest.raises(CommandError, match="synthetic"):
@@ -261,6 +306,144 @@ def test_grid_synthetic_mismatch_is_refused(tmp_path: Path, allow_real: bool, gr
         )
 
 
+def test_grid_descriptions_manifest_sha256_mismatch_is_refused(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(
+        grid_file,
+        paths=paths,
+        descriptions_manifest_sha256="0" * 64,
+    )
+
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4, pytest.raises(CommandError, match="descriptions_manifest_sha256"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(grid_file),
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+def test_grid_items_manifest_sha256_mismatch_is_refused(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(
+        grid_file,
+        paths=paths,
+        items_manifest_sha256="f" * 64,
+    )
+
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4, pytest.raises(CommandError, match="items_manifest_sha256"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(grid_file),
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+def test_grid_top_n_mismatch_is_refused(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(grid_file, paths=paths, top_n=10)
+
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4, pytest.raises(CommandError, match="top_n"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            top_n=20,
+            bm25_grid_output=str(grid_file),
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+def test_grid_items_count_mismatch_is_refused(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(grid_file, paths=paths, items_count=99)
+
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4, pytest.raises(CommandError, match="items_count"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(grid_file),
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("grid_overrides", "match_pattern"),
+    [
+        ({"include_provenance": False}, "provenance"),
+        ({"descriptions_manifest_sha256": "__OMIT__"}, "descriptions_manifest_sha256"),
+        ({"items_manifest_sha256": "__OMIT__"}, "items_manifest_sha256"),
+        ({"top_n": None}, "top_n"),
+        ({"items_count": None}, "items_count"),
+        ({"top_n": True}, "top_n"),
+        ({"items_count": True}, "items_count"),
+    ],
+)
+def test_grid_missing_or_malformed_stale_guard_fields_is_refused(
+    tmp_path: Path, grid_overrides: dict, match_pattern: str
+):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(grid_file, paths=paths, **grid_overrides)
+
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4, pytest.raises(CommandError, match=match_pattern):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(grid_file),
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
 @pytest.mark.parametrize(
     ("cli_kwargs", "flag_label"),
     [
@@ -276,6 +459,7 @@ def test_conflicting_manual_flags_refused_on_tuning(
     grid_file = tmp_path / "grid.json"
     _write_grid_json(
         grid_file,
+        paths=paths,
         split="tuning",
         synthetic=False,
         split_hash="split-hash-1",
@@ -412,6 +596,7 @@ def test_happy_path_tuning_and_measurement_derive_params_and_provenance(tmp_path
     grid_file = tmp_path / "national_bm25_tuning_results.json"
     grid_sha = _write_grid_json(
         grid_file,
+        paths=paths,
         split="tuning",
         synthetic=False,
         split_hash="split-hash-1",
@@ -419,6 +604,7 @@ def test_happy_path_tuning_and_measurement_derive_params_and_provenance(tmp_path
         b=0.4,
         epsilon=0.3,
         rule="tie_broken_by_higher_mrr_at_20",
+        queries_manifest_sha256="different-queries-sha-ignored",
     )
 
     tuning_out = tmp_path / "national_benchmark_tuning_results.json"
@@ -566,6 +752,7 @@ def test_matching_manual_flags_succeed_on_tuning(tmp_path: Path):
     grid_file = tmp_path / "grid.json"
     _write_grid_json(
         grid_file,
+        paths=paths,
         split="tuning",
         synthetic=False,
         split_hash="split-hash-1",
@@ -675,7 +862,9 @@ def test_measurement_without_bm25_grid_in_tuning_output_omits_grid_block(tmp_pat
 def test_bm25_grid_output_flag_refused_on_measurement(tmp_path: Path):
     queries, paths = _make_battery_fixture(tmp_path / "battery")
     grid_file = tmp_path / "grid.json"
-    _write_grid_json(grid_file, split="tuning", synthetic=False, split_hash="split-hash-1")
+    _write_grid_json(
+        grid_file, paths=paths, split="tuning", synthetic=False, split_hash="split-hash-1"
+    )
     note_path = tmp_path / "note.md"
     note_path.write_text("accepted", encoding="utf-8")
 
@@ -697,3 +886,62 @@ def test_bm25_grid_output_flag_refused_on_measurement(tmp_path: Path):
             allow_real_data=True,
             skip_r2=True,
         )
+
+
+def test_real_grid_output_with_rewritten_queries_passes_tuning_guard(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_res = run_bm25_grid_tuning(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        queries_manifest_path=paths["queries_manifest"],
+        queries_path=paths["queries"],
+        split_hash="split-hash-1",
+        synthetic=False,
+        top_n=20,
+        seed=42,
+    )
+    # Rewriting queries changes queries_manifest_sha256; stale-grid guard must ignore it.
+    grid_res["provenance"]["queries_manifest_sha256"] = "rewritten-queries-sha"
+    grid_file = tmp_path / "national_bm25_tuning_results.json"
+    grid_file.write_text(json.dumps(grid_res, indent=2), encoding="utf-8")
+
+    tuning_out = tmp_path / "tuning.json"
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with (
+        p1,
+        p2,
+        p3,
+        p4,
+        patch(
+            "evaluation.management.commands.run_national_benchmark.run_national_r1",
+            autospec=True,
+            wraps=run_national_r1,
+        ) as spy_r1,
+    ):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(grid_file),
+            output=str(tuning_out),
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+    sel = grid_res["selected"]
+    assert spy_r1.call_args.kwargs["bm25_k1"] == sel["k1"]
+    assert spy_r1.call_args.kwargs["bm25_b"] == sel["b"]
+    assert spy_r1.call_args.kwargs["bm25_epsilon"] == sel["epsilon"]
+    payload = json.loads(tuning_out.read_text(encoding="utf-8"))
+    assert payload["provenance"]["descriptions_manifest_sha256"] == _manifest_sha256(
+        paths["descriptions"]
+    )
+    assert payload["provenance"]["items_manifest_sha256"] == _manifest_sha256(paths["items_index"])
