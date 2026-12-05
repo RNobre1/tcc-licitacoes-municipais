@@ -485,7 +485,7 @@ uv run --env-file .env python manage.py build_judgment_page \
 
 ### 8. Scoring Blind Judgments (`score_judged_pool`)
 
-Score one or more exported judgment JSON files against `chave-nao-abrir.json` (never reads descriptions or prints candidate text; fails loudly on missing/invalid judgments, mismatched `rehearsal` origin flags, `REHEARSAL-` prefix mismatches, or mismatched `pool_sha256`):
+Score one or more exported judgment JSON files against `chave-nao-abrir.json` (never reads descriptions or prints candidate text; fails loudly on missing/invalid judgments, mismatched `rehearsal` origin flags, `REHEARSAL-` prefix mismatches, mismatched or missing `pool_sha256` when `pares_sha256` is in key provenance unless `--allow-missing-pool-hash` is explicitly passed for legacy files, or multiple full-pool judges without `--primary-judge NAME`):
 
 ```bash
 uv run --env-file .env python manage.py score_judged_pool \
@@ -499,9 +499,9 @@ uv run --env-file .env python manage.py score_judged_pool \
 Writes `scored_judgments.json` (or `scored_judgments_rehearsal.json` when `rehearsal=true`, configurable via `--output`):
 - `pool_provenance`: `rehearsal`, `split`, `split_hash`, `key_sha256`, `key_file`, `key_provenance` (including `run_output_sha256`, `pares_sha256`, `pares_amostra_sha256`), and per-judge `judgments_origin` (`judge`, `file`, `rehearsal`, `pool_sha256`, `pool_scope` [`full` or `sample`], `origin_source` [`pool_hash` or `key_provenance`], `exported_at`, `pairs_judged_count`, `items_judged_count`).
 - `pool_diagnostics`: `items_count`, `pairs_count`, `corpus_lt_10_count`, `empty_descriptions_total_records`, `boundary_groups_sampled_by_method`, `items_with_any_boundary_sampling`, `answer_counts_primary`, and `control_labelled_primary`.
-- `decisive`: primary full-pool P@10 by record position (C17 expected value; `nao_sei` counts as `nao`; `corpus_size < 10` still divides by 10), `mean_p_at_10`, `diff_mean` (`finalist - bm25`), `ci_95` and `ci_90` (bootstrap over items), `permutation_p_value`, `acceptance` (C11 `outcome`: `accepted` / `tie` / `inconclusive`), and `per_item` (`item_code`, `report_id`, `corpus_size`, `finalist`, `bm25`, `diff`).
+- `decisive`: primary full-pool P@10 by record position (C17 expected value; `nao_sei` counts as `nao`; `corpus_size < 10` still divides by 10), `mean_p_at_10`, `diff_mean` (`finalist - bm25`), `ci_95` and `ci_90` (bootstrap over items), `permutation_p_value`, `acceptance` (C11 `outcome`: `accepted` / `tie` / `inconclusive`, plus `direction`: `positive` when 95% CI lower > 0, `negative` when 95% CI upper < 0, else `indeterminate`), and `per_item` (`item_code`, `report_id`, `corpus_size`, `finalist`, `bm25`, `diff`).
 - `sensitivity`:
-  - `nao_sei_removed`: P@10 over decided positions only (`evaluated_items_by_method`, `paired_items_count`, `excluded_all_nao_sei_items`, `indecision_position_fraction`, `mean_p_at_10`, `diff_mean`, CIs, p-value, C11 `acceptance`).
+  - `nao_sei_removed`: "decided only" sensitivity defined as a ratio of expectations per item (`E[sim] / E[decided]` across the boundary group), not the expectation of a ratio (`E[sim / decided]`); empty-description positions (`desc_index == -1`) count as decided and not relevant (`evaluated_items_by_method`, `paired_items_count`, `excluded_all_nao_sei_items`, `indecision_position_fraction`, `mean_p_at_10`, `diff_mean`, CIs, p-value, C11 `acceptance`).
   - `distinct_description`: precision over distinct judged candidate descriptions per item and method (`nao_sei_as_nao`, `nao_sei_removed`, and audit-style `audit_pooled` aggregates).
   - `by_report`: per quotation report `items_count`, `corpus_lt_10_count`, `mean_p_at_10`, `diff_mean`, plus macro summary across reports.
 - `per_full_judge`: decisive contrast summary per complete full-pool judge.
