@@ -1605,3 +1605,468 @@ def test_dry_run_tuning_checks_manifests_when_present_and_reports_when_absent(tm
     out_items_text = stdout_items_absent.getvalue()
     assert "items_manifest_sha256" in out_items_text
     assert "descriptions_manifest_sha256" not in out_items_text
+
+
+def _make_measurement_tuning_payload(
+    *,
+    paths: dict[str, Path],
+    synthetic: bool = False,
+    split_hash: str = "split-hash-1",
+    k1: float = 0.9,
+    b: float = 0.4,
+    epsilon: float = 0.3,
+    descriptions_manifest_sha256: object = "__DEFAULT__",
+    items_manifest_sha256: object = "__DEFAULT__",
+) -> dict:
+    prov: dict = {
+        "bm25_replica": {
+            "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
+            "k1": k1,
+            "b": b,
+            "epsilon": epsilon,
+        },
+        "bm25_grid": {
+            "file": "national_bm25_tuning_results.json",
+            "sha256": "a" * 64,
+            "selected": {"k1": k1, "b": b, "epsilon": epsilon},
+            "rule": "highest_mean_recall_at_10",
+        },
+    }
+    desc_sha = (
+        _manifest_sha256(paths["descriptions"])
+        if descriptions_manifest_sha256 == "__DEFAULT__"
+        else descriptions_manifest_sha256
+    )
+    items_sha = (
+        _manifest_sha256(paths["items_index"])
+        if items_manifest_sha256 == "__DEFAULT__"
+        else items_manifest_sha256
+    )
+    if desc_sha != "__OMIT__":
+        prov["descriptions_manifest_sha256"] = desc_sha
+    if items_sha != "__OMIT__":
+        prov["items_manifest_sha256"] = items_sha
+    return {
+        "split": "tuning",
+        "synthetic": synthetic,
+        "split_hash": split_hash,
+        "provenance": prov,
+    }
+
+
+@pytest.mark.parametrize("missing_artifact", ["descriptions", "items_index"])
+def test_non_dry_run_refuses_missing_manifest(tmp_path: Path, missing_artifact: str):
+    """N-A: non-dry tuning run must refuse when descriptions or items manifest is absent."""
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(grid_file, paths=paths)
+
+    no_manifest_desc = tmp_path / "no_manifest_descriptions.jsonl.gz"
+    no_manifest_desc.write_bytes(b"")
+    no_manifest_items = tmp_path / "no_manifest_items.npz"
+    no_manifest_items.write_bytes(b"")
+
+    desc_arg = no_manifest_desc if missing_artifact == "descriptions" else paths["descriptions"]
+    items_arg = no_manifest_items if missing_artifact == "items_index" else paths["items_index"]
+
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with (
+        p1,
+        p2,
+        p3,
+        p4,
+        patch(
+            "evaluation.management.commands.run_national_benchmark.run_national_r1",
+            autospec=True,
+            return_value={"items_count": len(queries)},
+        ) as spy_r1,
+        pytest.raises(CommandError, match="manifest does not exist"),
+    ):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(desc_arg),
+            items_index=str(items_arg),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(grid_file),
+            allow_real_data=True,
+            dry_run=False,
+            skip_r2=True,
+        )
+    spy_r1.assert_not_called()
+
+
+@pytest.mark.parametrize("missing_artifact", ["descriptions", "items_index"])
+def test_non_dry_run_measurement_refuses_missing_manifest(tmp_path: Path, missing_artifact: str):
+    """N-A + measurement: non-dry measurement run refuses when manifest is absent."""
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = _make_measurement_tuning_payload(paths=paths)
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+
+    no_manifest_desc = tmp_path / "no_manifest_descriptions.jsonl.gz"
+    no_manifest_desc.write_bytes(b"")
+    no_manifest_items = tmp_path / "no_manifest_items.npz"
+    no_manifest_items.write_bytes(b"")
+
+    desc_arg = no_manifest_desc if missing_artifact == "descriptions" else paths["descriptions"]
+    items_arg = no_manifest_items if missing_artifact == "items_index" else paths["items_index"]
+
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
+    with (
+        mp1,
+        mp2,
+        mp3,
+        mp4,
+        patch(
+            "evaluation.management.commands.run_national_benchmark.run_national_r1",
+            autospec=True,
+            return_value={"items_count": len(queries)},
+        ) as spy_r1,
+        pytest.raises(CommandError, match="manifest does not exist"),
+    ):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(tuning_out),
+            finalist="e5",
+            descriptions=str(desc_arg),
+            items_index=str(items_arg),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            allow_real_data=True,
+            dry_run=False,
+            skip_r2=True,
+        )
+    spy_r1.assert_not_called()
+
+
+def test_resolve_bm25_params_require_manifests_refuses_none_paths_and_missing_files(tmp_path: Path):
+    """N-A: resolve_bm25_params(require_manifests=True) refuses None paths and missing manifests."""
+    _queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(grid_file, paths=paths)
+    tuning_payload = _make_measurement_tuning_payload(paths=paths)
+
+    no_manifest_desc = tmp_path / "no_manifest_descriptions.jsonl.gz"
+    no_manifest_desc.write_bytes(b"")
+    no_manifest_items = tmp_path / "no_manifest_items.npz"
+    no_manifest_items.write_bytes(b"")
+
+    for kwargs in (
+        {
+            "split_name": "tuning",
+            "bm25_grid_output": str(grid_file),
+            "top_n": 20,
+            "items_count": 2,
+        },
+        {
+            "split_name": "measurement",
+            "tuning_data": tuning_payload,
+        },
+    ):
+        with pytest.raises(ValueError, match="descriptions_path and items_index_path"):
+            resolve_bm25_params(
+                split_hash="split-hash-1",
+                expected_synthetic=False,
+                descriptions_path=None,
+                items_index_path=paths["items_index"],
+                require_manifests=True,
+                **kwargs,
+            )
+        with pytest.raises(ValueError, match="descriptions_path and items_index_path"):
+            resolve_bm25_params(
+                split_hash="split-hash-1",
+                expected_synthetic=False,
+                descriptions_path=paths["descriptions"],
+                items_index_path=None,
+                require_manifests=True,
+                **kwargs,
+            )
+        with pytest.raises(ValueError, match="Descriptions manifest does not exist"):
+            resolve_bm25_params(
+                split_hash="split-hash-1",
+                expected_synthetic=False,
+                descriptions_path=no_manifest_desc,
+                items_index_path=paths["items_index"],
+                require_manifests=True,
+                **kwargs,
+            )
+        with pytest.raises(ValueError, match="Items index manifest does not exist"):
+            resolve_bm25_params(
+                split_hash="split-hash-1",
+                expected_synthetic=False,
+                descriptions_path=paths["descriptions"],
+                items_index_path=no_manifest_items,
+                require_manifests=True,
+                **kwargs,
+            )
+
+
+def test_measurement_descriptions_manifest_sha256_mismatch_is_refused(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = _make_measurement_tuning_payload(
+        paths=paths, descriptions_manifest_sha256="0" * 64
+    )
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
+    with mp1, mp2, mp3, mp4, pytest.raises(CommandError, match="descriptions_manifest_sha256"):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(tuning_out),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+def test_measurement_items_manifest_sha256_mismatch_is_refused(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = _make_measurement_tuning_payload(paths=paths, items_manifest_sha256="f" * 64)
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
+    with mp1, mp2, mp3, mp4, pytest.raises(CommandError, match="items_manifest_sha256"):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(tuning_out),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    [
+        ("descriptions_manifest_sha256", "__OMIT__"),
+        ("descriptions_manifest_sha256", None),
+        ("descriptions_manifest_sha256", ""),
+        ("descriptions_manifest_sha256", 123),
+        ("items_manifest_sha256", "__OMIT__"),
+        ("items_manifest_sha256", None),
+        ("items_manifest_sha256", ""),
+        ("items_manifest_sha256", True),
+    ],
+)
+def test_measurement_real_run_refuses_missing_or_malformed_manifest_sha256(
+    tmp_path: Path, field_name: str, bad_value: object
+):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = _make_measurement_tuning_payload(
+        paths=paths,
+        **{field_name: bad_value},
+    )
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
+    with mp1, mp2, mp3, mp4, pytest.raises(CommandError, match=field_name):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(tuning_out),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+def test_dry_run_measurement_checks_manifests_when_present_and_reports_when_absent(tmp_path: Path):
+    """Dry-run on measurement verifies existing manifests and reports absent ones as unchecked."""
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+
+    # 1. Present and mismatched descriptions manifest -> dry-run refuses
+    stale_desc_tuning = _make_measurement_tuning_payload(
+        paths=paths, descriptions_manifest_sha256="0" * 64
+    )
+    stale_desc_file = tmp_path / "stale_desc_tuning.json"
+    stale_desc_file.write_text(json.dumps(stale_desc_tuning), encoding="utf-8")
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=stale_desc_file,
+        tuning_output_data=stale_desc_tuning,
+    )
+    with mp1, mp2, mp3, mp4, pytest.raises(CommandError, match="descriptions_manifest_sha256"):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(stale_desc_file),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            allow_real_data=True,
+            dry_run=True,
+        )
+
+    # 2. Present and mismatched items manifest -> dry-run refuses
+    stale_items_tuning = _make_measurement_tuning_payload(
+        paths=paths, items_manifest_sha256="f" * 64
+    )
+    stale_items_file = tmp_path / "stale_items_tuning.json"
+    stale_items_file.write_text(json.dumps(stale_items_tuning), encoding="utf-8")
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=stale_items_file,
+        tuning_output_data=stale_items_tuning,
+    )
+    with mp1, mp2, mp3, mp4, pytest.raises(CommandError, match="items_manifest_sha256"):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(stale_items_file),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            allow_real_data=True,
+            dry_run=True,
+        )
+
+    # 3. Both manifests absent -> dry-run passes and lists both as unchecked
+    good_tuning = _make_measurement_tuning_payload(paths=paths)
+    good_tuning_file = tmp_path / "good_tuning.json"
+    good_tuning_file.write_text(json.dumps(good_tuning), encoding="utf-8")
+    stdout_both_absent = io.StringIO()
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=good_tuning_file,
+        tuning_output_data=good_tuning,
+    )
+    with mp1, mp2, mp3, mp4:
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(good_tuning_file),
+            finalist="e5",
+            descriptions=str(tmp_path / "absent" / "descriptions.jsonl.gz"),
+            items_index=str(tmp_path / "absent" / "items.npz"),
+            queries_output=str(paths["queries"]),
+            allow_real_data=True,
+            dry_run=True,
+            stdout=stdout_both_absent,
+        )
+    out_text = stdout_both_absent.getvalue()
+    assert "unchecked" in out_text.lower()
+    assert "descriptions_manifest_sha256" in out_text
+    assert "items_manifest_sha256" in out_text
+
+    # 4. Only descriptions manifest present (verified), items absent -> reports only items
+    stdout_items_absent = io.StringIO()
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=good_tuning_file,
+        tuning_output_data=good_tuning,
+    )
+    with mp1, mp2, mp3, mp4:
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(good_tuning_file),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(tmp_path / "absent" / "items.npz"),
+            queries_output=str(paths["queries"]),
+            allow_real_data=True,
+            dry_run=True,
+            stdout=stdout_items_absent,
+        )
+    out_items_text = stdout_items_absent.getvalue()
+    assert "items_manifest_sha256" in out_items_text
+    assert "descriptions_manifest_sha256" not in out_items_text
