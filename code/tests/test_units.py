@@ -1,13 +1,231 @@
 import ast
 import json
 import random
+import unicodedata
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
 
+import ingestion.unit_manifest as unit_manifest
 from ingestion.models import PublicItem
+from ingestion.unit_manifest import HAND_ADDED_SPELLINGS
 from ingestion.units import normalize_unit
+
+_DECLARED_AMBIGUOUS_SHORT_FORMS = getattr(unit_manifest, "AMBIGUOUS_SHORT_FORMS", ())
+
+# Deterministic seeds for the stdlib-only property tests (sweep guard & monotonicity/symmetry).
+# We build the test pool explicitly from (1) every manifest, snapshot, hand-added, ambiguous,
+# and packaging spelling under systematic surface perturbations, plus (2) multi-seed random
+# strings over an accent/digit/punctuation/emoji alphabet so parser invariants are thoroughly
+# exercised without adding external test dependencies.
+_PROPERTY_TEST_SEEDS: tuple[int, ...] = (20261205, 20261206, 20261207, 42, 1337, 99991)
+_PROPERTY_FUZZ_ALPHABET: tuple[str, ...] = tuple(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "áéíóúâêôãõçÁÉÍÓÚÂÊÔÃÕÇ²³"
+    "0123456789"
+    " \t\n\r.,;:/()-_?!#%'\"+"
+) + ("Ã¡", "Â²", "Â³", "\x00", "\ufffd", "🎉")
+
+_EXPECTED_HAND_ADDED_SPELLINGS: tuple[tuple[str, str], ...] = (
+    ("und", "CAT:UN"),
+    ("unid", "CAT:UN"),
+    ("uni", "CAT:UN"),
+    ("ud", "CAT:UN"),
+    ("unit", "CAT:UN"),
+    ("unitario", "CAT:UN"),
+    ("unidad", "CAT:UN"),
+    ("unida", "CAT:UN"),
+    ("unidade (um)", "CAT:UN"),
+    ("unidade (u)", "CAT:UN"),
+    ("cxa", "CAT:CX"),
+    ("cai", "CAT:CX"),
+    ("cax", "CAT:CX"),
+    ("cxs", "CAT:CX"),
+    ("quilo", "CAT:KG"),
+    ("kilo", "CAT:KG"),
+    ("klg", "CAT:KG"),
+    ("kl", "CAT:KG"),
+    ("kgs", "CAT:KG"),
+    ("pca", "CAT:PC"),
+    ("pec", "CAT:PC"),
+    ("pcs", "CAT:PC"),
+    ("pac", "CAT:PCT"),
+    ("pacot", "CAT:PCT"),
+    ("pcte", "CAT:PCT"),
+    ("frs", "CAT:FR"),
+    ("fra", "CAT:FR"),
+    ("frc", "CAT:FR"),
+    ("frasc", "CAT:FR"),
+    ("fco", "CAT:FR"),
+    ("amp", "CAT:AM"),
+    ("ampol", "CAT:AM"),
+    ("ltr", "CAT:L"),
+    ("lit", "CAT:L"),
+    ("lts", "CAT:L"),
+    ("mt", "CAT:M"),
+    ("mtr", "CAT:M"),
+    ("mts", "CAT:M"),
+    ("mt2", "CAT:M2"),
+    ("metroquadrado", "CAT:M2"),
+    ("metros quadrados", "CAT:M2"),
+    ("mq", "CAT:M2"),
+    ("mt3", "CAT:M3"),
+    ("metros cubicos", "CAT:M3"),
+    ("comp", "CAT:COMPR"),
+    ("cmp", "CAT:COMPR"),
+    ("comprimi", "CAT:COMPR"),
+    ("cpr", "CAT:COMPR"),
+    ("cap", "CAT:CAPS"),
+    ("hr", "CAT:H"),
+    ("hrs", "CAT:H"),
+    ("hs", "CAT:H"),
+    ("hor", "CAT:H"),
+    ("rl", "CAT:RO"),
+    ("rol", "CAT:RO"),
+    ("rlo", "CAT:RO"),
+    ("lta", "CAT:LT"),
+    ("lat", "CAT:LT"),
+    ("blc", "CAT:BL"),
+    ("blo", "CAT:BL"),
+    ("frd", "CAT:FD"),
+    ("fdo", "CAT:FD"),
+    ("gal", "CAT:GL"),
+    ("duz", "CAT:DZ"),
+    ("mls", "CAT:ML"),
+    ("pr", "CAT:PAR"),
+    ("cnj", "CAT:CJ"),
+    ("cjt", "CAT:CJ"),
+    ("conj", "CAT:CJ"),
+    ("jgo", "CAT:JG"),
+    ("fls", "CAT:FL"),
+    ("fol", "CAT:FL"),
+    ("saca", "CAT:SC"),
+    ("sco", "CAT:SC"),
+    ("scs", "CAT:SC"),
+    ("f/a", "CAT:FR-AM"),
+    ("fa", "CAT:FR-AM"),
+    ("frasco/ampola", "CAT:FR-AM"),
+    ("frasco ampola", "CAT:FR-AM"),
+    ("bld", "CAT:BD"),
+    ("bal", "CAT:BD"),
+    ("bsn", "CAT:BIS"),
+    ("bng", "CAT:BIS"),
+    ("cento", "CAT:C"),
+    ("cen", "CAT:C"),
+    ("rsm", "CAT:RES"),
+    ("pot", "CAT:POTE"),
+    ("mco", "CAT:MÇ"),
+    ("dra", "CAT:DRAG"),
+    ("drg", "CAT:DRAG"),
+    ("ban", "CAT:BJ"),
+    ("bdj", "CAT:BJ"),
+    ("bli", "CAT:BLIS"),
+    ("tub", "CAT:TBO"),
+    ("gar", "CAT:GRF"),
+    ("gf", "CAT:GRF"),
+    ("vdr", "CAT:VID"),
+    ("vd", "CAT:VID"),
+    ("tn", "CAT:T"),
+    ("kilometro", "CAT:KM"),
+    ("unidade servico tecnico", "CAT:UST"),
+    ("unidade de servico tecnico", "CAT:UST"),
+    ("svc", "PROJ:SERVICO"),
+    ("svs", "PROJ:SERVICO"),
+    ("sev", "PROJ:SERVICO"),
+    ("servi", "PROJ:SERVICO"),
+    ("servico (ser)", "PROJ:SERVICO"),
+)
+
+
+def _strip_accents_local(text: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if unicodedata.category(ch) != "Mn"
+    )
+
+
+def _build_property_test_pool() -> tuple[list[str | None], list[str]]:
+    snapshot = json.loads(unit_manifest.DEFAULT_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    base_strings: list[str] = []
+    seen_base: set[str] = set()
+
+    def _add_base(value: str) -> None:
+        if value not in seen_base:
+            seen_base.add(value)
+            base_strings.append(value)
+
+    for key, spec in unit_manifest.UNIT_MANIFEST.items():
+        _add_base(key)
+        _add_base(spec.primary_abbr)
+        _add_base(spec.display_name)
+        for abbr in spec.abbreviations:
+            _add_base(abbr)
+        for name in spec.catalog_names:
+            _add_base(name)
+
+    for origin in ("material", "service"):
+        for row in snapshot["payload"][origin]:
+            _add_base(str(row["abbreviation"]))
+            _add_base(str(row["name"]))
+
+    for entry in unit_manifest.HAND_ADDED_SPELLINGS:
+        _add_base(entry.spelling)
+
+    for entry in _DECLARED_AMBIGUOUS_SHORT_FORMS:
+        _add_base(entry.spelling)
+
+    for pkg_key in sorted(unit_manifest.PACKAGING_KEYS):
+        spec = unit_manifest.UNIT_MANIFEST[pkg_key]
+        _add_base(spec.primary_abbr)
+        _add_base(spec.display_name)
+        for abbr in spec.abbreviations:
+            _add_base(abbr)
+
+    perturbed: list[str] = ["", "   ", "\t\n"]
+    seen_perturbed: set[str] = set(perturbed)
+
+    def _add_perturbed(value: str) -> None:
+        if value not in seen_perturbed:
+            seen_perturbed.add(value)
+            perturbed.append(value)
+
+    for base in base_strings:
+        for variant in (
+            base,
+            base.lower(),
+            base.upper(),
+            base.title(),
+            _strip_accents_local(base),
+            unicodedata.normalize("NFD", base),
+            f"  {base}  ",
+            f"\t{base}\n",
+            f"{base}.",
+            f"{base},",
+            f"({base})",
+            f"{base};",
+            f"{base}s",
+            f"{base}es",
+            f"{base} 10",
+            f"{base} 1",
+            f"{base} 0,00",
+            f"{base} azul",
+            f"{base} unidade",
+            f"{base} ml",
+        ):
+            _add_perturbed(variant)
+
+    for seed in _PROPERTY_TEST_SEEDS:
+        rng = random.Random(seed)
+        for _ in range(500):
+            length = rng.randint(0, 22)
+            raw = "".join(rng.choice(_PROPERTY_FUZZ_ALPHABET) for _ in range(length))
+            _add_perturbed(raw)
+
+    all_inputs: list[str | None] = [None, *perturbed]
+    return all_inputs, base_strings
+
+
+_PROPERTY_ALL_INPUTS, _PROPERTY_BASE_STRINGS = _build_property_test_pool()
 
 
 def test_normalize_unit_strips_and_casefolds():
@@ -33,6 +251,14 @@ def test_public_item_has_a_persisted_normalized_unit_column():
 # --- Closed Supply-Unit Vocabulary, Manifest, Canonicalization, and Comparison ---
 
 
+def test_snapshot_path_and_sha256_have_single_source_of_truth():
+    import ingestion.management.commands.fetch_unit_catalog as fetch_cmd
+
+    assert fetch_cmd.DEFAULT_SNAPSHOT_PATH is unit_manifest.DEFAULT_SNAPSHOT_PATH
+    assert hasattr(unit_manifest, "compute_payload_sha256")
+    assert fetch_cmd.compute_payload_sha256 is unit_manifest.compute_payload_sha256
+
+
 def test_manifest_freshness_matches_disk_snapshot():
     from ingestion.unit_manifest import (
         CATALOG_UNITS,
@@ -47,33 +273,91 @@ def test_manifest_freshness_matches_disk_snapshot():
     assert validate_manifest_freshness(DEFAULT_SNAPSHOT_PATH) == set(CATALOG_UNITS)
 
 
-def test_manifest_freshness_fails_when_snapshot_tampered(tmp_path: Path):
-    from ingestion.management.commands.fetch_unit_catalog import compute_payload_sha256
+def _write_snap(path: Path, snap: dict) -> Path:
+    path.write_text(json.dumps(snap), encoding="utf-8")
+    return path
+
+
+def test_manifest_freshness_fails_when_snapshot_tampered(tmp_path: Path, monkeypatch):
     from ingestion.unit_manifest import (
         DEFAULT_SNAPSHOT_PATH,
         ManifestFreshnessError,
+        compute_payload_sha256,
         validate_manifest_freshness,
     )
 
     original = json.loads(DEFAULT_SNAPSHOT_PATH.read_text(encoding="utf-8"))
 
-    # 1. Payload mutated without updating payload_sha256
-    bad_digest_snap = json.loads(json.dumps(original))
-    bad_digest_snap["payload"]["service"].append(
+    # 1. Description mutated WITHOUT updating payload_sha256 (same header digest & keys & specs):
+    #    only load_catalog_snapshot's actual_digest != digest check can catch this.
+    bad_desc_snap = json.loads(json.dumps(original))
+    bad_desc_snap["payload"]["material"][0]["description"] = "TAMPERED DESCRIPTION"
+    bad_desc_path = _write_snap(tmp_path / "bad_desc.json", bad_desc_snap)
+    with pytest.raises(ManifestFreshnessError):
+        validate_manifest_freshness(bad_desc_path)
+
+    # 2. Description mutated AND payload_sha256 recomputed (same keys & specs):
+    #    only validate_manifest_freshness's disk_sha256 != PINNED_CATALOG_SHA256 can catch this.
+    rehashed_desc_snap = json.loads(json.dumps(bad_desc_snap))
+    rehashed_desc_snap["payload_sha256"] = compute_payload_sha256(rehashed_desc_snap["payload"])
+    rehashed_desc_path = _write_snap(tmp_path / "rehashed_desc.json", rehashed_desc_snap)
+    with pytest.raises(ManifestFreshnessError):
+        validate_manifest_freshness(rehashed_desc_path)
+
+    # 3. Existing row's `name` mutated without adding a key (DOSE(S) -> DOSES keeps same keys,
+    #    alters catalog_names & reason on CAT:DOSES), both with and without digest recomputed.
+    name_snap = json.loads(json.dumps(original))
+    for row in name_snap["payload"]["material"]:
+        if row["abbreviation"] == "DOSE(S)":
+            row["name"] = "DOSES"
+            break
+    name_no_rehash = _write_snap(tmp_path / "name_no_rehash.json", name_snap)
+    with pytest.raises(ManifestFreshnessError):
+        validate_manifest_freshness(name_no_rehash)
+
+    name_rehash = json.loads(json.dumps(name_snap))
+    name_rehash["payload_sha256"] = compute_payload_sha256(name_rehash["payload"])
+    name_rehash_path = _write_snap(tmp_path / "name_rehash.json", name_rehash)
+    with pytest.raises(ManifestFreshnessError):
+        validate_manifest_freshness(name_rehash_path)
+
+    # Even if PINNED_CATALOG_SHA256 agreed with disk, spec comparison must still reject name drift.
+    with monkeypatch.context() as mp:
+        mp.setattr(unit_manifest, "PINNED_CATALOG_SHA256", name_rehash["payload_sha256"])
+        with pytest.raises(ManifestFreshnessError):
+            validate_manifest_freshness(name_rehash_path)
+
+    # 4. Existing row's `active` mutated without adding a key (SER active -> False flips primary
+    #    key CAT:SER -> CAT:SER-O), both with and without digest recomputed.
+    active_snap = json.loads(json.dumps(original))
+    for row in active_snap["payload"]["material"]:
+        if row["abbreviation"] == "SER" and row["active"]:
+            row["active"] = False
+            break
+    active_no_rehash = _write_snap(tmp_path / "active_no_rehash.json", active_snap)
+    with pytest.raises(ManifestFreshnessError):
+        validate_manifest_freshness(active_no_rehash)
+
+    active_rehash = json.loads(json.dumps(active_snap))
+    active_rehash["payload_sha256"] = compute_payload_sha256(active_rehash["payload"])
+    active_rehash_path = _write_snap(tmp_path / "active_rehash.json", active_rehash)
+    with pytest.raises(ManifestFreshnessError):
+        validate_manifest_freshness(active_rehash_path)
+
+    # 5. Extra key added AND digest recomputed AND PINNED_CATALOG_SHA256 matched:
+    #    only module_keys != disk_keys catches extra keys absent from module_keys.
+    extra_key_snap = json.loads(json.dumps(original))
+    extra_key_snap["payload"]["service"].append(
         {"abbreviation": "NOVA", "name": "UNIDADE NOVA", "active": True}
     )
-    bad_digest_path = tmp_path / "bad_digest.json"
-    bad_digest_path.write_text(json.dumps(bad_digest_snap), encoding="utf-8")
+    extra_key_snap["payload_sha256"] = compute_payload_sha256(extra_key_snap["payload"])
+    extra_key_path = _write_snap(tmp_path / "extra_key.json", extra_key_snap)
     with pytest.raises(ManifestFreshnessError):
-        validate_manifest_freshness(bad_digest_path)
-
-    # 2. Payload mutated AND payload_sha256 recomputed -> still disagrees with pinned manifest
-    rehashed_snap = json.loads(json.dumps(bad_digest_snap))
-    rehashed_snap["payload_sha256"] = compute_payload_sha256(rehashed_snap["payload"])
-    rehashed_path = tmp_path / "rehashed.json"
-    rehashed_path.write_text(json.dumps(rehashed_snap), encoding="utf-8")
-    with pytest.raises(ManifestFreshnessError):
-        validate_manifest_freshness(rehashed_path)
+        validate_manifest_freshness(extra_key_path)
+    with monkeypatch.context() as mp:
+        mp.setattr(unit_manifest, "PINNED_CATALOG_SHA256", extra_key_snap["payload_sha256"])
+        with pytest.raises(ManifestFreshnessError):
+            validate_manifest_freshness(extra_key_path)
 
 
 def test_manifest_unifies_catalog_synonyms_and_handles_inactive_and_colliding_entries():
@@ -83,13 +367,27 @@ def test_manifest_unifies_catalog_synonyms_and_handles_inactive_and_colliding_en
     def _k(s):
         return canonicalize_unit(s).canonical_key
 
-    # Six duplicate material names share canonical keys
+    # Six duplicate material names share canonical keys (bare SER is excluded as ambiguous)
     assert _k("MCL") == _k("MICROL") == "CAT:MCL"
     assert _k("MCI") == _k("MCU") == "CAT:MCI"
     assert _k("P") == _k("PAR") == "CAT:PAR"
-    assert _k("SER") == _k("SER-O") == "CAT:SER"
+    assert _k("SERINGA") == _k("SER-O") == "CAT:SER"
     assert _k("TAB") == _k("TABLE") == "CAT:TAB"
     assert _k("T") == _k("TON") == "CAT:T"
+
+    # Ambiguous short forms map to unrecognized while unambiguous siblings keep their keys
+    assert _k("SER") is None
+    assert _k("ser.") is None
+    assert _k("LT") is None
+    assert _k("lt.") is None
+    assert _k("PTE") is None
+    assert _k("u") is None
+    assert _k("unidade (um)") == "CAT:UN"
+    assert _k("unidade (u)") == "CAT:UN"
+    assert _k("LATA") == _k("LTA") == _k("LAT") == "CAT:LT"
+    assert _k("LTS") == "CAT:L"
+    assert _k("POTE") == "CAT:POTE"
+    assert _k("PACOTE") == "CAT:PCT"
 
     # Inactive DOSE / DOSE(S) merge with active DOSES; inactive VIDRO remains a catalog key
     dose_key = _k("DOSES")
@@ -110,7 +408,6 @@ def test_manifest_hand_added_spellings_and_project_keys_have_reasons_and_isolati
     from ingestion.unit_manifest import (
         CATALOG_KEY_SOURCE,
         CATALOG_UNITS,
-        HAND_ADDED_SPELLINGS,
         PROJECT_KEY_SOURCE,
         PROJECT_UNITS,
         UNIT_MANIFEST,
@@ -126,6 +423,10 @@ def test_manifest_hand_added_spellings_and_project_keys_have_reasons_and_isolati
         assert spec.source == PROJECT_KEY_SOURCE
         assert spec.reason.strip()
 
+    assert len(HAND_ADDED_SPELLINGS) == len(_EXPECTED_HAND_ADDED_SPELLINGS)
+    assert {(e.spelling, e.target_key) for e in HAND_ADDED_SPELLINGS} == set(
+        _EXPECTED_HAND_ADDED_SPELLINGS
+    )
     for entry in HAND_ADDED_SPELLINGS:
         assert entry.target_key in UNIT_MANIFEST
         assert isinstance(entry.reason, str) and entry.reason.strip()
@@ -143,6 +444,108 @@ def test_manifest_hand_added_spellings_and_project_keys_have_reasons_and_isolati
     assert units_equal("diária", "diaria")
 
 
+@pytest.mark.parametrize(
+    ("spelling", "target_key"),
+    _EXPECTED_HAND_ADDED_SPELLINGS,
+    ids=lambda val: val if isinstance(val, str) else "",
+)
+def test_every_hand_added_spelling_resolves_to_declared_key(spelling, target_key):
+    from ingestion.units import canonicalize_unit
+
+    declared = {entry.spelling: entry for entry in HAND_ADDED_SPELLINGS}
+    assert spelling in declared
+    assert declared[spelling].target_key == target_key
+    assert declared[spelling].reason.strip()
+
+    res = canonicalize_unit(spelling)
+    assert res.canonical_key == target_key
+    assert res.classification == target_key
+
+
+def test_ambiguous_short_forms_declaration_includes_required_entries():
+    declared = getattr(unit_manifest, "AMBIGUOUS_SHORT_FORMS", ())
+    assert declared, "AMBIGUOUS_SHORT_FORMS must be declared in ingestion.unit_manifest"
+    spellings = {entry.spelling for entry in declared}
+    assert {"tb", "ser", "lt", "pte"} <= spellings
+    for entry in declared:
+        assert entry.reason.strip()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    _DECLARED_AMBIGUOUS_SHORT_FORMS,
+    ids=lambda entry: entry.spelling,
+)
+def test_every_declared_ambiguous_short_form_is_unrecognized(entry):
+    from ingestion.units import UNRECOGNIZED_UNIT, canonicalize_unit
+
+    assert entry.reason.strip()
+    for variant in (
+        entry.spelling,
+        entry.spelling.upper(),
+        f"{entry.spelling}.",
+        f"({entry.spelling})",
+        f"{entry.spelling} 10",
+    ):
+        res = canonicalize_unit(variant)
+        assert res.canonical_key is None
+        assert res.classification == UNRECOGNIZED_UNIT
+        assert res.key_source is None
+
+
+def test_packaging_keys_audit_and_manifest_integrity_validation(monkeypatch):
+    from ingestion.unit_manifest import (
+        CATALOG_UNITS,
+        PACKAGING_KEYS,
+        ManifestFreshnessError,
+    )
+    from ingestion.units import canonicalize_unit, units_equal
+
+    # Every packaging key must be a derived catalog key
+    assert set(PACKAGING_KEYS) <= set(CATALOG_UNITS)
+    for non_packaging in ("CAT:LOTE", "PROJ:KIT", "CAT:FL", "CAT:CH", "CAT:CT", "CAT:COL"):
+        assert non_packaging not in PACKAGING_KEYS
+
+    # Lot identifiers are not packaging content
+    assert canonicalize_unit("LOTE 01").canonical_key is None
+    assert canonicalize_unit("LOTE 02").canonical_key is None
+    assert not units_equal("LOTE 01", "LOTE 02")
+    assert units_equal("LOTE 01", "lote 01")
+    assert canonicalize_unit("lote").canonical_key == "CAT:LOTE"
+
+    # Packaging content requires numeric quantity (pattern 4 requires remainder[0].isdigit())
+    for non_numeric_packaging in ("frasco azul", "caixa grande", "embalagem pequena", "saco verde"):
+        res = canonicalize_unit(non_numeric_packaging)
+        assert res.canonical_key is None
+        assert res.packaging_content is None
+
+    # fl. 5 ml (flaconete shorthand) must not falsely resolve to CAT:FL (FOLHA)
+    assert canonicalize_unit("fl. 5 ml.").canonical_key is None
+
+    # Integrity validation rejects non-catalog keys in PACKAGING_KEYS
+    monkeypatch.setattr(unit_manifest, "PACKAGING_KEYS", frozenset({"PROJ:KIT"}))
+    with pytest.raises(ManifestFreshnessError):
+        unit_manifest._validate_manifest_integrity()
+
+    monkeypatch.setattr(unit_manifest, "PACKAGING_KEYS", frozenset({"CAT:DOES_NOT_EXIST"}))
+    with pytest.raises(ManifestFreshnessError):
+        unit_manifest._validate_manifest_integrity()
+
+
+def test_canonicalize_unit_uses_lru_cache():
+    from ingestion.units import canonicalize_unit
+
+    assert hasattr(canonicalize_unit, "cache_info")
+    assert hasattr(canonicalize_unit, "cache_clear")
+    canonicalize_unit.cache_clear()
+
+    first = canonicalize_unit("  CAIXA 100 UN  ")
+    second = canonicalize_unit("  CAIXA 100 UN  ")
+    assert first is second
+    info = canonicalize_unit.cache_info()
+    assert info.hits >= 1
+
+
 def test_canonicalize_result_is_immutable_and_explicit_on_unrecognized():
     from ingestion.units import UNRECOGNIZED_UNIT, canonicalize_unit
 
@@ -155,6 +558,39 @@ def test_canonicalize_result_is_immutable_and_explicit_on_unrecognized():
         assert unrec.canonical_key is None
         assert unrec.classification == UNRECOGNIZED_UNIT
         assert unrec.key_source is None
+
+
+def test_unrecognized_spellings_equal_only_when_normalized_identical():
+    from ingestion.units import canonicalize_unit, units_equal
+
+    # Different unrecognized spellings never compare equal
+    for a, b in [
+        ("cp", "pt"),
+        ("tb", "lt"),
+        ("ser", "pte"),
+        ("ser", "SER."),
+        ("lt", "lt."),
+        ("lote 01", "lote 02"),
+        ("desconhecida alpha", "desconhecida beta"),
+    ]:
+        assert canonicalize_unit(a).canonical_key is None
+        assert canonicalize_unit(b).canonical_key is None
+        assert not units_equal(a, b)
+
+    # Identical unrecognized spellings (under normalize_unit) stay equal by monotonicity
+    for a, b in [
+        ("cp", "CP"),
+        ("  pt  ", "pt"),
+        ("TB", "tb"),
+        ("ser", "  SER  "),
+        ("lt.", "  LT. "),
+        ("pte", "PTE"),
+        ("lote 01", "LOTE 01"),
+        (None, ""),
+    ]:
+        assert canonicalize_unit(a).canonical_key is None
+        assert canonicalize_unit(b).canonical_key is None
+        assert units_equal(a, b)
 
 
 @pytest.mark.parametrize(
@@ -183,10 +619,29 @@ def test_canonicalize_result_is_immutable_and_explicit_on_unrecognized():
         ("un - unidade", "UN", True),
         ("quilo - kg", "KG", True),
         ("frasco/ampola", "FR-AM", True),
+        ("unidade (um)", "UN", True),
+        ("unidade (u)", "UN", True),
+        ("u", "UN", False),
         ("serviço (ser)", "SERVICO", True),
         ("serviço (ser)", "SERINGA", False),
         ("caixa (un)", "UN", False),
         ("caixa (un)", "CX", False),
+        # Ambiguous short forms isolated from unrelated targets
+        ("ser", "seringa", False),
+        ("ser.", "seringa", False),
+        ("ser", "serviço", False),
+        ("ser 10", "seringa", False),
+        ("lt", "lata", False),
+        ("lt.", "lata", False),
+        ("lt", "litro", False),
+        ("lt.", "lts", False),
+        ("lt 900", "lata", False),
+        ("lta", "lata", True),
+        ("lat", "lata", True),
+        ("pte", "pacote", False),
+        ("pte", "pote", False),
+        ("LOTE 01", "LOTE 02", False),
+        ("LOTE 01", "lote 01", True),
         # Trailing zero capacity and leading exact unit-1
         ("unidade 0,00", "UN", True),
         ("quilograma 0,00", "KG", True),
@@ -208,6 +663,9 @@ def test_canonicalize_result_is_immutable_and_explicit_on_unrecognized():
         ("mês", "ME", False),
         ("gás", "GA", False),
         ("pires", "PIRE", False),
+        # Packaging content extraction
+        ("seringa 10 ml", "seringa", True),
+        ("lata 18,00 l", "lata", True),
     ],
 )
 def test_canonicalization_rules_positive_and_negative(raw_a, raw_b, should_match):
@@ -268,113 +726,51 @@ def test_canonicalize_idempotent_with_normalize_unit():
         assert direct.key_source == via_norm.key_source
 
 
-def test_sweep_guard_partitions_synthetic_vocabulary():
+def test_sweep_guard_property_every_string_maps_to_manifest_or_unrecognized():
     from ingestion.unit_manifest import UNIT_MANIFEST
     from ingestion.units import UNRECOGNIZED_UNIT, canonicalize_unit
 
-    synthetic_vocab = [
-        "",
-        "un",
-        "und",
-        "unidade",
-        "unidades",
-        "cx",
-        "caixa",
-        "cx c/12",
-        "caixa 100,00 un",
-        "pacote 500 g",
-        "kg",
-        "quilograma",
-        "lts",
-        "lt",
-        "serviço",
-        "sv",
-        "kit",
-        "diária",
-        "tambor",
-        "terabyte",
-        "tb",
-        "mês",
-        "meses",
-        "gás",
-        "pires",
-        "m²",
-        "mâ³",
-        "sem unidade de fornecimento",
-        "garbled ### ???",
-    ]
-
+    assert len(_PROPERTY_ALL_INPUTS) > 5000
     recognized = 0
     unrecognized = 0
-    for spelling in synthetic_vocab:
-        res = canonicalize_unit(spelling)
+    for raw in _PROPERTY_ALL_INPUTS:
+        res = canonicalize_unit(raw)
         if res.canonical_key is not None:
-            assert res.classification in UNIT_MANIFEST
+            assert res.canonical_key in UNIT_MANIFEST
+            assert res.classification == res.canonical_key
+            assert res.key_source == UNIT_MANIFEST[res.canonical_key].source
             recognized += 1
         else:
             assert res.classification == UNRECOGNIZED_UNIT
+            assert res.key_source is None
             unrecognized += 1
 
-    assert recognized + unrecognized == len(synthetic_vocab)
     assert recognized > 0 and unrecognized > 0
 
 
-def test_units_equal_monotonicity_and_fuzz_property():
+def test_units_equal_monotonicity_and_symmetry_property():
     from ingestion.units import canonicalize_unit, units_equal
 
-    rng = random.Random(20261205)
-    seed_pool = [
-        None,
-        "",
-        "   ",
-        "UN",
-        "un",
-        "  Unidade  ",
-        "UND",
-        "CX",
-        "caixa",
-        "CAIXA 100 UN",
-        "CX C/12",
-        "TB",
-        "tb",
-        "Tambor",
-        "Terabyte",
-        "MÊS",
-        "mes",
-        "gás",
-        "pires",
-        "M²",
-        "mâ²",
-        "serviço",
-        "sv",
-        "kit",
-        "diária",
-        "sem unidade de fornecimento",
-        "objeto-xpto-42",
-        "  OBJETO-XPTO-42 ",
-        "\x00\t\nweird\ufffdunit",
-        "🎉caixa",
-    ]
-    # Add 150 synthetic random strings with arbitrary Unicode/punctuation
-    alphabet = list("abcdeéfçã²³01239 /-().\t\n\x00🎉")
-    for _ in range(150):
-        length = rng.randint(0, 18)
-        seed_pool.append("".join(rng.choice(alphabet) for _ in range(length)))
+    pairs: list[tuple[str | None, str | None]] = []
+    for seed in _PROPERTY_TEST_SEEDS:
+        rng = random.Random(seed)
+        for _ in range(1500):
+            pairs.append((rng.choice(_PROPERTY_ALL_INPUTS), rng.choice(_PROPERTY_ALL_INPUTS)))
 
-    for raw in seed_pool:
-        res = canonicalize_unit(raw)
-        assert res.classification == (res.canonical_key or "UNRECOGNIZED")
-        assert units_equal(raw, raw) is True
+    for idx in range(0, min(len(_PROPERTY_ALL_INPUTS) - 1, 1500), 3):
+        pairs.append((_PROPERTY_ALL_INPUTS[idx], _PROPERTY_ALL_INPUTS[idx + 1]))
 
-    # Check all pairs against normalize_unit monotonicity and symmetry
-    for _ in range(600):
-        a = rng.choice(seed_pool)
-        b = rng.choice(seed_pool)
-        eq_ab = units_equal(a, b)
-        eq_ba = units_equal(b, a)
-        assert eq_ab is eq_ba
-        if normalize_unit(a) == normalize_unit(b):
-            assert eq_ab is True
+    for unit_a, unit_b in pairs:
+        assert units_equal(unit_a, unit_a) is True
+        assert units_equal(unit_a, unit_b) is units_equal(unit_b, unit_a)
+
+        if normalize_unit(unit_a) == normalize_unit(unit_b):
+            assert units_equal(unit_a, unit_b) is True
+
+        res_a = canonicalize_unit(unit_a)
+        res_b = canonicalize_unit(unit_b)
+        if res_a.canonical_key is None and res_b.canonical_key is None:
+            assert units_equal(unit_a, unit_b) is (normalize_unit(unit_a) == normalize_unit(unit_b))
 
 
 _CASE_OR_SPACE_METHODS = {
