@@ -61,6 +61,7 @@ def test_fetch_missing_purchases_command_identifies_and_fetches_missing_purchase
 
     with patch(
         "ingestion.management.commands.fetch_missing_purchases.fetch_purchase",
+        autospec=True,
         return_value=mock_record,
     ) as mock_fetch:
         call_command("fetch_missing_purchases")

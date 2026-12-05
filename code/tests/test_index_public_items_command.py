@@ -61,6 +61,7 @@ def test_index_public_items_command_runs_with_injected_embedding_model():
     with (
         patch(
             "semantic_index.management.commands.index_public_items.SentenceTransformerEmbeddingModel",
+            autospec=True,
             return_value=fake_model,
         ),
         patch("semantic_index.get_qdrant_client", return_value=mock_client),
@@ -127,6 +128,7 @@ def test_index_public_items_command_filters_by_start_and_end_date():
     with (
         patch(
             "semantic_index.management.commands.index_public_items.SentenceTransformerEmbeddingModel",
+            autospec=True,
             return_value=fake_model,
         ),
         patch("semantic_index.get_qdrant_client", return_value=mock_client),

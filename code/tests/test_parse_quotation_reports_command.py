@@ -38,7 +38,7 @@ def test_parse_quotation_reports_command_writes_json():
         patch_target = (
             "evaluation.management.commands.parse_quotation_reports.extract_pdf_layout_text"
         )
-        with patch(patch_target) as mock_extract:
+        with patch(patch_target, autospec=True) as mock_extract:
             mock_extract.return_value = SYNTHETIC_TEXT
 
             call_command(

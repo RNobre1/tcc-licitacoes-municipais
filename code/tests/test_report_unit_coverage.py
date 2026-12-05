@@ -108,6 +108,7 @@ def test_report_unit_coverage_synthetic_end_to_end(tmp_path: Path, capsys):
     report_out = tmp_path / "coverage_report.json"
     with patch(
         "ingestion.management.commands.report_unit_coverage.load_real_benchmark_items",
+        autospec=True,
         return_value=fake_dataset,
     ) as mock_loader:
         call_command(
@@ -202,6 +203,7 @@ def test_report_unit_coverage_supports_finalist_override_and_rejects_split_hash_
     report_out = tmp_path / "override_report.json"
     with patch(
         "ingestion.management.commands.report_unit_coverage.load_real_benchmark_items",
+        autospec=True,
         return_value=matching_dataset,
     ):
         call_command(
@@ -234,6 +236,7 @@ def test_report_unit_coverage_supports_finalist_override_and_rejects_split_hash_
     with (
         patch(
             "ingestion.management.commands.report_unit_coverage.load_real_benchmark_items",
+            autospec=True,
             return_value=diverged_dataset,
         ),
         pytest.raises(CommandError, match="split_hash"),
