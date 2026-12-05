@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from datetime import date
 from decimal import Decimal
@@ -13,8 +14,13 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from evaluation.battery.national import run_bm25_grid_tuning, run_national_r1
-from evaluation.benchmark import PublicItemSim
+from evaluation.benchmark import (
+    PublicItemSim,
+    check_thresholds_note_guard,
+    create_dataset_split,
+)
 from evaluation.management.commands.run_national_benchmark import Command as RunNationalCommand
+from evaluation.real_data import resolve_bm25_params
 from tests.battery_test_helpers import WhitespaceSpecialTokenizer, build_synthetic_battery
 
 
@@ -137,7 +143,14 @@ def _write_grid_json(
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _dataset_stub(queries, *, split_hash: str = "split-hash-1", finalist: str | None = None):
+def _dataset_stub(
+    queries,
+    *,
+    split_hash: str = "split-hash-1",
+    finalist: str | None = None,
+    tuning_output_path: Path | None = None,
+    tuning_output_data: dict | None = None,
+):
     return type(
         "Dataset",
         (),
@@ -146,6 +159,8 @@ def _dataset_stub(queries, *, split_hash: str = "split-hash-1", finalist: str | 
             "all_query_items": queries,
             "split_hash": split_hash,
             "finalist": finalist,
+            "tuning_output_path": tuning_output_path,
+            "tuning_output_data": tuning_output_data,
         },
     )()
 
@@ -166,13 +181,25 @@ def _queries_manifest_stub(queries, paths):
 
 
 def _patch_command_io(
-    queries, paths, *, split_hash: str = "split-hash-1", finalist: str | None = None
+    queries,
+    paths,
+    *,
+    split_hash: str = "split-hash-1",
+    finalist: str | None = None,
+    tuning_output_path: Path | None = None,
+    tuning_output_data: dict | None = None,
 ):
     return (
         patch(
             "evaluation.management.commands.run_national_benchmark.load_real_benchmark_items",
             autospec=True,
-            return_value=_dataset_stub(queries, split_hash=split_hash, finalist=finalist),
+            return_value=_dataset_stub(
+                queries,
+                split_hash=split_hash,
+                finalist=finalist,
+                tuning_output_path=tuning_output_path,
+                tuning_output_data=tuning_output_data,
+            ),
         ),
         patch(
             "evaluation.management.commands.run_national_benchmark.write_queries_jsonl_gz",
@@ -499,29 +526,38 @@ def test_conflicting_manual_flags_refused_on_measurement(
     tmp_path: Path, cli_kwargs: dict[str, float], flag_label: str
 ):
     queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = {
+        "split": "tuning",
+        "synthetic": False,
+        "split_hash": "split-hash-1",
+        "provenance": {
+            "bm25_replica": {
+                "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
+                "k1": 0.9,
+                "b": 0.4,
+                "epsilon": 0.3,
+            },
+            "bm25_grid": {
+                "file": "national_bm25_tuning_results.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": 0.9, "b": 0.4, "epsilon": 0.3},
+                "rule": "highest_mean_recall_at_10",
+            },
+        },
+    }
     tuning_out = tmp_path / "national_benchmark_tuning_results.json"
-    tuning_out.write_text(
-        json.dumps(
-            {
-                "split": "tuning",
-                "synthetic": False,
-                "split_hash": "split-hash-1",
-                "provenance": {
-                    "bm25_replica": {
-                        "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
-                        "k1": 0.9,
-                        "b": 0.4,
-                        "epsilon": 0.3,
-                    }
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
     note_path = tmp_path / "note.md"
     note_path.write_text("accepted", encoding="utf-8")
 
-    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1", finalist="e5")
+    p1, p2, p3, p4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
     with p1, p2, p3, p4, pytest.raises(CommandError, match=flag_label):
         call_command(
             "run_national_benchmark",
@@ -556,22 +592,25 @@ def test_measurement_refuses_missing_or_malformed_bm25_replica(
     tmp_path: Path, provenance_payload: dict
 ):
     queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = {
+        "split": "tuning",
+        "synthetic": False,
+        "split_hash": "split-hash-1",
+        "provenance": provenance_payload,
+    }
     tuning_out = tmp_path / "national_benchmark_tuning_results.json"
-    tuning_out.write_text(
-        json.dumps(
-            {
-                "split": "tuning",
-                "synthetic": False,
-                "split_hash": "split-hash-1",
-                "provenance": provenance_payload,
-            }
-        ),
-        encoding="utf-8",
-    )
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
     note_path = tmp_path / "note.md"
     note_path.write_text("accepted", encoding="utf-8")
 
-    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1", finalist="e5")
+    p1, p2, p3, p4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
     with p1, p2, p3, p4, pytest.raises(CommandError, match="bm25_replica"):
         call_command(
             "run_national_benchmark",
@@ -659,7 +698,14 @@ def test_happy_path_tuning_and_measurement_derive_params_and_provenance(tmp_path
     note_path.write_text("accepted", encoding="utf-8")
     meas_out = tmp_path / "national_benchmark_measurement_results.json"
 
-    mp1, mp2, mp3, mp4 = _patch_command_io(queries, paths, split_hash="split-hash-1", finalist="e5")
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
     with (
         mp1,
         mp2,
@@ -798,32 +844,81 @@ def test_matching_manual_flags_succeed_on_tuning(tmp_path: Path):
     assert spy_r1.call_args.kwargs["bm25_epsilon"] == 0.25
 
 
-def test_measurement_without_bm25_grid_in_tuning_output_omits_grid_block(tmp_path: Path):
+def test_measurement_without_bm25_grid_in_tuning_output_is_refused_on_real_run(tmp_path: Path):
     queries, paths = _make_battery_fixture(tmp_path / "battery")
-    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
-    tuning_out.write_text(
-        json.dumps(
-            {
-                "split": "tuning",
-                "synthetic": False,
-                "split_hash": "split-hash-1",
-                "provenance": {
-                    "bm25_replica": {
-                        "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
-                        "k1": 1.2,
-                        "b": 0.4,
-                        "epsilon": 0.25,
-                    }
-                },
+    tuning_payload = {
+        "split": "tuning",
+        "synthetic": False,
+        "split_hash": "split-hash-1",
+        "provenance": {
+            "bm25_replica": {
+                "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
+                "k1": 1.2,
+                "b": 0.4,
+                "epsilon": 0.25,
             }
-        ),
-        encoding="utf-8",
-    )
+        },
+    }
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
     note_path = tmp_path / "note.md"
     note_path.write_text("accepted", encoding="utf-8")
-    meas_out = tmp_path / "meas.json"
 
-    mp1, mp2, mp3, mp4 = _patch_command_io(queries, paths, split_hash="split-hash-1", finalist="e5")
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
+    with mp1, mp2, mp3, mp4, pytest.raises(CommandError, match="bm25_grid"):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+
+def test_synthetic_measurement_without_bm25_grid_omits_grid_block(tmp_path: Path):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = {
+        "split": "tuning",
+        "synthetic": True,
+        "split_hash": "split-hash-1",
+        "provenance": {
+            "bm25_replica": {
+                "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
+                "k1": 1.2,
+                "b": 0.4,
+                "epsilon": 0.25,
+            }
+        },
+    }
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+    meas_out = tmp_path / "meas_synth.json"
+
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
     with (
         mp1,
         mp2,
@@ -848,7 +943,7 @@ def test_measurement_without_bm25_grid_in_tuning_output_omits_grid_block(tmp_pat
             query_dir=[f"e5={paths['query_vectors']}"],
             empty_dir=[f"e5={paths['empty_vectors']}"],
             output=str(meas_out),
-            allow_real_data=True,
+            allow_real_data=False,
             skip_r2=True,
         )
 
@@ -857,6 +952,107 @@ def test_measurement_without_bm25_grid_in_tuning_output_omits_grid_block(tmp_pat
     assert spy_r1.call_args.kwargs["bm25_epsilon"] == 0.25
     meas_payload = json.loads(meas_out.read_text(encoding="utf-8"))
     assert "bm25_grid" not in meas_payload["provenance"]
+
+
+@pytest.mark.parametrize(
+    ("bm25_grid_payload", "allow_real"),
+    [
+        (
+            {
+                "file": "g.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": 9.0, "b": 0.4, "epsilon": 0.25},
+                "rule": "highest_mean_recall_at_10",
+            },
+            True,
+        ),
+        (
+            {
+                "file": "g.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": 1.2, "b": 0.9, "epsilon": 0.25},
+                "rule": "highest_mean_recall_at_10",
+            },
+            True,
+        ),
+        (
+            {
+                "file": "g.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": 1.2, "b": 0.4, "epsilon": 0.1},
+                "rule": "highest_mean_recall_at_10",
+            },
+            True,
+        ),
+        (
+            {
+                "file": "g.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": 9.0, "b": 0.4, "epsilon": 0.25},
+                "rule": "highest_mean_recall_at_10",
+            },
+            False,
+        ),
+        ({"file": "g.json", "sha256": "a" * 64}, True),
+        ({"file": "g.json", "sha256": "a" * 64, "selected": None}, True),
+        ({"file": "g.json", "sha256": "a" * 64, "selected": {"k1": 1.2, "b": 0.4}}, True),
+        (
+            {
+                "file": "g.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": True, "b": 0.4, "epsilon": 0.25},
+            },
+            True,
+        ),
+    ],
+)
+def test_measurement_refuses_bm25_replica_mismatch_with_grid_selected(
+    tmp_path: Path, bm25_grid_payload: dict, allow_real: bool
+):
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    tuning_payload = {
+        "split": "tuning",
+        "synthetic": not allow_real,
+        "split_hash": "split-hash-1",
+        "provenance": {
+            "bm25_replica": {
+                "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
+                "k1": 1.2,
+                "b": 0.4,
+                "epsilon": 0.25,
+            },
+            "bm25_grid": bm25_grid_payload,
+        },
+    }
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+
+    mp1, mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
+    with mp1, mp2, mp3, mp4, pytest.raises(CommandError, match="bm25_grid|selected"):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            allow_real_data=allow_real,
+            skip_r2=True,
+        )
 
 
 def test_bm25_grid_output_flag_refused_on_measurement(tmp_path: Path):
@@ -945,3 +1141,451 @@ def test_real_grid_output_with_rewritten_queries_passes_tuning_guard(tmp_path: P
         paths["descriptions"]
     )
     assert payload["provenance"]["items_manifest_sha256"] == _manifest_sha256(paths["items_index"])
+
+
+def test_resolve_bm25_params_measurement_uses_passed_tuning_data_not_disk(tmp_path: Path):
+    """N2: resolve_bm25_params uses passed verified tuning_data and never re-reads disk."""
+    with pytest.raises(ValueError, match="verified tuning"):
+        resolve_bm25_params(
+            split_name="measurement",
+            split_hash="split-hash-1",
+            expected_synthetic=False,
+            tuning_data=None,
+        )
+
+    stale_disk = tmp_path / "national_benchmark_tuning_results.json"
+    stale_disk.write_text(
+        json.dumps(
+            {
+                "split": "tuning",
+                "synthetic": False,
+                "split_hash": "split-hash-1",
+                "provenance": {
+                    "bm25_replica": {"k1": 2.0, "b": 0.9, "epsilon": 0.25},
+                    "bm25_grid": {
+                        "file": "g.json",
+                        "sha256": "b" * 64,
+                        "selected": {"k1": 2.0, "b": 0.9, "epsilon": 0.25},
+                        "rule": "highest_mean_recall_at_10",
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    verified_data = {
+        "split": "tuning",
+        "synthetic": False,
+        "split_hash": "split-hash-1",
+        "provenance": {
+            "bm25_replica": {"k1": 0.9, "b": 0.4, "epsilon": 0.3},
+            "bm25_grid": {
+                "file": "g_explicit.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": 0.9, "b": 0.4, "epsilon": 0.3},
+                "rule": "highest_mean_recall_at_10",
+            },
+        },
+    }
+    resolved = resolve_bm25_params(
+        split_name="measurement",
+        split_hash="split-hash-1",
+        expected_synthetic=False,
+        tuning_data=verified_data,
+        tuning_path=stale_disk,
+    )
+    assert resolved.k1 == 0.9
+    assert resolved.b == 0.4
+    assert resolved.epsilon == 0.3
+    assert resolved.bm25_grid == verified_data["provenance"]["bm25_grid"]
+
+
+@pytest.mark.django_db
+def test_measurement_uses_explicit_non_default_tuning_output_not_default_file(
+    monkeypatch, tmp_path: Path
+):
+    """N2: Explicit non-default --tuning-output drives finalist SHA guard and BM25 params."""
+    from ingestion.models import PublicItem
+
+    survey_day = date(2026, 6, 1)
+    corpus = [
+        PublicItemSim(
+            id=1,
+            description="caderno escolar brochura 96 folhas",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("12.00"),
+        ),
+        PublicItemSim(
+            id=2,
+            description="caneta esferografica azul",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 11),
+            modality=6,
+            price=Decimal("2.50"),
+        ),
+        *(
+            PublicItemSim(
+                id=idx,
+                description="material diverso papelaria",
+                unit="UNIDADE",
+                published_on=date(2026, 5, 12),
+                modality=6,
+                price=Decimal("5.00"),
+            )
+            for idx in range(10, 22)
+        ),
+    ]
+    for it in corpus:
+        PublicItem.objects.create(
+            cnpj="11111111000111",
+            year=2026,
+            purchase_sequence=100,
+            item_number=it.id,
+            pk=it.id,
+            description=it.description,
+            unit=it.unit,
+            quantity=Decimal("1"),
+            estimated_unit_price=it.price,
+            awarded_unit_price=None,
+            secret_budget=False,
+            published_on=it.published_on,
+            agency_name="Prefeitura Ficticia",
+            agency_cnpj="11111111000111",
+            state="PA",
+            modality=it.modality,
+            item_kind="product",
+        )
+
+    queries = [
+        {
+            "item_id": "rep1_1",
+            "description": "caderno escolar brochura",
+            "unit": "UNIDADE",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("12.00")],
+            "ground_truth": {1},
+        },
+        {
+            "item_id": "rep1_2",
+            "description": "caneta azul",
+            "unit": "UNIDADE",
+            "survey_date": survey_day,
+            "chosen_prices": [Decimal("2.50")],
+            "ground_truth": {2},
+        },
+    ]
+    paths = build_synthetic_battery(corpus, queries, tmp_path / "battery")
+
+    eval_dir = tmp_path / "avaliacao"
+    eval_dir.mkdir()
+    split = create_dataset_split(queries, tuning_fraction=0.5, seed=42)
+    (eval_dir / "dataset_split.json").write_text(
+        json.dumps(
+            {
+                "tuning_items": list(split.tuning_items),
+                "measurement_items": list(split.measurement_items),
+                "sha256_hash": split.sha256_hash,
+            }
+        ),
+        encoding="utf-8",
+    )
+    resolved_items = {}
+    for q in queries:
+        rep_id, it_num_str = q["item_id"].rsplit("_", 1)
+        for gt_idx, gt_id in enumerate(sorted(q["ground_truth"]), start=1):
+            resolved_items[f"{rep_id}_it{it_num_str}_p{gt_idx}"] = {
+                "cnpj": "11111111000111",
+                "year": 2026,
+                "purchase_sequence": 100,
+                "item_number": gt_id,
+                "found": True,
+                "item_kind": "product",
+            }
+    (eval_dir / "ground_truth_resolved.json").write_text(
+        json.dumps({"resolved_items": resolved_items}), encoding="utf-8"
+    )
+    (eval_dir / "report_rep1.json").write_text(
+        json.dumps(
+            {
+                "report_id": "rep1",
+                "survey_end": survey_day.strftime("%d/%m/%Y"),
+                "items": [
+                    {
+                        "item_number": int(q["item_id"].rsplit("_", 1)[1]),
+                        "description": q["description"],
+                        "unit": q["unit"],
+                        "chosen_prices": [{"unit_price": str(p)} for p in q["chosen_prices"]],
+                    }
+                    for q in queries
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _tuning_payload(*, k1: float, b: float, epsilon: float, grid_file: str) -> dict:
+        return {
+            "split": "tuning",
+            "synthetic": False,
+            "split_hash": split.sha256_hash,
+            "items_count": len(split.tuning_items),
+            "finalist": "e5",
+            "methods": {
+                "bm25": {"metrics": {"recall_at_10": 0.5, "mrr_at_20": 0.5}},
+                "e5": {"metrics": {"recall_at_10": 1.0, "mrr_at_20": 1.0}},
+            },
+            "provenance": {
+                "bm25_replica": {
+                    "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
+                    "k1": k1,
+                    "b": b,
+                    "epsilon": epsilon,
+                },
+                "bm25_grid": {
+                    "file": grid_file,
+                    "sha256": hashlib.sha256(grid_file.encode("utf-8")).hexdigest(),
+                    "selected": {"k1": k1, "b": b, "epsilon": epsilon},
+                    "rule": "highest_mean_recall_at_10",
+                },
+            },
+        }
+
+    # Default file holds k1=2.0; explicit non-default file holds k1=0.9.
+    default_tuning = eval_dir / "national_benchmark_tuning_results.json"
+    default_tuning.write_text(
+        json.dumps(_tuning_payload(k1=2.0, b=0.9, epsilon=0.25, grid_file="default_grid.json")),
+        encoding="utf-8",
+    )
+    custom_payload = _tuning_payload(k1=0.9, b=0.4, epsilon=0.3, grid_file="custom_grid.json")
+    custom_tuning = eval_dir / "custom_pinned_tuning.json"
+    custom_tuning.write_text(json.dumps(custom_payload), encoding="utf-8")
+    custom_sha = hashlib.sha256(custom_tuning.read_bytes()).hexdigest()
+
+    decisoes_dir = tmp_path / "TCC" / "decisões"
+    decisoes_dir.mkdir(parents=True)
+    note_path = decisoes_dir / "limiares.md"
+    note_path.write_text(
+        (
+            "---\nstatus: aceita\n---\n"
+            f"split: `{split.sha256_hash}`\n"
+            f"resumo SHA-256 do ajuste `{custom_sha}`\n"
+        ),
+        encoding="utf-8",
+    )
+
+    guard_calls: list[tuple[str | None, str | None]] = []
+
+    def _spy_note_guard(p, split_hash=None, tuning_output_hash=None):
+        guard_calls.append((split_hash, tuning_output_hash))
+        return check_thresholds_note_guard(
+            p,
+            split_hash=split_hash,
+            repo_root=tmp_path,
+            tuning_output_hash=tuning_output_hash,
+        )
+
+    monkeypatch.setattr(
+        "evaluation.management.commands.run_national_benchmark.check_thresholds_note_guard",
+        _spy_note_guard,
+    )
+    monkeypatch.setattr(
+        "evaluation.management.commands.run_national_benchmark.load_length_tokenizer",
+        lambda *, model, revision: WhitespaceSpecialTokenizer(),
+    )
+
+    meas_out = eval_dir / "meas_custom.json"
+    with patch(
+        "evaluation.management.commands.run_national_benchmark.run_national_r1",
+        autospec=True,
+        wraps=run_national_r1,
+    ) as spy_r1:
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(eval_dir),
+            pattern="report_*.json",
+            thresholds_note=str(note_path),
+            tuning_output=str(custom_tuning),
+            finalist="e5",
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            model_dir=[f"e5={paths['corpus_vectors']}"],
+            query_dir=[f"e5={paths['query_vectors']}"],
+            empty_dir=[f"e5={paths['empty_vectors']}"],
+            output=str(meas_out),
+            allow_real_data=True,
+            skip_r2=True,
+        )
+
+    assert (split.sha256_hash, custom_sha) in guard_calls
+    assert spy_r1.call_count == 1
+    assert spy_r1.call_args.kwargs["bm25_k1"] == 0.9
+    assert spy_r1.call_args.kwargs["bm25_b"] == 0.4
+    assert spy_r1.call_args.kwargs["bm25_epsilon"] == 0.3
+
+    meas_payload = json.loads(meas_out.read_text(encoding="utf-8"))
+    assert meas_payload["provenance"]["bm25_replica"]["k1"] == 0.9
+    assert meas_payload["provenance"]["bm25_grid"] == custom_payload["provenance"]["bm25_grid"]
+
+
+def test_dry_run_real_tuning_without_grid_output_is_refused(tmp_path: Path):
+    """N3: --dry-run on a real tuning run must refuse when --bm25-grid-output is missing."""
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    queries_out = tmp_path / "dry" / "queries.jsonl.gz"
+
+    p1, _p2, p3, p4 = _patch_command_io(queries, paths)
+    with p1, p3, p4, pytest.raises(CommandError, match="bm25-grid-output"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(tmp_path / "absent" / "descriptions.jsonl.gz"),
+            items_index=str(tmp_path / "absent" / "items.npz"),
+            queries_output=str(queries_out),
+            allow_real_data=True,
+            dry_run=True,
+        )
+    assert not queries_out.exists()
+
+
+def test_dry_run_conflicting_manual_flag_is_refused(tmp_path: Path):
+    """N3: --dry-run must refuse conflicting manual BM25 flags on tuning and measurement."""
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+    grid_file = tmp_path / "grid.json"
+    _write_grid_json(
+        grid_file,
+        paths=paths,
+        split="tuning",
+        synthetic=False,
+        split_hash="split-hash-1",
+        k1=0.9,
+        b=0.4,
+        epsilon=0.3,
+    )
+    queries_out = tmp_path / "dry" / "queries.jsonl.gz"
+
+    p1, _p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p3, p4, pytest.raises(CommandError, match="bm25-k1"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(queries_out),
+            bm25_grid_output=str(grid_file),
+            bm25_k1=2.0,
+            allow_real_data=True,
+            dry_run=True,
+        )
+
+    tuning_payload = {
+        "split": "tuning",
+        "synthetic": False,
+        "split_hash": "split-hash-1",
+        "provenance": {
+            "bm25_replica": {"k1": 0.9, "b": 0.4, "epsilon": 0.3},
+            "bm25_grid": {
+                "file": "grid.json",
+                "sha256": "a" * 64,
+                "selected": {"k1": 0.9, "b": 0.4, "epsilon": 0.3},
+                "rule": "highest_mean_recall_at_10",
+            },
+        },
+    }
+    tuning_out = tmp_path / "national_benchmark_tuning_results.json"
+    tuning_out.write_text(json.dumps(tuning_payload), encoding="utf-8")
+    note_path = tmp_path / "note.md"
+    note_path.write_text("accepted", encoding="utf-8")
+
+    mp1, _mp2, mp3, mp4 = _patch_command_io(
+        queries,
+        paths,
+        split_hash="split-hash-1",
+        finalist="e5",
+        tuning_output_path=tuning_out,
+        tuning_output_data=tuning_payload,
+    )
+    with mp1, mp3, mp4, pytest.raises(CommandError, match="bm25-k1"):
+        call_command(
+            "run_national_benchmark",
+            split="measurement",
+            eval_dir=str(tmp_path),
+            thresholds_note=str(note_path),
+            tuning_output=str(tuning_out),
+            finalist="e5",
+            descriptions=str(tmp_path / "absent" / "descriptions.jsonl.gz"),
+            items_index=str(tmp_path / "absent" / "items.npz"),
+            queries_output=str(queries_out),
+            bm25_k1=2.0,
+            allow_real_data=True,
+            dry_run=True,
+        )
+
+
+def test_dry_run_tuning_checks_manifests_when_present_and_reports_when_absent(tmp_path: Path):
+    """N3: --dry-run verifies existing manifests, and clearly reports absent ones."""
+    queries, paths = _make_battery_fixture(tmp_path / "battery")
+
+    # 1. Manifest present and stale -> dry-run refuses
+    stale_grid = tmp_path / "stale_grid.json"
+    _write_grid_json(stale_grid, paths=paths, descriptions_manifest_sha256="0" * 64)
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4, pytest.raises(CommandError, match="descriptions_manifest_sha256"):
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(paths["items_index"]),
+            queries_output=str(paths["queries"]),
+            bm25_grid_output=str(stale_grid),
+            allow_real_data=True,
+            dry_run=True,
+        )
+
+    # 2. Both manifests absent -> dry-run passes non-manifest checks and reports unchecked fields
+    good_grid = tmp_path / "good_grid.json"
+    _write_grid_json(good_grid, paths=paths)
+    stdout_both_absent = io.StringIO()
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4:
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(tmp_path / "absent" / "descriptions.jsonl.gz"),
+            items_index=str(tmp_path / "absent" / "items.npz"),
+            queries_output=str(paths["queries"]),
+            bm25_grid_output=str(good_grid),
+            allow_real_data=True,
+            dry_run=True,
+            stdout=stdout_both_absent,
+        )
+    out_text = stdout_both_absent.getvalue()
+    assert "unchecked" in out_text.lower()
+    assert "descriptions_manifest_sha256" in out_text
+    assert "items_manifest_sha256" in out_text
+
+    # 3. Only descriptions manifest present (verified), items manifest absent -> reports only items
+    stdout_items_absent = io.StringIO()
+    p1, p2, p3, p4 = _patch_command_io(queries, paths, split_hash="split-hash-1")
+    with p1, p2, p3, p4:
+        call_command(
+            "run_national_benchmark",
+            split="tuning",
+            eval_dir=str(tmp_path),
+            descriptions=str(paths["descriptions"]),
+            items_index=str(tmp_path / "absent" / "items.npz"),
+            queries_output=str(paths["queries"]),
+            bm25_grid_output=str(good_grid),
+            allow_real_data=True,
+            dry_run=True,
+            stdout=stdout_items_absent,
+        )
+    out_items_text = stdout_items_absent.getvalue()
+    assert "items_manifest_sha256" in out_items_text
+    assert "descriptions_manifest_sha256" not in out_items_text
