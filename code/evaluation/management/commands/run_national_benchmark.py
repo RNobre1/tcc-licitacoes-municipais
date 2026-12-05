@@ -267,6 +267,8 @@ class Command(BaseCommand):
             return
 
         try:
+            descriptions_path = Path(options["descriptions"])
+            items_index_path = Path(options["items_index"])
             bm25_params = resolve_bm25_params(
                 split_name=split_name,
                 eval_dir=eval_dir,
@@ -277,6 +279,10 @@ class Command(BaseCommand):
                 cli_k1=options.get("bm25_k1"),
                 cli_b=options.get("bm25_b"),
                 cli_epsilon=options.get("bm25_epsilon"),
+                descriptions_path=descriptions_path,
+                items_index_path=items_index_path,
+                top_n=top_n,
+                items_count=len(dataset.benchmark_items),
                 default_tuning_filename="national_benchmark_tuning_results.json",
             )
             model_dirs = parse_named_dir_specs(options["model_dir"], flag_name="--model-dir")
@@ -316,8 +322,8 @@ class Command(BaseCommand):
             results = run_national_r1(
                 eval_items=dataset.benchmark_items,
                 all_query_items=dataset.all_query_items,
-                descriptions_path=Path(options["descriptions"]),
-                items_index_path=Path(options["items_index"]),
+                descriptions_path=descriptions_path,
+                items_index_path=items_index_path,
                 model_dirs=model_dirs,
                 query_dirs=query_dirs,
                 empty_dirs=empty_dirs,

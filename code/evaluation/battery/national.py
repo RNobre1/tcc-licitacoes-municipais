@@ -982,6 +982,8 @@ def run_national_r1(
         item_unit_codes,
         unit_vocab,
     ) = _load_items_index(items_path, desc_manifest=desc_manifest)
+    desc_manifest_sha256 = _stream_file_sha256(Path(f"{desc_path}.manifest.json"))
+    items_manifest_sha256 = _stream_file_sha256(Path(f"{items_path}.manifest.json"))
     num_descriptions = int(desc_manifest["rows"])
 
     has_empty_items = bool(np.any(item_desc_indices == -1))
@@ -1458,6 +1460,8 @@ def run_national_r1(
         },
         "items_manifest": items_manifest,
         "descriptions_manifest": desc_manifest,
+        "descriptions_manifest_sha256": desc_manifest_sha256,
+        "items_manifest_sha256": items_manifest_sha256,
         "empty_description_handling": (
             "Option 1: empty descriptions preserved in C(q) with description_index=-1; "
             "BM25 assigns doc_len=0 and score=0.0; semantic scores via dot(query_vector, "

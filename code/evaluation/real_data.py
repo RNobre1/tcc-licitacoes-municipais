@@ -83,6 +83,14 @@ def _check_manual_bm25_overrides(
             )
 
 
+def _file_sha256(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(1024 * 1024):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def resolve_bm25_params(
     *,
     split_name: str,
@@ -94,6 +102,10 @@ def resolve_bm25_params(
     cli_k1: float | None = None,
     cli_b: float | None = None,
     cli_epsilon: float | None = None,
+    descriptions_path: Path | str | None = None,
+    items_index_path: Path | str | None = None,
+    top_n: int | None = None,
+    items_count: int | None = None,
     default_tuning_filename: str = "national_benchmark_tuning_results.json",
 ) -> ResolvedBM25Params:
     """Resolve and verify BM25 parameters from grid output (tuning) or tuning output."""
@@ -151,6 +163,68 @@ def resolve_bm25_params(
         ):
             raise ValueError(
                 "BM25 grid output split_hash does not match the frozen dataset split hash."
+            )
+
+        if top_n is None or isinstance(top_n, bool) or not isinstance(top_n, int):
+            raise ValueError("top_n must be an integer to validate BM25 grid output.")
+        grid_top_n = grid_data.get("top_n")
+        if isinstance(grid_top_n, bool) or not isinstance(grid_top_n, int):
+            raise ValueError(f"BM25 grid output is missing integer 'top_n': {grid_file}")
+        if grid_top_n != top_n:
+            raise ValueError(
+                f"BM25 grid output top_n ({grid_top_n}) does not match run top_n ({top_n})."
+            )
+
+        if items_count is None or isinstance(items_count, bool) or not isinstance(items_count, int):
+            raise ValueError("items_count must be an integer to validate BM25 grid output.")
+        grid_items_count = grid_data.get("items_count")
+        if isinstance(grid_items_count, bool) or not isinstance(grid_items_count, int):
+            raise ValueError(f"BM25 grid output is missing integer 'items_count': {grid_file}")
+        if grid_items_count != items_count:
+            raise ValueError(
+                f"BM25 grid output items_count ({grid_items_count}) does not match "
+                f"dataset benchmark items count ({items_count})."
+            )
+
+        grid_provenance = grid_data.get("provenance")
+        if not isinstance(grid_provenance, dict):
+            raise ValueError(f"BM25 grid output is missing 'provenance' object: {grid_file}")
+
+        if descriptions_path is None or items_index_path is None:
+            raise ValueError(
+                "descriptions_path and items_index_path are required to validate BM25 grid output."
+            )
+        desc_manifest_path = Path(f"{Path(descriptions_path)}.manifest.json")
+        if not desc_manifest_path.is_file():
+            raise ValueError(f"Descriptions manifest does not exist: {desc_manifest_path}")
+        items_manifest_path = Path(f"{Path(items_index_path)}.manifest.json")
+        if not items_manifest_path.is_file():
+            raise ValueError(f"Items index manifest does not exist: {items_manifest_path}")
+
+        actual_desc_manifest_sha256 = _file_sha256(desc_manifest_path)
+        actual_items_manifest_sha256 = _file_sha256(items_manifest_path)
+
+        grid_desc_sha = grid_provenance.get("descriptions_manifest_sha256")
+        if not isinstance(grid_desc_sha, str) or not grid_desc_sha:
+            raise ValueError(
+                f"BM25 grid output is missing 'provenance.descriptions_manifest_sha256': "
+                f"{grid_file}"
+            )
+        if grid_desc_sha != actual_desc_manifest_sha256:
+            raise ValueError(
+                "BM25 grid output provenance.descriptions_manifest_sha256 does not match "
+                "the loaded descriptions manifest."
+            )
+
+        grid_items_sha = grid_provenance.get("items_manifest_sha256")
+        if not isinstance(grid_items_sha, str) or not grid_items_sha:
+            raise ValueError(
+                f"BM25 grid output is missing 'provenance.items_manifest_sha256': {grid_file}"
+            )
+        if grid_items_sha != actual_items_manifest_sha256:
+            raise ValueError(
+                "BM25 grid output provenance.items_manifest_sha256 does not match "
+                "the loaded items index manifest."
             )
 
         selected = grid_data.get("selected")
