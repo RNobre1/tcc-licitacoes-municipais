@@ -87,8 +87,9 @@ O termo "unidade de fornecimento" já está no glossário do código.
 - A D11 fecha com esta nota. A C24 segue suspensa: o R2 só é medido depois do
   manifesto, com a cobertura relatada.
 - **Ticket de código:** o manifesto, o script que baixa o catálogo, o teste de
-  frescor, a guarda de varredura e a canonização na ingestão e na avaliação.
-  Termo novo entra antes no `code/GLOSSARY.md`.
+  frescor, a guarda de varredura e a comparação canônica na triagem e na
+  avaliação. Gravar a chave canônica na ingestão exige migração do banco, e fica
+  para depois, com o ok do autor. Termo novo entra antes no `code/GLOSSARY.md`.
 - A RN16 muda em `docs/requisitos/README.md` e na tabela de regras do texto do
   TCC I.
 - As perguntas sobre unidade do roteiro de 06/12 conferem com a servidora o que
