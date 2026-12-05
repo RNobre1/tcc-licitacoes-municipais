@@ -7,8 +7,9 @@ import hashlib
 import heapq
 import itertools
 import json
+import time
 from collections.abc import Callable, Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,18 @@ DEFAULT_LENGTH_REVISION = "f27c45d197ea6541dd071b1d992ec91776ee76bd"
 DEFAULT_LENGTH_THRESHOLD = 128
 _LARGE_TIE_GROUP_DESC_THRESHOLD = 1000
 _HASH_CHUNK_BYTES = 1024 * 1024
+
+BM25_GRID_K1: tuple[float, ...] = (0.9, 1.2, 1.5, 2.0)
+BM25_GRID_B: tuple[float, ...] = (0.4, 0.75, 0.9)
+BM25_GRID_EPSILON: float = 0.25
+_R1_METRIC_NAMES: tuple[str, ...] = (
+    "recall_at_1",
+    "recall_at_5",
+    "recall_at_10",
+    "recall_at_20",
+    "mrr_at_20",
+    "success_at_10",
+)
 
 
 def load_length_tokenizer(
@@ -437,6 +450,71 @@ def _top_ids_for_complement_group(
     return out
 
 
+def _record_top10_scored_group(
+    top10_ties_out: dict[str, Any] | None,
+    *,
+    offset: int,
+    group_size: int,
+    group_descs: Sequence[int],
+    desc_counts: np.ndarray,
+    empty_count: int,
+) -> None:
+    if top10_ties_out is None or offset >= 10 or group_size <= 0:
+        return
+    active_descs = sorted(
+        (
+            (int(d), int(empty_count if d == -1 else desc_counts[d]))
+            for d in group_descs
+            if (empty_count if d == -1 else int(desc_counts[d])) > 0
+        ),
+        key=lambda pair: pair[0],
+    )
+    if offset + group_size <= 10:
+        top10_ties_out["full_groups"].append(
+            {
+                "start_pos": offset + 1,
+                "end_pos": offset + group_size,
+                "size": group_size,
+                "descriptions": [{"desc_index": d, "count": c} for d, c in active_descs],
+            }
+        )
+    else:
+        slots = 10 - offset
+        if len(active_descs) <= _LARGE_TIE_GROUP_DESC_THRESHOLD:
+            top10_ties_out["boundary_group"] = {
+                "start_pos": offset + 1,
+                "end_pos": 10,
+                "slots": slots,
+                "size": group_size,
+                "kind": "include",
+                "desc_indices": [d for d, _c in active_descs],
+            }
+        else:
+            active_all = set(np.flatnonzero(desc_counts > 0).tolist())
+            if empty_count > 0:
+                active_all.add(-1)
+            group_set = {d for d, _c in active_descs}
+            excluded = sorted(active_all - group_set)
+            if len(excluded) < len(active_descs):
+                top10_ties_out["boundary_group"] = {
+                    "start_pos": offset + 1,
+                    "end_pos": 10,
+                    "slots": slots,
+                    "size": group_size,
+                    "kind": "complement",
+                    "excluded_desc_indices": excluded,
+                }
+            else:
+                top10_ties_out["boundary_group"] = {
+                    "start_pos": offset + 1,
+                    "end_pos": 10,
+                    "slots": slots,
+                    "size": group_size,
+                    "kind": "include",
+                    "desc_indices": [d for d, _c in active_descs],
+                }
+
+
 def _build_r2_prefix_for_desc_group(
     score: float,
     group_descs: list[int],
@@ -509,6 +587,7 @@ def _build_groups_and_top_ids_from_scored_descriptions(
     cq_prices_empty: np.ndarray | None = None,
     cq_units_empty: np.ndarray | None = None,
     unit_vocab: Sequence[str] = (),
+    top10_ties_out: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[int, int]], list[int], list[R2PrefixGroup]]:
     limit = max(20, top_n)
     groups: list[tuple[int, int]] = []
@@ -530,6 +609,14 @@ def _build_groups_and_top_ids_from_scored_descriptions(
 
         if offset < limit:
             groups.append((group_size, group_rel))
+        _record_top10_scored_group(
+            top10_ties_out,
+            offset=offset,
+            group_size=group_size,
+            group_descs=group_descs,
+            desc_counts=desc_counts,
+            empty_count=empty_count,
+        )
 
         if collect_r2_prefix and offset < top_n and group_size > 0:
             assert cq_prices_by_desc is not None and cq_units_by_desc is not None
@@ -582,6 +669,7 @@ def _build_bm25_groups_and_top_ids(
     desc_indptr: np.ndarray,
     cq_ids_empty: np.ndarray,
     top_n: int,
+    top10_ties_out: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[int, int]], list[int]]:
     nz_desc_idx, nz_scores = date_model.score_nonzero_descriptions(query_text)
     limit = max(20, top_n)
@@ -609,6 +697,14 @@ def _build_bm25_groups_and_top_ids(
 
             if offset < limit:
                 groups.append((group_size, group_rel))
+            _record_top10_scored_group(
+                top10_ties_out,
+                offset=offset,
+                group_size=group_size,
+                group_descs=group_descs,
+                desc_counts=desc_counts,
+                empty_count=0,
+            )
             offset += group_size
 
             if len(top_ids) < top_n:
@@ -638,6 +734,34 @@ def _build_bm25_groups_and_top_ids(
             zero_rel = total_rel_in_cq - nz_rel
             if offset < limit:
                 groups.append((zero_size, zero_rel))
+            if top10_ties_out is not None and offset < 10:
+                nz_set_for_ties = {int(d) for d in nz_desc_idx}
+                if offset + zero_size <= 10:
+                    zero_counts: dict[int, int] = {}
+                    for d_raw in cq_desc_idx:
+                        d_int = int(d_raw)
+                        if d_int not in nz_set_for_ties:
+                            zero_counts[d_int] = zero_counts.get(d_int, 0) + 1
+                    top10_ties_out["full_groups"].append(
+                        {
+                            "start_pos": offset + 1,
+                            "end_pos": offset + zero_size,
+                            "size": zero_size,
+                            "descriptions": [
+                                {"desc_index": d_k, "count": zero_counts[d_k]}
+                                for d_k in sorted(zero_counts)
+                            ],
+                        }
+                    )
+                else:
+                    top10_ties_out["boundary_group"] = {
+                        "start_pos": offset + 1,
+                        "end_pos": 10,
+                        "slots": 10 - offset,
+                        "size": zero_size,
+                        "kind": "complement",
+                        "excluded_desc_indices": sorted(nz_set_for_ties),
+                    }
             offset += zero_size
             if len(top_ids) < top_n:
                 nz_set = {int(d) for d in nz_desc_idx}
@@ -655,6 +779,115 @@ def _build_bm25_groups_and_top_ids(
         _consume_slice(nz_desc_idx[neg_start:], nz_scores[neg_start:])
 
     return groups, top_ids
+
+
+def _validate_eval_items_and_dates(
+    eval_items: Sequence[dict[str, Any]],
+) -> tuple[list[date], list[list[Any]]]:
+    parsed_survey_dates: list[date] = []
+    chosen_prices_by_item: list[list[Any]] = []
+    missing_price_count = 0
+    for item in eval_items:
+        item_id = str(item.get("item_id"))
+        s_date = item.get("survey_date")
+        if isinstance(s_date, str):
+            s_date = datetime.strptime(s_date, "%Y-%m-%d").date()
+        elif s_date is None:
+            raise ValueError(f"Item {item_id} is missing survey_date")
+        parsed_survey_dates.append(s_date)
+
+        raw_prices = item.get("chosen_prices") or []
+        valid_prices = [p for p in raw_prices if p is not None and float(p) > 0]
+        if not valid_prices:
+            missing_price_count += 1
+        chosen_prices_by_item.append(valid_prices)
+    if missing_price_count > 0:
+        raise ValueError(f"{missing_price_count} item(s) have no chosen price for the R2 anchor")
+    return parsed_survey_dates, chosen_prices_by_item
+
+
+def _compute_r1_item_metrics(
+    group_counts: list[tuple[int, int]],
+    total_relevant: int,
+    *,
+    top_n: int,
+) -> tuple[dict[str, float], dict[str, bool]]:
+    metrics = {
+        "recall_at_1": compute_expected_recall_at_k_from_groups(group_counts, total_relevant, k=1),
+        "recall_at_5": compute_expected_recall_at_k_from_groups(group_counts, total_relevant, k=5),
+        "recall_at_10": compute_expected_recall_at_k_from_groups(
+            group_counts, total_relevant, k=10
+        ),
+        "recall_at_20": compute_expected_recall_at_k_from_groups(
+            group_counts, total_relevant, k=20
+        ),
+        "mrr_at_20": compute_expected_mrr_at_k_from_groups(group_counts, total_relevant, k=20),
+        "success_at_10": compute_expected_success_at_k_from_groups(
+            group_counts, total_relevant, k=10
+        ),
+    }
+    tie_sensitivity = compute_tie_sensitivity_from_groups(group_counts, total_relevant, top_n=top_n)
+    return metrics, tie_sensitivity
+
+
+def _evaluate_bm25_date_items(
+    *,
+    bm25_corpus: SparseBM25Corpus,
+    eval_items: Sequence[dict[str, Any]],
+    date_eval_indices: Sequence[int],
+    desc_counts: np.ndarray,
+    empty_count: int,
+    corpus_size: int,
+    date_rel_maps: Sequence[tuple[dict[int, int], int, int]],
+    cq_item_ids: np.ndarray,
+    cq_desc_idx: np.ndarray,
+    cq_ids_by_desc: np.ndarray,
+    desc_indptr: np.ndarray,
+    cq_ids_empty: np.ndarray,
+    bm25_k1: float,
+    bm25_b: float,
+    bm25_epsilon: float,
+    date_query_terms: set[str],
+    top_n: int,
+    top10_ties_by_item: dict[str, dict[str, Any]] | None = None,
+) -> list[tuple[int, str, list[tuple[int, int]], list[int], int]]:
+    """Single-source BM25 R1 evaluation for all queries on one survey_date."""
+    bm25_date_model = bm25_corpus.build_date_model(
+        desc_counts,
+        empty_count=empty_count,
+        k1=bm25_k1,
+        b=bm25_b,
+        epsilon=bm25_epsilon,
+        query_terms=date_query_terms,
+    )
+    results: list[tuple[int, str, list[tuple[int, int]], list[int], int]] = []
+    for local_idx, eval_idx in enumerate(date_eval_indices):
+        item = eval_items[eval_idx]
+        item_id = str(item["item_id"])
+        rel_by_desc, total_rel_in_cq, total_relevant = date_rel_maps[local_idx]
+        tie_entry: dict[str, Any] | None = (
+            {"full_groups": [], "boundary_group": None} if top10_ties_by_item is not None else None
+        )
+        group_counts, top_ids = _build_bm25_groups_and_top_ids(
+            bm25_date_model,
+            str(item.get("description", "")),
+            desc_counts=desc_counts,
+            corpus_size=corpus_size,
+            rel_by_desc=rel_by_desc,
+            total_rel_in_cq=total_rel_in_cq,
+            cq_item_ids=cq_item_ids,
+            cq_desc_idx=cq_desc_idx,
+            cq_ids_by_desc=cq_ids_by_desc,
+            desc_indptr=desc_indptr,
+            cq_ids_empty=cq_ids_empty,
+            top_n=top_n,
+            top10_ties_out=tie_entry,
+        )
+        if top10_ties_by_item is not None and tie_entry is not None:
+            top10_ties_by_item[item_id] = tie_entry
+        results.append((eval_idx, item_id, group_counts, top_ids, total_relevant))
+    del bm25_date_model
+    return results
 
 
 def run_national_r1(
@@ -684,6 +917,7 @@ def run_national_r1(
     length_model: str = DEFAULT_LENGTH_MODEL,
     length_revision: str = DEFAULT_LENGTH_REVISION,
     length_threshold: int = DEFAULT_LENGTH_THRESHOLD,
+    skip_r2: bool = False,
 ) -> dict[str, Any]:
     """Run national-scale R1 and R2 without changing metrics or exposing labels."""
     if isinstance(n_noise_draws, bool) or not isinstance(n_noise_draws, int) or n_noise_draws <= 0:
@@ -728,25 +962,7 @@ def run_national_r1(
             raise ValueError(f"Finalist '{finalist}' is not among provided model directories")
 
     # Validate survey_date and chosen_prices upfront matching BenchmarkOrchestrator
-    parsed_survey_dates: list[date] = []
-    chosen_prices_by_item: list[list[Any]] = []
-    missing_price_count = 0
-    for item in eval_items:
-        item_id = str(item.get("item_id"))
-        s_date = item.get("survey_date")
-        if isinstance(s_date, str):
-            s_date = datetime.strptime(s_date, "%Y-%m-%d").date()
-        elif s_date is None:
-            raise ValueError(f"Item {item_id} is missing survey_date")
-        parsed_survey_dates.append(s_date)
-
-        raw_prices = item.get("chosen_prices") or []
-        valid_prices = [p for p in raw_prices if p is not None and float(p) > 0]
-        if not valid_prices:
-            missing_price_count += 1
-        chosen_prices_by_item.append(valid_prices)
-    if missing_price_count > 0:
-        raise ValueError(f"{missing_price_count} item(s) have no chosen price for the R2 anchor")
+    parsed_survey_dates, chosen_prices_by_item = _validate_eval_items_and_dates(eval_items)
 
     desc_path = Path(descriptions_path)
     items_path = Path(items_index_path)
@@ -881,17 +1097,21 @@ def run_national_r1(
         m: {"recall_at_10": 0, "mrr_at_20": 0, "r2_pool": 0} for m in all_method_names
     }
     ranked_ids_by_method: dict[str, dict[str, list[int]]] = {m: {} for m in all_method_names}
+    top10_ties_items: dict[str, dict[str, Any]] = {}
+    top10_ties_by_method: dict[str, dict[str, Any]] = {m: {} for m in all_method_names}
     sigmas = list(R2_SIGMAS)
     r2_target_methods = candidate_names if split_name == "tuning" else [str(finalist)]
-    is_easy_by_item: list[bool] = [False] * n_eval
-    po_means_by_item: list[dict[float, float] | None] = [None] * n_eval
-    sys_r10_by_method: dict[str, list[dict[float, float]]] = {
-        m: [{} for _ in range(n_eval)] for m in r2_target_methods
-    }
-    no_anchor_r10_by_method: dict[str, list[float]] = {m: [0.0] * n_eval for m in r2_target_methods}
-    prox_frac_by_method: dict[str, list[float | None]] = {
-        m: [None] * n_eval for m in r2_target_methods
-    }
+    is_easy_by_item: list[bool] = [] if skip_r2 else [False] * n_eval
+    po_means_by_item: list[dict[float, float] | None] = [] if skip_r2 else [None] * n_eval
+    sys_r10_by_method: dict[str, list[dict[float, float]]] = (
+        {} if skip_r2 else {m: [{} for _ in range(n_eval)] for m in r2_target_methods}
+    )
+    no_anchor_r10_by_method: dict[str, list[float]] = (
+        {} if skip_r2 else {m: [0.0] * n_eval for m in r2_target_methods}
+    )
+    prox_frac_by_method: dict[str, list[float | None]] = (
+        {} if skip_r2 else {m: [None] * n_eval for m in r2_target_methods}
+    )
     empty_descriptions_in_c_q: dict[str, int] = {}
     eval_rel_desc_indices: list[set[int]] = [set() for _ in range(n_eval)]
 
@@ -915,8 +1135,15 @@ def run_national_r1(
         corpus_size = int(cq_item_ids.size)
         if corpus_size <= 0:
             raise ValueError(f"Empty candidate corpus C(q) for survey date {s_date.isoformat()}")
+        for eval_idx in date_eval_indices:
+            top10_ties_items[str(eval_items[eval_idx]["item_id"])] = {
+                "survey_date": s_date.isoformat(),
+                "corpus_size": corpus_size,
+            }
 
-        date_price_index: DatePriceIndex | None = DatePriceIndex.from_prices(cq_prices)
+        date_price_index: DatePriceIndex | None = (
+            None if skip_r2 else DatePriceIndex.from_prices(cq_prices)
+        )
 
         non_empty_mask = cq_desc_idx >= 0
         empty_count = int(np.count_nonzero(~non_empty_mask))
@@ -941,21 +1168,14 @@ def run_national_r1(
             for eval_idx in date_eval_indices
             for tok in tokenize_bm25(str(eval_items[eval_idx].get("description", "")))
         }
-        bm25_date_model = bm25_corpus.build_date_model(
-            desc_counts,
-            empty_count=empty_count,
-            k1=bm25_k1,
-            b=bm25_b,
-            epsilon=bm25_epsilon,
-            query_terms=date_query_terms,
-        )
 
         # Precompute ground-truth description map for each query on this date
         date_rel_maps: list[tuple[dict[int, int], int, int]] = []
         date_gt_ids: list[set[Any]] = []
         date_po_providers: list[Callable[[float], list[tuple[int, int]]] | None] = []
         date_query_rows: list[int] = []
-        assert date_price_index is not None
+        if not skip_r2:
+            assert date_price_index is not None
         for eval_idx in date_eval_indices:
             item = eval_items[eval_idx]
             item_id = str(item["item_id"])
@@ -969,10 +1189,13 @@ def run_national_r1(
                 if pos < item_ids.size and int(item_ids[pos]) == pk_int and bool(mask_date[pos]):
                     d = int(item_desc_indices[pos])
                     rel_by_desc[d] = rel_by_desc.get(d, 0) + 1
-                    gt_prices_in_cq.append(float(item_prices[pos]))
+                    if not skip_r2:
+                        gt_prices_in_cq.append(float(item_prices[pos]))
             eval_rel_desc_indices[eval_idx] = {d for d in rel_by_desc if d >= 0}
-            date_gt_ids.append(gt_ids)
-            date_po_providers.append(date_price_index.build_query_provider(gt_prices_in_cq))
+            if not skip_r2:
+                assert date_price_index is not None
+                date_gt_ids.append(gt_ids)
+                date_po_providers.append(date_price_index.build_query_provider(gt_prices_in_cq))
             date_rel_maps.append((rel_by_desc, sum(rel_by_desc.values()), len(gt_ids)))
 
         def _record_item_metrics(
@@ -984,58 +1207,42 @@ def run_national_r1(
             total_relevant: int,
         ) -> None:
             ranked_ids_by_method[method_name][item_id] = top_ids
-            method_item_metrics[method_name]["recall_at_1"][eval_idx] = (
-                compute_expected_recall_at_k_from_groups(group_counts, total_relevant, k=1)
-            )
-            method_item_metrics[method_name]["recall_at_5"][eval_idx] = (
-                compute_expected_recall_at_k_from_groups(group_counts, total_relevant, k=5)
-            )
-            method_item_metrics[method_name]["recall_at_10"][eval_idx] = (
-                compute_expected_recall_at_k_from_groups(group_counts, total_relevant, k=10)
-            )
-            method_item_metrics[method_name]["recall_at_20"][eval_idx] = (
-                compute_expected_recall_at_k_from_groups(group_counts, total_relevant, k=20)
-            )
-            method_item_metrics[method_name]["mrr_at_20"][eval_idx] = (
-                compute_expected_mrr_at_k_from_groups(group_counts, total_relevant, k=20)
-            )
-            method_item_metrics[method_name]["success_at_10"][eval_idx] = (
-                compute_expected_success_at_k_from_groups(group_counts, total_relevant, k=10)
-            )
-            sens = compute_tie_sensitivity_from_groups(group_counts, total_relevant, top_n=top_n)
+            item_metrics, sens = _compute_r1_item_metrics(group_counts, total_relevant, top_n=top_n)
+            for metric_name, score_val in item_metrics.items():
+                method_item_metrics[method_name][metric_name][eval_idx] = score_val
             for key in ("recall_at_10", "mrr_at_20", "r2_pool"):
                 if sens[key]:
                     method_tie_counts[method_name][key] += 1
 
-        # Score BM25 baseline
-        for local_idx, eval_idx in enumerate(date_eval_indices):
-            item = eval_items[eval_idx]
-            item_id = str(item["item_id"])
-            rel_by_desc, total_rel_in_cq, total_relevant = date_rel_maps[local_idx]
-            group_counts, top_ids = _build_bm25_groups_and_top_ids(
-                bm25_date_model,
-                str(item.get("description", "")),
-                desc_counts=desc_counts,
-                corpus_size=corpus_size,
-                rel_by_desc=rel_by_desc,
-                total_rel_in_cq=total_rel_in_cq,
-                cq_item_ids=cq_item_ids,
-                cq_desc_idx=cq_desc_idx,
-                cq_ids_by_desc=cq_ids_by_desc,
-                desc_indptr=desc_indptr,
-                cq_ids_empty=cq_ids_empty,
-                top_n=top_n,
-            )
+        # Score BM25 baseline (single-source R1 path)
+        for eval_idx, item_id, group_counts, top_ids, total_relevant in _evaluate_bm25_date_items(
+            bm25_corpus=bm25_corpus,
+            eval_items=eval_items,
+            date_eval_indices=date_eval_indices,
+            desc_counts=desc_counts,
+            empty_count=empty_count,
+            corpus_size=corpus_size,
+            date_rel_maps=date_rel_maps,
+            cq_item_ids=cq_item_ids,
+            cq_desc_idx=cq_desc_idx,
+            cq_ids_by_desc=cq_ids_by_desc,
+            desc_indptr=desc_indptr,
+            cq_ids_empty=cq_ids_empty,
+            bm25_k1=bm25_k1,
+            bm25_b=bm25_b,
+            bm25_epsilon=bm25_epsilon,
+            date_query_terms=date_query_terms,
+            top_n=top_n,
+            top10_ties_by_item=top10_ties_by_method["bm25"],
+        ):
             _record_item_metrics("bm25", eval_idx, item_id, group_counts, top_ids, total_relevant)
-
-        del bm25_date_model
 
         # Score each ExactVectorScorer in one chunked scan per date
         n_date_queries = len(date_eval_indices)
         shared_desc_counts = [desc_counts] * n_date_queries
         shared_empty_counts = [empty_count] * n_date_queries
         for name in candidate_names:
-            collect_prefix = split_name == "tuning" or name == finalist
+            collect_prefix = (not skip_r2) and (split_name == "tuning" or name == finalist)
             date_q_vecs = query_vectors_by_model[name][date_query_rows]
             ranked_descs = scorers[name].rank_top_descriptions(
                 date_q_vecs,
@@ -1047,6 +1254,7 @@ def run_national_r1(
                 eval_idx = date_eval_indices[local_idx]
                 item_id = str(eval_items[eval_idx]["item_id"])
                 rel_by_desc, _total_rel_in_cq, total_relevant = date_rel_maps[local_idx]
+                cand_tie_entry: dict[str, Any] = {"full_groups": [], "boundary_group": None}
                 group_counts, top_ids, r2_prefix = (
                     _build_groups_and_top_ids_from_scored_descriptions(
                         kept_desc_idx,
@@ -1066,8 +1274,10 @@ def run_national_r1(
                         cq_prices_empty=cq_prices_empty,
                         cq_units_empty=cq_units_empty,
                         unit_vocab=unit_vocab,
+                        top10_ties_out=cand_tie_entry,
                     )
                 )
+                top10_ties_by_method[name][item_id] = cand_tie_entry
                 if collect_prefix:
                     item = eval_items[eval_idx]
                     cached_po = po_means_by_item[eval_idx]
@@ -1164,48 +1374,54 @@ def run_national_r1(
     r1_acceptance = evaluate_r1_acceptance(diff_mean, ci_95_l, ci_95_u, ci_90_l, ci_90_u)
     r1_acceptance["p_value"] = p_val
 
-    fin_sys_r2 = sys_r10_by_method[active_finalist]
-    fin_no_anchor_r10 = no_anchor_r10_by_method[active_finalist]
-    fin_prox_frac = prox_frac_by_method[active_finalist]
-    item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
-    item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
-    easy_items_count = 0
-    hard_indices: list[int] = []
+    r2_acceptance: dict[str, Any] | None
+    r2_block: dict[str, Any]
+    if skip_r2:
+        r2_acceptance = None
+        r2_block = {"skipped": True}
+    else:
+        fin_sys_r2 = sys_r10_by_method[active_finalist]
+        fin_no_anchor_r10 = no_anchor_r10_by_method[active_finalist]
+        fin_prox_frac = prox_frac_by_method[active_finalist]
+        item_system_r10: dict[float, list[float]] = {s: [] for s in sigmas}
+        item_po_r10: dict[float, list[float]] = {s: [] for s in sigmas}
+        easy_items_count = 0
+        hard_indices: list[int] = []
 
-    for eval_idx in range(n_eval):
-        if is_easy_by_item[eval_idx]:
-            easy_items_count += 1
-        else:
-            hard_indices.append(eval_idx)
-        sys_means = fin_sys_r2[eval_idx]
-        po_means = po_means_by_item[eval_idx]
-        assert po_means is not None
-        for s in sigmas:
-            item_system_r10[s].append(sys_means[s])
-            item_po_r10[s].append(po_means[s])
-    del (
-        sys_r10_by_method,
-        no_anchor_r10_by_method,
-        prox_frac_by_method,
-        po_means_by_item,
-        is_easy_by_item,
-    )
+        for eval_idx in range(n_eval):
+            if is_easy_by_item[eval_idx]:
+                easy_items_count += 1
+            else:
+                hard_indices.append(eval_idx)
+            sys_means = fin_sys_r2[eval_idx]
+            po_means = po_means_by_item[eval_idx]
+            assert po_means is not None
+            for s in sigmas:
+                item_system_r10[s].append(sys_means[s])
+                item_po_r10[s].append(po_means[s])
+        del (
+            sys_r10_by_method,
+            no_anchor_r10_by_method,
+            prox_frac_by_method,
+            po_means_by_item,
+            is_easy_by_item,
+        )
 
-    r2_acceptance, r2_block = summarize_r2_results(
-        sigmas=sigmas,
-        item_system_r10=item_system_r10,
-        item_po_r10=item_po_r10,
-        item_no_anchor_r10=fin_no_anchor_r10,
-        item_proximity_defined_fractions=fin_prox_frac,
-        easy_items_count=easy_items_count,
-        hard_indices=hard_indices,
-        fin_r10=fin_r10,
-        bm_r10=bm_r10,
-        r1_acceptance=r1_acceptance,
-        n_items=n_eval,
-        n_bootstrap_resamples=n_bootstrap_resamples,
-        seed=seed,
-    )
+        r2_acceptance, r2_block = summarize_r2_results(
+            sigmas=sigmas,
+            item_system_r10=item_system_r10,
+            item_po_r10=item_po_r10,
+            item_no_anchor_r10=fin_no_anchor_r10,
+            item_proximity_defined_fractions=fin_prox_frac,
+            easy_items_count=easy_items_count,
+            hard_indices=hard_indices,
+            fin_r10=fin_r10,
+            bm_r10=bm_r10,
+            r1_acceptance=r1_acceptance,
+            n_items=n_eval,
+            n_bootstrap_resamples=n_bootstrap_resamples,
+            seed=seed,
+        )
 
     union_cq_desc = item_desc_indices[union_cq_mask]
     union_cq_count = int(union_cq_desc.size)
@@ -1335,7 +1551,259 @@ def run_national_r1(
         "r2_acceptance": r2_acceptance,
         "r2": r2_block,
         "ranked_ids_by_method": ranked_ids_by_method,
+        "r1_top10_ties": {
+            "cutoff": 10,
+            "items": {
+                str(item["item_id"]): top10_ties_items[str(item["item_id"])] for item in eval_items
+            },
+            "methods": top10_ties_by_method,
+        },
         "per_item": per_item,
         "length_strata": length_strata,
         "provenance": provenance,
+    }
+
+
+def _select_bm25_grid_winner(
+    combinations: Sequence[dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    """Select the BM25 grid winner by Recall@10, then MRR@20, then |k1 - 1.5|, then |b - 0.75|."""
+    if not combinations:
+        raise ValueError("Cannot select winner from empty BM25 grid combinations")
+
+    best_r10 = max(float(c["metrics"]["recall_at_10"]) for c in combinations)
+    r10_top = [c for c in combinations if float(c["metrics"]["recall_at_10"]) == best_r10]
+    if len(r10_top) == 1:
+        return r10_top[0], "highest_mean_recall_at_10"
+
+    best_mrr = max(float(c["metrics"]["mrr_at_20"]) for c in r10_top)
+    mrr_top = [c for c in r10_top if float(c["metrics"]["mrr_at_20"]) == best_mrr]
+    if len(mrr_top) == 1:
+        return mrr_top[0], "tie_broken_by_higher_mrr_at_20"
+
+    min_k1_dist = min(abs(float(c["k1"]) - 1.5) for c in mrr_top)
+    k1_top = [c for c in mrr_top if abs(float(c["k1"]) - 1.5) == min_k1_dist]
+    if len(k1_top) == 1:
+        return k1_top[0], "tie_broken_by_smaller_abs_k1_minus_1.5"
+
+    min_b_dist = min(abs(float(c["b"]) - 0.75) for c in k1_top)
+    b_top = [c for c in k1_top if abs(float(c["b"]) - 0.75) == min_b_dist]
+    return b_top[0], "tie_broken_by_smaller_abs_b_minus_0.75"
+
+
+def run_bm25_grid_tuning(
+    *,
+    eval_items: Sequence[dict[str, Any]],
+    descriptions_path: Path | str,
+    items_index_path: Path | str,
+    queries_manifest_path: Path | str,
+    all_query_items: Sequence[dict[str, Any]] | None = None,
+    queries_path: Path | str | None = None,
+    split_hash: str = "",
+    synthetic: bool = False,
+    top_n: int = 20,
+    bm25_k1_values: Sequence[float] = BM25_GRID_K1,
+    bm25_b_values: Sequence[float] = BM25_GRID_B,
+    bm25_epsilon: float = BM25_GRID_EPSILON,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Run BM25 R1 tuning grid over (k1, b) on the tuning split using the shared BM25 R1 path."""
+    if not eval_items:
+        raise ValueError("No items available to evaluate for tuning split")
+    if not bm25_k1_values or not bm25_b_values:
+        raise ValueError("BM25 grid parameter lists cannot be empty")
+
+    started_at = datetime.now(UTC).isoformat()
+    t0 = time.perf_counter()
+
+    parsed_survey_dates, _chosen_prices_by_item = _validate_eval_items_and_dates(eval_items)
+
+    desc_path = Path(descriptions_path)
+    items_path = Path(items_index_path)
+    q_manifest_path = Path(queries_manifest_path)
+    q_path = Path(queries_path) if queries_path is not None else None
+
+    desc_manifest = _load_descriptions_manifest(desc_path)
+    (
+        items_manifest,
+        item_ids,
+        item_desc_indices,
+        item_pub_days,
+        item_modalities,
+        _item_prices,
+        _item_unit_codes,
+        _unit_vocab,
+    ) = _load_items_index(items_path, desc_manifest=desc_manifest)
+    num_descriptions = int(desc_manifest["rows"])
+
+    _query_row_map, queries_manifest = _resolve_query_row_map(
+        eval_items, all_query_items, q_manifest_path, queries_path=q_path
+    )
+
+    desc_manifest_sha256 = _stream_file_sha256(Path(f"{desc_path}.manifest.json"))
+    items_manifest_sha256 = _stream_file_sha256(Path(f"{items_path}.manifest.json"))
+    queries_manifest_sha256 = _stream_file_sha256(q_manifest_path)
+
+    bm25_corpus = SparseBM25Corpus.from_jsonl_gz(desc_path)
+    if bm25_corpus.num_descriptions != num_descriptions:
+        raise ValueError(
+            f"Loaded BM25 descriptions ({bm25_corpus.num_descriptions}) != "
+            f"manifest rows ({num_descriptions})"
+        )
+
+    eval_indices_by_date: dict[date, list[int]] = {}
+    for eval_idx, s_date in enumerate(parsed_survey_dates):
+        eval_indices_by_date.setdefault(s_date, []).append(eval_idx)
+
+    param_grid = [(float(k1), float(b)) for k1 in bm25_k1_values for b in bm25_b_values]
+    n_eval = len(eval_items)
+
+    item_metrics_by_combo: dict[tuple[float, float], dict[str, list[float]]] = {
+        params: {k: [0.0] * n_eval for k in _R1_METRIC_NAMES} for params in param_grid
+    }
+    tie_counts_by_combo: dict[tuple[float, float], dict[str, int]] = {
+        params: {"recall_at_10": 0, "mrr_at_20": 0, "r2_pool": 0} for params in param_grid
+    }
+    elapsed_by_combo: dict[tuple[float, float], float] = {params: 0.0 for params in param_grid}
+
+    for s_date in sorted(eval_indices_by_date):
+        date_eval_indices = eval_indices_by_date[s_date]
+        mask_date = candidate_corpus_mask(
+            item_pub_days,
+            item_modalities,
+            s_date,
+            allowed_modalities=ALLOWED_MODALITIES,
+        )
+        cq_item_ids = item_ids[mask_date]
+        cq_desc_idx = item_desc_indices[mask_date]
+        corpus_size = int(cq_item_ids.size)
+        if corpus_size <= 0:
+            raise ValueError(f"Empty candidate corpus C(q) for survey date {s_date.isoformat()}")
+
+        non_empty_mask = cq_desc_idx >= 0
+        empty_count = int(np.count_nonzero(~non_empty_mask))
+        cq_ids_empty = cq_item_ids[~non_empty_mask]
+        cq_non_empty_ids = cq_item_ids[non_empty_mask]
+        cq_non_empty_desc = cq_desc_idx[non_empty_mask]
+        desc_counts = np.bincount(cq_non_empty_desc, minlength=num_descriptions).astype(np.int32)
+        order = np.argsort(cq_non_empty_desc, kind="stable")
+        cq_ids_by_desc = cq_non_empty_ids[order]
+        del order, cq_non_empty_ids, cq_non_empty_desc
+        desc_indptr = np.zeros(num_descriptions + 1, dtype=np.int64)
+        np.cumsum(desc_counts, out=desc_indptr[1:])
+
+        date_query_terms = {
+            tok
+            for eval_idx in date_eval_indices
+            for tok in tokenize_bm25(str(eval_items[eval_idx].get("description", "")))
+        }
+
+        date_rel_maps: list[tuple[dict[int, int], int, int]] = []
+        for eval_idx in date_eval_indices:
+            gt_ids = set(eval_items[eval_idx].get("ground_truth", set()))
+            rel_by_desc: dict[int, int] = {}
+            for gt_pk in gt_ids:
+                pk_int = int(gt_pk)
+                pos = int(np.searchsorted(item_ids, pk_int))
+                if pos < item_ids.size and int(item_ids[pos]) == pk_int and bool(mask_date[pos]):
+                    d = int(item_desc_indices[pos])
+                    rel_by_desc[d] = rel_by_desc.get(d, 0) + 1
+            date_rel_maps.append((rel_by_desc, sum(rel_by_desc.values()), len(gt_ids)))
+
+        for k1_val, b_val in param_grid:
+            combo_t0 = time.perf_counter()
+            for (
+                eval_idx,
+                _item_id,
+                group_counts,
+                _top_ids,
+                total_relevant,
+            ) in _evaluate_bm25_date_items(
+                bm25_corpus=bm25_corpus,
+                eval_items=eval_items,
+                date_eval_indices=date_eval_indices,
+                desc_counts=desc_counts,
+                empty_count=empty_count,
+                corpus_size=corpus_size,
+                date_rel_maps=date_rel_maps,
+                cq_item_ids=cq_item_ids,
+                cq_desc_idx=cq_desc_idx,
+                cq_ids_by_desc=cq_ids_by_desc,
+                desc_indptr=desc_indptr,
+                cq_ids_empty=cq_ids_empty,
+                bm25_k1=k1_val,
+                bm25_b=b_val,
+                bm25_epsilon=bm25_epsilon,
+                date_query_terms=date_query_terms,
+                top_n=top_n,
+            ):
+                item_metrics, sens = _compute_r1_item_metrics(
+                    group_counts, total_relevant, top_n=top_n
+                )
+                for metric_name, score_val in item_metrics.items():
+                    item_metrics_by_combo[(k1_val, b_val)][metric_name][eval_idx] = score_val
+                for key in ("recall_at_10", "mrr_at_20", "r2_pool"):
+                    if sens[key]:
+                        tie_counts_by_combo[(k1_val, b_val)][key] += 1
+            elapsed_by_combo[(k1_val, b_val)] += time.perf_counter() - combo_t0
+
+    combinations: list[dict[str, Any]] = []
+    for k1_val, b_val in param_grid:
+        params = (k1_val, b_val)
+        summary_metrics = {
+            metric: sum(scores) / len(scores) if scores else 0.0
+            for metric, scores in item_metrics_by_combo[params].items()
+        }
+        tie_sens = {key: count / n_eval for key, count in tie_counts_by_combo[params].items()}
+        combinations.append(
+            {
+                "k1": k1_val,
+                "b": b_val,
+                "epsilon": bm25_epsilon,
+                "metrics": summary_metrics,
+                "tie_sensitivity": tie_sens,
+                "elapsed_seconds": elapsed_by_combo[params],
+            }
+        )
+
+    winner, selection_rule = _select_bm25_grid_winner(combinations)
+    total_elapsed = time.perf_counter() - t0
+    finished_at = datetime.now(UTC).isoformat()
+
+    return {
+        "split": "tuning",
+        "synthetic": synthetic,
+        "items_count": n_eval,
+        "top_n": top_n,
+        "split_hash": split_hash,
+        "grid": {
+            "k1": [float(x) for x in bm25_k1_values],
+            "b": [float(x) for x in bm25_b_values],
+            "epsilon": float(bm25_epsilon),
+        },
+        "combinations": combinations,
+        "selected": {
+            "k1": winner["k1"],
+            "b": winner["b"],
+            "epsilon": winner["epsilon"],
+            "metrics": winner["metrics"],
+            "tie_sensitivity": winner["tie_sensitivity"],
+            "rule": selection_rule,
+        },
+        "provenance": {
+            "split_hash": split_hash,
+            "descriptions_manifest_sha256": desc_manifest_sha256,
+            "items_manifest_sha256": items_manifest_sha256,
+            "queries_manifest_sha256": queries_manifest_sha256,
+            "descriptions_manifest": desc_manifest,
+            "items_manifest": items_manifest,
+            "queries_manifest": queries_manifest,
+            "epsilon": float(bm25_epsilon),
+            "seed": seed,
+            "timing": {
+                "started_at": started_at,
+                "finished_at": finished_at,
+                "total_elapsed_seconds": total_elapsed,
+            },
+        },
     }

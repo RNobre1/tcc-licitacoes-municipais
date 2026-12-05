@@ -189,6 +189,14 @@ class Command(BaseCommand):
             help="Number of log-normal noise draws per item for R2 evaluation (default: 200).",
         )
         parser.add_argument("--bm25-epsilon", type=float, default=0.25)
+        parser.add_argument(
+            "--skip-r2",
+            action="store_true",
+            help=(
+                "Skip R2 evaluation (no noise draws, price-only baseline, G(sigma), "
+                "or R2 acceptance)."
+            ),
+        )
 
     def handle(self, *args, **options):
         split_name = options["split"]
@@ -308,6 +316,7 @@ class Command(BaseCommand):
                 length_revision=length_revision,
                 length_threshold=length_threshold,
                 length_tokenizer=length_tokenizer,
+                skip_r2=bool(options.get("skip_r2", False)),
             )
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
@@ -324,7 +333,9 @@ class Command(BaseCommand):
 
         output_sha256 = hashlib.sha256(out_file.read_bytes()).hexdigest()
         self.stdout.write(
-            f"National {split_name} R1 and R2 benchmark completed for "
+            f"National {split_name} R1 benchmark (R2 skipped) completed for "
+            if options.get("skip_r2")
+            else f"National {split_name} R1 and R2 benchmark completed for "
             f"{results['items_count']} items; "
             f"split SHA-256: {dataset.split_hash}. Results written to {out_file.name} "
             f"(output SHA-256: {output_sha256})."
