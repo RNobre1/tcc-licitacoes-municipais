@@ -1406,6 +1406,29 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     )
 
     # 1. Dry-run with NO vector dirs writes queries + empty_passage.jsonl.gz before scoring
+    dry_grid_out = eval_dir / "dry_bm25_grid.json"
+    dry_grid_out.write_text(
+        json.dumps(
+            {
+                "split": "tuning",
+                "synthetic": False,
+                "split_hash": split.sha256_hash,
+                "top_n": 20,
+                "items_count": len(split.tuning_items),
+                "provenance": {
+                    "descriptions_manifest_sha256": "a" * 64,
+                    "items_manifest_sha256": "b" * 64,
+                },
+                "selected": {
+                    "k1": 1.2,
+                    "b": 0.4,
+                    "epsilon": 0.25,
+                    "rule": "highest_mean_recall_at_10",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     queries_out = tmp_path / "battery" / "queries.jsonl.gz"
     dry_out = tmp_path / "dry_should_not_exist.json"
     call_command(
@@ -1414,6 +1437,9 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
         eval_dir=str(eval_dir),
         pattern="report_*.json",
         thresholds_note=str(note_path),
+        bm25_grid_output=str(dry_grid_out),
+        descriptions=str(tmp_path / "missing_battery" / "descriptions.jsonl.gz"),
+        items_index=str(tmp_path / "missing_battery" / "items.npz"),
         queries_output=str(queries_out),
         output=str(dry_out),
         allow_real_data=True,
@@ -1429,6 +1455,33 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     # 2. Encode vectors and run full tuning + measurement CLI
     battery_dir = tmp_path / "battery"
     paths = _write_synthetic_vectors(corpus, queries, battery_dir, model_name="fake-embed")
+    grid_out = eval_dir / "national_bm25_tuning_results.json"
+    grid_out.write_text(
+        json.dumps(
+            {
+                "split": "tuning",
+                "synthetic": False,
+                "split_hash": split.sha256_hash,
+                "top_n": 20,
+                "items_count": len(split.tuning_items),
+                "provenance": {
+                    "descriptions_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['descriptions']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                    "items_manifest_sha256": hashlib.sha256(
+                        Path(f"{paths['items_index']}.manifest.json").read_bytes()
+                    ).hexdigest(),
+                },
+                "selected": {
+                    "k1": 1.2,
+                    "b": 0.4,
+                    "epsilon": 0.25,
+                    "rule": "highest_mean_recall_at_10",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     tuning_out = eval_dir / "national_benchmark_tuning_results.json"
     call_command(
         "run_national_benchmark",
@@ -1436,6 +1489,7 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
         eval_dir=str(eval_dir),
         pattern="report_*.json",
         thresholds_note=str(note_path),
+        bm25_grid_output=str(grid_out),
         descriptions=str(paths["descriptions"]),
         items_index=str(paths["items_index"]),
         queries_output=str(paths["queries"]),
@@ -1451,6 +1505,9 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     assert tuning_data["r2"] is not None
     assert "r2_status" not in tuning_data
     assert tuning_data["finalist"] == "e5"
+    assert tuning_data["provenance"]["bm25_replica"]["k1"] == 1.2
+    assert tuning_data["provenance"]["bm25_replica"]["b"] == 0.4
+    assert tuning_data["provenance"]["bm25_grid"]["file"] == "national_bm25_tuning_results.json"
 
     # Mismatched query/model pair should fail
     with pytest.raises(CommandError, match="Missing --query-dir|do not match"):
@@ -1460,6 +1517,7 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
             eval_dir=str(eval_dir),
             pattern="report_*.json",
             thresholds_note=str(note_path),
+            bm25_grid_output=str(grid_out),
             descriptions=str(paths["descriptions"]),
             items_index=str(paths["items_index"]),
             queries_output=str(paths["queries"]),
@@ -1492,6 +1550,9 @@ def test_run_national_benchmark_cli_dry_run_and_full_measurement_flow(monkeypatc
     assert meas_data["finalist"] == "e5"
     assert meas_data["r2"] is not None
     assert "r2_status" not in meas_data
+    assert meas_data["provenance"]["bm25_replica"]["k1"] == 1.2
+    assert meas_data["provenance"]["bm25_replica"]["b"] == 0.4
+    assert meas_data["provenance"]["bm25_grid"] == tuning_data["provenance"]["bm25_grid"]
 
 
 def test_national_r2_matches_orchestrator_on_mixed_units_unpriced_and_hard_items(

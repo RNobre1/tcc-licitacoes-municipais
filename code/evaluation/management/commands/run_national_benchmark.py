@@ -25,7 +25,7 @@ from evaluation.battery.national import (
     run_national_r1,
 )
 from evaluation.benchmark import check_thresholds_note_guard
-from evaluation.real_data import load_real_benchmark_items
+from evaluation.real_data import load_real_benchmark_items, resolve_bm25_params
 
 
 class DecimalEncoder(json.JSONEncoder):
@@ -79,7 +79,16 @@ class Command(BaseCommand):
             default=None,
             help=(
                 "Path to national_benchmark_tuning_results.json used to verify pinned finalist "
-                "during measurement."
+                "and derive BM25 parameters during measurement."
+            ),
+        )
+        parser.add_argument(
+            "--bm25-grid-output",
+            type=str,
+            default=None,
+            help=(
+                "Path to tune_national_bm25 output JSON used to derive BM25 parameters on "
+                "tuning runs (required with --allow-real-data)."
             ),
         )
         parser.add_argument(
@@ -180,15 +189,15 @@ class Command(BaseCommand):
                 f"(default: {DEFAULT_LENGTH_THRESHOLD})."
             ),
         )
-        parser.add_argument("--bm25-k1", type=float, default=1.5)
-        parser.add_argument("--bm25-b", type=float, default=0.75)
+        parser.add_argument("--bm25-k1", type=float, default=None)
+        parser.add_argument("--bm25-b", type=float, default=None)
         parser.add_argument(
             "--noise-draws",
             type=int,
             default=200,
             help="Number of log-normal noise draws per item for R2 evaluation (default: 200).",
         )
-        parser.add_argument("--bm25-epsilon", type=float, default=0.25)
+        parser.add_argument("--bm25-epsilon", type=float, default=None)
         parser.add_argument(
             "--skip-r2",
             action="store_true",
@@ -211,6 +220,8 @@ class Command(BaseCommand):
         dry_run = bool(options.get("dry_run", False))
         queries_output = Path(options["queries_output"])
         empty_passage_output = options.get("empty_passage_output")
+        descriptions_path = Path(options["descriptions"])
+        items_index_path = Path(options["items_index"])
 
         if split_name == "measurement":
             if not thresholds_note:
@@ -237,6 +248,22 @@ class Command(BaseCommand):
                 thresholds_guard_fn=check_thresholds_note_guard,
                 collect_all_queries=True,
             )
+            bm25_params = resolve_bm25_params(
+                split_name=split_name,
+                split_hash=dataset.split_hash,
+                expected_synthetic=not allow_real_data,
+                bm25_grid_output=options.get("bm25_grid_output"),
+                tuning_data=getattr(dataset, "tuning_output_data", None),
+                tuning_path=getattr(dataset, "tuning_output_path", None),
+                cli_k1=options.get("bm25_k1"),
+                cli_b=options.get("bm25_b"),
+                cli_epsilon=options.get("bm25_epsilon"),
+                descriptions_path=descriptions_path,
+                items_index_path=items_index_path,
+                top_n=top_n,
+                items_count=len(dataset.benchmark_items),
+                require_manifests=not dry_run,
+            )
             queries_manifest = write_queries_jsonl_gz(
                 dataset.all_query_items,
                 queries_output,
@@ -247,6 +274,10 @@ class Command(BaseCommand):
             raise CommandError(str(exc)) from exc
 
         if dry_run:
+            unchecked_suffix = ""
+            if bm25_params.unchecked_manifest_checks:
+                unchecked_list = ", ".join(bm25_params.unchecked_manifest_checks)
+                unchecked_suffix = f" Unchecked in dry-run (manifest absent): {unchecked_list}."
             self.stdout.write(
                 f"Dry-run complete ({split_name}): loaded {len(dataset.benchmark_items)} active "
                 f"items; wrote {queries_manifest['rows']} eligible queries to {queries_output} "
@@ -254,6 +285,7 @@ class Command(BaseCommand):
                 f"(split SHA-256: {dataset.split_hash}, "
                 f"queries SHA-256: {queries_manifest['file_sha256']}, "
                 f"empty passage SHA-256: {queries_manifest['empty_passage_file_sha256']})."
+                f"{unchecked_suffix}"
             )
             return
 
@@ -295,8 +327,8 @@ class Command(BaseCommand):
             results = run_national_r1(
                 eval_items=dataset.benchmark_items,
                 all_query_items=dataset.all_query_items,
-                descriptions_path=Path(options["descriptions"]),
-                items_index_path=Path(options["items_index"]),
+                descriptions_path=descriptions_path,
+                items_index_path=items_index_path,
                 model_dirs=model_dirs,
                 query_dirs=query_dirs,
                 empty_dirs=empty_dirs,
@@ -306,12 +338,13 @@ class Command(BaseCommand):
                 split_name=split_name,
                 split_hash=dataset.split_hash,
                 finalist=dataset.finalist,
-                synthetic=False,
+                synthetic=not allow_real_data,
                 top_n=top_n,
                 n_noise_draws=noise_draws,
-                bm25_k1=options["bm25_k1"],
-                bm25_b=options["bm25_b"],
-                bm25_epsilon=options["bm25_epsilon"],
+                bm25_k1=bm25_params.k1,
+                bm25_b=bm25_params.b,
+                bm25_epsilon=bm25_params.epsilon,
+                bm25_grid=bm25_params.bm25_grid,
                 length_model=length_model,
                 length_revision=length_revision,
                 length_threshold=length_threshold,

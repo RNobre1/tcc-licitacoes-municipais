@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -22,6 +24,10 @@ from evaluation.benchmark import (
 from evaluation.parser import parse_date_br
 from ingestion.models import PublicItem
 
+DEFAULT_BM25_K1 = 1.5
+DEFAULT_BM25_B = 0.75
+DEFAULT_BM25_EPSILON = 0.25
+
 
 @dataclass(frozen=True)
 class RealBenchmarkDataset:
@@ -33,9 +39,363 @@ class RealBenchmarkDataset:
     finalist: str | None
     benchmark_items: list[dict[str, Any]]
     all_query_items: list[dict[str, Any]]
+    tuning_output_path: Path | None = None
+    tuning_output_data: dict[str, Any] | None = None
 
 
-def resolve_measurement_finalist(
+@dataclass(frozen=True)
+class VerifiedMeasurementTuning:
+    path: Path
+    data: dict[str, Any]
+    finalist: str
+
+
+@dataclass(frozen=True)
+class ResolvedBM25Params:
+    k1: float
+    b: float
+    epsilon: float
+    bm25_grid: dict[str, Any] | None = None
+    unchecked_manifest_checks: tuple[str, ...] = ()
+
+
+def _parse_finite_float(value: Any, *, field_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field_name} must be a finite number, got {value!r}.")
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"{field_name} must be a finite number, got {value!r}.")
+    return parsed
+
+
+def _check_manual_bm25_overrides(
+    *,
+    cli_k1: float | None,
+    cli_b: float | None,
+    cli_epsilon: float | None,
+    derived_k1: float,
+    derived_b: float,
+    derived_epsilon: float,
+    source_label: str,
+) -> None:
+    for flag_name, cli_val, derived_val in (
+        ("--bm25-k1", cli_k1, derived_k1),
+        ("--bm25-b", cli_b, derived_b),
+        ("--bm25-epsilon", cli_epsilon, derived_epsilon),
+    ):
+        if cli_val is None:
+            continue
+        parsed_cli = _parse_finite_float(cli_val, field_name=flag_name)
+        if parsed_cli != derived_val:
+            raise ValueError(
+                f"Requested {flag_name} ({parsed_cli}) conflicts with derived BM25 parameter "
+                f"({derived_val}) from {source_label}."
+            )
+
+
+def _file_sha256(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(1024 * 1024):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def _verify_manifest_sha256_provenance(
+    *,
+    provenance: dict[str, Any],
+    source_name: str,
+    source_label: str,
+    require_fields: bool,
+    descriptions_path: Path | str | None,
+    items_index_path: Path | str | None,
+    require_manifests: bool,
+) -> tuple[str, ...]:
+    unchecked_manifests: list[str] = []
+    for field_name, artifact_path, label, desc_label in (
+        (
+            "descriptions_manifest_sha256",
+            descriptions_path,
+            "Descriptions manifest",
+            "the loaded descriptions manifest",
+        ),
+        (
+            "items_manifest_sha256",
+            items_index_path,
+            "Items index manifest",
+            "the loaded items index manifest",
+        ),
+    ):
+        expected_sha = provenance.get(field_name)
+        if expected_sha is None and not require_fields:
+            continue
+        if not isinstance(expected_sha, str) or not expected_sha.strip():
+            raise ValueError(f"{source_name} is missing 'provenance.{field_name}': {source_label}")
+        if artifact_path is None:
+            if require_manifests:
+                raise ValueError(
+                    "descriptions_path and items_index_path are required to validate "
+                    f"{source_name}."
+                )
+            unchecked_manifests.append(field_name)
+            continue
+        manifest_path = Path(f"{Path(artifact_path)}.manifest.json")
+        if not manifest_path.is_file():
+            if require_manifests:
+                raise ValueError(f"{label} does not exist: {manifest_path}")
+            unchecked_manifests.append(field_name)
+            continue
+        actual_manifest_sha256 = _file_sha256(manifest_path)
+        if expected_sha != actual_manifest_sha256:
+            raise ValueError(f"{source_name} provenance.{field_name} does not match {desc_label}.")
+    return tuple(unchecked_manifests)
+
+
+def resolve_bm25_params(
+    *,
+    split_name: str,
+    split_hash: str,
+    expected_synthetic: bool,
+    bm25_grid_output: str | None = None,
+    tuning_data: dict[str, Any] | None = None,
+    tuning_path: Path | None = None,
+    cli_k1: float | None = None,
+    cli_b: float | None = None,
+    cli_epsilon: float | None = None,
+    descriptions_path: Path | str | None = None,
+    items_index_path: Path | str | None = None,
+    top_n: int | None = None,
+    items_count: int | None = None,
+    require_manifests: bool = True,
+) -> ResolvedBM25Params:
+    """Resolve and verify BM25 parameters from grid output (tuning) or verified tuning data."""
+    if split_name not in ("tuning", "measurement"):
+        raise ValueError(f"Unsupported benchmark split: {split_name}")
+
+    parsed_cli_k1 = (
+        _parse_finite_float(cli_k1, field_name="--bm25-k1") if cli_k1 is not None else None
+    )
+    parsed_cli_b = _parse_finite_float(cli_b, field_name="--bm25-b") if cli_b is not None else None
+    parsed_cli_eps = (
+        _parse_finite_float(cli_epsilon, field_name="--bm25-epsilon")
+        if cli_epsilon is not None
+        else None
+    )
+
+    if split_name == "tuning":
+        if bm25_grid_output is None:
+            if not expected_synthetic:
+                raise ValueError(
+                    "Real tuning run requires --bm25-grid-output from tune_national_bm25."
+                )
+            return ResolvedBM25Params(
+                k1=parsed_cli_k1 if parsed_cli_k1 is not None else DEFAULT_BM25_K1,
+                b=parsed_cli_b if parsed_cli_b is not None else DEFAULT_BM25_B,
+                epsilon=parsed_cli_eps if parsed_cli_eps is not None else DEFAULT_BM25_EPSILON,
+                bm25_grid=None,
+            )
+
+        grid_file = Path(bm25_grid_output).resolve()
+        if not grid_file.is_file():
+            raise ValueError(f"BM25 grid output file does not exist: {grid_file}")
+        try:
+            grid_bytes = grid_file.read_bytes()
+            grid_data = json.loads(grid_bytes.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"BM25 grid output file is invalid: {grid_file}") from exc
+
+        if not isinstance(grid_data, dict):
+            raise ValueError(f"BM25 grid output file must be a JSON object: {grid_file}")
+        if grid_data.get("split") != "tuning":
+            raise ValueError(
+                f"BM25 grid output must come from a tuning run (split='tuning'): {grid_file}"
+            )
+        if grid_data.get("synthetic") is not expected_synthetic:
+            raise ValueError(
+                f"BM25 grid output synthetic flag ({grid_data.get('synthetic')!r}) does not match "
+                f"expected mode ({expected_synthetic!r})."
+            )
+        grid_split_hash = grid_data.get("split_hash")
+        if (
+            not isinstance(grid_split_hash, str)
+            or not grid_split_hash
+            or grid_split_hash != split_hash
+        ):
+            raise ValueError(
+                "BM25 grid output split_hash does not match the frozen dataset split hash."
+            )
+
+        if top_n is None or isinstance(top_n, bool) or not isinstance(top_n, int):
+            raise ValueError("top_n must be an integer to validate BM25 grid output.")
+        grid_top_n = grid_data.get("top_n")
+        if isinstance(grid_top_n, bool) or not isinstance(grid_top_n, int):
+            raise ValueError(f"BM25 grid output is missing integer 'top_n': {grid_file}")
+        if grid_top_n != top_n:
+            raise ValueError(
+                f"BM25 grid output top_n ({grid_top_n}) does not match run top_n ({top_n})."
+            )
+
+        if items_count is None or isinstance(items_count, bool) or not isinstance(items_count, int):
+            raise ValueError("items_count must be an integer to validate BM25 grid output.")
+        grid_items_count = grid_data.get("items_count")
+        if isinstance(grid_items_count, bool) or not isinstance(grid_items_count, int):
+            raise ValueError(f"BM25 grid output is missing integer 'items_count': {grid_file}")
+        if grid_items_count != items_count:
+            raise ValueError(
+                f"BM25 grid output items_count ({grid_items_count}) does not match "
+                f"dataset benchmark items count ({items_count})."
+            )
+
+        grid_provenance = grid_data.get("provenance")
+        if not isinstance(grid_provenance, dict):
+            raise ValueError(f"BM25 grid output is missing 'provenance' object: {grid_file}")
+
+        unchecked_manifests = _verify_manifest_sha256_provenance(
+            provenance=grid_provenance,
+            source_name="BM25 grid output",
+            source_label=str(grid_file),
+            require_fields=True,
+            descriptions_path=descriptions_path,
+            items_index_path=items_index_path,
+            require_manifests=require_manifests,
+        )
+
+        selected = grid_data.get("selected")
+        if not isinstance(selected, dict):
+            raise ValueError(f"BM25 grid output is missing 'selected' object: {grid_file}")
+
+        k1 = _parse_finite_float(selected.get("k1"), field_name="selected.k1")
+        b = _parse_finite_float(selected.get("b"), field_name="selected.b")
+        epsilon = _parse_finite_float(selected.get("epsilon"), field_name="selected.epsilon")
+        rule = selected.get("rule")
+        if rule is not None and (not isinstance(rule, str) or not rule.strip()):
+            raise ValueError(f"BM25 grid output selected.rule is malformed: {grid_file}")
+
+        _check_manual_bm25_overrides(
+            cli_k1=parsed_cli_k1,
+            cli_b=parsed_cli_b,
+            cli_epsilon=parsed_cli_eps,
+            derived_k1=k1,
+            derived_b=b,
+            derived_epsilon=epsilon,
+            source_label="BM25 grid output",
+        )
+
+        grid_sha256 = hashlib.sha256(grid_bytes).hexdigest()
+        return ResolvedBM25Params(
+            k1=k1,
+            b=b,
+            epsilon=epsilon,
+            bm25_grid={
+                "file": grid_file.name,
+                "sha256": grid_sha256,
+                "selected": {
+                    "k1": k1,
+                    "b": b,
+                    "epsilon": epsilon,
+                },
+                "rule": rule,
+            },
+            unchecked_manifest_checks=unchecked_manifests,
+        )
+
+    if bm25_grid_output is not None:
+        raise ValueError(
+            "--bm25-grid-output is only valid on --split tuning; "
+            "measurement derives BM25 parameters from --tuning-output."
+        )
+
+    tuning_label = str(tuning_path) if tuning_path is not None else "verified tuning output"
+    if tuning_data is None:
+        raise ValueError(
+            "Measurement requires verified tuning output data from load_real_benchmark_items."
+        )
+    if not isinstance(tuning_data, dict):
+        raise ValueError(f"Tuning output file must be a JSON object: {tuning_label}")
+
+    provenance = tuning_data.get("provenance")
+    if not isinstance(provenance, dict):
+        raise ValueError(f"Tuning output is missing 'provenance.bm25_replica': {tuning_label}")
+
+    bm25_replica = provenance.get("bm25_replica")
+    if not isinstance(bm25_replica, dict):
+        raise ValueError(f"Tuning output provenance is missing 'bm25_replica': {tuning_label}")
+
+    try:
+        k1 = _parse_finite_float(bm25_replica.get("k1"), field_name="provenance.bm25_replica.k1")
+        b = _parse_finite_float(bm25_replica.get("b"), field_name="provenance.bm25_replica.b")
+        epsilon = _parse_finite_float(
+            bm25_replica.get("epsilon"), field_name="provenance.bm25_replica.epsilon"
+        )
+    except ValueError as exc:
+        raise ValueError(f"Malformed provenance.bm25_replica in {tuning_label}: {exc}") from exc
+
+    raw_grid = provenance.get("bm25_grid")
+    copied_grid: dict[str, Any] | None = None
+    if raw_grid is None:
+        if not expected_synthetic:
+            raise ValueError(
+                f"Real measurement run requires 'provenance.bm25_grid' in tuning output: "
+                f"{tuning_label}"
+            )
+    else:
+        if not isinstance(raw_grid, dict):
+            raise ValueError(f"Malformed provenance.bm25_grid in {tuning_label}.")
+        grid_selected = raw_grid.get("selected")
+        if not isinstance(grid_selected, dict):
+            raise ValueError(f"Malformed provenance.bm25_grid.selected in {tuning_label}.")
+        try:
+            grid_k1 = _parse_finite_float(
+                grid_selected.get("k1"), field_name="provenance.bm25_grid.selected.k1"
+            )
+            grid_b = _parse_finite_float(
+                grid_selected.get("b"), field_name="provenance.bm25_grid.selected.b"
+            )
+            grid_epsilon = _parse_finite_float(
+                grid_selected.get("epsilon"), field_name="provenance.bm25_grid.selected.epsilon"
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Malformed provenance.bm25_grid.selected in {tuning_label}: {exc}"
+            ) from exc
+        if (k1, b, epsilon) != (grid_k1, grid_b, grid_epsilon):
+            raise ValueError(
+                f"Tuning output provenance.bm25_replica ({k1}, {b}, {epsilon}) does not match "
+                f"provenance.bm25_grid.selected ({grid_k1}, {grid_b}, {grid_epsilon}) "
+                f"in {tuning_label}."
+            )
+        copied_grid = copy.deepcopy(raw_grid)
+
+    unchecked_manifests = _verify_manifest_sha256_provenance(
+        provenance=provenance,
+        source_name="Tuning output",
+        source_label=tuning_label,
+        require_fields=not expected_synthetic,
+        descriptions_path=descriptions_path,
+        items_index_path=items_index_path,
+        require_manifests=require_manifests,
+    )
+
+    _check_manual_bm25_overrides(
+        cli_k1=parsed_cli_k1,
+        cli_b=parsed_cli_b,
+        cli_epsilon=parsed_cli_eps,
+        derived_k1=k1,
+        derived_b=b,
+        derived_epsilon=epsilon,
+        source_label="tuning output provenance.bm25_replica",
+    )
+
+    return ResolvedBM25Params(
+        k1=k1,
+        b=b,
+        epsilon=epsilon,
+        bm25_grid=copied_grid,
+        unchecked_manifest_checks=unchecked_manifests,
+    )
+
+
+def _resolve_measurement_tuning(
     *,
     eval_dir: Path,
     tuning_output: str | None,
@@ -46,8 +406,8 @@ def resolve_measurement_finalist(
     thresholds_note: Path,
     default_tuning_filename: str = "benchmark_tuning_results.json",
     thresholds_guard_fn: Callable[..., str] = check_thresholds_note_guard,
-) -> str:
-    """Validate and return pinned finalist from tuning output inside eval_dir."""
+) -> VerifiedMeasurementTuning:
+    """Resolve, SHA-verify, parse, and validate measurement tuning output inside eval_dir."""
     resolved_eval_dir = eval_dir.resolve()
     tuning_file = (
         Path(tuning_output).resolve()
@@ -165,7 +525,37 @@ def resolve_measurement_finalist(
             f"'{tuning_finalist}'."
         )
 
-    return tuning_finalist
+    return VerifiedMeasurementTuning(
+        path=tuning_file,
+        data=tuning_data,
+        finalist=tuning_finalist,
+    )
+
+
+def resolve_measurement_finalist(
+    *,
+    eval_dir: Path,
+    tuning_output: str | None,
+    split_hash: str,
+    cli_finalist: str | None,
+    expected_synthetic: bool,
+    expected_items_count: int,
+    thresholds_note: Path,
+    default_tuning_filename: str = "benchmark_tuning_results.json",
+    thresholds_guard_fn: Callable[..., str] = check_thresholds_note_guard,
+) -> str:
+    """Validate and return pinned finalist from tuning output inside eval_dir."""
+    return _resolve_measurement_tuning(
+        eval_dir=eval_dir,
+        tuning_output=tuning_output,
+        split_hash=split_hash,
+        cli_finalist=cli_finalist,
+        expected_synthetic=expected_synthetic,
+        expected_items_count=expected_items_count,
+        thresholds_note=thresholds_note,
+        default_tuning_filename=default_tuning_filename,
+        thresholds_guard_fn=thresholds_guard_fn,
+    ).finalist
 
 
 def load_real_benchmark_items(
@@ -215,8 +605,10 @@ def load_real_benchmark_items(
     thresholds_guard_fn(note_path, split_hash=split_hash)
 
     resolved_finalist = finalist
+    tuning_output_path: Path | None = None
+    tuning_output_data: dict[str, Any] | None = None
     if split_name == "measurement":
-        resolved_finalist = resolve_measurement_finalist(
+        verified_tuning = _resolve_measurement_tuning(
             eval_dir=eval_dir,
             tuning_output=tuning_output,
             split_hash=split_hash,
@@ -227,6 +619,9 @@ def load_real_benchmark_items(
             default_tuning_filename=default_tuning_filename,
             thresholds_guard_fn=thresholds_guard_fn,
         )
+        resolved_finalist = verified_tuning.finalist
+        tuning_output_path = verified_tuning.path
+        tuning_output_data = verified_tuning.data
 
     ground_truth_path = eval_dir / "ground_truth_resolved.json"
     if not ground_truth_path.is_file():
@@ -393,4 +788,6 @@ def load_real_benchmark_items(
         finalist=resolved_finalist,
         benchmark_items=benchmark_items,
         all_query_items=all_query_items,
+        tuning_output_path=tuning_output_path,
+        tuning_output_data=tuning_output_data,
     )
