@@ -302,6 +302,7 @@ def test_run_benchmark_synthetic_full_orchestration(monkeypatch):
             "r2_schema",
             "g_sigma",
             "gain_over_price_only_sigma",
+            "proximity_defined_fraction",
         }
         assert "g_sigma" in data["r2"]
         assert "gain_over_price_only_sigma" in data["r2"]

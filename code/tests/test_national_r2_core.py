@@ -162,6 +162,12 @@ def test_run_national_r1_computes_r2_fields_and_removes_r2_status(tmp_path: Path
         "1.0",
     }
     assert set(res["r2"]["system_recall_at_10"].keys()) == {"0.0", "0.1", "0.25", "0.5", "1.0"}
+    assert set(res["r2"]["definitions"].keys()) == {
+        "r2_schema",
+        "g_sigma",
+        "gain_over_price_only_sigma",
+        "proximity_defined_fraction",
+    }
     assert res["r2"]["definitions"]["r2_schema"] == 2
     assert res["r2"]["easy_items_count"] == 2
     assert isinstance(res["r2_acceptance"], dict)
@@ -1161,10 +1167,14 @@ def test_r2_hand_computed_g_sigma_with_vs_without_anchor():
         "r2_schema",
         "g_sigma",
         "gain_over_price_only_sigma",
+        "proximity_defined_fraction",
     }
     assert r2["definitions"]["r2_schema"] == 2
     assert isinstance(r2["definitions"]["g_sigma"], str)
     assert isinstance(r2["definitions"]["gain_over_price_only_sigma"], str)
+    assert isinstance(r2["definitions"]["proximity_defined_fraction"], str)
+    assert "draws" in r2["definitions"]["proximity_defined_fraction"]
+    assert "null" in r2["definitions"]["proximity_defined_fraction"]
     assert r2["system_no_anchor_recall_at_10"] == 0.0
     assert r2["system_recall_at_10"] == {
         "0.0": 1.0,
@@ -2004,3 +2014,218 @@ def test_r2_multi_draw_g_sigma_rounds_4_places_and_system_recall_unrounded():
     assert r2_block["g_sigma"]["0.0"] != round(res.no_anchor_r10, 3)
     assert r2_block["system_recall_at_10"]["0.0"] == pytest.approx(res.no_anchor_r10, abs=1e-12)
     assert r2_block["system_recall_at_10"]["0.0"] != round(res.no_anchor_r10, 4)
+
+
+def _run_national_for_t25(paths, queries, model_dirs, query_dirs, empty_dirs, **kw):
+    from evaluation.battery.national import run_national_r1
+
+    return run_national_r1(
+        eval_items=queries,
+        all_query_items=queries,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
+        model_dirs=model_dirs,
+        query_dirs=query_dirs,
+        empty_dirs=empty_dirs,
+        queries_manifest_path=paths["queries_manifest"],
+        split_name="tuning",
+        split_hash="h",
+        synthetic=True,
+        n_bootstrap_resamples=20,
+        seed=42,
+        length_tokenizer=WhitespaceSpecialTokenizer(),
+        **kw,
+    )
+
+
+class _FixedMapEmbedder:
+    dimension = 4
+
+    def __init__(self, name: str, table: dict[str, list[float]]):
+        self.name = name
+        self.revision = "v1"
+        self._table = table
+
+    def embed_passages(self, texts, batch_size=64, max_length=None):
+        return [self._table.get(t, [0.0, 0.0, 1.0, 0.0]) for t in texts]
+
+    def embed_queries(self, texts, batch_size=64, max_length=None):
+        return [self._table.get(t, [1.0, 0.0, 0.0, 0.0]) for t in texts]
+
+
+def test_national_proximity_fraction_follows_item_across_survey_dates(tmp_path: Path):
+    """Three items on two survey dates: 1/3 only if each item's fraction lands in its own slot."""
+    from evaluation.benchmark import (
+        BenchmarkOrchestrator,
+        BM25SearchMethod,
+        FakeDeterministicEmbeddingModel,
+        SemanticSearchMethod,
+    )
+
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description="papel sulfite",
+            unit="UNIDADE",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 6)
+    ]
+
+    def q(item_id, unit, day):
+        return {
+            "item_id": item_id,
+            "description": "papel sulfite",
+            "unit": unit,
+            "survey_date": day,
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        }
+
+    queries = [
+        q("q_a", "UNIDADE", date(2026, 6, 1)),
+        q("q_b", "CAIXA", date(2026, 6, 15)),
+        q("q_c", "CAIXA", date(2026, 6, 15)),
+    ]
+    embedder = FakeDeterministicEmbeddingModel()
+    embedder.name = "e5"
+    embedder.revision = "v1"
+    ref = BenchmarkOrchestrator(
+        n_noise_draws=5, n_bootstrap_resamples=20, seed=42, top_n=20
+    ).run_benchmark(
+        items=queries,
+        corpus=corpus,
+        split_name="tuning",
+        candidate_methods=[SemanticSearchMethod(model=embedder, name="e5")],
+        baseline_method=BM25SearchMethod(),
+        synthetic=True,
+        top_n=20,
+    )
+    assert ref["r2"]["proximity_defined_fraction"] == pytest.approx(1.0 / 3.0, abs=1e-12)
+
+    paths = build_synthetic_battery(corpus, queries, tmp_path)
+    nat = _run_national_for_t25(
+        paths,
+        queries,
+        {"e5": paths["corpus_vectors"]},
+        {"e5": paths["query_vectors"]},
+        {"e5": paths["empty_vectors"]},
+        top_n=20,
+        n_noise_draws=5,
+    )
+    assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(1.0 / 3.0, abs=1e-12)
+
+
+def test_national_proximity_fraction_uses_middle_finalist_of_three_methods(tmp_path: Path):
+    """Finalist sits between two methods with fraction 0.0: first, last, sorted-first all fail."""
+    corpus = [
+        PublicItemSim(
+            id=i,
+            description="target unidade" if i <= 5 else "distractor caixa",
+            unit="UNIDADE" if i <= 5 else "CAIXA",
+            published_on=date(2026, 5, 10),
+            modality=6,
+            price=Decimal("10.00"),
+        )
+        for i in range(1, 16)
+    ]
+    queries = [
+        {
+            "item_id": "q_mid",
+            "description": "buscar target",
+            "unit": "UNIDADE",
+            "survey_date": date(2026, 6, 1),
+            "chosen_prices": [Decimal("10.00")],
+            "ground_truth": {1},
+        }
+    ]
+    prefers_caixa = {
+        "buscar target": [1.0, 0.0, 0.0, 0.0],
+        "distractor caixa": [0.95, 0.3122499, 0.0, 0.0],
+        "target unidade": [0.1, 0.9949874, 0.0, 0.0],
+    }
+    prefers_unidade = {
+        "buscar target": [1.0, 0.0, 0.0, 0.0],
+        "target unidade": [0.95, 0.3122499, 0.0, 0.0],
+        "distractor caixa": [0.1, 0.9949874, 0.0, 0.0],
+    }
+    models = {
+        "a_first": _FixedMapEmbedder("a_first", prefers_caixa),
+        "m_finalist": _FixedMapEmbedder("m_finalist", prefers_unidade),
+        "z_last": _FixedMapEmbedder("z_last", prefers_caixa),
+    }
+    built = {
+        n: build_synthetic_battery(corpus, queries, tmp_path / n, embedder=m)
+        for n, m in models.items()
+    }
+    nat = _run_national_for_t25(
+        built["m_finalist"],
+        queries,
+        {n: b["corpus_vectors"] for n, b in built.items()},
+        {n: b["query_vectors"] for n, b in built.items()},
+        {n: b["empty_vectors"] for n, b in built.items()},
+        top_n=5,
+        n_noise_draws=5,
+    )
+    assert nat["finalist"] == "m_finalist"
+    assert nat["r2"]["proximity_defined_fraction"] == pytest.approx(1.0, abs=1e-12)
+    assert nat["r2"]["system_no_anchor_recall_at_10"] == pytest.approx(1.0, abs=1e-12)
+
+
+def test_r2_proximity_defined_flag_computed_once_per_pool_member(monkeypatch):
+    """evaluate_item_r2 caches proximity_defined per pool member instead of calling per draw."""
+    import evaluation.benchmark as bm
+    from evaluation.benchmark import (
+        R2FinalistCandidate,
+        build_in_memory_price_only_group_provider,
+        evaluate_item_r2,
+    )
+
+    prox_calls = 0
+    orig_compute_proximity = bm.compute_proximity
+
+    def spy_compute_proximity(*args, **kwargs):
+        nonlocal prox_calls
+        prox_calls += 1
+        return orig_compute_proximity(*args, **kwargs)
+
+    monkeypatch.setattr(bm, "compute_proximity", spy_compute_proximity)
+
+    whole = [
+        PublicItemSim(
+            id=i,
+            price=Decimal(f"{10 + i}.00"),
+            unit="UNIDADE" if i % 2 else "CAIXA",
+        )
+        for i in range(1, 21)
+    ]
+    groups = [
+        (
+            0.95 - 0.01 * i,
+            [
+                R2FinalistCandidate(
+                    id=i,
+                    price=Decimal(f"{10 + i}.00"),
+                    unit="unidade" if i % 2 else "caixa",
+                )
+            ],
+        )
+        for i in range(1, 21)
+    ]
+    prov = build_in_memory_price_only_group_provider(whole, {1}, k=10)
+    res = evaluate_item_r2(
+        item_id="once_per_member",
+        chosen_prices=[Decimal("11.00")],
+        item_unit="UNIDADE",
+        ground_truth_ids={1},
+        finalist_score_groups=groups,
+        price_only_group_provider=prov,
+        sigmas=(0.0, 0.25),
+        n_noise_draws=200,
+        seed=42,
+        top_n=20,
+    )
+    assert res.proximity_defined_fraction == pytest.approx(0.5, abs=1e-12)
+    assert prox_calls == 20

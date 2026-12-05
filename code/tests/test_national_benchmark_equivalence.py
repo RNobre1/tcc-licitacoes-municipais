@@ -662,6 +662,7 @@ def _assert_equivalence(nat: dict, ref: dict) -> None:
         "r2_schema",
         "g_sigma",
         "gain_over_price_only_sigma",
+        "proximity_defined_fraction",
     }
     assert nat["r2"]["definitions"]["r2_schema"] == 2
     for s_key in ref["r2"]["system_recall_at_10"]:

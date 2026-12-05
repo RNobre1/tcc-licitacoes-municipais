@@ -601,6 +601,7 @@ class _MutablePriceCandidate:
     price: Decimal
     similarity: float
     unit: str = "UNIDADE"
+    proximity_defined: bool = False
 
 
 R2_SIGMAS: tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0)
@@ -792,6 +793,7 @@ def evaluate_item_r2(
         tie_rng.shuffle(sys_ranks)
         sys_draw_candidates: list[_MutablePriceCandidate] = []
         sys_id_map: list[Any] = [None] * len(selected_top)
+        defined_count = 0
         for rank_pos, (container, score, pos) in zip(sys_ranks, selected_top, strict=True):
             if isinstance(container, R2PrefixGroup):
                 raw_id = container.ids[pos]
@@ -816,25 +818,26 @@ def evaluate_item_r2(
                     p_dec = Decimal(str(p_f)) if math.isfinite(p_f) and p_f > 0 else Decimal("0")
                 else:
                     p_dec = Decimal("0")
+                is_prox_defined = (
+                    compute_proximity(p_dec, Decimal("1"), member_unit, norm_unit) is not None
+                )
                 cand_obj = _MutablePriceCandidate(
                     id=rank_pos,
                     price=p_dec,
                     similarity=score,
                     unit=member_unit,
+                    proximity_defined=is_prox_defined,
                 )
                 sys_candidate_pool[member_id] = cand_obj
             else:
                 cand_obj.id = rank_pos
                 cand_obj.similarity = score
+            if cand_obj.proximity_defined:
+                defined_count += 1
             sys_id_map[rank_pos] = member_id
             sys_draw_candidates.append(cand_obj)
 
         if sys_draw_candidates:
-            defined_count = sum(
-                1
-                for cand in sys_draw_candidates
-                if compute_proximity(cand.price, Decimal("1"), cand.unit, norm_unit) is not None
-            )
             draw_prox_fractions.append(defined_count / len(sys_draw_candidates))
 
         for s in sigma_list:
@@ -961,6 +964,11 @@ def summarize_r2_results(
             "gain_over_price_only_sigma": (
                 "mean(system_recall_at_10(sigma) - price_only_recall_at_10(sigma)), "
                 "rounded to 4 decimals"
+            ),
+            "proximity_defined_fraction": (
+                "Mean over items of the mean over draws of the fraction of top-N candidates "
+                "with defined proximity; excludes items with no candidates and is null when every "
+                "item has none."
             ),
         },
         "price_only_baseline": price_only_baseline,
