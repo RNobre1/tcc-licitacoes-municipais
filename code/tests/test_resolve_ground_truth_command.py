@@ -61,7 +61,7 @@ def test_resolve_ground_truth_command():
         )
 
         patch_target = "evaluation.management.commands.resolve_ground_truth.resolve_purchase_items"
-        with patch(patch_target) as mock_fetch:
+        with patch(patch_target, autospec=True) as mock_fetch:
             mock_fetch.return_value = [mock_record]
 
             call_command(
