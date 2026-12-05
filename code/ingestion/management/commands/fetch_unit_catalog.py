@@ -1,6 +1,5 @@
 """Management command to snapshot the federal Compras.gov.br unit catalog."""
 
-import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -12,19 +11,13 @@ from django.core.management.base import BaseCommand, CommandError
 
 from ingestion.client import TransportCallable, urllib_transport
 from ingestion.management.commands.fetch_pncp import RetryingTransport
+from ingestion.unit_manifest import DEFAULT_SNAPSHOT_PATH, compute_payload_sha256
 
 MATERIAL_URL = (
     "https://dadosabertos.compras.gov.br/modulo-material/6_consultarMaterialUnidadeFornecimento"
 )
 SERVICE_URL = "https://dadosabertos.compras.gov.br/modulo-servico/7_consultarUndMedidaServico"
-DEFAULT_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "unit_catalog_snapshot.json"
 DEFAULT_PAGE_SIZE = 500
-
-
-def compute_payload_sha256(payload: dict[str, Any]) -> str:
-    """Compute a deterministic SHA-256 hex digest of the catalog payload."""
-    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _clean_catalog_text(value: Any) -> str:

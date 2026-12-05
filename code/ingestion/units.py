@@ -11,8 +11,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 
 from ingestion.unit_manifest import (
+    AMBIGUOUS_SHORT_FORMS,
     CATALOG_KEY_SOURCE,
     CATALOG_UNITS,
     COLLIDING_CATALOG_ABBREVIATIONS,
@@ -138,6 +140,12 @@ def _clean_punctuation(text: str) -> str:
     return _WHITESPACE_RE.sub(" ", cleaned).strip()
 
 
+_AMBIGUOUS_SPELLINGS: frozenset[str] = frozenset(
+    _strip_accents(_clean_punctuation(entry.spelling.casefold())) for entry in AMBIGUOUS_SHORT_FORMS
+)
+_BLOCKED_SPELLINGS: frozenset[str] = COLLIDING_CATALOG_ABBREVIATIONS | _AMBIGUOUS_SPELLINGS
+
+
 def _build_lookup_tables() -> tuple[dict[str, str], dict[str, str]]:
     exact_diacritic = dict(_EXACT_DIACRITIC_KEYS)
     folded: dict[str, str] = {}
@@ -145,7 +153,7 @@ def _build_lookup_tables() -> tuple[dict[str, str], dict[str, str]]:
     def _register(spelling: str, key: str) -> None:
         token = _clean_punctuation(_fix_mojibake_and_superscripts(spelling.casefold(), spelling))
         folded_token = _strip_accents(token)
-        if not folded_token or folded_token in COLLIDING_CATALOG_ABBREVIATIONS:
+        if not folded_token or folded_token in _BLOCKED_SPELLINGS:
             return
         if folded_token in exact_diacritic:
             return
@@ -153,7 +161,7 @@ def _build_lookup_tables() -> tuple[dict[str, str], dict[str, str]]:
 
     for key, spec in CATALOG_UNITS.items():
         for abbr in spec.abbreviations:
-            if _strip_accents(abbr.casefold()) in COLLIDING_CATALOG_ABBREVIATIONS:
+            if _strip_accents(abbr.casefold()) in _BLOCKED_SPELLINGS:
                 continue
             _register(abbr, key)
         for cat_name in spec.catalog_names:
@@ -176,7 +184,9 @@ def _build_lookup_tables() -> tuple[dict[str, str], dict[str, str]]:
     for key, spec in UNIT_MANIFEST.items():
         for abbr in spec.abbreviations:
             if "-" in abbr:
-                folded.setdefault(_strip_accents(abbr.casefold()), key)
+                dashed = _strip_accents(abbr.casefold())
+                if dashed not in _BLOCKED_SPELLINGS:
+                    folded.setdefault(dashed, key)
 
     return exact_diacritic, folded
 
@@ -196,11 +206,14 @@ def _key_source_for(key: str | None) -> str | None:
 def _lookup_direct_or_plural(
     folded_text: str, diacritic_text: str
 ) -> tuple[str | None, str | None]:
+    if folded_text in _BLOCKED_SPELLINGS or diacritic_text in _BLOCKED_SPELLINGS:
+        return None, None
+
     if diacritic_text in _EXACT_DIACRITIC_LOOKUP:
         return _EXACT_DIACRITIC_LOOKUP[diacritic_text], "exact_diacritic"
 
     compact_folded = folded_text.replace(" - ", "-")
-    if compact_folded in _FOLDED_LOOKUP:
+    if compact_folded not in _BLOCKED_SPELLINGS and compact_folded in _FOLDED_LOOKUP:
         return _FOLDED_LOOKUP[compact_folded], "direct"
     if folded_text in _FOLDED_LOOKUP:
         return _FOLDED_LOOKUP[folded_text], "direct"
@@ -228,7 +241,7 @@ def _lookup_direct_or_plural(
                 candidates.append(stem)
 
         for candidate in candidates:
-            if candidate in _FOLDED_LOOKUP:
+            if candidate not in _BLOCKED_SPELLINGS and candidate in _FOLDED_LOOKUP:
                 return _FOLDED_LOOKUP[candidate], "plural"
 
     return None, None
@@ -320,6 +333,7 @@ def _extract_packaging_content(folded_text: str) -> tuple[str | None, str | None
     return None, None
 
 
+@lru_cache(maxsize=65536)
 def canonicalize_unit(raw_spelling: str | None) -> UnitCanonicalization:
     """Resolve a free-text supply unit spelling into an immutable canonical result."""
     if raw_spelling is None:

@@ -43,7 +43,16 @@ class HandAddedSpelling:
     reason: str
 
 
-def _compute_payload_sha256(payload: dict[str, Any]) -> str:
+@dataclass(frozen=True, slots=True)
+class AmbiguousSpelling:
+    """An ambiguous short spelling explicitly excluded from closed-vocabulary mapping."""
+
+    spelling: str
+    reason: str
+
+
+def compute_payload_sha256(payload: dict[str, Any]) -> str:
+    """Compute a deterministic SHA-256 hex digest of the catalog payload."""
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -92,7 +101,7 @@ def load_catalog_snapshot(snapshot_path: Path | None = None) -> dict[str, Any]:
     ):
         raise ManifestFreshnessError(f"Catalog snapshot has invalid schema: {target_path}")
 
-    actual_digest = _compute_payload_sha256(payload)
+    actual_digest = compute_payload_sha256(payload)
     if actual_digest != digest:
         raise ManifestFreshnessError(
             f"Catalog snapshot payload_sha256 mismatch in {target_path}: "
@@ -223,6 +232,31 @@ PROJECT_UNITS: dict[str, CanonicalUnitSpec] = {
 
 UNIT_MANIFEST: dict[str, CanonicalUnitSpec] = {**CATALOG_UNITS, **PROJECT_UNITS}
 
+AMBIGUOUS_SHORT_FORMS: tuple[AmbiguousSpelling, ...] = (
+    AmbiguousSpelling(
+        "tb",
+        "Catalog abbreviation collision between TAMBOR (CAT:MAT:TB) and TERABYTE (CAT:SRV:TB); "
+        "bare 'tb' is unrecognized.",
+    ),
+    AmbiguousSpelling(
+        "ser",
+        "Ambiguous short form in PNCP items (48.0% serviço vs 2.3% seringa across 15,926 items); "
+        "keep CAT:SER for unambiguous spellings ('seringa', 'ser-o') and PROJ:SERVICO for "
+        "'servico (ser)'.",
+    ),
+    AmbiguousSpelling(
+        "lt",
+        "Ambiguous short form in PNCP items (25.0% explicit litro and 65.2% liquid/fuel vs "
+        "10.0% lata across 23,066 items); keep CAT:LT for 'lata', 'lta', 'lat' and CAT:L for "
+        "'lts' (83.8% liquid/litro vs 0.4% lata-only).",
+    ),
+    AmbiguousSpelling(
+        "pte",
+        "Ambiguous short form in PNCP items (31.7% pote vs 13.5% pacote); removed from "
+        "HAND_ADDED_SPELLINGS so bare 'pte' is unrecognized.",
+    ),
+)
+
 HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     # UNIDADE (CAT:UN)
     HandAddedSpelling("und", "CAT:UN", "Standard Brazilian PNCP abbreviation for UNIDADE."),
@@ -235,6 +269,16 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
         "unidad", "CAT:UN", "30-char/truncated spelling of UNIDADE observed in PNCP."
     ),
     HandAddedSpelling("unida", "CAT:UN", "Truncated spelling of UNIDADE observed in PNCP."),
+    HandAddedSpelling(
+        "unidade (um)",
+        "CAT:UN",
+        "Unambiguous PNCP variant of UNIDADE ('unidade (um)'); bare 'u'/'um' stay excluded.",
+    ),
+    HandAddedSpelling(
+        "unidade (u)",
+        "CAT:UN",
+        "Unambiguous PNCP variant of UNIDADE ('unidade (u)'); bare 'u' stays unrecognized.",
+    ),
     # CAIXA (CAT:CX)
     HandAddedSpelling("cxa", "CAT:CX", "Common PNCP abbreviation for CAIXA."),
     HandAddedSpelling("cai", "CAT:CX", "Common PNCP truncation for CAIXA."),
@@ -243,7 +287,6 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     # QUILOGRAMA (CAT:KG)
     HandAddedSpelling("quilo", "CAT:KG", "Everyday Portuguese short form of QUILOGRAMA."),
     HandAddedSpelling("kilo", "CAT:KG", "Common PNCP short form of KILOGRAMA/QUILOGRAMA."),
-    HandAddedSpelling("kilograma", "CAT:KG", "Catalog service spelling and common K variant."),
     HandAddedSpelling("klg", "CAT:KG", "PNCP abbreviation for QUILOGRAMA."),
     HandAddedSpelling("kl", "CAT:KG", "PNCP abbreviation for KILO/QUILOGRAMA (not kilolitro)."),
     HandAddedSpelling("kgs", "CAT:KG", "Plural PNCP abbreviation for QUILOGRAMAS."),
@@ -255,7 +298,6 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling("pac", "CAT:PCT", "Common PNCP abbreviation for PACOTE."),
     HandAddedSpelling("pacot", "CAT:PCT", "Truncated spelling of PACOTE observed in PNCP."),
     HandAddedSpelling("pcte", "CAT:PCT", "Variant PNCP abbreviation for PACOTE."),
-    HandAddedSpelling("pte", "CAT:PCT", "Variant PNCP abbreviation for PACOTE."),
     # FRASCO (CAT:FR)
     HandAddedSpelling("frs", "CAT:FR", "Common PNCP abbreviation for FRASCO."),
     HandAddedSpelling("fra", "CAT:FR", "Common PNCP abbreviation for FRASCO."),
@@ -271,19 +313,18 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling(
         "lts",
         "CAT:L",
-        "Plural abbreviation of LITROS; declared explicitly so -s is not stripped to LT (LATA).",
+        "Plural abbreviation of LITROS; overwhelmingly liter in PNCP (83.8% liquid/litro vs "
+        "0.4% lata-only), declared explicitly so -s is not stripped to unrecognized 'lt'.",
     ),
     # METRO (CAT:M) and area/volume
     HandAddedSpelling("mt", "CAT:M", "Standard Brazilian PNCP abbreviation for METRO."),
     HandAddedSpelling("mtr", "CAT:M", "Common PNCP abbreviation for METRO."),
     HandAddedSpelling("mts", "CAT:M", "Plural PNCP abbreviation for METROS."),
     HandAddedSpelling("mt2", "CAT:M2", "Variant abbreviation for METRO QUADRADO (mt²)."),
-    HandAddedSpelling("metro quadrado", "CAT:M2", "Explicit catalog name match for M2."),
     HandAddedSpelling("metroquadrado", "CAT:M2", "Missing-space PNCP spelling for METRO QUADRADO."),
     HandAddedSpelling("metros quadrados", "CAT:M2", "Plural phrase for METRO QUADRADO."),
     HandAddedSpelling("mq", "CAT:M2", "PNCP abbreviation for METRO QUADRADO."),
     HandAddedSpelling("mt3", "CAT:M3", "Variant abbreviation for METRO CÚBICO (mt³)."),
-    HandAddedSpelling("metro cubico", "CAT:M3", "Explicit catalog name match for M3."),
     HandAddedSpelling("metros cubicos", "CAT:M3", "Plural phrase for METRO CÚBICO."),
     # COMPRIMIDO (CAT:COMPR) and CÁPSULA (CAT:CAPS)
     HandAddedSpelling("comp", "CAT:COMPR", "Common PNCP abbreviation for COMPRIMIDO."),
@@ -291,13 +332,11 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling("comprimi", "CAT:COMPR", "Truncated spelling of COMPRIMIDO in PNCP."),
     HandAddedSpelling("cpr", "CAT:COMPR", "Common pharma PNCP abbreviation for COMPRIMIDO."),
     HandAddedSpelling("cap", "CAT:CAPS", "Common PNCP truncation for CÁPSULA."),
-    # TEMPO: HORA (CAT:H), MÊS (CAT:MÊS), DIA (CAT:D)
+    # TEMPO: HORA (CAT:H)
     HandAddedSpelling("hr", "CAT:H", "Standard PNCP abbreviation for HORA."),
     HandAddedSpelling("hrs", "CAT:H", "Plural PNCP abbreviation for HORAS."),
     HandAddedSpelling("hs", "CAT:H", "Common PNCP abbreviation for HORAS."),
     HandAddedSpelling("hor", "CAT:H", "Common PNCP truncation for HORA."),
-    HandAddedSpelling("mes", "CAT:MÊS", "Accent-folded spelling of MÊS (never singularized)."),
-    HandAddedSpelling("meses", "CAT:MÊS", "Plural form of MÊS."),
     # EMBALAGENS & OUTRAS CATALOGADAS
     HandAddedSpelling("rl", "CAT:RO", "Common PNCP abbreviation for ROLO."),
     HandAddedSpelling("rol", "CAT:RO", "Common PNCP truncation for ROLO."),
@@ -312,7 +351,6 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling("duz", "CAT:DZ", "Common PNCP abbreviation for DÚZIA."),
     HandAddedSpelling("mls", "CAT:ML", "Plural PNCP abbreviation for MILILITROS."),
     HandAddedSpelling("pr", "CAT:PAR", "PNCP abbreviation for PAR."),
-    HandAddedSpelling("pares", "CAT:PAR", "Plural form of PAR."),
     HandAddedSpelling("cnj", "CAT:CJ", "Common PNCP abbreviation for CONJUNTO."),
     HandAddedSpelling("cjt", "CAT:CJ", "Common PNCP abbreviation for CONJUNTO."),
     HandAddedSpelling("conj", "CAT:CJ", "Standard Portuguese abbreviation for CONJUNTO."),
@@ -335,45 +373,26 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling("rsm", "CAT:RES", "Common PNCP abbreviation for RESMA."),
     HandAddedSpelling("pot", "CAT:POTE", "Common PNCP truncation for POTE."),
     HandAddedSpelling("mco", "CAT:MÇ", "ASCII PNCP abbreviation for MAÇO (mço)."),
-    HandAddedSpelling("mç", "CAT:MÇ", "Casefolded catalog abbreviation for MAÇO."),
-    HandAddedSpelling("ades", "CAT:ADE", "Common PNCP truncation for ADESIVO."),
     HandAddedSpelling("dra", "CAT:DRAG", "Common PNCP truncation for DRÁGEA."),
     HandAddedSpelling("drg", "CAT:DRAG", "Common PNCP abbreviation for DRÁGEA."),
-    HandAddedSpelling("env", "CAT:ENV", "Explicit confirmation of ENVELOPE abbreviation."),
     HandAddedSpelling("ban", "CAT:BJ", "PNCP truncation for BANDEJA."),
     HandAddedSpelling("bdj", "CAT:BJ", "Common PNCP abbreviation for BANDEJA."),
-    HandAddedSpelling("crt", "CAT:CRT", "Explicit catalog key CARRETEL."),
     HandAddedSpelling("bli", "CAT:BLIS", "Common PNCP truncation for BLISTER."),
-    HandAddedSpelling("tbo", "CAT:TBO", "Explicit catalog key TUBO."),
     HandAddedSpelling("tub", "CAT:TBO", "Common PNCP truncation for TUBO."),
     HandAddedSpelling("gar", "CAT:GRF", "Common PNCP truncation for GARRAFA."),
     HandAddedSpelling("gf", "CAT:GRF", "Common PNCP abbreviation for GARRAFA."),
     HandAddedSpelling("vdr", "CAT:VID", "PNCP abbreviation for VIDRO."),
     HandAddedSpelling("vd", "CAT:VID", "PNCP abbreviation for VIDRO."),
-    HandAddedSpelling("ton", "CAT:T", "Inactive CATMAT synonym for TONELADA."),
-    HandAddedSpelling("toneladas", "CAT:T", "Plural of TONELADA."),
     HandAddedSpelling("tn", "CAT:T", "Common PNCP abbreviation for TONELADA."),
     HandAddedSpelling("kilometro", "CAT:KM", "K-spelling variant of QUILÔMETRO."),
-    HandAddedSpelling("und servico tecnico", "CAT:UST", "Expanded CATSER spelling for UST."),
     HandAddedSpelling("unidade servico tecnico", "CAT:UST", "Expanded spelling for UST."),
     HandAddedSpelling("unidade de servico tecnico", "CAT:UST", "Expanded spelling for UST."),
     # PROJECT KEYS (outside Compras.gov.br catalog)
-    HandAddedSpelling("servico", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
-    HandAddedSpelling("servicos", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
-    HandAddedSpelling("sv", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
-    HandAddedSpelling("serv", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
-    HandAddedSpelling("srv", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("svc", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("svs", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("sev", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("servi", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
-    HandAddedSpelling("sç", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("servico (ser)", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
-    HandAddedSpelling("kit", "PROJ:KIT", PROJECT_UNITS["PROJ:KIT"].reason),
-    HandAddedSpelling("kits", "PROJ:KIT", PROJECT_UNITS["PROJ:KIT"].reason),
-    HandAddedSpelling("kt", "PROJ:KIT", PROJECT_UNITS["PROJ:KIT"].reason),
-    HandAddedSpelling("diaria", "PROJ:DIARIA", PROJECT_UNITS["PROJ:DIARIA"].reason),
-    HandAddedSpelling("diarias", "PROJ:DIARIA", PROJECT_UNITS["PROJ:DIARIA"].reason),
 )
 
 PACKAGING_KEYS: frozenset[str] = frozenset(
@@ -393,20 +412,16 @@ PACKAGING_KEYS: frozenset[str] = frozenset(
         "CAT:BTJ",
         "CAT:CA",
         "CAT:CAD",
-        "CAT:CH",
         "CAT:CIL",
         "CAT:CJ",
         "CAT:CNT",
-        "CAT:COL",
         "CAT:COPO",
         "CAT:CRT",
-        "CAT:CT",
         "CAT:CTE",
         "CAT:CX",
         "CAT:EMB",
         "CAT:ENV",
         "CAT:FD",
-        "CAT:FL",
         "CAT:FLAC",
         "CAT:FR",
         "CAT:FR-AM",
@@ -414,7 +429,6 @@ PACKAGING_KEYS: frozenset[str] = frozenset(
         "CAT:GRF",
         "CAT:GRR",
         "CAT:JG",
-        "CAT:LOTE",
         "CAT:LT",
         "CAT:MAT:TB",
         "CAT:MO",
@@ -430,21 +444,40 @@ PACKAGING_KEYS: frozenset[str] = frozenset(
         "CAT:TBO",
         "CAT:TBTE",
         "CAT:VID",
-        "PROJ:KIT",
     }
 )
 
 
 def _validate_manifest_integrity() -> None:
+    ambiguous_folded = {_fold_catalog_text(entry.spelling) for entry in AMBIGUOUS_SHORT_FORMS}
+    for entry in AMBIGUOUS_SHORT_FORMS:
+        if not entry.spelling.strip():
+            raise ManifestFreshnessError("Ambiguous short form must have a non-empty spelling")
+        if not entry.reason.strip():
+            raise ManifestFreshnessError(
+                f"Ambiguous short form {entry.spelling!r} must have a non-empty reason"
+            )
+
     for entry in HAND_ADDED_SPELLINGS:
         if entry.target_key not in UNIT_MANIFEST:
             raise ManifestFreshnessError(
                 f"Hand-added spelling {entry.spelling!r} points to unknown key {entry.target_key!r}"
             )
+        if _fold_catalog_text(entry.spelling) in ambiguous_folded:
+            raise ManifestFreshnessError(
+                f"Hand-added spelling {entry.spelling!r} conflicts with AMBIGUOUS_SHORT_FORMS"
+            )
         if not entry.reason.strip():
             raise ManifestFreshnessError(
                 f"Hand-added spelling {entry.spelling!r} must have a non-empty reason"
             )
+
+    for key in PACKAGING_KEYS:
+        if key not in CATALOG_UNITS:
+            raise ManifestFreshnessError(
+                f"Packaging key {key!r} does not exist among derived catalog keys"
+            )
+
     if CATALOG_SNAPSHOT_SHA256 != PINNED_CATALOG_SHA256:
         raise ManifestFreshnessError(
             f"Pinned catalog SHA-256 ({PINNED_CATALOG_SHA256}) disagrees with snapshot "
