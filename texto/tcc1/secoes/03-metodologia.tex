@@ -302,6 +302,13 @@ escolhas seguem no \textit{Recall}@10 porque julgar um conjunto para cada
 candidato multiplicaria o trabalho de julgamento. A consequência é que o
 finalista pode não ser o de maior precisão.
 
+A grade já rodou no ajuste e escolheu $k_1 = 2{,}0$ e $b = 0{,}75$, pelo
+desempate no MRR@20. Ela é quase plana: entre a pior e a melhor combinação, o
+\textit{Recall}@10 varia o equivalente a meio item em 92. O $k_1$ escolhido fica
+na borda da grade, e o melhor valor pode estar acima dela. A grade foi fixada
+antes de rodar e não se estende depois do resultado; com degraus desse tamanho,
+o custo de não estender é pequeno.
+
 R1 é aceito se o limite inferior do intervalo de 95\% da diferença pareada de
 P@10 passar de 0,05, isto é, uma posição relevante a mais a cada vinte itens.
 Empate só se declara se o intervalo de 90\% couber em $\pm$0,08; fora disso, o
@@ -390,6 +397,16 @@ método, e desempatar pelo identificador favoreceria um método por acaso. Por
 isso, em R1 as métricas são o valor esperado sobre todas as ordens possíveis
 dentro dos grupos empatados, e em R2 a ordem dos empatados é sorteada de novo a
 cada sorteio de ruído.
+
+Na P@10 julgada, esse valor esperado depende de quantos membros do grupo que
+atravessa a décima posição são relevantes. Quando o grupo passa de 20 membros,
+o conjunto julgado leva só uma amostra de 20, sorteada com semente fixa, e a
+fração relevante na amostra estima a do grupo. O intervalo da reamostragem de
+itens não inclui a variação dessa amostra. No pior caso, com o grupo ocupando as
+dez posições nos dois métodos e metade dele relevante, ela tem desvio-padrão de
+cerca de 0,16 na diferença pareada de um item e de cerca de 0,013 na média dos
+139 itens, pequeno perto da margem de 0,05. O número de itens com amostra de
+fronteira é relatado com o resultado.
 
 \pendente{Descrever aqui o protocolo da observação de uso com a servidora (C6),
 no início do TCC II, que também confere o corte em dez e o nível de referência
