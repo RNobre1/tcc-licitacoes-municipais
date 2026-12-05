@@ -319,6 +319,128 @@
   keywords     = {fundamentacao, representacao, busca-semantica, preprint},
 }
 
+% --- Linha de base lexical, julgamento sobre o pool e concordância -----------
+%
+% Seis entradas lidas na íntegra em 05/12/2026 para as três pendências de fonte
+% do método (BM25, julgamento sobre a união dos primeiros resultados, kappa).
+% Nenhuma está citada no texto ainda: a escolha de quais entram é do autor.
+
+% Conferido em 05/12/2026 contra o PDF do artigo (59 páginas, texto extraído):
+% autores na ordem, título, periódico, volume 3, número 4, páginas 333-389,
+% ano e DOI, todos impressos na primeira página. Mês, editora e cidade não
+% constam no PDF e ficam de fora. É a fonte que define o BM25 (equação 3.15) e
+% os parâmetros k1 e b (seção 3.5).
+@article{robertson2009bm25,
+  author       = {Robertson, Stephen and Zaragoza, Hugo},
+  title        = {The Probabilistic Relevance Framework: {BM25} and Beyond},
+  journal      = {Foundations and Trends in Information Retrieval},
+  volume       = {3},
+  number       = {4},
+  pages        = {333--389},
+  year         = {2009},
+  doi          = {10.1561/1500000019},
+  keywords     = {fundamentacao, recuperacao, bm25},
+}
+
+% Conferido em 05/12/2026 contra a página dos anais
+% (datasets-benchmarks-proceedings.neurips.cc, registro do artigo: cinco
+% autores na ordem, título, anais, volume 1 e data de 06/12/2021) e contra o
+% PDF publicado (16 páginas), cujo rodapé da primeira página traz "35th
+% Conference on Neural Information Processing Systems (NeurIPS 2021) Track on
+% Datasets and Benchmarks". Os trechos citados no fichamento foram conferidos
+% nesse PDF e não no preprint arXiv:2104.08663. VERIFICAR antes de usar com
+% página: os anais não numeram as páginas, e as citadas no fichamento são as do
+% PDF. VERIFICAR também editores e cidade (evento virtual): não constam no PDF.
+@inproceedings{thakur2021beir,
+  author       = {Thakur, Nandan and Reimers, Nils and Rücklé, Andreas and Srivastava, Abhishek and Gurevych, Iryna},
+  title        = {{BEIR}: A Heterogeneous Benchmark for Zero-shot Evaluation of Information Retrieval Models},
+  booktitle    = {Proceedings of the Neural Information Processing Systems Track on Datasets and Benchmarks},
+  volume       = {1},
+  year         = {2021},
+  month        = dec,
+  url          = {https://datasets-benchmarks-proceedings.neurips.cc/paper/2021/hash/65b9eea6e1cc6bb9f0cd2a47751a186f-Abstract-round2.html},
+  urldate      = {2026-12-05},
+  keywords     = {fundamentacao, avaliacao, recuperacao, bm25, pooling},
+}
+
+% Conferido em 05/12/2026 contra o PDF da ACM (8 páginas) e a página da ACM
+% nesse DOI: autor, título, evento (SIGIR'98, Melbourne), páginas 307-314 e
+% direitos "1998 ACM ... 8/98" impressos no PDF; título dos anais, editora,
+% mês (agosto) e DOI: registro da ACM, não impressos no PDF. O PDF inteiro foi
+% lido.
+@inproceedings{zobel1998reliable,
+  author       = {Zobel, Justin},
+  title        = {How Reliable are the Results of Large-Scale Information Retrieval Experiments?},
+  booktitle    = {Proceedings of the 21st Annual International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR '98)},
+  venue        = {Melbourne},
+  location     = {New York},
+  publisher    = {ACM},
+  pages        = {307--314},
+  year         = {1998},
+  month        = aug,
+  doi          = {10.1145/290941.291014},
+  keywords     = {fundamentacao, avaliacao, recuperacao, pooling},
+}
+
+% Conferido em 05/12/2026 contra a página da Springer nesse DOI e contra o PDF
+% da editora (18 páginas): quatro autores na ordem, título, periódico, volume
+% 10, número 6, páginas 491-508, dezembro de 2007 e DOI. As datas de
+% recebimento (12/10/2006), aceite (31/07/2007) e publicação online
+% (21/08/2007) estão impressas no PDF. Hoje a página da Springer lista o
+% periódico sob o nome "Discover Computing"; em 2007 era "Information
+% Retrieval", que é o nome usado aqui.
+@article{buckley2007bias,
+  author       = {Buckley, Chris and Dimmick, Darrin and Soboroff, Ian and Voorhees, Ellen},
+  title        = {Bias and the limits of pooling for large collections},
+  journal      = {Information Retrieval},
+  volume       = {10},
+  number       = {6},
+  pages        = {491--508},
+  year         = {2007},
+  month        = dec,
+  doi          = {10.1007/s10791-007-9032-x},
+  keywords     = {fundamentacao, avaliacao, recuperacao, pooling},
+}
+
+% Conferido em 05/12/2026 contra o PDF do artigo (42 páginas, com a numeração
+% da revista nas páginas 555-596): autores na ordem, título, periódico, volume
+% 34, número 4 e páginas, nos cabeçalhos corridos. O PDF imprime as datas de
+% submissão (26/08/2005), revisão (21/12/2007) e aceite (28/01/2008), mas não
+% o mês de publicação, e por isso a entrada não o traz; VERIFICAR o mês (os
+% registros bibliográficos listam dezembro) antes de acrescentá-lo. DOI:
+% registro bibliográfico, não impresso no PDF.
+@article{artstein2008intercoder,
+  author       = {Artstein, Ron and Poesio, Massimo},
+  title        = {Inter-Coder Agreement for Computational Linguistics},
+  journal      = {Computational Linguistics},
+  volume       = {34},
+  number       = {4},
+  pages        = {555--596},
+  year         = {2008},
+  doi          = {10.1162/coli.07-034-r2},
+  keywords     = {fundamentacao, avaliacao, concordancia, kappa},
+}
+
+% Conferido em 05/12/2026 contra o PDF publicado pela ACM (11 páginas, acesso
+% aberto, licença CC BY 4.0): oito autores na ordem, título, anais, evento
+% (SIGIR '25, Pádua, 13-18 jul. 2025), editora, cidade da editora, ISBN e DOI,
+% todos impressos na primeira página. Páginas 3387-3397: numeração impressa no
+% rodapé de cada página. Existe preprint (arXiv:2502.20937); os trechos
+% citados no fichamento foram conferidos no PDF publicado.
+@inproceedings{parry2025variations,
+  author       = {Parry, Andrew and Fröbe, Maik and Scells, Harrisen and Schlatt, Ferdinand and Faggioli, Guglielmo and Zerhoudi, Saber and MacAvaney, Sean and Yang, Eugene},
+  title        = {Variations in Relevance Judgments and the Shelf Life of Test Collections},
+  booktitle    = {Proceedings of the 48th International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR '25)},
+  venue        = {Padua},
+  location     = {New York},
+  publisher    = {ACM},
+  pages        = {3387--3397},
+  year         = {2025},
+  month        = jul,
+  doi          = {10.1145/3726302.3730308},
+  keywords     = {fundamentacao, avaliacao, recuperacao, concordancia, kappa},
+}
+
 % --- Metodologia: Design Science Research -------------------------------------
 
 % Conferido em 15/10/2026 na primeira página do PDF da editora: periódico,
