@@ -288,19 +288,19 @@ medição e a ordem dos sistemas mudam conforme o sistema que escolheu
 palavra.
 
 Há um único contraste confirmatório: o método finalista contra a busca por
-palavra (lexical), o BM25 ajustado, em P@10, sobre os 139 itens do subconjunto
-de medição. \pendente{fonte: BM25 como linha de base da busca por palavra.} O
-finalista é o de maior \textit{Recall}@10 no subconjunto de ajuste, com
-desempate pelo posto recíproco médio nos vinte primeiros (MRR@20). O MRR@20 entra
-só como desempate e como medida descritiva, porque a média do posto recíproco
-supõe uma escala de intervalo que os postos não têm \cite{fuhr2017mistakes}. Os
-dois parâmetros do BM25, o $k_1$, que regula a saturação da frequência do termo,
-e o $b$, que regula a normalização pelo tamanho da descrição, saem de uma grade
-de 12 combinações no ajuste, com $k_1 \in \{0{,}9;\, 1{,}2;\, 1{,}5;\, 2{,}0\}$ e
-$b \in \{0{,}4;\, 0{,}75;\, 0{,}9\}$, pelo mesmo critério do finalista. As duas
-escolhas seguem no \textit{Recall}@10 porque julgar um conjunto para cada
-candidato multiplicaria o trabalho de julgamento. A consequência é que o
-finalista pode não ser o de maior precisão.
+palavra (lexical), o BM25 ajustado \cite{robertson2009bm25}, em P@10, sobre os
+139 itens do subconjunto de medição. O finalista é o de maior \textit{Recall}@10
+no subconjunto de ajuste, com desempate pelo posto recíproco médio nos vinte
+primeiros (MRR@20). O MRR@20 entra só como desempate e como medida descritiva,
+porque a média do posto recíproco supõe uma escala de intervalo que os postos
+não têm \cite{fuhr2017mistakes}. Os dois parâmetros do BM25, o $k_1$, que regula
+a saturação da frequência do termo, e o $b$, que regula a normalização pelo
+tamanho da descrição, saem de uma grade de 12 combinações no ajuste, com $k_1
+\in \{0{,}9;\, 1{,}2;\, 1{,}5;\, 2{,}0\}$ e $b \in \{0{,}4;\, 0{,}75;\,
+0{,}9\}$, pelo mesmo critério do finalista. As duas escolhas seguem no
+\textit{Recall}@10 porque julgar um conjunto para cada candidato multiplicaria o
+trabalho de julgamento. A consequência é que o finalista pode não ser o de maior
+precisão.
 
 A grade já rodou no ajuste e escolheu $k_1 = 2{,}0$ e $b = 0{,}75$, pelo
 desempate no MRR@20. Ela é quase plana: entre a pior e a melhor combinação, o
@@ -320,17 +320,19 @@ recuperação, e a reamostragem resolve os casos sem fórmula fechada para ele
 fixa, e o p-valor por permutação pareada entra como conferência.
 
 O conjunto julgado é, para cada item, a união das descrições distintas que o
-finalista e o BM25 põem entre os dez primeiros. \pendente{fonte: julgamento
-sobre a união dos primeiros resultados dos sistemas comparados.} Para cada par,
-o julgador responde se a descrição candidata é o mesmo produto do item, com
-especificação compatível: sim, não ou não dá para saber. Ele não vê o método, a
-posição, o preço, a unidade, a fonte, nem se aquele preço foi escolhido pela
-servidora. Itens e candidatos aparecem em ordem sorteada, e a chave que liga cada
-par ao método só é aberta depois do último julgamento. Os preços escolhidos pela
+finalista e o BM25 põem entre os dez primeiros. É o julgamento por
+\textit{pool}: julga-se o que os sistemas comparados põem no topo, e a
+comparação entre sistemas que contribuíram para o conjunto não sofre o viés que
+atinge os que ficaram de fora \cite{buckley2007bias}. Para cada par, o julgador
+responde se a descrição candidata é o mesmo produto do item, com especificação
+compatível: sim, não ou não dá para saber. Ele não vê o método, a posição, o
+preço, a unidade, a fonte, nem se aquele preço foi escolhido pela servidora.
+Itens e candidatos aparecem em ordem sorteada, e a chave que liga cada par ao
+método só é aberta depois do último julgamento. Os preços escolhidos pela
 servidora que caem no conjunto entram misturados, como controle. ``Não dá para
 saber'' conta como não, porque uma descrição que não permite decidir também não
-serve à pesquisa de preços. A precisão calculada só sobre as posições decididas é
-relatada como sensibilidade.
+serve à pesquisa de preços. A precisão calculada só sobre as posições decididas
+é relatada como sensibilidade.
 
 O autor julga o conjunto inteiro, cerca de 2.150 pares pela mediana da
 auditoria. A servidora julga uma amostra de itens inteiros, com ao menos 100
@@ -339,16 +341,16 @@ deixou ambíguas: a quantidade por embalagem, o atributo que a descrição
 candidata não menciona e a medida aproximada. A concordância entre os dois, nos
 pares que ambos julgaram, é relatada pela proporção de acordo, pela tabela que
 cruza as três respostas de um com as do outro e pelo kappa de Cohen, medida que
-desconta o acordo esperado por acaso, com intervalo por reamostragem de itens.
-\pendente{fonte: kappa de Cohen.} A tabela entra porque o ``não'' deve dominar
-as respostas, e, quando uma categoria domina, o kappa pode sair baixo mesmo com
-acordo alto. O kappa diz quanto confiar no julgamento dos pares que os dois
-julgaram, e não mede a confiabilidade do procedimento como um todo, que pediria
-mais julgadores independentes. \pendente{fonte: Artstein e Poesio (2008), já
-fichado, para a prevalência e para o alcance do kappa.} A concordância indica
-quanto o julgamento do autor vale como o de quem faz a pesquisa de preços. A
-cegueira protege do viés mais direto, o de favorecer o próprio sistema, mas o
-autor não é a fonte de domínio, e isso fica declarado como limitação.
+desconta o acordo esperado por acaso \cite{artstein2008intercoder}, com
+intervalo por reamostragem de itens. A tabela entra porque o ``não'' deve
+dominar as respostas, e, quando uma categoria domina, o kappa pode sair baixo
+mesmo com acordo alto. O kappa diz quanto confiar no julgamento dos pares que os
+dois julgaram, e não mede a confiabilidade do procedimento como um todo, que
+pediria mais julgadores independentes \cite{artstein2008intercoder}. A
+concordância indica quanto o julgamento do autor vale como o de quem faz a
+pesquisa de preços. A cegueira protege do viés mais direto, o de favorecer o
+próprio sistema, mas o autor não é a fonte de domínio, e isso fica declarado
+como limitação.
 
 A margem existe porque significância estatística não é importância prática: o
 teste diz se a diferença é provável, e não se ela é grande o bastante para
