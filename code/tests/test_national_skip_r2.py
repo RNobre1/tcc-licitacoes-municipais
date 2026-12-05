@@ -185,6 +185,23 @@ def test_skip_r2_does_not_call_r2_or_price_only_and_keeps_chosen_price_check(
 def test_run_national_benchmark_command_skip_r2_flag(tmp_path: Path):
     queries, paths = _make_fixture(tmp_path / "battery")
     out_file = tmp_path / "out" / "results.json"
+    grid_file = tmp_path / "grid.json"
+    grid_file.write_text(
+        json.dumps(
+            {
+                "split": "tuning",
+                "synthetic": False,
+                "split_hash": "hash-cmd-1",
+                "selected": {
+                    "k1": 1.5,
+                    "b": 0.75,
+                    "epsilon": 0.25,
+                    "rule": "highest_mean_recall_at_10",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     dataset_stub = type(
         "Dataset",
         (),
@@ -234,6 +251,7 @@ def test_run_national_benchmark_command_skip_r2_flag(tmp_path: Path):
             model_dir=[f"e5={paths['corpus_vectors']}"],
             query_dir=[f"e5={paths['query_vectors']}"],
             empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(grid_file),
             output=str(out_file),
             allow_real_data=True,
             skip_r2=True,

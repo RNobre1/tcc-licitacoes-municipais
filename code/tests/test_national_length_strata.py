@@ -555,8 +555,27 @@ def _setup_cli_fixture(monkeypatch, tmp_path: Path):
         encoding="utf-8",
     )
 
+    grid_file = eval_dir / "national_bm25_tuning_results.json"
+    grid_file.write_text(
+        json.dumps(
+            {
+                "split": "tuning",
+                "synthetic": False,
+                "split_hash": split.sha256_hash,
+                "selected": {
+                    "k1": 1.5,
+                    "b": 0.75,
+                    "epsilon": 0.25,
+                    "rule": "highest_mean_recall_at_10",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
     battery_dir = tmp_path / "battery"
     paths = build_synthetic_battery(corpus, queries, battery_dir)
+    paths["bm25_grid"] = grid_file
 
     note_path = tmp_path / "synthetic-thresholds.md"
     note_path.write_text("---\nstatus: aceita\n---\n", encoding="utf-8")
@@ -604,6 +623,7 @@ def test_run_national_benchmark_cli_length_flags_and_no_dry_run_load(monkeypatch
         eval_dir=str(eval_dir),
         pattern="report_*.json",
         thresholds_note=str(note_path),
+        bm25_grid_output=str(paths["bm25_grid"]),
         descriptions=str(paths["descriptions"]),
         items_index=str(paths["items_index"]),
         queries_output=str(paths["queries"]),
@@ -628,6 +648,7 @@ def test_run_national_benchmark_cli_length_flags_and_no_dry_run_load(monkeypatch
         eval_dir=str(eval_dir),
         pattern="report_*.json",
         thresholds_note=str(note_path),
+        bm25_grid_output=str(paths["bm25_grid"]),
         descriptions=str(paths["descriptions"]),
         items_index=str(paths["items_index"]),
         queries_output=str(paths["queries"]),
@@ -669,6 +690,7 @@ def test_run_national_benchmark_cli_length_threshold_validation(monkeypatch, tmp
             model_dir=[f"e5={paths['corpus_vectors']}"],
             query_dir=[f"e5={paths['query_vectors']}"],
             empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(paths["bm25_grid"]),
             length_threshold=-1,
             allow_real_data=True,
         )
@@ -702,6 +724,7 @@ def test_run_national_benchmark_tokenizer_load_error_raises_command_error(
             model_dir=[f"e5={paths['corpus_vectors']}"],
             query_dir=[f"e5={paths['query_vectors']}"],
             empty_dir=[f"e5={paths['empty_vectors']}"],
+            bm25_grid_output=str(paths["bm25_grid"]),
             length_model="bad/model",
             length_revision="bad-rev",
             allow_real_data=True,

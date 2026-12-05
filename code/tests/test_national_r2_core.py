@@ -298,6 +298,23 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
         lambda _p, split_hash=None, tuning_output_hash=None: "synthetic note",
     )
 
+    grid_file = eval_dir / "national_bm25_tuning_results.json"
+    grid_file.write_text(
+        json.dumps(
+            {
+                "split": "tuning",
+                "synthetic": False,
+                "split_hash": split.sha256_hash,
+                "selected": {
+                    "k1": 1.5,
+                    "b": 0.75,
+                    "epsilon": 0.25,
+                    "rule": "highest_mean_recall_at_10",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     paths = build_synthetic_battery(corpus, queries, tmp_path / "battery")
     out_file = eval_dir / "tuning_r2.json"
 
@@ -307,6 +324,7 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
         eval_dir=str(eval_dir),
         pattern="report_*.json",
         thresholds_note=str(note_path),
+        bm25_grid_output=str(grid_file),
         descriptions=str(paths["descriptions"]),
         items_index=str(paths["items_index"]),
         queries_output=str(paths["queries"]),
@@ -328,6 +346,7 @@ def test_run_national_benchmark_exposes_noise_draws_cli_option(monkeypatch, tmp_
             eval_dir=str(eval_dir),
             pattern="report_*.json",
             thresholds_note=str(note_path),
+            bm25_grid_output=str(grid_file),
             descriptions=str(paths["descriptions"]),
             items_index=str(paths["items_index"]),
             queries_output=str(paths["queries"]),
