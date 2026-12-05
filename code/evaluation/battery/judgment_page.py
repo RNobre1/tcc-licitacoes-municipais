@@ -6,6 +6,7 @@ import hashlib
 import html
 import json
 import os
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,18 @@ def compute_pairs_sha256(pairs: Sequence[Mapping[str, Any]]) -> str:
     ]
     payload = json.dumps(canonical_rows, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _json_for_html_script(value: Any) -> str:
+    """Serialize JSON safely for direct embedding inside an HTML <script> block."""
+    return (
+        json.dumps(value, ensure_ascii=False)
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
 
 
 _HTML_TEMPLATE = """<!doctype html>
@@ -281,6 +294,18 @@ def build_judgment_page(
     in_path = Path(pairs_path)
     if not in_path.is_file():
         raise ValueError(f"Pairs JSON file does not exist: {in_path}")
+
+    out_path = Path(output_path) if output_path is not None else default_html_output_path(in_path)
+    pairs_dir = in_path.resolve().parent
+    html_dir = out_path.resolve().parent
+    if (pairs_dir.is_dir() and any(pairs_dir.rglob("chave-nao-abrir.json"))) or (
+        html_dir.is_dir() and any(html_dir.rglob("chave-nao-abrir.json"))
+    ):
+        raise ValueError(
+            "Refusing to build judging page when chave-nao-abrir.json is present in or inside "
+            "the pairs/page folder; move the key to a separate folder"
+        )
+
     try:
         raw_pairs = json.loads(in_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -310,30 +335,26 @@ def build_judgment_page(
         else ""
     )
 
-    serialized_pairs = (
-        json.dumps(pairs, ensure_ascii=False)
-        .replace("</", "<\\/")
-        .replace("<script", "\\u003cscript")
-        .replace("<SCRIPT", "\\u003cSCRIPT")
-    )
+    serialized_pairs = _json_for_html_script(pairs)
     pool_sha256 = compute_pairs_sha256(pairs)
     data_hash = pool_sha256[:12]
     storage_key = f"julgamento-r1-{data_hash}"
     export_name = _default_export_filename(in_path)
 
-    rendered = (
-        _HTML_TEMPLATE.replace("__TITLE__", html.escape(title))
-        .replace("__HEADING__", html.escape(heading))
-        .replace("__REHEARSAL_BANNER__", rehearsal_banner)
-        .replace("__GUIDE_BLOCK__", guide_block)
-        .replace("__DATA__", serialized_pairs)
-        .replace("__STORAGE_KEY__", json.dumps(storage_key))
-        .replace("__IS_REHEARSAL__", "true" if is_rehearsal else "false")
-        .replace("__POOL_SHA256__", json.dumps(pool_sha256))
-        .replace("__EXPORT_NAME__", json.dumps(export_name))
-    )
+    replacements = {
+        "__TITLE__": html.escape(title),
+        "__HEADING__": html.escape(heading),
+        "__REHEARSAL_BANNER__": rehearsal_banner,
+        "__GUIDE_BLOCK__": guide_block,
+        "__DATA__": serialized_pairs,
+        "__STORAGE_KEY__": _json_for_html_script(storage_key),
+        "__IS_REHEARSAL__": "true" if is_rehearsal else "false",
+        "__POOL_SHA256__": _json_for_html_script(pool_sha256),
+        "__EXPORT_NAME__": _json_for_html_script(export_name),
+    }
+    pattern = re.compile("|".join(re.escape(k) for k in replacements))
+    rendered = pattern.sub(lambda m: replacements[m.group(0)], _HTML_TEMPLATE)
 
-    out_path = Path(output_path) if output_path is not None else default_html_output_path(in_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = Path(f"{out_path}.tmp")
     tmp_path.write_text(rendered, encoding="utf-8")
