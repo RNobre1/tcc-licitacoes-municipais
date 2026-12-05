@@ -703,7 +703,7 @@ def _build_bm25_groups_and_top_ids(
                 group_size=group_size,
                 group_descs=group_descs,
                 desc_counts=desc_counts,
-                empty_count=0,
+                empty_count=int(cq_ids_empty.size),
             )
             offset += group_size
 
