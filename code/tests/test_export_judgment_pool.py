@@ -167,12 +167,21 @@ def test_r1_top10_ties_recorded_compactly_in_run_output(tmp_path: Path):
     assert bm25_tie["boundary_group"]["size"] >= 30
     assert len(bm25_tie["boundary_group"]["excluded_desc_indices"]) <= 5
 
-    # Reconstruct slots sum == 10
+    e5_tie = ties["methods"]["e5"]["rep_1_1"]
+    assert e5_tie["boundary_group"] is not None
+    assert e5_tie["boundary_group"]["kind"] == "include"
+    assert e5_tie["boundary_group"]["start_pos"] == 3
+    assert e5_tie["boundary_group"]["end_pos"] == 10
+    assert e5_tie["boundary_group"]["slots"] == 8
+
+    # Reconstruct slots sum == 10 and boundary_group ends at pos 10
     for method in ("bm25", "e5"):
         for qid in ("rep_1_1", "rep_1_2", "rep_1_3"):
             entry = ties["methods"][method][qid]
             full_total = sum(fg["size"] for fg in entry["full_groups"])
             slots = entry["boundary_group"]["slots"] if entry["boundary_group"] else 0
+            if entry["boundary_group"] is not None:
+                assert entry["boundary_group"]["end_pos"] == 10
             assert full_total + slots == 10
 
 
@@ -1067,8 +1076,39 @@ def test_export_judgment_pool_spawns_distinct_stream_indices_when_all_seeds_equa
             sample_min_pairs=20,
         )
 
-    assert spawn_calls == [(42, 0, 3), (42, 1, 3), (42, 2, 3)]
-    assert {idx for _s, idx, _n in spawn_calls} == {0, 1, 2}
+    assert len(spawn_calls) == 3
+    assert set(spawn_calls) == {
+        (42, jp.RNG_STREAM_BOUNDARY, jp.RNG_NUM_STREAMS),
+        (42, jp.RNG_STREAM_ORDER, jp.RNG_NUM_STREAMS),
+        (42, jp.RNG_STREAM_SAMPLE, jp.RNG_NUM_STREAMS),
+    }
+
+    distinct_calls: list[tuple[int, int, int]] = []
+
+    def _spy_distinct(seed: int, *, stream_index: int, num_streams: int = jp.RNG_NUM_STREAMS):
+        distinct_calls.append((seed, stream_index, num_streams))
+        return orig_spawn(seed, stream_index=stream_index, num_streams=num_streams)
+
+    with patch.object(jp, "_spawn_rng", side_effect=_spy_distinct):
+        jp.export_judgment_pool(
+            run_output_path=run_file,
+            descriptions_path=paths["descriptions"],
+            items_index_path=paths["items_index"],
+            queries_path=paths["queries"],
+            output_dir=tmp_path / "pairs_map",
+            key_dir=tmp_path / "key_map",
+            ground_truth_by_item=gt_by_item,
+            boundary_cap=5,
+            boundary_seed=101,
+            order_seed=202,
+            sample_seed=303,
+            sample_min_pairs=20,
+        )
+    assert {seed: idx for seed, idx, _n in distinct_calls} == {
+        101: jp.RNG_STREAM_BOUNDARY,
+        202: jp.RNG_STREAM_ORDER,
+        303: jp.RNG_STREAM_SAMPLE,
+    }
 
     pares = json.loads((out_dir / "pares.json").read_text(encoding="utf-8"))
     key = json.loads((k_dir / "chave-nao-abrir.json").read_text(encoding="utf-8"))
@@ -1086,20 +1126,27 @@ def test_export_judgment_pool_spawns_distinct_stream_indices_when_all_seeds_equa
     assert key["sample"]["item_ids"] != actual_order_items[: len(key["sample"]["item_ids"])]
 
     # Boundary draw matches stream_index=0 and differs from stream_index=1 and stream_index=2
+    import numpy as np
+
+    with np.load(paths["items_index"], allow_pickle=False) as npz:
+        all_item_ids = npz["item_id"]
+        all_desc_idx = npz["description_index"]
+    raw_bg = run_res["r1_top10_ties"]["methods"]["e5"]["rep_s_01"]["boundary_group"]
+    assert raw_bg["kind"] == "include"
+    bg_rec_ids = all_item_ids[np.isin(all_desc_idx, raw_bg["desc_indices"])]
+
     bg = key["items"]["rep_s_01"]["methods"]["e5"]["boundary_group"]
     bg_size = bg["size"]
+    assert int(bg_rec_ids.size) == bg_size
     pos0 = sorted(orig_spawn(42, stream_index=0, num_streams=3).sample(range(bg_size), 5))
     pos1 = sorted(orig_spawn(42, stream_index=1, num_streams=3).sample(range(bg_size), 5))
     pos2 = sorted(orig_spawn(42, stream_index=2, num_streams=3).sample(range(bg_size), 5))
     assert pos0 != pos1 and pos0 != pos2 and pos1 != pos2
-    # Record ids are ascending in C(q), so picked offsets from stream 0 determine sampled_records
     actual_rids = [rec["record_id"] for rec in bg["sampled_records"]]
-    assert len(actual_rids) == 5
-    # Verify stream 0 produced the exact sampled subset vs streams 1 and 2
     assert bg["sampled"] is True
-    assert jp._spawn_rng(42, stream_index=0, num_streams=3).sample(
-        range(bg_size), 5
-    ) != jp._spawn_rng(42, stream_index=1, num_streams=3).sample(range(bg_size), 5)
+    assert actual_rids == [int(bg_rec_ids[p]) for p in pos0]
+    assert actual_rids != [int(bg_rec_ids[p]) for p in pos1]
+    assert actual_rids != [int(bg_rec_ids[p]) for p in pos2]
 
 
 def test_export_judgment_pool_refuses_preexisting_key_in_output_dir(tmp_path: Path):
@@ -1149,10 +1196,7 @@ def test_export_judgment_pool_boundary_size_guard_and_exact_cap_sample_edges(tmp
     from evaluation.battery.judgment_pool import export_judgment_pool
 
     survey_day = date(2026, 6, 1)
-    # Construct 4 independent disjoint-topic groups, each with 4 distinct descriptions ->
-    # every item in `queries` has corpus boundary group of size 12? Wait:
-    # Let's make e5 rank 12 identical-axis docs per topic? Better: single topic with 12 tied docs
-    # gives exact boundary_group size=12 (pos 1..10 slots=10).
+    # 12 tied documents on one topic and 4 identical queries (boundary_group size=12, slots=10).
     corpus = [
         PublicItemSim(
             id=idx + 1,
@@ -1350,6 +1394,9 @@ def test_r1_top10_ties_boundaries_pos10_pos11_threshold_and_bm25_zero_edge(tmp_p
         empty_count=0,
     )
     assert ties_1000["boundary_group"]["kind"] == "include"
+    assert ties_1000["boundary_group"]["start_pos"] == 1
+    assert ties_1000["boundary_group"]["end_pos"] == 10
+    assert ties_1000["boundary_group"]["slots"] == 10
 
     ties_1001: dict[str, object] = {"full_groups": [], "boundary_group": None}
     _record_top10_scored_group(
@@ -1361,6 +1408,9 @@ def test_r1_top10_ties_boundaries_pos10_pos11_threshold_and_bm25_zero_edge(tmp_p
         empty_count=0,
     )
     assert ties_1001["boundary_group"]["kind"] == "complement"
+    assert ties_1001["boundary_group"]["start_pos"] == 1
+    assert ties_1001["boundary_group"]["end_pos"] == 10
+    assert ties_1001["boundary_group"]["slots"] == 10
 
     # End-to-end N10 + N03 + N08 via run_national_r1:
     # Query has exact-match group of 4 ("alfa beta gama"), secondary match group of 6 ("alfa beta"),
