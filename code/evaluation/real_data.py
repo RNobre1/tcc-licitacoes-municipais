@@ -101,6 +101,56 @@ def _file_sha256(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _verify_manifest_sha256_provenance(
+    *,
+    provenance: dict[str, Any],
+    source_name: str,
+    source_label: str,
+    require_fields: bool,
+    descriptions_path: Path | str | None,
+    items_index_path: Path | str | None,
+    require_manifests: bool,
+) -> tuple[str, ...]:
+    unchecked_manifests: list[str] = []
+    for field_name, artifact_path, label, desc_label in (
+        (
+            "descriptions_manifest_sha256",
+            descriptions_path,
+            "Descriptions manifest",
+            "the loaded descriptions manifest",
+        ),
+        (
+            "items_manifest_sha256",
+            items_index_path,
+            "Items index manifest",
+            "the loaded items index manifest",
+        ),
+    ):
+        expected_sha = provenance.get(field_name)
+        if expected_sha is None and not require_fields:
+            continue
+        if not isinstance(expected_sha, str) or not expected_sha.strip():
+            raise ValueError(f"{source_name} is missing 'provenance.{field_name}': {source_label}")
+        if artifact_path is None:
+            if require_manifests:
+                raise ValueError(
+                    "descriptions_path and items_index_path are required to validate "
+                    f"{source_name}."
+                )
+            unchecked_manifests.append(field_name)
+            continue
+        manifest_path = Path(f"{Path(artifact_path)}.manifest.json")
+        if not manifest_path.is_file():
+            if require_manifests:
+                raise ValueError(f"{label} does not exist: {manifest_path}")
+            unchecked_manifests.append(field_name)
+            continue
+        actual_manifest_sha256 = _file_sha256(manifest_path)
+        if expected_sha != actual_manifest_sha256:
+            raise ValueError(f"{source_name} provenance.{field_name} does not match {desc_label}.")
+    return tuple(unchecked_manifests)
+
+
 def resolve_bm25_params(
     *,
     split_name: str,
@@ -200,55 +250,15 @@ def resolve_bm25_params(
         if not isinstance(grid_provenance, dict):
             raise ValueError(f"BM25 grid output is missing 'provenance' object: {grid_file}")
 
-        grid_desc_sha = grid_provenance.get("descriptions_manifest_sha256")
-        if not isinstance(grid_desc_sha, str) or not grid_desc_sha:
-            raise ValueError(
-                f"BM25 grid output is missing 'provenance.descriptions_manifest_sha256': "
-                f"{grid_file}"
-            )
-
-        grid_items_sha = grid_provenance.get("items_manifest_sha256")
-        if not isinstance(grid_items_sha, str) or not grid_items_sha:
-            raise ValueError(
-                f"BM25 grid output is missing 'provenance.items_manifest_sha256': {grid_file}"
-            )
-
-        unchecked_manifests: list[str] = []
-        for field_name, artifact_path, expected_sha, label, desc_label in (
-            (
-                "descriptions_manifest_sha256",
-                descriptions_path,
-                grid_desc_sha,
-                "Descriptions manifest",
-                "the loaded descriptions manifest",
-            ),
-            (
-                "items_manifest_sha256",
-                items_index_path,
-                grid_items_sha,
-                "Items index manifest",
-                "the loaded items index manifest",
-            ),
-        ):
-            if artifact_path is None:
-                if require_manifests:
-                    raise ValueError(
-                        "descriptions_path and items_index_path are required to validate "
-                        "BM25 grid output."
-                    )
-                unchecked_manifests.append(field_name)
-                continue
-            manifest_path = Path(f"{Path(artifact_path)}.manifest.json")
-            if not manifest_path.is_file():
-                if require_manifests:
-                    raise ValueError(f"{label} does not exist: {manifest_path}")
-                unchecked_manifests.append(field_name)
-                continue
-            actual_manifest_sha256 = _file_sha256(manifest_path)
-            if expected_sha != actual_manifest_sha256:
-                raise ValueError(
-                    f"BM25 grid output provenance.{field_name} does not match {desc_label}."
-                )
+        unchecked_manifests = _verify_manifest_sha256_provenance(
+            provenance=grid_provenance,
+            source_name="BM25 grid output",
+            source_label=str(grid_file),
+            require_fields=True,
+            descriptions_path=descriptions_path,
+            items_index_path=items_index_path,
+            require_manifests=require_manifests,
+        )
 
         selected = grid_data.get("selected")
         if not isinstance(selected, dict):
@@ -286,7 +296,7 @@ def resolve_bm25_params(
                 },
                 "rule": rule,
             },
-            unchecked_manifest_checks=tuple(unchecked_manifests),
+            unchecked_manifest_checks=unchecked_manifests,
         )
 
     if bm25_grid_output is not None:
@@ -356,6 +366,16 @@ def resolve_bm25_params(
             )
         copied_grid = copy.deepcopy(raw_grid)
 
+    unchecked_manifests = _verify_manifest_sha256_provenance(
+        provenance=provenance,
+        source_name="Tuning output",
+        source_label=tuning_label,
+        require_fields=not expected_synthetic,
+        descriptions_path=descriptions_path,
+        items_index_path=items_index_path,
+        require_manifests=require_manifests,
+    )
+
     _check_manual_bm25_overrides(
         cli_k1=parsed_cli_k1,
         cli_b=parsed_cli_b,
@@ -371,6 +391,7 @@ def resolve_bm25_params(
         b=b,
         epsilon=epsilon,
         bm25_grid=copied_grid,
+        unchecked_manifest_checks=unchecked_manifests,
     )
 
 

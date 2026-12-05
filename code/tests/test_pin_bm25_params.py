@@ -531,6 +531,8 @@ def test_conflicting_manual_flags_refused_on_measurement(
         "synthetic": False,
         "split_hash": "split-hash-1",
         "provenance": {
+            "descriptions_manifest_sha256": _manifest_sha256(paths["descriptions"]),
+            "items_manifest_sha256": _manifest_sha256(paths["items_index"]),
             "bm25_replica": {
                 "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
                 "k1": 0.9,
@@ -1145,6 +1147,10 @@ def test_real_grid_output_with_rewritten_queries_passes_tuning_guard(tmp_path: P
 
 def test_resolve_bm25_params_measurement_uses_passed_tuning_data_not_disk(tmp_path: Path):
     """N2: resolve_bm25_params uses passed verified tuning_data and never re-reads disk."""
+    _queries, paths = _make_battery_fixture(tmp_path / "battery")
+    desc_sha = _manifest_sha256(paths["descriptions"])
+    items_sha = _manifest_sha256(paths["items_index"])
+
     with pytest.raises(ValueError, match="verified tuning"):
         resolve_bm25_params(
             split_name="measurement",
@@ -1161,6 +1167,8 @@ def test_resolve_bm25_params_measurement_uses_passed_tuning_data_not_disk(tmp_pa
                 "synthetic": False,
                 "split_hash": "split-hash-1",
                 "provenance": {
+                    "descriptions_manifest_sha256": desc_sha,
+                    "items_manifest_sha256": items_sha,
                     "bm25_replica": {"k1": 2.0, "b": 0.9, "epsilon": 0.25},
                     "bm25_grid": {
                         "file": "g.json",
@@ -1178,6 +1186,8 @@ def test_resolve_bm25_params_measurement_uses_passed_tuning_data_not_disk(tmp_pa
         "synthetic": False,
         "split_hash": "split-hash-1",
         "provenance": {
+            "descriptions_manifest_sha256": desc_sha,
+            "items_manifest_sha256": items_sha,
             "bm25_replica": {"k1": 0.9, "b": 0.4, "epsilon": 0.3},
             "bm25_grid": {
                 "file": "g_explicit.json",
@@ -1193,6 +1203,8 @@ def test_resolve_bm25_params_measurement_uses_passed_tuning_data_not_disk(tmp_pa
         expected_synthetic=False,
         tuning_data=verified_data,
         tuning_path=stale_disk,
+        descriptions_path=paths["descriptions"],
+        items_index_path=paths["items_index"],
     )
     assert resolved.k1 == 0.9
     assert resolved.b == 0.4
@@ -1337,6 +1349,8 @@ def test_measurement_uses_explicit_non_default_tuning_output_not_default_file(
                 "e5": {"metrics": {"recall_at_10": 1.0, "mrr_at_20": 1.0}},
             },
             "provenance": {
+                "descriptions_manifest_sha256": _manifest_sha256(paths["descriptions"]),
+                "items_manifest_sha256": _manifest_sha256(paths["items_index"]),
                 "bm25_replica": {
                     "implementation": "SparseBM25Corpus (rank_bm25==0.2.2)",
                     "k1": k1,
@@ -1487,6 +1501,8 @@ def test_dry_run_conflicting_manual_flag_is_refused(tmp_path: Path):
         "synthetic": False,
         "split_hash": "split-hash-1",
         "provenance": {
+            "descriptions_manifest_sha256": _manifest_sha256(paths["descriptions"]),
+            "items_manifest_sha256": _manifest_sha256(paths["items_index"]),
             "bm25_replica": {"k1": 0.9, "b": 0.4, "epsilon": 0.3},
             "bm25_grid": {
                 "file": "grid.json",
