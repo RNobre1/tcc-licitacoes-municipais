@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import gzip
 import hashlib
 import heapq
@@ -910,6 +911,7 @@ def run_national_r1(
     bm25_k1: float = 1.5,
     bm25_b: float = 0.75,
     bm25_epsilon: float = 0.25,
+    bm25_grid: dict[str, Any] | None = None,
     n_noise_draws: int = 200,
     n_bootstrap_resamples: int = 10000,
     seed: int = 42,
@@ -1469,6 +1471,8 @@ def run_national_r1(
             "epsilon": bm25_epsilon,
         },
     }
+    if bm25_grid is not None:
+        provenance["bm25_grid"] = copy.deepcopy(bm25_grid)
     provenance["queries_manifest"] = queries_manifest
     if empty_passage_manifest is not None:
         provenance["empty_passage_manifest"] = empty_passage_manifest

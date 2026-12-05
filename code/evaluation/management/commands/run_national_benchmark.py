@@ -25,7 +25,7 @@ from evaluation.battery.national import (
     run_national_r1,
 )
 from evaluation.benchmark import check_thresholds_note_guard
-from evaluation.real_data import load_real_benchmark_items
+from evaluation.real_data import load_real_benchmark_items, resolve_bm25_params
 
 
 class DecimalEncoder(json.JSONEncoder):
@@ -79,7 +79,16 @@ class Command(BaseCommand):
             default=None,
             help=(
                 "Path to national_benchmark_tuning_results.json used to verify pinned finalist "
-                "during measurement."
+                "and derive BM25 parameters during measurement."
+            ),
+        )
+        parser.add_argument(
+            "--bm25-grid-output",
+            type=str,
+            default=None,
+            help=(
+                "Path to tune_national_bm25 output JSON used to derive BM25 parameters on "
+                "tuning runs (required with --allow-real-data)."
             ),
         )
         parser.add_argument(
@@ -180,15 +189,15 @@ class Command(BaseCommand):
                 f"(default: {DEFAULT_LENGTH_THRESHOLD})."
             ),
         )
-        parser.add_argument("--bm25-k1", type=float, default=1.5)
-        parser.add_argument("--bm25-b", type=float, default=0.75)
+        parser.add_argument("--bm25-k1", type=float, default=None)
+        parser.add_argument("--bm25-b", type=float, default=None)
         parser.add_argument(
             "--noise-draws",
             type=int,
             default=200,
             help="Number of log-normal noise draws per item for R2 evaluation (default: 200).",
         )
-        parser.add_argument("--bm25-epsilon", type=float, default=0.25)
+        parser.add_argument("--bm25-epsilon", type=float, default=None)
         parser.add_argument(
             "--skip-r2",
             action="store_true",
@@ -258,6 +267,18 @@ class Command(BaseCommand):
             return
 
         try:
+            bm25_params = resolve_bm25_params(
+                split_name=split_name,
+                eval_dir=eval_dir,
+                split_hash=dataset.split_hash,
+                expected_synthetic=not allow_real_data,
+                bm25_grid_output=options.get("bm25_grid_output"),
+                tuning_output=tuning_output,
+                cli_k1=options.get("bm25_k1"),
+                cli_b=options.get("bm25_b"),
+                cli_epsilon=options.get("bm25_epsilon"),
+                default_tuning_filename="national_benchmark_tuning_results.json",
+            )
             model_dirs = parse_named_dir_specs(options["model_dir"], flag_name="--model-dir")
             query_dirs = parse_named_dir_specs(options["query_dir"], flag_name="--query-dir")
             empty_dirs = (
@@ -306,12 +327,13 @@ class Command(BaseCommand):
                 split_name=split_name,
                 split_hash=dataset.split_hash,
                 finalist=dataset.finalist,
-                synthetic=False,
+                synthetic=not allow_real_data,
                 top_n=top_n,
                 n_noise_draws=noise_draws,
-                bm25_k1=options["bm25_k1"],
-                bm25_b=options["bm25_b"],
-                bm25_epsilon=options["bm25_epsilon"],
+                bm25_k1=bm25_params.k1,
+                bm25_b=bm25_params.b,
+                bm25_epsilon=bm25_params.epsilon,
+                bm25_grid=bm25_params.bm25_grid,
                 length_model=length_model,
                 length_revision=length_revision,
                 length_threshold=length_threshold,
