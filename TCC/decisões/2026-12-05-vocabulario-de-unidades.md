@@ -116,8 +116,9 @@ diferentes.
 
 A massa não reconhecida é pequena o bastante para o R2 ser lido, então o
 primeiro critério de revisão não se aplica. Os pares de medida pura quase não
-aparecem. A recomendação ao autor é fechar sem conversão de medida, e ela
-aguarda a decisão dele no backlog.
+aparecem. A recomendação foi fechar sem conversão de medida, e o autor decidiu
+assim em 05/12: entre unidades diferentes, a proximidade de valor segue
+indefinida, inclusive entre dúzia e unidade.
 
 ## Critério de revisão
 

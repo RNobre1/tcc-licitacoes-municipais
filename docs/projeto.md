@@ -110,9 +110,12 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Execução da bateria (C20) | Busca exata em numpy sobre um vetor por descrição distinta; BM25Okapi replicado em matriz esparsa, com contraprova contra o `rank_bm25`; Serafim em 128 tokens |
 | Texto da consulta (C22) | Nome do item seguido da especificação, separados por espaço, quando o nome ainda não aparece nela |
 | R2 na escala nacional (C21) | Empates da linha de base só-preço por valor esperado exato, dentro de cada sorteio de ruído |
+| R2 na escala nacional (C24) | Critério pré-registrado mantido; o R2 se reduz ao R1, e o G(σ) é o resultado que discrimina |
 | O que decide o R1 (C23) | Precisão no top-10 julgada às cegas, do finalista contra o BM25, com os limiares do C11; o Recall\@10 fica como diagnóstico |
+| Leitura do R1 julgado (C26) | Aceito, refutado por empate ou perda, ou inconclusivo; a cláusula de que empate ou perda não refutam fica só no Recall\@10 diagnóstico |
+| Concordância dos julgadores (C27) | Proporção de acordo, tabela de concordância e kappa de Cohen, válido para os pares que os dois julgaram |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
-| Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria |
+| Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 
 ## Política de dados
 

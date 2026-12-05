@@ -152,10 +152,13 @@ pelo instrumento", e não como empate.
 - O texto do TCC I muda no critério de aceitação de R1, no capítulo de
   metodologia, e na linha do R1 da tabela de resultados esperados.
 
-**Ponto que ainda depende do autor.** O C11 diz que empate ou perda não refutam
-o R1, por causa do viés do gabarito a favor da busca por palavra. Com o
+**Ponto que dependia do autor.** O C11 diz que empate ou perda não refutam o
+R1, por causa do viés do gabarito a favor da busca por palavra. Com o
 julgamento, esse viés sai do instrumento, e um empate ou uma perda passam a ser
-evidência contra o R1. Fica aberto se a cláusula cai, no backlog, junto da C23.
+evidência contra o R1. O autor decidiu em 05/12, antes de qualquer julgamento,
+que a cláusula cai para a P\@10 julgada e fica só no Recall\@10 diagnóstico
+([[2026-12-05-empate-ou-perda-no-r1-julgado]]). O relato da concordância também
+foi fixado ([[2026-12-05-relato-da-concordancia]]).
 
 ## Critério de revisão
 
