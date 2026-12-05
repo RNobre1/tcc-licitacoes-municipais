@@ -95,8 +95,8 @@ def _resolve_ground_truth_for_items(
 
 class Command(BaseCommand):
     help = (
-        "Export blind judgment pool (pares.json, pares-amostra.json) and key "
-        "(chave-nao-abrir.json)."
+        "Export blind judgment pool (pares.json, pares-amostra.json) to the judge folder and "
+        "chave-nao-abrir.json to a separate key folder."
     )
 
     def add_arguments(self, parser):
@@ -120,15 +120,25 @@ class Command(BaseCommand):
             type=str,
             default=None,
             help=(
-                "Output directory for pares.json and chave-nao-abrir.json "
+                "Output directory for pares.json and pares-amostra.json "
                 "(default: <eval_dir>/julgamento or <eval_dir>/julgamento_rehearsal)."
+            ),
+        )
+        parser.add_argument(
+            "--key-dir",
+            type=str,
+            default=None,
+            help=(
+                "Separate directory for chave-nao-abrir.json; must not equal or lie inside "
+                "--output-dir (default: <eval_dir>/julgamento_chave, "
+                "<eval_dir>/julgamento_rehearsal_chave, or <output-dir>_chave)."
             ),
         )
         parser.add_argument(
             "--rehearsal",
             action="store_true",
             help=(
-                "Permit non-measurement run outputs, write to rehearsal dir, and mark files "
+                "Permit non-measurement run outputs, write to rehearsal dirs, and mark files "
                 "as rehearsal."
             ),
         )
@@ -199,6 +209,17 @@ class Command(BaseCommand):
         else:
             output_dir = eval_dir / "julgamento"
 
+        key_dir_opt = options.get("key_dir")
+        if key_dir_opt:
+            key_dir = Path(key_dir_opt)
+        elif out_dir_opt:
+            resolved_out = output_dir.resolve()
+            key_dir = resolved_out.parent / f"{resolved_out.name}_chave"
+        elif rehearsal:
+            key_dir = eval_dir / "julgamento_rehearsal_chave"
+        else:
+            key_dir = eval_dir / "julgamento_chave"
+
         if not run_output_path.is_file():
             raise CommandError(f"Run output file does not exist: {run_output_path}")
         try:
@@ -207,6 +228,11 @@ class Command(BaseCommand):
             raise CommandError(f"Invalid run output JSON: {run_output_path}") from exc
 
         split_name = str(run_data.get("split", ""))
+        if split_name == "measurement" and rehearsal:
+            raise CommandError(
+                "export_judgment_pool refuses --rehearsal when run split is 'measurement' "
+                "(measurement runs cannot be exported as rehearsal)."
+            )
         if split_name != "measurement" and not rehearsal:
             raise CommandError(
                 f"export_judgment_pool refuses split {split_name!r} without --rehearsal "
@@ -226,6 +252,7 @@ class Command(BaseCommand):
                 items_index_path=Path(options["items_index"]),
                 queries_path=Path(options["queries"]),
                 output_dir=output_dir,
+                key_dir=key_dir,
                 ground_truth_by_item=gt_by_item,
                 rehearsal=rehearsal,
                 boundary_cap=int(options["boundary_cap"]),
@@ -239,7 +266,7 @@ class Command(BaseCommand):
 
         mode_label = "rehearsal" if rehearsal else "measurement"
         self.stdout.write(
-            f"Exported {mode_label} blind pool to {output_dir}: "
+            f"Exported {mode_label} blind pool to {output_dir} (key in {key_dir}): "
             f"{aggregates['items_count']} items, {aggregates['pairs_count']} pairs "
             f"(min={aggregates['min_pairs_per_item']}, "
             f"mean={aggregates['mean_pairs_per_item']:.2f}, "

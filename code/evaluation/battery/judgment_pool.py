@@ -28,6 +28,15 @@ DEFAULT_SAMPLE_SEED = 42
 DEFAULT_SAMPLE_MIN_PAIRS = 100
 
 
+def _spawn_rng(seed: int, *, stream_index: int, num_streams: int = 3) -> random.Random:
+    """Derive an independent RNG stream from `seed` via np.random.SeedSequence."""
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError(f"Seed must be a non-negative integer, got {seed!r}")
+    child = np.random.SeedSequence(seed).spawn(num_streams)[stream_index]
+    child_seed = int.from_bytes(child.generate_state(4, dtype=np.uint32).tobytes(), "little")
+    return random.Random(child_seed)
+
+
 def _load_verified_queries(
     queries_path: Path,
     *,
@@ -82,6 +91,7 @@ def export_judgment_pool(
     items_index_path: Path | str,
     queries_path: Path | str,
     output_dir: Path | str,
+    key_dir: Path | str | None = None,
     ground_truth_by_item: dict[str, set[int]],
     rehearsal: bool = False,
     boundary_cap: int = DEFAULT_BOUNDARY_CAP,
@@ -90,11 +100,32 @@ def export_judgment_pool(
     sample_seed: int = DEFAULT_SAMPLE_SEED,
     sample_min_pairs: int = DEFAULT_SAMPLE_MIN_PAIRS,
 ) -> dict[str, Any]:
-    """Export blind pool (`pares.json`), sample, and key (`chave-nao-abrir.json`)."""
+    """Export blind pool (`pares.json`) + sample to `output_dir`, and key to `key_dir`."""
     if boundary_cap <= 0:
         raise ValueError(f"boundary_cap must be positive, got {boundary_cap}")
     if sample_min_pairs < 0:
         raise ValueError(f"sample_min_pairs must be non-negative, got {sample_min_pairs}")
+
+    out_path = Path(output_dir).resolve()
+    resolved_key_dir = (
+        Path(key_dir).resolve()
+        if key_dir is not None
+        else out_path.parent / f"{out_path.name}_chave"
+    )
+    if resolved_key_dir == out_path or resolved_key_dir.is_relative_to(out_path):
+        raise ValueError(
+            f"Refusing to write key_dir ({resolved_key_dir}) equal to or inside pairs/page "
+            f"folder ({out_path}); key must be stored in a separate folder"
+        )
+    if out_path.is_dir() and any(out_path.rglob("chave-nao-abrir.json")):
+        raise ValueError(
+            f"Refusing to export pairs into {out_path} because a chave-nao-abrir.json file "
+            "already exists inside it"
+        )
+
+    boundary_rng = _spawn_rng(boundary_seed, stream_index=0, num_streams=3)
+    order_rng = _spawn_rng(order_seed, stream_index=1, num_streams=3)
+    sample_rng = _spawn_rng(sample_seed, stream_index=2, num_streams=3)
 
     run_path = Path(run_output_path)
     if not run_path.is_file():
@@ -106,6 +137,11 @@ def export_judgment_pool(
         raise ValueError(f"Invalid run output JSON: {run_path}") from exc
 
     split_name = str(run_data.get("split", ""))
+    if split_name == "measurement" and rehearsal:
+        raise ValueError(
+            "Refusing --rehearsal when run split is 'measurement' "
+            "(measurement runs cannot be marked or exported as rehearsal)"
+        )
     if split_name != "measurement" and not rehearsal:
         raise ValueError(
             f"Refusing to export judgment pool for split {split_name!r} (expected 'measurement' "
@@ -172,7 +208,6 @@ def export_judgment_pool(
         s_date = date.fromisoformat(str(ties_items[item_id]["survey_date"]))
         items_by_date.setdefault(s_date, []).append(item_id)
 
-    boundary_rng = random.Random(boundary_seed)
     gt_desc_indices_by_item: dict[str, set[int]] = {}
     items_key: dict[str, dict[str, Any]] = {}
     item_pool_descs: dict[str, set[int]] = {}
@@ -342,7 +377,6 @@ def export_judgment_pool(
     desc_texts = _read_descriptions_subset(desc_path, needed_desc_indices)
 
     # Randomize item order and candidate order inside each item
-    order_rng = random.Random(order_seed)
     shuffled_item_ids = sorted(ties_items.keys())
     order_rng.shuffle(shuffled_item_ids)
 
@@ -390,7 +424,6 @@ def export_judgment_pool(
             }
         pares_by_item[item_id] = item_pares
 
-    out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     pares_path = out_path / "pares.json"
     _atomic_write_json(pares_path, pares)
@@ -401,7 +434,6 @@ def export_judgment_pool(
     pares_amostra_sha256: str | None = None
     pares_amostra_file_sha256: str | None = None
     if sample_min_pairs > 0:
-        sample_rng = random.Random(sample_seed)
         sample_pool_items = sorted(ties_items.keys())
         sample_rng.shuffle(sample_pool_items)
         sampled_item_ids: list[str] = []
@@ -472,7 +504,8 @@ def export_judgment_pool(
         "sample": sample_meta,
         "aggregates": aggregates,
     }
-    _atomic_write_json(out_path / "chave-nao-abrir.json", key_payload)
+    resolved_key_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_json(resolved_key_dir / "chave-nao-abrir.json", key_payload)
 
     if rehearsal:
         (out_path / "REHEARSAL.txt").write_text(

@@ -138,6 +138,10 @@ def _load_key(key_path: Path) -> tuple[dict[str, Any], str]:
         raise ValueError("Key JSON 'methods' must include finalist and 'bm25'")
 
     key_rehearsal = key_data["rehearsal"]
+    if key_rehearsal and key_data.get("split") == "measurement":
+        raise ValueError(
+            "Key JSON has rehearsal=True with split='measurement'; refusing inconsistent key"
+        )
     if not key_rehearsal and any(str(pid).startswith("REHEARSAL-") for pid in pairs):
         raise ValueError(
             "Key JSON has rehearsal=False but contains REHEARSAL- pair IDs; "
