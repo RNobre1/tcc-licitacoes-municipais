@@ -56,8 +56,10 @@ A escolha muda como a concordância é medida e relatada, então foi ao autor.
 ## Consequência
 
 - O texto do TCC I passa a citar a tabela de concordância e o alcance do κ.
-- O cálculo da concordância, que ainda não existe no código, entra depois do
-  domingo, com teste antes, e grava a tabela junto do κ.
+- O cálculo já existe no código, no cálculo da precisão julgada: ele grava a
+  tabela de concordância das três respostas e a do "sim" contra as demais, com
+  a proporção de acordo e o κ, cada um com intervalo por reamostragem de itens.
+  A decisão não pede código novo.
 - Afeta a avaliação, então vai à orientação na reunião seguinte, como
   informação. O autor decidiu sem esperar por ela, para não travar o trabalho.
 

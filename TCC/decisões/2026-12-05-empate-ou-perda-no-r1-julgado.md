@@ -74,8 +74,8 @@ porque ali o gabarito ainda favorece a busca por palavra.
 
 ## Critério de revisão
 
-- Antes de abrir a chave: se a concordância com a servidora sair muito baixa,
-  isso entra como limitação escrita. A regra de leitura não muda.
+- Se a concordância com a servidora sair muito baixa, isso entra como
+  limitação escrita. A regra de leitura não muda.
 - Depois de abrir a chave: nada muda.
 
 ## Backlinks
