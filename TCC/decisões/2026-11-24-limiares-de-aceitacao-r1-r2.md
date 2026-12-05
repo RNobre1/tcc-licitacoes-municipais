@@ -77,6 +77,12 @@ A investigação está em `docs/pesquisas/limiares-de-aceitacao-r1-r2.md`.
   `2c2e7bd50913b30ad3ab1b4f336178e19a3c0514c2f4acdf2a6007d3606eb6ad`. A lista
   de itens fica fora do repositório, com o dado de domínio. O resumo fica aqui,
   e o arnês recusa medir se a partição não bater com ele.
+- **A rodada de ajuste congelada**, de 05/12/2026, com os quatro modelos e o
+  BM25 nos parâmetros da grade (k1 = 2,0 e b = 0,75), escolheu o Arctic como
+  finalista. A saída fica fora do repositório, com o resumo SHA-256 do ajuste
+  `abc00a76d93f5d7b68ffb555df3db05385b5e5656eb05609f7e36a7c15bd322b`. O arnês
+  recusa medir com outra saída de ajuste, e tira dela o finalista e os
+  parâmetros do BM25.
 
 **R2.**
 
