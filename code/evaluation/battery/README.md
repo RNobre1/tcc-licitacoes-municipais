@@ -435,3 +435,50 @@ uv run --env-file .env python manage.py run_national_benchmark \
   --empty-dir "serafim=$BATTERY/empty/serafim" \
   --allow-real-data
 ```
+
+To run R1 only without computing R2 (no noise draws, no price-only baseline, no `G(sigma)`, and no `r2_acceptance`), pass `--skip-r2`. The output records `"r2": {"skipped": true}` and `"r2_acceptance": null` while keeping every R1 key identical (including `r1_top10_ties`, which stores compact top-10 `full_groups` and `boundary_group` metadata per method and item for blind pool export):
+
+```bash
+uv run --env-file .env python manage.py run_national_benchmark \
+  --split measurement \
+  --skip-r2 \
+  ...
+```
+
+### 6. BM25 Grid Tuning (`tuning` only)
+
+Run BM25 R1 over the fixed grid `BM25_GRID_K1 = (0.9, 1.2, 1.5, 2.0)` × `BM25_GRID_B = (0.4, 0.75, 0.9)` with `BM25_GRID_EPSILON = 0.25` via the single-source BM25 R1 path. Refuses `--split measurement`:
+
+```bash
+uv run --env-file .env python manage.py tune_national_bm25 \
+  --eval-dir "$EVAL_DIR" \
+  --pattern "*Cotacao*.json" \
+  --allow-real-data
+```
+
+Output JSON (`national_bm25_tuning_results.json` by default): `split`, `items_count`, `top_n`, `split_hash`, `grid` (`k1`, `b`, `epsilon`), `combinations` (`k1`, `b`, `epsilon`, `metrics` with `recall_at_1`/`5`/`10`/`20`, `mrr_at_20`, `success_at_10`, `tie_sensitivity`, `elapsed_seconds`), `selected` (`k1`, `b`, `epsilon`, `metrics`, `tie_sensitivity`, `rule` picking highest mean `recall_at_10`, breaking ties by `mrr_at_20`, then smaller `|k1 - 1.5|`, then smaller `|b - 0.75|`), and `provenance` (`split_hash`, `descriptions_manifest_sha256`, `items_manifest_sha256`, `queries_manifest_sha256`, `epsilon`, `seed`, `timing`).
+
+### 7. Blind Judgment Pool Export and Offline Judging Page
+
+Export the blind top-10 judging pool for `finalist` and `bm25` from a measurement R1 run JSON (refuses `split != "measurement"` unless `--rehearsal`, which writes to `<eval_dir>/julgamento_rehearsal` and marks every output file as rehearsal):
+
+```bash
+uv run --env-file .env python manage.py export_judgment_pool \
+  --run-output "$EVAL_DIR/national_benchmark_measurement_results.json" \
+  --eval-dir "$EVAL_DIR" \
+  --boundary-cap 20 \
+  --sample-min-pairs 100
+```
+
+Writes under `<eval_dir>/julgamento/` (or `julgamento_rehearsal/` with `--rehearsal`):
+- `pares.json`: JSON array containing only `par` (opaque id), `item` (opaque item code), `consulta` (C22 query text), and `candidato` (non-empty description text), with item and per-item candidate order randomized using recorded `order_seed`.
+- `pares-amostra.json`: whole-item sample drawn with `sample_seed` until at least `--sample-min-pairs` pairs, reusing the exact `par` and `item` identifiers from `pares.json`.
+- `chave-nao-abrir.json`: `rehearsal`, `split`, `split_hash`, `finalist`, `methods`, `provenance` (`run_output_sha256`, `split_hash`, `boundary_seed`, `order_seed`, `sample_seed`, `boundary_cap`), `empty_descriptions` (`total_excluded_records`, `by_item`), `items` (`full_groups` with `desc_index`/`count` and `boundary_group` with `slots`/`size`/`sampled_records`), `pairs` (`item_id`, `item_code`, `desc_index`, `labelled`, `methods`), `sample` (`min_pairs`, `seed`, `item_ids`, `item_codes`, `pairs_count`), and `aggregates`.
+
+Build single-file offline HTML judging pages (`julgamento.html` next to `pares.json`, `julgamento-amostra.html` next to `pares-amostra.json`) with sticky item query card, `sim` / `nao` / `nao_sei` buttons, observation note, judge-name input, `localStorage` autosave wrapped in `try/catch`, JSON export/import, zero external requests, and an optional plain-text `--guide`:
+
+```bash
+uv run --env-file .env python manage.py build_judgment_page \
+  --input "$EVAL_DIR/julgamento/pares-amostra.json" \
+  --guide "/path/to/guide.txt"
+```
