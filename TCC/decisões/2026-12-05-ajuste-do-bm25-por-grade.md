@@ -60,10 +60,44 @@ então foi ao autor, que decidiu em 05/12.
 - O R1 diagnóstico, em Recall\@10, e o R1 que decide, em P\@10, usam a mesma
   combinação.
 
+## Resultado da execução (05/12)
+
+A grade rodou na partição de ajuste, com 92 itens, sobre o mesmo espaço de busca
+de 9.929.067 descrições distintas. Levou 18 minutos e 3,7 GB de memória.
+
+| Recall\@10 / MRR\@20 | b = 0,4 | b = 0,75 | b = 0,9 |
+|---|---|---|---|
+| k1 = 0,9 | 0,0290 / 0,0241 | 0,0272 / 0,0294 | 0,0272 / 0,0301 |
+| k1 = 1,2 | 0,0290 / 0,0240 | 0,0272 / 0,0293 | 0,0326 / 0,0302 |
+| k1 = 1,5 | 0,0290 / 0,0241 | 0,0272 / 0,0295 | 0,0326 / 0,0298 |
+| k1 = 2,0 | 0,0290 / 0,0234 | **0,0326 / 0,0303** | 0,0326 / 0,0296 |
+
+**Escolhida: k1 = 2,0 e b = 0,75**, pelo desempate do MRR\@20. Quatro
+combinações empatam no maior Recall\@10, e o MRR\@20 separa a escolhida da
+segunda por 0,0001. O padrão da biblioteca, k1 = 1,5 e b = 0,75, ficou em 0,0272.
+
+O que isso diz, e o que não diz:
+
+- **A grade é quase plana.** Entre a pior e a melhor combinação, o Recall\@10
+  varia 0,0054, o que equivale a meio item em 92. O desempate pelo MRR\@20 é
+  menor que a sensibilidade do próprio MRR\@20 à ordem dos empates do BM25, que
+  na combinação escolhida chega a 0,0326. A escolha cumpre a regra
+  pré-registrada, mas não aponta uma combinação melhor que as outras.
+- **k1 ficou na borda da grade.** Com b fixo, o Recall\@10 nunca cai quando k1
+  sobe, então o melhor valor pode estar acima de 2,0. A grade foi fixada antes
+  de rodar e não é estendida depois de ver o resultado. Como os degraus são de
+  meio item, o custo de não estender é pequeno, e fica declarado como limitação.
+- Nenhum dos 12 valores muda a leitura do R1: o BM25 fica entre 0,027 e 0,033
+  em qualquer combinação, contra 0,086 do Arctic no ensaio de três modelos.
+
+O arquivo de saída fica em `dados-dominio/`, fora do repositório, com o resumo
+SHA-256 `69d8336c164c94d4ae4af16f99c672086a9159f25601664087920de75ad6e92d`.
+
 ## Critério de revisão
 
 - Antes de medir: se as 12 combinações empatarem em Recall\@10 e em MRR\@20, a
-  escolha cai no padrão, e isso é relatado.
+  escolha cai no padrão, e isso é relatado. Não aconteceu: o empate se desfez
+  pelo MRR\@20.
 - Depois de medir: nada muda.
 
 ## Backlinks
