@@ -310,13 +310,14 @@ antes de rodar e não se estende depois do resultado; com degraus desse tamanho,
 o custo de não estender é pequeno.
 
 R1 é aceito se o limite inferior do intervalo de 95\% da diferença pareada de
-P@10 passar de 0,05, isto é, uma posição relevante a mais a cada vinte itens.
-Empate só se declara se o intervalo de 90\% couber em $\pm$0,08; fora disso, o
-resultado é inconclusivo. Reportar o intervalo, e não só o p-valor, é o caminho
-recomendado para experimentos de recuperação, e a reamostragem resolve os casos
-sem fórmula fechada para ele \cite{fuhr2017mistakes}. O intervalo vem de
-reamostragem dos itens, com semente fixa, e o p-valor por permutação pareada
-entra como conferência.
+P@10 passar de 0,05, isto é, uma posição relevante a mais a cada vinte itens. Se
+não for aceito, R1 é refutado em dois casos: empate, quando o intervalo de 90\%
+cabe inteiro em $\pm$0,08, e perda, quando o intervalo de 95\% fica inteiro
+abaixo de zero. Em qualquer outro caso, o resultado é inconclusivo. Reportar o
+intervalo, e não só o p-valor, é o caminho recomendado para experimentos de
+recuperação, e a reamostragem resolve os casos sem fórmula fechada para ele
+\cite{fuhr2017mistakes}. O intervalo vem de reamostragem dos itens, com semente
+fixa, e o p-valor por permutação pareada entra como conferência.
 
 O conjunto julgado é, para cada item, a união das descrições distintas que o
 finalista e o BM25 põem entre os dez primeiros. \pendente{fonte: julgamento
@@ -336,22 +337,32 @@ auditoria. A servidora julga uma amostra de itens inteiros, com ao menos 100
 pares, depois de fixar com o autor as regras de três situações que a auditoria
 deixou ambíguas: a quantidade por embalagem, o atributo que a descrição
 candidata não menciona e a medida aproximada. A concordância entre os dois, nos
-pares que ambos julgaram, é relatada pela proporção de acordo e pelo kappa de
-Cohen, medida que desconta o acordo esperado por acaso, com intervalo por
-reamostragem de itens. \pendente{fonte: kappa de Cohen.} Ela diz quanto o
-julgamento do autor vale como o de quem faz a pesquisa de preços. A cegueira
-protege do viés mais direto, o de favorecer o próprio sistema, mas o autor não é
-a fonte de domínio, e isso fica declarado como limitação.
+pares que ambos julgaram, é relatada pela proporção de acordo, pela tabela que
+cruza as três respostas de um com as do outro e pelo kappa de Cohen, medida que
+desconta o acordo esperado por acaso, com intervalo por reamostragem de itens.
+\pendente{fonte: kappa de Cohen.} A tabela entra porque o ``não'' deve dominar
+as respostas, e, quando uma categoria domina, o kappa pode sair baixo mesmo com
+acordo alto. O kappa diz quanto confiar no julgamento dos pares que os dois
+julgaram, e não mede a confiabilidade do procedimento como um todo, que pediria
+mais julgadores independentes. \pendente{fonte: Artstein e Poesio (2008), já
+fichado, para a prevalência e para o alcance do kappa.} A concordância indica
+quanto o julgamento do autor vale como o de quem faz a pesquisa de preços. A
+cegueira protege do viés mais direto, o de favorecer o próprio sistema, mas o
+autor não é a fonte de domínio, e isso fica declarado como limitação.
 
 A margem existe porque significância estatística não é importância prática: o
 teste diz se a diferença é provável, e não se ela é grande o bastante para
 importar a quem usa \cite{fuhr2017mistakes}. O valor de 0,05 é escolha do autor,
-fixada antes da troca de métrica e mantida depois dela. No \textit{Recall}@10
-diagnóstico, empate ou perda não refutam o sistema, porque o gabarito favorece a
-busca por palavra; e, se o maior dos dois \textit{Recall}@10 ficar abaixo de
-0,08, ele é lido como inconclusivo pelo instrumento, e não como empate.
-\pendente{C26: decidir se empate ou perda refutam R1 na P@10 julgada, em que o
-viés do gabarito sai do instrumento.}
+fixada antes da troca de métrica e mantida depois dela. Quando a métrica que
+decidia era o \textit{Recall}@10, empate ou perda não refutavam o sistema,
+porque o gabarito favorece a busca por palavra. Na precisão julgada, esse viés
+sai do instrumento: os dois métodos contribuem para o conjunto julgado, e o
+julgador decide sem saber de qual método veio cada par. Manter a regra deixaria
+R1 sem resultado que o refutasse, e por isso ela foi retirada antes de qualquer
+julgamento. Ela continua só no \textit{Recall}@10 diagnóstico, em que o gabarito
+segue favorecendo a busca por palavra; e, se o maior dos dois \textit{Recall}@10
+ficar abaixo de 0,08, ele é lido como inconclusivo pelo instrumento, e não como
+empate.
 
 Pelo cálculo do autor, com a aproximação usual do poder de um teste pareado
 \cite{webber2008power} e o desvio-padrão da diferença pareada de precisão
