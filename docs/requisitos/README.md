@@ -529,7 +529,7 @@ independentemente da existência do sistema, e o sistema não pode contrariá-la
 | RN13 | A unidade de medida do preço de referência deve ser compatível com a unidade do item demandado |
 | RN14 | A ordem de grandeza da quantidade do preço de referência deve se aproximar da quantidade demandada |
 | RN15 | Item composto por peças de preços distintos é decomposto em itens elementares antes de ser cotado |
-| RN16 | A unidade de medida provém de vocabulário fechado. Embalagem não é unidade de medida |
+| RN16 | A unidade de fornecimento provém de vocabulário fechado. A embalagem é unidade de fornecimento própria: caixa só se compara com caixa, e o conteúdo da embalagem é atributo do item |
 | RN17 | A busca de preço observa prioridade geográfica: estado, depois região, depois âmbito nacional |
 | RN18 | O ETP é assinado pelo setor de planejamento e o TR pelo ordenador de despesa. A segregação entre quem redige e quem assina é exigência normativa |
 | RN19 | A elaboração do ETP deveria ser precedida de pesquisa prévia de preços, hoje suprimida por razões de custo |
@@ -550,7 +550,7 @@ mas não há prova anexada ao processo. É uma lacuna de documentação, não de
 método, e a seção 5.2 detalha como o sistema a trata.
 
 A regra RN16 tem evidência direta nos documentos. Entre os seis DFDs analisados,
-a mesma unidade de medida aparece escrita de quatro formas diferentes, o que
+a mesma unidade de fornecimento aparece escrita de quatro formas diferentes, o que
 inviabiliza qualquer filtro automático por unidade e confirma que o problema é
 real, e não hipotético.
 
