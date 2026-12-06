@@ -114,6 +114,8 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | O que decide o R1 (C23) | Precisão no top-10 julgada às cegas, do finalista contra o BM25, com os limiares do C11; o Recall\@10 fica como diagnóstico |
 | Leitura do R1 julgado (C26) | Aceito, refutado por empate ou perda, ou inconclusivo; a cláusula de que empate ou perda não refutam fica só no Recall\@10 diagnóstico |
 | Concordância dos julgadores (C27) | Proporção de acordo, tabela de concordância e kappa de Cohen, válido para os pares que os dois julgaram |
+| Amostra da concordância (C28) | A amostra julgada pela servidora em 06/12, com os desvios da sessão declarados no texto |
+| Guia de julgamento (C29) | Embalagem diferente é não; atributo omitido é sim, salvo a quantidade da embalagem; "aproximadamente" aceita valor próximo |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 
