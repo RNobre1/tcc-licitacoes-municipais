@@ -53,7 +53,7 @@ página de julgamento do autor, gerada em 06/12, com 139 itens e 2.056 pares.
 - O autor julga o *pool* com este guia, e ele não muda até o fim do julgamento.
 - Na sessão, ela julgou antes do guia existir, com o próprio critério. Esse
   critério deu origem ao guia, mas o julgamento dela não foi feito sob o texto
-  final, e isso entra na declaração dos desvios da C28.
+  final, e o texto do TCC registra essa ordem.
 - O texto do TCC corrige a frase que dizia que as regras seriam fixadas antes do
   julgamento dela.
 

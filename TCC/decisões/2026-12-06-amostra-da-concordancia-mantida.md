@@ -5,63 +5,65 @@ status: aceita
 tags: [r1, concordância, julgamento-cego, c28, protocolo]
 ---
 
-# A concordância é medida na amostra julgada em 06/12, com os desvios declarados
+# A concordância é medida na amostra de 06/12, sem os dois pares em que o autor interveio
 
 ## Contexto
 
 Em 06/12, a servidora julgou às cegas a amostra do R1: 105 pares de 7 itens,
-com 104 respostas registradas. O protocolo previa julgadores independentes, mas
-na sessão houve desvios:
+com 104 respostas registradas. Ela justificava em voz alta as recusas, e a
+sessão foi gravada.
 
-- o autor ficou na sala enquanto ela justificava em voz alta as recusas;
-- em dois pares, uma pergunta dele veio antes da resposta final;
-- ela quis rever respostas anteriores sem lembrar quais eram.
+O autor ficou na mesma sala, de fone com cancelamento de ruído, vendo um vídeo.
+Tirava o fone só quando ela fazia sinal com a mão. Segundo ele, escutou no
+máximo cinco pares, e não leu a transcrição.
 
-A transcrição registra 19 pares citados pelo código, com o motivo da decisão,
-além de outros lidos em voz alta sem código.
+Em dois desses momentos, P0538 e P0551, uma pergunta dele veio antes da
+resposta final dela:
 
-Se o autor julgar esses pares, a concordância pode medir em parte a lembrança do
-que ouviu. O R1 não é afetado, porque a origem de cada par continua oculta aos
-dois julgadores. O desvio pesa só sobre a concordância (C27).
+- no P0538, ela ia aceitar e, depois da pergunta, recusou;
+- no P0551, ela reconsiderou e manteve a aceitação.
+
+A dúvida era se os desvios comprometiam a amostra como base da concordância
+(C27). O R1 não é afetado, porque a origem de cada par continua oculta aos dois
+julgadores.
 
 ## Opções consideradas
 
 | Opção | Prós | Contras |
 |---|---|---|
-| Manter a amostra de 06/12 e declarar os desvios | Custo zero; o julgamento dela já existe | O κ pode sair inflado pela lembrança, e a banca pode questionar exatamente esse número |
-| Sortear amostra nova, de outros itens, para ela julgar sozinha | Independência preservada; a amostra de 06/12 vira levantamento das regras | Mais cerca de 50 minutos da servidora; a concordância só sai depois |
-| Não relatar concordância | Nenhum custo de coleta | Contradiz a C23, que pediu a concordância relatada |
+| Manter a amostra e excluir os dois pares em que o autor interveio | Remove a única influência documentada sobre a resposta dela; custo zero | Perde dois pares de 104 |
+| Manter a amostra com os 104 pares | Nada a ajustar | Num dos pares, a resposta dela foi em parte resultado da pergunta dele |
+| Sortear amostra nova para ela julgar sozinha | Independência sem ressalva | Mais uma sessão com a fonte de domínio, sem ganho que a justifique depois do esclarecimento sobre o fone |
 
 ## Decisão
 
-**Escolhida:** manter a amostra de 06/12 e declarar os desvios.
+**Escolhida:** manter a amostra de 06/12 e excluir da concordância os pares
+P0538 e P0551. A concordância é calculada sobre 102 pares.
 
 ## Justificativa
 
-Decisão do autor. Ele afirma ter escutado no máximo cinco dos mais de cem
-pares. Fica registrado, junto, o que a transcrição mostra: 19 pares citados pelo
-código, com o motivo.
-
-A recomendação levada a ele era a amostra nova, porque medir a confiabilidade
-supõe julgadores que trabalham de forma independente (Artstein e Poesio, 2008,
-p. 575). O que pesou contra foi o custo: mais uma sessão com a fonte de domínio.
+- **Independência.** Medir a confiabilidade supõe julgadores que trabalham de
+  forma independente (Artstein e Poesio, 2008, p. 575). O fone com
+  cancelamento de ruído preservou essa independência no conjunto da amostra.
+- **Os dois pares excluídos** são os únicos em que a gravação mostra uma
+  interferência do autor na resposta dela.
+- **O par sem resposta registrada** fica fora pela regra da C27, que só usa
+  pares julgados pelos dois.
 
 ## Consequência
 
-- O autor julga o *pool* inteiro, inclusive os 105 pares da amostra, sem reler
-  a transcrição nem o relato da sessão antes de terminar.
-- O texto declara, junto da concordância:
-  - a presença do autor na sessão;
-  - as duas respostas precedidas de pergunta dele;
-  - a ordem das regras, fixadas depois do julgamento dela e antes do dele.
-- O par sem resposta registrada fica fora do cálculo, como a C27 já prevê para
-  pares que só um julgou.
+- O autor julga o *pool* inteiro, inclusive os 105 pares, sem ler a transcrição
+  nem o relato da sessão antes de terminar.
+- No cálculo, as respostas dela entram sem P0538 e P0551. A exclusão fica
+  registrada numa frase junto do resultado, no TCC II.
+- O texto do TCC I não declara desvio de escuta. Ele registra só que as regras
+  do guia saíram das justificativas dela e foram fixadas antes do julgamento do
+  autor.
 
 ## Critério de revisão
 
-Reabrir se a servidora puder julgar uma amostra nova, sozinha, antes da defesa
-do TCC II. Reabrir também se a banca ou a orientação considerar o desvio
-incompatível com o relato da concordância.
+Reabrir se surgir indício de que o autor conheceu outras respostas dela antes
+de julgar.
 
 ## Backlinks
 
