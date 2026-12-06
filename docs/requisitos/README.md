@@ -301,6 +301,14 @@ abriu o sistema de cotação que utiliza e demonstrou o fluxo completo na tela, 
 cadastro da cotação até a emissão do relatório. Boa parte do que se sabe hoje
 sobre como a seleção de preços realmente acontece vem dessa demonstração.
 
+Em 06/12/2026, numa sessão com a mesma servidora para julgar candidatos e
+conhecer o protótipo da triagem, quatro pontos viraram requisito:
+
+- a regra das datas da pesquisa (RF28);
+- o alcance do mecanismo de autenticidade (RF27);
+- a retomada de uma pesquisa em outro dia (RF40);
+- a exportação para a planilha do tribunal (RF41).
+
 ### 3.2 Análise documental
 
 A fonte de domínio cedeu quinze documentos referentes a três processos
@@ -625,11 +633,13 @@ quem for removê-la a fazer isso conscientemente.
 | RF24 | O sistema deve sinalizar preço discrepante indicando o critério aplicado, e não apenas o valor | Importante |
 | RF25 | O sistema deve calcular o valor estimado pelo critério escolhido pelo usuário, produzindo memória de cálculo exportável | Essencial |
 | RF26 | O sistema deve gerar o mapa de cotação com a procedência de cada preço resolvida até o registro de origem, e recusar preço cuja procedência não possa ser resolvida | Essencial |
-| RF27 | O sistema deve emitir o mapa de cotação com mecanismo de verificação de autenticidade | Importante |
-| RF28 | O sistema deve registrar o início e o encerramento da composição de cada pesquisa | Desejável |
+| RF27 | O sistema deve emitir o mapa de cotação com mecanismo de verificação de autenticidade, que permita a quem recebe o documento, inclusive o controle externo, conferir se ele corresponde ao registrado no sistema | Essencial |
+| RF28 | O sistema deve registrar o início e o encerramento da composição de cada pesquisa. O início não se altera depois de registrado. Alterar um preço depois do encerramento move o encerramento para a data da alteração; alterar descrição, quantidade ou unidade não o move | Essencial |
 | RF29 | O usuário pode duplicar uma pesquisa anterior e reexecutá-la, e o sistema deve indicar quais preços perderam validade | Importante |
 | RF30 | O sistema deve permitir reconstituir uma pesquisa anterior tal como ela se encontrava na data em que foi realizada, sobre os dados vigentes naquela data | Essencial |
 | RF31 | O sistema deve coletar e indexar itens contratados a partir da interface pública do portal nacional de contratações | Essencial |
+| RF40 | O sistema deve preservar o estado de uma pesquisa em composição entre sessões de trabalho, para que ela seja retomada em outro dia sem perder as decisões já tomadas | Essencial |
+| RF41 | O sistema deve exportar a lista de itens na planilha de importação do tribunal de contas competente, com a unidade convertida para a lista fechada que o tribunal aceita. A pesquisa de preços e o mapa de cotação não precisam seguir essa lista | Desejável |
 
 Sobre RF23, convém registrar de onde veio. Durante a demonstração de tela,
 observou-se que a servidora descartou um candidato antes mesmo de ler a
@@ -795,6 +805,9 @@ evidências que os justificam.
 | RF23 | RN17, RN22 | Descarte de candidato por implausibilidade de valor, antes da leitura da descrição |
 | RF26 | RN08 | Entre 33% e 44% dos preços com fonte nomeada mas sem endereço do registro |
 | RF30, RF32 | RN08, RN21 | Registro atual preservado como documento estático de duzentas e vinte e três páginas, não consultável |
+| RF27, RF28 | RN07, RN21 | No banco de preços em uso, a data de início da cotação não muda, a de encerramento acompanha a última alteração de preço, e o relatório traz *link* de consulta; a usuária desconfia de sistema em que preço e data são editáveis (sessão de 06/12/2026) |
+| RF40 | — | Licitação de quinhentos itens composta ao longo de vários dias (sessão de 06/12/2026) |
+| RF41 | RN16 | Lista fechada de unidades exigida só na planilha de importação do tribunal, e não no relatório da pesquisa (sessão de 06/12/2026) |
 | RNF03 | Seção 7 | Limite de duas horas declarado pela usuária na sessão de validação |
 | RNF10 | RF32 | Trilha de auditoria precisa nomear o autor de cada decisão |
 | RNF06 | Seção 3.3 | Maior processo medido com cento e cinquenta itens; a usuária confirmou em validação uma cotação de medicamentos com cerca de mil e quinhentos |
