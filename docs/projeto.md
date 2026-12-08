@@ -223,14 +223,18 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico de hoje, só para orientar a leitura:
+O caminho crítico em 08/12/2026, só para orientar a leitura:
 
-1. Montar o conjunto de avaliação a partir dos relatórios de cotação recebidos.
-2. Fixar o limiar de aceitação de cada resultado esperado, antes de medir.
-3. Rodar a bateria de modelos de representação contra o conjunto de avaliação.
+1. Terminar o julgamento às cegas do *pool* do R1 e só então abrir a chave
+   que liga cada par ao método.
+2. Decidir qual modelo o sistema adota (A2) e como a coleção nacional fica
+   guardada no Qdrant (A7), para construir o índice definitivo.
+3. Fixar o protocolo do teste de tempo com a servidora (C19) antes da primeira
+   medição, prevista para janeiro.
 
-A medição da base pública, que dimensiona o índice, foi feita em 05/11/2026 e
-está registrada em `TCC/validações/`.
+O conjunto de avaliação, os limiares e a bateria de modelos já estão prontos:
+o Arctic saiu finalista na rodada de ajuste de 05/12/2026, registrada em
+`TCC/validações/`.
 
 As decisões de escopo dos dois módulos e do desenho da avaliação foram fechadas
 em 06/09/2026 e estão registradas em `TCC/decisões/`.
