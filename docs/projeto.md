@@ -116,6 +116,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Concordância dos julgadores (C27) | Proporção de acordo, tabela de concordância e kappa de Cohen, válido para os pares que os dois julgaram |
 | Amostra da concordância (C28) | A amostra julgada pela servidora em 06/12, sem os dois pares em que uma pergunta do autor precedeu a resposta dela |
 | Guia de julgamento (C29) | Embalagem diferente é não; atributo omitido é sim, salvo a quantidade da embalagem; "aproximadamente" aceita valor próximo |
+| Busca por palavra (C31) | Linha de base descritiva: nome do item com todas as palavras, e a consulta do C22 como extremo; posição esperada do primeiro e do último preço escolhido |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 
