@@ -30,10 +30,11 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
 
 ## Decisão
 
-**Escolhida: C**, decidida pelo autor em 08/12. Dois ajustes vieram dele:
+**Escolhida: C**, decidida pelo autor em 08/12. Três ajustes vieram dele:
 
 - a sessão usa processos já encerrados, em listas menores, refeitos num fim de semana na casa dele;
-- a servidora já entrou no banco de preços de fora da prefeitura, então a sessão não depende do computador do trabalho.
+- a servidora já entrou no banco de preços de fora da prefeitura, então a sessão não depende do computador do trabalho;
+- no teste de campo, a condição alterna por processo inteiro, com só o primeiro sorteado.
 
 ### Parte 1: a sessão que decide o R3
 
@@ -53,10 +54,11 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
   - **fim:** quando ela diz que já tem os preços que usaria para o item, ou que desiste do item, o que é registrado como "sem preço";
   - **pausa:** se ela parar, o tempo parado sai da conta. Quem opera o relógio é o autor, e não ela.
 - **Instrumento.**
-  - Uma página de cronômetro que o autor opera, sentado ao lado dela, com início, candidato, pausa, volta, pronto e sem preço. Ela grava um arquivo em `dados-dominio/`.
+  - Uma página que o autor opera no Mac dele, sentado ao lado dela, no formato da página do julgamento cego. Para cada item, ela mostra a descrição do item demandado e em qual ferramenta pesquisar, o banco de preços ou o sistema.
+  - Tem o cronômetro embutido, com início, candidato, pausa, volta, pronto e sem preço. No fim, exporta um arquivo para `dados-dominio/`.
   - O instrumento é o mesmo nas duas condições. Instrumentos diferentes poriam a diferença na medida, e não no sistema.
   - O registro de cada decisão de triagem no sistema serve de conferência.
-  - A gravação da tela pelo próprio macOS serve de reserva, para recontar os candidatos, e fica em `dados-dominio/`.
+  - Sem gravação de tela: ela pesquisa no notebook dela, e o autor só controla a página (ajuste do autor em 08/12).
 - **Também se registra,** por item: quantos preços ela escolheu, e se chegou a três.
 - **Duração.** Pela estimativa dela de 06/09, 100 itens em cerca de 2 dias de atenção dedicada, cada item leva alguns minutos, e 30 a 40 itens podem ocupar boa parte de um dia. Há intervalo a cada dois pares de blocos. Se ela cansar, o resto fica para o dia seguinte, sem partir um par ao meio.
 - **Ensaio.** Antes do fim de semana, o autor faz três ou quatro itens sozinho, só para testar a página. Esses itens não entram na conta.
@@ -69,7 +71,7 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
 ### Parte 2: o teste de campo em janeiro, que descreve
 
 - **Quais cotações.** As cotações reais que chegarem em janeiro, de 5 a 10.
-- **Sorteio.** Em blocos de duas, uma com o sistema e outra como hoje, com a ordem sorteada antes de cada par.
+- **Alternância por processo.** Um processo inteiro no banco de preços, o seguinte inteiro no sistema, e assim por diante. Só a condição do primeiro é sorteada, na moeda. Nunca se troca de ferramenta no meio de um processo. O autor ajustou assim em 08/12, para não ter de avisá-la a cada par; a primeira versão sorteava a ordem dentro de cada par.
 - **Tempo.** O tempo corrido, pela datação automática do banco de preços. Se faltar, vale a mensagem dela no WhatsApp ao começar e ao terminar. O relógio não para nas interrupções, como o autor pediu.
 - **Por cotação, registra-se** o número de itens e o tipo de material.
 - **O que se relata.** O tempo corrido por item de cada cotação, ponto a ponto, sem teste de aceitação, com as limitações declaradas junto do número.
@@ -78,7 +80,7 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
 
 - **A sessão mede o que a Tabela 8 chama de R3**, o tempo de decisão por item, sem a semana dela no meio. A contagem de candidatos, que o texto já justificava por ser menos sensível a interrupção, fica.
 - **Cada item decidido uma vez** evita o efeito de ordem. O sorteio dentro do processo espalha igualmente entre as condições a memória que ela tenha dos preços antigos.
-- **O campo sorteado por cotação** controla a história e a maturação melhor que o antes e depois. Por ser descrição, ele não carrega uma conclusão que poucos pontos e o tempo corrido não sustentam.
+- **O campo alternado por processo, com o primeiro sorteado,** controla a história e a maturação melhor que o antes e depois. Por ser descrição, ele não carrega uma conclusão que poucos pontos e o tempo corrido não sustentam.
 - **A sessão antes do uso diário** evita que o "como hoje" saia contaminado pelo que ela aprender com o sistema.
 
 ## Consequência

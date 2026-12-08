@@ -87,10 +87,10 @@ No desenho de tratamentos alternados, as condições se revezam em pontos próxi
   - a ordem das condições se alterna em blocos sorteados \[2];
   - mede-se, por item, o tempo de decisão e o número de candidatos examinados;
   - **o instrumento é o mesmo nas duas condições:** uma página de cronômetro que o autor opera, sentado ao lado dela, como na sessão de 06/12. Ele inicia o item, toca uma vez a cada candidato que ela abre e encerra quando ela decide. No sistema, o registro de cada decisão de triagem serve só de conferência. Instrumentos diferentes por condição poriam a diferença na medida, e não no sistema \[Inf.];
-  - a sessão acontece fora do local de trabalho, num fim de semana na casa do autor, com o banco de preços aberto no navegador. Ela já entrou no banco de fora da prefeitura (autor, 08/12). No notebook dela a gravação de tela não seria viável, mas na máquina do autor ela é possível. A gravação serve de reserva para recontar os candidatos, e não de instrumento principal.
+  - a sessão acontece fora do local de trabalho, num fim de semana na casa do autor. Ela já entrou no banco de preços de fora da prefeitura e pesquisa no notebook dela; o autor controla a página do cronômetro no Mac dele, ao lado, e não há gravação de tela (autor, 08/12).
 - **O teste de janeiro, descritivo:**
   - mantém a direção do autor: tempo corrido marcado pelo registro do banco ou pela mensagem dela, sem pausar o relógio;
-  - no lugar de "antes e depois", a condição de cada cotação é sorteada em blocos de duas, com e sem o sistema, o que controla história e maturação melhor que o AB \[2];
+  - no lugar de "antes e depois", a condição alterna por processo inteiro, um no banco de preços e o seguinte no sistema, com só o primeiro sorteado, o que controla história e maturação melhor que o AB \[2]. A primeira versão sorteava a ordem dentro de cada par; o autor simplificou em 08/12, para não ter de avisá-la a cada par;
   - relata-se o tempo por item, o número de itens e o tipo de material de cada cotação;
   - não decide o R3. É declarado como observação em campo \[3], e não como teste de aceitação.
 - **Prós:**
