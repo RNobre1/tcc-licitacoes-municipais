@@ -229,8 +229,8 @@ O caminho crítico em 08/12/2026, só para orientar a leitura:
    que liga cada par ao método.
 2. Decidir qual modelo o sistema adota (A2) e como a coleção nacional fica
    guardada no Qdrant (A7), para construir o índice definitivo.
-3. Fixar o protocolo do teste de tempo com a servidora (C19) antes da primeira
-   medição, prevista para janeiro.
+3. Preparar a sessão do R3, prevista para o início de janeiro: o protocolo foi
+   decidido em 08/12 (C19), e faltam o limiar e a página de cronômetro.
 
 O conjunto de avaliação, os limiares e a bateria de modelos já estão prontos:
 o Arctic saiu finalista na rodada de ajuste de 05/12/2026, registrada em

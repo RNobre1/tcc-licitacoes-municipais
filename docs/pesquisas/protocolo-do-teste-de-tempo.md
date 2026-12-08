@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "Como medir o esforço da pesquisa de preços com uma única usuária: tempo corrido de poucas cotações ou tempo de decisão por item (C19)"
-status: aberta — aguarda decisão do autor e, por mudar o que é medido, da orientação (C19 do backlog)
+status: decidida pelo autor em 08/12 (opção C, com ajustes dele); vai à orientação em 22/12, por mudar o que é medido (C19 do backlog)
 criado: 2026-12-08
 autor: Rafael Nobre de Souza
 relacionado:
@@ -83,10 +83,11 @@ No desenho de tratamentos alternados, as condições se revezam em pontos próxi
 
 - **R3, o resultado que decide:**
   - medido numa sessão observada;
-  - itens de uma demanda real ainda não cotada são sorteados meio a meio entre "com o sistema" e "como hoje", e cada item é decidido uma vez só;
+  - os itens vêm de processos já encerrados, em listas menores, e são sorteados meio a meio entre "com o sistema" e "como hoje", dentro de cada processo. Cada item é decidido uma vez só (autor, 08/12);
   - a ordem das condições se alterna em blocos sorteados \[2];
   - mede-se, por item, o tempo de decisão e o número de candidatos examinados;
-  - com o sistema, os dois vêm do registro de cada decisão de triagem; como hoje, vêm da gravação da tela, contados depois.
+  - **o instrumento é o mesmo nas duas condições:** uma página de cronômetro que o autor opera, sentado ao lado dela, como na sessão de 06/12. Ele inicia o item, toca uma vez a cada candidato que ela abre e encerra quando ela decide. No sistema, o registro de cada decisão de triagem serve só de conferência. Instrumentos diferentes por condição poriam a diferença na medida, e não no sistema \[Inf.];
+  - a sessão acontece fora do local de trabalho, num fim de semana na casa do autor, com o banco de preços aberto no navegador. Ela já entrou no banco de fora da prefeitura (autor, 08/12). No notebook dela a gravação de tela não seria viável, mas na máquina do autor ela é possível. A gravação serve de reserva para recontar os candidatos, e não de instrumento principal.
 - **O teste de janeiro, descritivo:**
   - mantém a direção do autor: tempo corrido marcado pelo registro do banco ou pela mensagem dela, sem pausar o relógio;
   - no lugar de "antes e depois", a condição de cada cotação é sorteada em blocos de duas, com e sem o sistema, o que controla história e maturação melhor que o AB \[2];
@@ -101,11 +102,15 @@ No desenho de tratamentos alternados, as condições se revezam em pontos próxi
   - cotação sorteada para "como hoje" fica sem o apoio do sistema;
   - pode haver contaminação, porque ela aprende com o sistema e muda o jeito manual \[2]. Isso é declarado.
 - **Custo:**
-  - o registro de cada decisão de triagem, com o instante, precisa existir no sistema; hoje há só início e encerramento da composição (RF28);
-  - a gravação de tela do banco de preços fica em `dados-dominio/`;
-  - o limiar do R3 é fixado antes da sessão, como o C11 previu para R3 a R8.
+  - a página de cronômetro, pequena e com teste, gravando em `dados-dominio/`;
+  - o registro de cada decisão de triagem com o instante, para a conferência; hoje há só início e encerramento da composição (RF28);
+  - o limiar do R3 é fixado antes da sessão, como o C11 previu para R3 a R8;
+  - a sessão fica para o início de janeiro, antes de ela usar o sistema no dia a dia, para que o "como hoje" não saia contaminado (autor, 08/12);
+  - com 30 a 40 itens, a sessão passa da hora prevista na opção B. Pela estimativa dela de 06/09, pode ocupar boa parte de um dia, e por isso o autor a marcou para um fim de semana.
 
 ## 6. Recomendação
+
+> **Decidida em 08/12.** O autor escolheu C, com os itens tirados de processos já encerrados e a sessão num fim de semana na casa dele. O protocolo completo está na nota de decisão `TCC/decisões/2026-12-08-protocolo-do-teste-de-tempo.md`.
 
 **C.** O motivo principal: com 2 a 3 processos abertos e mais espera do que trabalho, o tempo corrido de poucas cotações mede sobretudo a semana dela, e não o sistema. A Tabela 8 já tinha previsto isso ao escolher o tempo por item e a contagem de candidatos.
 
@@ -118,9 +123,9 @@ O teste de janeiro não se perde. Ele passa a ser a evidência de campo, com o s
 
 ## 7. Perguntas abertas
 
-1. **À servidora:** o banco registra a hora de cada preço incluído, ou só o início e o fim? Dá para exportar?
+1. **À servidora:** o banco registra a hora de cada preço incluído, ou só o início e o fim? Dá para exportar? A parte sobre entrar de fora da prefeitura foi respondida em 08/12: dá, e ela já fez isso na casa do autor.
 2. **À servidora:** quantas cotações ela espera fazer em janeiro, e de que tamanho?
-3. **Ao autor:** a sessão do R3 entra na mesma ida da observação de uso (C6) ou vem antes, em janeiro?
+3. ~~**Ao autor:** a sessão do R3 entra na mesma ida da observação de uso (C6) ou vem antes, em janeiro?~~ Respondida em 08/12: no início de janeiro.
 4. **Fica fora desta nota:** o R4, a revisão do estudo técnico gerado, compara contra a linha de base que ela declarou (cerca de 1 hora) e depende da geração (A4).
 
 ## 8. Fontes
