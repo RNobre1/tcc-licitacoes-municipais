@@ -15,18 +15,18 @@ de julho ou agosto de 2027. A prioridade é o desenvolvimento, e o texto sai del
 à medida que as coisas ficam prontas. O cronograma serve para entregar no prazo
 e para ter o conteúdo dos congressos e da revista visados.
 
-**Pausa no desenvolvimento, pelo autor em 08/12.** A cota de uso está perto do
-limite. Até o autor avisar, nada de código nem de página nova: termina o envio
-dos vetores, a documentação acompanha as decisões, e cada tarefa do cronograma
-espera o seu dia. Quando o desenvolvimento voltar, o atrasado é retomado. Ficam
-na fila: a página do cronômetro da sessão do R3 (C19), a comparação com busca
-por palavra (C31) e as grafias da lista do tribunal (D19).
+**Desenvolvimento retomado em 14/12, pelo autor.** Ele esteve pausado de 08/12
+a 14/12, por cota. O atrasado da pausa entra no cronograma até 22/12: a página
+do cronômetro da sessão do R3 (C19), a comparação com busca por palavra (C31) e
+as grafias da lista do tribunal (D19).
 
-**Abertura da chave do julgamento, pelo autor em 08/12:** logo depois que o
-autor terminar o julgamento do *pool*, sem esperar a reunião de 22/12. Os
-critérios do R1 estão fixados nos commits, com data, antes de qualquer
-resultado, e os de 05/12 só os tornaram mais duros. A orientação vê critério e
-resultado juntos na reunião.
+**Chave do julgamento aberta em 14/12**, logo depois que o autor terminou o
+julgamento do *pool*, como decidido em 08/12. **O R1 saiu inconclusivo, com
+sinal a favor do Arctic:** precisão no top-10 de 0,586 contra 0,501 do BM25,
+diferença de +0,084, intervalo de 95% de [+0,040; +0,128], p = 0,0007. Para
+aceitar, o limite inferior teria de passar de 0,05. Ver
+`TCC/validações/2026-12-14-r1-julgado.md`. A orientação vê critério e
+resultado juntos na reunião de 22/12.
 
 ## Como ler
 

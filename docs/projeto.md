@@ -224,18 +224,16 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 08/12/2026, só para orientar a leitura:
+O caminho crítico em 14/12/2026, só para orientar a leitura:
 
-1. Terminar o julgamento às cegas do *pool* do R1 e só então abrir a chave
-   que liga cada par ao método.
-2. Decidir qual modelo o sistema adota (A2) e como a coleção nacional fica
+1. Decidir qual modelo o sistema adota (A2) e como a coleção nacional fica
    guardada no Qdrant (A7), para construir o índice definitivo.
-3. Preparar a sessão do R3, prevista para o início de janeiro: o protocolo foi
+2. Preparar a sessão do R3, prevista para o início de janeiro: o protocolo foi
    decidido em 08/12 (C19), e faltam o limiar e a página de cronômetro.
 
-O conjunto de avaliação, os limiares e a bateria de modelos já estão prontos:
-o Arctic saiu finalista na rodada de ajuste de 05/12/2026, registrada em
-`TCC/validações/`.
+O Arctic saiu finalista na rodada de ajuste de 05/12/2026. O R1, julgado às
+cegas e com a chave aberta em 14/12, saiu inconclusivo, com sinal a favor do
+Arctic. As duas validações estão em `TCC/validações/`.
 
 As decisões de escopo dos dois módulos e do desenho da avaliação foram fechadas
 em 06/09/2026 e estão registradas em `TCC/decisões/`.
