@@ -40,50 +40,59 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 
 from ingestion.models import PublicItem
 from pricing import views
+from pricing.search_outcome import (
+    NOT_A_VERDICT,
+    OUTCOME_SENTENCES,
+    PNCP_FAILURE_PLURAL,
+    SEARCHED_PERIOD_TEMPLATE,
+    SearchOutcome,
+    format_outcome_message,
+    format_pncp_failure_notice,
+)
 from procurement.demo_data import get_item
 from tests.fake_embedding_model import FakeEmbeddingModel
-
-# --- What the page says -------------------------------------------------------------------
-
-# The one claim of fact. Without the final period on purpose: the fix may add the period.
-NONE_FOUND = "Nenhum preço candidato encontrado"
-
-# Notices that exist today (pricing/templates/pricing/screening.html).
-QDRANT_DOWN = "Índice de busca semântica temporariamente indisponível."
-MODEL_DOWN = "Modelo de busca semântica temporariamente indisponível."
-INDEX_EMPTY = "Índice de busca semântica vazio"
-
-# Proposed by the investigation; see the report.
-SEARCH_TIMED_OUT = "A busca demorou demais e foi interrompida."
-SEARCH_FAILED = "A busca falhou e não foi concluída."
-INDEX_OUT_OF_SYNC = "O índice de busca está fora de sincronia com o banco"
-WINDOW_NOT_COVERED = "O índice não cobre o período pesquisado"
-BLANK_DESCRIPTION = "O item demandado não tem descrição"
-PRICE_LOOKUP_FAILED = "Não foi possível consultar o preço homologado"
-SEARCHED_PERIOD = "Período pesquisado"
-# Every failure notice must carry this sentence: the officer must not read a failure as a verdict.
-NOT_A_VERDICT = "Isso não significa que não existam preços"
-
-ALL_FAILURE_NOTICES = (
-    QDRANT_DOWN,
-    MODEL_DOWN,
-    INDEX_EMPTY,
-    SEARCH_TIMED_OUT,
-    SEARCH_FAILED,
-    INDEX_OUT_OF_SYNC,
-    WINDOW_NOT_COVERED,
-    BLANK_DESCRIPTION,
-    PRICE_LOOKUP_FAILED,
-)
 
 DB_ITEMS_COUNT = 10
 
 
-# --- Boundaries ----------------------------------------------------------------------------
-
-
 def _window() -> tuple[datetime.date, datetime.date]:
     return views.get_screening_date_window()
+
+
+# --- What the page says (single source: pricing.search_outcome) ----------------------------
+
+NONE_FOUND = OUTCOME_SENTENCES[SearchOutcome.NO_MATCH]
+NONE_FOUND_CLAIM = NONE_FOUND.split(" para este item", 1)[0]
+
+QDRANT_DOWN = OUTCOME_SENTENCES[SearchOutcome.QDRANT_UNAVAILABLE]
+MODEL_DOWN = OUTCOME_SENTENCES[SearchOutcome.MODEL_UNAVAILABLE]
+INDEX_EMPTY = format_outcome_message(SearchOutcome.INDEX_EMPTY, indexed=0, db_count=DB_ITEMS_COUNT)
+SEARCH_TIMED_OUT = OUTCOME_SENTENCES[SearchOutcome.TIMED_OUT]
+SEARCH_FAILED = OUTCOME_SENTENCES[SearchOutcome.FAILED]
+INDEX_OUT_OF_SYNC = OUTCOME_SENTENCES[SearchOutcome.OUT_OF_SYNC]
+WINDOW_NOT_COVERED = format_outcome_message(
+    SearchOutcome.WINDOW_NOT_COVERED,
+    date_window=_window(),
+    index_range=(datetime.date(2024, 1, 1), datetime.date(2025, 6, 30)),
+)
+BLANK_DESCRIPTION = OUTCOME_SENTENCES[SearchOutcome.BLANK_DESCRIPTION]
+PRICE_LOOKUP_FAILED = format_pncp_failure_notice(2)
+SEARCHED_PERIOD = SEARCHED_PERIOD_TEMPLATE.split(":", 1)[0]
+
+ALL_FAILURE_NOTICES = (
+    QDRANT_DOWN,
+    MODEL_DOWN,
+    OUTCOME_SENTENCES[SearchOutcome.INDEX_EMPTY].split("{", 1)[0],
+    SEARCH_TIMED_OUT,
+    SEARCH_FAILED,
+    INDEX_OUT_OF_SYNC,
+    OUTCOME_SENTENCES[SearchOutcome.WINDOW_NOT_COVERED].split("{", 1)[0],
+    BLANK_DESCRIPTION,
+    PNCP_FAILURE_PLURAL.split("{", 1)[0],
+)
+
+
+# --- Boundaries ----------------------------------------------------------------------------
 
 
 def _synthetic_item(pk: int, *, awarded: str | None = "25.50") -> PublicItem:
@@ -338,6 +347,7 @@ def test_a_search_that_did_not_run_never_claims_that_no_price_exists(env, cause)
     html = env.open_page()
 
     assert NONE_FOUND not in html
+    assert NONE_FOUND_CLAIM not in html
 
 
 @by_cause

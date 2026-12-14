@@ -1535,8 +1535,11 @@ def test_screening_view_handles_qdrant_down_gracefully_without_500(client, monke
     )
     response = client.get(reverse("pricing:screening", args=[1]))
     assert response.status_code == 200
+    from pricing.search_outcome import OUTCOME_SENTENCES, SearchOutcome
+
     html = response.content.decode()
-    assert "Nenhum preço candidato encontrado." in html
+    assert OUTCOME_SENTENCES[SearchOutcome.NO_MATCH] not in html
+    assert "Nenhum preço candidato encontrado." not in html
     assert "Índice de busca semântica temporariamente indisponível." in html
 
 
@@ -2494,5 +2497,61 @@ def test_screening_returns_200_and_avoids_caching_when_postgres_count_fails_on_c
         assert response.status_code == 200
         assert cache.get("corpus_db_items_count") is None
         assert "Nenhum preço candidato encontrado" not in response.content.decode()
+    finally:
+        cache.clear()
+
+
+def test_search_outcome_map_is_exhaustive_and_singular_pncp_notice_uses_singular(
+    client, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from django.core.cache import cache
+
+    from pricing.search_outcome import (
+        OUTCOME_SENTENCES,
+        PNCP_FAILURE_SINGULAR,
+        SearchOutcome,
+        format_outcome_message,
+        get_outcome_notice_level,
+    )
+    from semantic_index.search import ScoredPublicItem
+
+    assert set(OUTCOME_SENTENCES) == set(SearchOutcome)
+    for outcome in SearchOutcome:
+        assert get_outcome_notice_level(outcome) in {"none", "empty_state", "warning", "error"}
+        if outcome not in (SearchOutcome.INDEX_EMPTY, SearchOutcome.WINDOW_NOT_COVERED):
+            assert format_outcome_message(outcome) == OUTCOME_SENTENCES[outcome]
+
+    cache.clear()
+    pi = SimpleNamespace(
+        pk=95001,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=1,
+        item_number=1,
+        description="Papel A4 singular",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency_name="Órgão Fictício",
+        published_on=datetime.date.today(),
+        awarded_unit_price=None,
+        estimated_unit_price=Decimal("20.00"),
+        secret_budget=False,
+    )
+    monkeypatch.setattr(
+        views, "search_function", lambda **kw: [ScoredPublicItem(item=pi, score=0.9)]
+    )
+    monkeypatch.setattr(views, "has_pending_result", lambda public_item: True)
+
+    def failing_pncp(public_item, timeout=2.0, fetch_fn=None):
+        raise OSError("PNCP unreachable")
+
+    monkeypatch.setattr(views, "fetch_item_results_network", failing_pncp)
+
+    try:
+        response = client.get(reverse("pricing:screening", args=[1]))
+        assert response.status_code == 200
+        assert PNCP_FAILURE_SINGULAR in response.content.decode()
     finally:
         cache.clear()

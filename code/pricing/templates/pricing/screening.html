@@ -51,18 +51,15 @@
 
     <section class="screening-main">
         <h2>Preços candidatos</h2>
-        {% if corpus_info %}
-            {% if corpus_info.model_error %}
-                <p class="notice notice-error"><small>Modelo de busca semântica temporariamente indisponível.</small></p>
-            {% elif corpus_info.qdrant_error %}
-                <p class="notice notice-error"><small>Índice de busca semântica temporariamente indisponível.</small></p>
-            {% elif corpus_info.is_partial %}
-                {% if corpus_info.empty_index or corpus_info.indexed_items_count == 0 %}
-                    <p class="notice notice-warning"><small>Índice de busca semântica vazio: {{ corpus_info.indexed_items_count }} de {{ corpus_info.db_items_count }} itens do banco indexados.</small></p>
-                {% else %}
-                    <p class="corpus-note"><small>Busca realizada em corpus parcial: {{ corpus_info.indexed_items_count }} de {{ corpus_info.db_items_count }} itens do banco indexados{% if corpus_info.start_date and corpus_info.end_date %}, cobrindo o período de {{ corpus_info.start_date|date:"d/m/Y" }} a {{ corpus_info.end_date|date:"d/m/Y" }}{% else %}; período de publicação do índice indisponível{% endif %}.</small></p>
-                {% endif %}
-            {% endif %}
+        {% if searched_period %}
+            <p class="corpus-note"><small>{{ searched_period }}</small></p>
+        {% endif %}
+        {% if pncp_notice %}
+            <p class="notice notice-warning"><small>{{ pncp_notice }}</small></p>
+        {% endif %}
+        {% should_show_partial_corpus_note corpus_info search_outcome show_partial_corpus_note as show_partial_note %}
+        {% if show_partial_note %}
+            <p class="corpus-note"><small>Busca realizada em corpus parcial: {{ corpus_info.indexed_items_count }} de {{ corpus_info.db_items_count }} itens do banco indexados{% if corpus_info.start_date and corpus_info.end_date %}, cobrindo o período de {{ corpus_info.start_date|date:"d/m/Y" }} a {{ corpus_info.end_date|date:"d/m/Y" }}{% else %}; período de publicação do índice indisponível{% endif %}.</small></p>
         {% endif %}
         {% if candidates %}
         <div class="paper-sheet screening-sheet">
@@ -85,7 +82,14 @@
             </table>
         </div>
         {% else %}
-        <p class="empty-state">Nenhum preço candidato encontrado.</p>
+            {% resolve_empty_notice corpus_info search_outcome outcome_message as empty_notice %}
+            {% if empty_notice.level == "error" %}
+                <p class="notice notice-error"><small>{{ empty_notice.message }}</small></p>
+            {% elif empty_notice.level == "warning" %}
+                <p class="notice notice-warning"><small>{{ empty_notice.message }}</small></p>
+            {% else %}
+                <p class="empty-state">{{ empty_notice.message }}</p>
+            {% endif %}
         {% endif %}
     </section>
 </div>

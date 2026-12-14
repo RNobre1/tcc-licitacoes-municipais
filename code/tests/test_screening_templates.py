@@ -577,17 +577,21 @@ def test_candidate_fragment_renders_dash_for_secret_budget():
 
 
 def test_screening_renders_clear_portuguese_message_when_no_candidates():
+    from pricing.search_outcome import OUTCOME_SENTENCES, SearchOutcome
+
     item = _make_item()
     rendered = _render_screening(item, candidates=[])
-    assert "Nenhum preço candidato encontrado." in rendered
+    assert OUTCOME_SENTENCES[SearchOutcome.NO_MATCH] in rendered
     assert "<table>" not in rendered
 
 
 def test_screening_renders_table_when_candidates_present():
+    from pricing.search_outcome import OUTCOME_SENTENCES, SearchOutcome
+
     item = _make_item()
     candidate = _make_candidate(id=1)
     rendered = _render_screening(item, candidates=[candidate])
-    assert "Nenhum preço candidato encontrado." not in rendered
+    assert OUTCOME_SENTENCES[SearchOutcome.NO_MATCH] not in rendered
     assert "<table>" in rendered
 
 

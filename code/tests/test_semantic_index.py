@@ -414,3 +414,72 @@ class TestModalitySemanticIndex:
                 ),
                 client=self._search_client(),
             )
+
+
+class TestSemanticSearchSyncUnit:
+    """Unit tests for ghost hydration and IndexOutOfSyncError."""
+
+    @pytest.mark.django_db
+    def test_semantic_search_raises_index_out_of_sync_when_all_points_are_phantoms(
+        self, monkeypatch
+    ):
+        from ingestion.models import PublicItem
+        from semantic_index import StructuredFilter, semantic_search
+        from semantic_index.search import IndexOutOfSyncError
+        from tests.fake_embedding_model import FakeEmbeddingModel
+
+        client = MagicMock()
+        client.collection_exists.return_value = True
+        client.query_points.return_value = SimpleNamespace(
+            points=[SimpleNamespace(id=99001, score=0.9), SimpleNamespace(id=99002, score=0.8)]
+        )
+        monkeypatch.setattr(PublicItem.objects, "filter", lambda **kwargs: [])
+
+        with pytest.raises(IndexOutOfSyncError):
+            semantic_search(
+                model=FakeEmbeddingModel(dimension=16),
+                query="papel",
+                structured_filter=StructuredFilter(
+                    date_window=(date(2026, 1, 1), date(2026, 6, 1))
+                ),
+                client=client,
+            )
+
+    @pytest.mark.django_db
+    def test_semantic_search_silently_drops_partial_phantoms_when_one_item_hydrates(
+        self, monkeypatch
+    ):
+        from decimal import Decimal
+
+        from ingestion.models import PublicItem
+        from semantic_index import StructuredFilter, semantic_search
+        from tests.fake_embedding_model import FakeEmbeddingModel
+
+        existing = PublicItem(
+            id=99001,
+            cnpj="00000000000007",
+            year=2026,
+            purchase_sequence=1,
+            item_number=1,
+            description="Papel A4",
+            unit="pacote",
+            quantity=Decimal("1"),
+            agency_name="Órgão",
+            published_on=date(2026, 3, 1),
+            estimated_unit_price=Decimal("10.00"),
+        )
+        client = MagicMock()
+        client.collection_exists.return_value = True
+        client.query_points.return_value = SimpleNamespace(
+            points=[SimpleNamespace(id=99001, score=0.9), SimpleNamespace(id=99002, score=0.8)]
+        )
+        monkeypatch.setattr(PublicItem.objects, "filter", lambda **kwargs: [existing])
+
+        results = semantic_search(
+            model=FakeEmbeddingModel(dimension=16),
+            query="papel",
+            structured_filter=StructuredFilter(date_window=(date(2026, 1, 1), date(2026, 6, 1))),
+            client=client,
+        )
+        assert len(results) == 1
+        assert results[0].item == existing

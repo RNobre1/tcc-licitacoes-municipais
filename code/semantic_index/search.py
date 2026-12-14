@@ -18,6 +18,10 @@ if TYPE_CHECKING:
     from ingestion.models import PublicItem
 
 
+class IndexOutOfSyncError(RuntimeError):
+    """Raised when Qdrant returns candidate points but none exist in PostgreSQL."""
+
+
 @dataclass(frozen=True)
 class StructuredFilter:
     """Structured filter for semantic search.
@@ -254,5 +258,11 @@ def semantic_search(
             results.append(ScoredPublicItem(item=item, score=float(p.score)))
             if len(results) >= limit:
                 break
+
+    if not results:
+        raise IndexOutOfSyncError(
+            f"Collection '{collection_name}' returned {len(scored_points)} points, "
+            "none of which exist in PostgreSQL"
+        )
 
     return results

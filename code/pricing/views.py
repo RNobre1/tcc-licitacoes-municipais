@@ -1,5 +1,6 @@
 import contextlib
 import datetime
+import logging
 import threading
 from dataclasses import dataclass
 from decimal import Decimal
@@ -33,6 +34,17 @@ from .estimation import (
     requires_justification,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
+from .search_outcome import (
+    ModelUnavailableError,
+    SearchOutcome,
+    classify_search_exception,
+    format_outcome_message,
+    format_pncp_failure_notice,
+    format_searched_period,
+    get_outcome_notice_level,
+)
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "intfloat/multilingual-e5-base"
 DEFAULT_REVISION = "d13f1b27baf31030b7fd040960d60d909913633f"
@@ -80,7 +92,10 @@ def default_search_function(
     """Execute semantic search against Qdrant and PostgreSQL under structured date window."""
     from semantic_index.search import StructuredFilter, semantic_search
 
-    model = get_embedding_model()
+    try:
+        model = get_embedding_model()
+    except OSError as exc:
+        raise ModelUnavailableError(str(exc)) from exc
     structured_filter = StructuredFilter(date_window=date_window)
     return semantic_search(
         model=model,
@@ -105,6 +120,34 @@ class CorpusInfo:
     qdrant_error: bool = False
     empty_index: bool = False
     model_error: bool = False
+    db_error: bool = False
+
+
+@dataclass(frozen=True)
+class ScreeningSearchResult:
+    """Outcome, ranked candidates, and PNCP lookup failure count for one screening search."""
+
+    candidates: list[Any]
+    outcome: SearchOutcome
+    pncp_failure_count: int = 0
+
+
+def _corpus_index_cache_key(model: Any = None) -> str:
+    from types import SimpleNamespace
+
+    from semantic_index.embedding import collection_name_for_model
+
+    target_model = (
+        model or _EMBEDDING_MODEL or SimpleNamespace(name=DEFAULT_MODEL, revision=DEFAULT_REVISION)
+    )
+    return f"corpus_index_info:{collection_name_for_model(target_model)}"
+
+
+def _invalidate_corpus_index_cache() -> None:
+    from django.core.cache import cache
+
+    with contextlib.suppress(Exception):
+        cache.delete(_corpus_index_cache_key())
 
 
 def get_corpus_info(
@@ -120,10 +163,16 @@ def get_corpus_info(
     window_start, window_end = get_screening_date_window(reference_date)
 
     # Cache PostgreSQL count for 5 minutes to avoid COUNT(*) on every request (N1)
+    db_error = False
     db_count = cache.get("corpus_db_items_count")
     if db_count is None:
-        db_count = PublicItem.objects.count()
-        cache.set("corpus_db_items_count", db_count, 300)
+        try:
+            db_count = PublicItem.objects.count()
+            cache.set("corpus_db_items_count", db_count, 300)
+        except Exception:
+            logger.warning("Failed to count PublicItems in PostgreSQL", exc_info=True)
+            db_error = True
+            db_count = 0
 
     indexed_count = 0
     qdrant_error = False
@@ -137,6 +186,7 @@ def get_corpus_info(
             try:
                 model = get_embedding_model()
             except Exception:
+                logger.warning("Failed to load embedding model for corpus info", exc_info=True)
                 model_error = True
         elif _EMBEDDING_MODEL is not None:
             model = _EMBEDDING_MODEL
@@ -155,10 +205,8 @@ def get_corpus_info(
 
                 client = get_qdrant_client()
 
-            from semantic_index.embedding import collection_name_for_model
-
-            coll_name = collection_name_for_model(model)
-            index_cache_key = f"corpus_index_info:{coll_name}"
+            index_cache_key = _corpus_index_cache_key(model)
+            coll_name = index_cache_key.removeprefix("corpus_index_info:")
             cached_index_info = cache.get(index_cache_key)
             if cached_index_info is not None:
                 indexed_count, start_date, end_date, empty_index = cached_index_info
@@ -205,6 +253,7 @@ def get_corpus_info(
                     300,
                 )
         except Exception:
+            logger.warning("Failed to read Qdrant corpus info", exc_info=True)
             qdrant_error = True
             indexed_count = 0
             start_date = None
@@ -214,6 +263,7 @@ def get_corpus_info(
     if (
         model_error
         or qdrant_error
+        or db_error
         or empty_index
         or indexed_count == 0
         or start_date is None
@@ -237,30 +287,47 @@ def get_corpus_info(
         qdrant_error=qdrant_error,
         empty_index=empty_index,
         model_error=model_error,
+        db_error=db_error,
     )
 
 
 corpus_info_function = get_corpus_info
 
 
-def get_screening_candidates(
+def run_screening_search(
     item,
     expected_price: Decimal | None = None,
     search_fn: Any = None,
     limit: int = MAX_SCREENING_CANDIDATES,
-) -> list[Any]:
-    """Fetch and rank screening candidates for an item from semantic search."""
+) -> ScreeningSearchResult:
+    """Run screening semantic search, fetch pending PNCP prices, and classify the outcome."""
     from ingestion.models import PublicItem
+
+    query = " ".join((getattr(item, "description", "") or "").split())
+    if not query:
+        return ScreeningSearchResult(
+            candidates=[],
+            outcome=SearchOutcome.BLANK_DESCRIPTION,
+            pncp_failure_count=0,
+        )
 
     fn = search_fn or search_function
     date_window = get_screening_date_window()
     limit = max(0, min(limit, MAX_SCREENING_CANDIDATES))
     try:
-        raw_results = list(fn(query=item.description, date_window=date_window, limit=limit) or [])[
-            :limit
-        ]
-    except Exception:
-        return []
+        raw_results = list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
+    except Exception as exc:
+        logger.warning(
+            "Screening semantic search failed for item %s",
+            getattr(item, "id", None),
+            exc_info=True,
+        )
+        _invalidate_corpus_index_cache()
+        return ScreeningSearchResult(
+            candidates=[],
+            outcome=classify_search_exception(exc),
+            pncp_failure_count=0,
+        )
 
     extracted = []
     for res in raw_results:
@@ -279,15 +346,23 @@ def get_screening_candidates(
     if db_items:
         prefetch_related_objects(db_items, "raw_records")
 
+    pncp_failed_keys: set[Any] = set()
     using_default_fetch = fetch_awarded_price_on_demand is _ORIGINAL_FETCH_AWARDED_PRICE_ON_DEMAND
     if using_default_fetch:
-        items_to_fetch = [
+        pending_items = [
             public_item
             for public_item, _ in extracted
-            if hasattr(public_item, "pk")
-            and has_pending_result(public_item)
-            and not is_fetch_failure_cached(public_item)
+            if hasattr(public_item, "pk") and has_pending_result(public_item)
         ]
+        items_to_fetch = []
+        for public_item in pending_items:
+            if is_fetch_failure_cached(public_item):
+                pncp_failed_keys.add(
+                    public_item.pk if public_item.pk is not None else id(public_item)
+                )
+            else:
+                items_to_fetch.append(public_item)
+
         if items_to_fetch:
             from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -308,7 +383,11 @@ def get_screening_candidates(
             executor.shutdown(wait=False, cancel_futures=True)
 
             for future in not_done:
-                record_fetch_failure(future_to_item[future])
+                public_item = future_to_item[future]
+                record_fetch_failure(public_item)
+                pncp_failed_keys.add(
+                    public_item.pk if public_item.pk is not None else id(public_item)
+                )
 
             for future in done:
                 public_item = future_to_item[future]
@@ -316,6 +395,9 @@ def get_screening_candidates(
                     record = future.result()
                 except Exception:
                     record_fetch_failure(public_item)
+                    pncp_failed_keys.add(
+                        public_item.pk if public_item.pk is not None else id(public_item)
+                    )
                 else:
                     with contextlib.suppress(Exception):
                         apply_fetched_item_result_record(public_item, record)
@@ -337,10 +419,30 @@ def get_screening_candidates(
                 executor.submit(_run_custom_fetch, public_item): public_item
                 for public_item in items_to_fetch
             }
-            _, not_done = wait(future_to_item, timeout=PAGE_FETCH_BUDGET_SECONDS)
+            done, not_done = wait(future_to_item, timeout=PAGE_FETCH_BUDGET_SECONDS)
             executor.shutdown(wait=False, cancel_futures=True)
             for future in not_done:
-                record_fetch_failure(future_to_item[future])
+                public_item = future_to_item[future]
+                record_fetch_failure(public_item)
+                if has_pending_result(public_item):
+                    pncp_failed_keys.add(
+                        public_item.pk if public_item.pk is not None else id(public_item)
+                    )
+            for future in done:
+                public_item = future_to_item[future]
+                if has_pending_result(public_item):
+                    try:
+                        future.result()
+                    except Exception:
+                        record_fetch_failure(public_item)
+                        pncp_failed_keys.add(
+                            public_item.pk if public_item.pk is not None else id(public_item)
+                        )
+                    else:
+                        if is_fetch_failure_cached(public_item):
+                            pncp_failed_keys.add(
+                                public_item.pk if public_item.pk is not None else id(public_item)
+                            )
 
     candidates: list[Any] = []
     for public_item, score in extracted:
@@ -351,7 +453,62 @@ def get_screening_candidates(
         else:
             candidates.append(public_item)
 
-    return rank_candidates(candidates, expected_price, item.unit)
+    ranked = rank_candidates(candidates, expected_price, item.unit)
+    outcome = SearchOutcome.FOUND if ranked else SearchOutcome.NO_MATCH
+    return ScreeningSearchResult(
+        candidates=ranked,
+        outcome=outcome,
+        pncp_failure_count=len(pncp_failed_keys),
+    )
+
+
+def get_screening_candidates(
+    item,
+    expected_price: Decimal | None = None,
+    search_fn: Any = None,
+    limit: int = MAX_SCREENING_CANDIDATES,
+) -> list[Any]:
+    """Fetch and rank screening candidates for an item from semantic search."""
+    return run_screening_search(
+        item,
+        expected_price=expected_price,
+        search_fn=search_fn,
+        limit=limit,
+    ).candidates
+
+
+def resolve_screening_outcome(
+    search_outcome: SearchOutcome,
+    corpus_info: CorpusInfo | None,
+    date_window: tuple[datetime.date, datetime.date],
+) -> SearchOutcome:
+    """Combine search outcome and corpus metadata; search failures prevail over corpus state."""
+    if search_outcome == SearchOutcome.FAILED and corpus_info is not None:
+        if corpus_info.model_error:
+            return SearchOutcome.MODEL_UNAVAILABLE
+        if corpus_info.qdrant_error:
+            return SearchOutcome.QDRANT_UNAVAILABLE
+        return SearchOutcome.FAILED
+    if search_outcome != SearchOutcome.NO_MATCH:
+        return search_outcome
+    if corpus_info is None:
+        return SearchOutcome.NO_MATCH
+    if corpus_info.model_error:
+        return SearchOutcome.MODEL_UNAVAILABLE
+    if corpus_info.qdrant_error:
+        return SearchOutcome.QDRANT_UNAVAILABLE
+    if corpus_info.db_error:
+        return SearchOutcome.FAILED
+    if corpus_info.empty_index or (corpus_info.is_partial and corpus_info.indexed_items_count == 0):
+        return SearchOutcome.INDEX_EMPTY
+    window_start, window_end = date_window
+    if (
+        corpus_info.start_date is not None
+        and corpus_info.end_date is not None
+        and (corpus_info.end_date < window_start or corpus_info.start_date > window_end)
+    ):
+        return SearchOutcome.WINDOW_NOT_COVERED
+    return SearchOutcome.NO_MATCH
 
 
 class EstimatePanel(dict):
@@ -585,12 +742,16 @@ def screening(request, item_id):
         raw_expected_price and raw_expected_price.strip() and expected_price is None
     )
 
-    candidates = get_screening_candidates(
+    date_window = get_screening_date_window()
+    searched_period = format_searched_period(*date_window)
+
+    search_result = run_screening_search(
         item,
         expected_price=expected_price,
         search_fn=search_function,
         limit=MAX_SCREENING_CANDIDATES,
     )
+    candidates = search_result.candidates
 
     raw_decisions = request.session.get("screening_decisions", {})
     decisions = _parse_item_decisions(raw_decisions, item_id)
@@ -614,6 +775,34 @@ def screening(request, item_id):
     else:
         corpus_info = None
 
+    outcome = resolve_screening_outcome(search_result.outcome, corpus_info, date_window)
+    indexed = corpus_info.indexed_items_count if corpus_info else 0
+    db_count = corpus_info.db_items_count if corpus_info else 0
+    index_range = (
+        (corpus_info.start_date, corpus_info.end_date)
+        if corpus_info and corpus_info.start_date and corpus_info.end_date
+        else None
+    )
+    outcome_message = format_outcome_message(
+        outcome,
+        indexed=indexed,
+        db_count=db_count,
+        date_window=date_window,
+        index_range=index_range,
+    )
+    outcome_notice_level = get_outcome_notice_level(outcome)
+    pncp_notice = format_pncp_failure_notice(search_result.pncp_failure_count)
+    show_partial_corpus_note = bool(
+        corpus_info
+        and corpus_info.is_partial
+        and not corpus_info.model_error
+        and not corpus_info.qdrant_error
+        and not corpus_info.db_error
+        and not corpus_info.empty_index
+        and corpus_info.indexed_items_count > 0
+        and outcome in (SearchOutcome.FOUND, SearchOutcome.NO_MATCH)
+    )
+
     return render(
         request,
         "pricing/screening.html",
@@ -628,5 +817,11 @@ def screening(request, item_id):
             "estimate": estimate,
             "out_of_list_accepted_count": out_of_list_accepted_count,
             "corpus_info": corpus_info,
+            "searched_period": searched_period,
+            "search_outcome": outcome,
+            "outcome_message": outcome_message,
+            "outcome_notice_level": outcome_notice_level,
+            "pncp_notice": pncp_notice,
+            "show_partial_corpus_note": show_partial_corpus_note,
         },
     )
