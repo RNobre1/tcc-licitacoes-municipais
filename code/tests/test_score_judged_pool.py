@@ -1998,8 +1998,7 @@ def test_score_judged_pool_excluding_all_pairs_of_item_preserves_overlap_p_at_10
     assert agr_excl["overlap_p_at_10_by_judge"]["autor"]["items_count"] == 2
     assert agr_excl["overlap_p_at_10_by_judge"]["servidora"]["items_count"] == 2
     assert (
-        agr_excl["overlap_p_at_10_by_judge"]
-        == res_base["agreement"][0]["overlap_p_at_10_by_judge"]
+        agr_excl["overlap_p_at_10_by_judge"] == res_base["agreement"][0]["overlap_p_at_10_by_judge"]
     )
 
     # Incomplete sample where all shared pairs of s2 (P0007..P0011, P0013) are excluded:
