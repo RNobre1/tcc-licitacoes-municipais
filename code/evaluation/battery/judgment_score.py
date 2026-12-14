@@ -156,6 +156,7 @@ def _load_and_validate_judgments(
     *,
     key_data: dict[str, Any],
     allow_missing_pool_hash: bool = False,
+    allow_incomplete_sample: bool = False,
 ) -> list[dict[str, Any]]:
     if not judgment_paths:
         raise ValueError("At least one judgment export file is required")
@@ -325,24 +326,28 @@ def _load_and_validate_judgments(
                 raise ValueError(
                     f"Judgment {entry['judge']!r} targets sample pool, but key has no sample"
                 )
-            missing = sample_pair_ids - set(entry["answers"].keys())
-            if missing:
+            missing = sorted(sample_pair_ids - set(entry["answers"].keys()))
+            if missing and not allow_incomplete_sample:
                 raise ValueError(
                     f"Sample judgment {entry['judge']!r} is missing {len(missing)} pair(s) "
                     "from sample"
                 )
+            if not entry["answers"]:
+                raise ValueError(f"Sample judgment {entry['judge']!r} answered zero pairs")
             extra = set(entry["answers"].keys()) - sample_pair_ids
             if extra:
                 raise ValueError(
                     f"Sample judgment {entry['judge']!r} contains {len(extra)} pair(s) outside "
                     "key sample"
                 )
+            entry["missing_sample_pairs"] = missing
         else:
-            missing = all_pair_ids - set(entry["answers"].keys())
-            if missing:
+            missing_full = all_pair_ids - set(entry["answers"].keys())
+            if missing_full:
                 raise ValueError(
-                    f"Full-pool judgment {entry['judge']!r} is missing {len(missing)} pair(s)"
+                    f"Full-pool judgment {entry['judge']!r} is missing {len(missing_full)} pair(s)"
                 )
+            entry["missing_sample_pairs"] = []
             full_judges.append(entry)
 
     if not full_judges:
@@ -589,13 +594,16 @@ def _compute_agreement_pair(
     key_items: dict[str, dict[str, Any]],
     desc_to_par: dict[tuple[str, int], str],
     finalist: str,
+    excluded_pairs: Sequence[str] = (),
     n_bootstrap_resamples: int,
     n_permutation_resamples: int,
     seed: int,
 ) -> dict[str, Any]:
     ans_a: dict[str, str] = judge_a_entry["answers"]
     ans_b: dict[str, str] = judge_b_entry["answers"]
-    shared_pairs = sorted(set(ans_a.keys()) & set(ans_b.keys()))
+    excluded_set = set(excluded_pairs)
+    excluded_sorted = sorted(excluded_set)
+    shared_pairs = sorted((set(ans_a.keys()) & set(ans_b.keys())) - excluded_set)
     if not shared_pairs:
         raise ValueError(
             f"Judges {judge_a_entry['judge']!r} and {judge_b_entry['judge']!r} have no "
@@ -679,11 +687,19 @@ def _compute_agreement_pair(
             "permutation_p_value": sub["permutation_p_value"],
         }
 
+    missing_sample_pairs = {
+        entry["judge"]: sorted(entry.get("missing_sample_pairs", []))
+        for entry in (judge_a_entry, judge_b_entry)
+        if entry["pool_scope"] == "sample"
+    }
+
     return {
         "judge_a": judge_a_entry["judge"],
         "judge_b": judge_b_entry["judge"],
         "shared_pairs_count": len(shared_pairs),
         "shared_items_count": len(shared_items),
+        "excluded_pairs": excluded_sorted,
+        "missing_sample_pairs": missing_sample_pairs,
         "three_category": {
             "categories": list(THREE_CATEGORIES),
             "confusion_matrix": mat_3,
@@ -711,6 +727,8 @@ def score_judged_pool(
     output_path: Path | str | None = None,
     primary_judge: str | None = None,
     allow_missing_pool_hash: bool = False,
+    allow_incomplete_sample: bool = False,
+    exclude_agreement_pairs: Sequence[str] | None = None,
     n_bootstrap_resamples: int = 10000,
     n_permutation_resamples: int = 10000,
     seed: int = 42,
@@ -723,10 +741,22 @@ def score_judged_pool(
 
     k_path = Path(key_path)
     key_data, key_sha256 = _load_key(k_path)
+
+    all_pair_ids = set(key_data["pairs"].keys())
+    raw_excluded = [str(pid) for pid in (exclude_agreement_pairs or ())]
+    unknown_excluded = sorted(set(raw_excluded) - all_pair_ids)
+    if unknown_excluded:
+        sample_unknown = ", ".join(unknown_excluded[:5])
+        raise ValueError(
+            f"Unknown pair ID(s) in exclude_agreement_pairs not in key: {sample_unknown}"
+        )
+    excluded_pairs_sorted = sorted(set(raw_excluded))
+
     loaded_judgments = _load_and_validate_judgments(
         judgment_paths,
         key_data=key_data,
         allow_missing_pool_hash=allow_missing_pool_hash,
+        allow_incomplete_sample=allow_incomplete_sample,
     )
 
     full_judges = [j for j in loaded_judgments if j["pool_scope"] == "full"]
@@ -1043,15 +1073,20 @@ def score_judged_pool(
             "acceptance": sub["acceptance"],
         }
 
-    # Sample P@10 under each judge
+    # Sample P@10 under each judge (skipping items where a judge left any pair blank)
     sample_block: dict[str, Any] | None = None
     sample_meta = key_data.get("sample")
     if isinstance(sample_meta, dict) and sample_meta.get("item_ids"):
         sample_item_ids = [str(iid) for iid in sample_meta["item_ids"]]
         sample_judges_out: dict[str, Any] = {}
         for entry in loaded_judgments:
+            judge_sample_items = [
+                iid
+                for iid in sample_item_ids
+                if all(pid in entry["answers"] for pid in pairs_by_item.get(iid, []))
+            ]
             sub = _score_items_subset_for_judge(
-                item_ids=sample_item_ids,
+                item_ids=judge_sample_items,
                 key_items=key_items,
                 desc_to_par=desc_to_par,
                 answers=entry["answers"],
@@ -1087,6 +1122,7 @@ def score_judged_pool(
                     key_items=key_items,
                     desc_to_par=desc_to_par,
                     finalist=finalist,
+                    excluded_pairs=excluded_pairs_sorted,
                     n_bootstrap_resamples=n_bootstrap_resamples,
                     n_permutation_resamples=n_permutation_resamples,
                     seed=seed,
@@ -1109,6 +1145,8 @@ def score_judged_pool(
             "seed": seed,
             "c11_accept_ci95_lower": 0.05,
             "c11_tie_ci90_bound": 0.08,
+            "allow_incomplete_sample": bool(allow_incomplete_sample),
+            "exclude_agreement_pairs": excluded_pairs_sorted,
         },
         "pool_provenance": {
             "rehearsal": bool(key_data["rehearsal"]),

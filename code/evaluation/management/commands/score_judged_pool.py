@@ -50,6 +50,23 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--allow-incomplete-sample",
+            action="store_true",
+            default=False,
+            help=(
+                "Allow sample-scope judgment exports to miss sample pairs "
+                "(still refuses empty sample judgments, out-of-sample pairs, "
+                "and any missing pair in full-pool judgments)."
+            ),
+        )
+        parser.add_argument(
+            "--exclude-agreement-pairs",
+            nargs="+",
+            type=str,
+            default=None,
+            help="Pair IDs to exclude from inter-judge agreement computations.",
+        )
+        parser.add_argument(
             "--output",
             type=str,
             default=None,
@@ -96,6 +113,8 @@ class Command(BaseCommand):
                 output_path=explicit_out,
                 primary_judge=options.get("primary_judge"),
                 allow_missing_pool_hash=bool(options.get("allow_missing_pool_hash")),
+                allow_incomplete_sample=bool(options.get("allow_incomplete_sample")),
+                exclude_agreement_pairs=options.get("exclude_agreement_pairs"),
                 n_bootstrap_resamples=int(options["bootstrap_resamples"]),
                 n_permutation_resamples=int(options["permutation_resamples"]),
                 seed=int(options["seed"]),

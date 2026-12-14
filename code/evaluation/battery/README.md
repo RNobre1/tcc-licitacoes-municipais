@@ -485,7 +485,11 @@ uv run --env-file .env python manage.py build_judgment_page \
 
 ### 8. Scoring Blind Judgments (`score_judged_pool`)
 
-Score one or more exported judgment JSON files against `chave-nao-abrir.json` (never reads descriptions or prints candidate text; fails loudly on missing/invalid judgments, mismatched `rehearsal` origin flags, `REHEARSAL-` prefix mismatches, mismatched or missing `pool_sha256` when `pares_sha256` is in key provenance unless `--allow-missing-pool-hash` is explicitly passed for legacy files, or multiple full-pool judges without `--primary-judge NAME`):
+Score one or more exported judgment JSON files against `chave-nao-abrir.json` (never reads descriptions or prints candidate text; fails loudly on missing/invalid judgments, mismatched `rehearsal` origin flags, `REHEARSAL-` prefix mismatches, mismatched or missing `pool_sha256` when `pares_sha256` is in key provenance unless `--allow-missing-pool-hash` is explicitly passed for legacy files, or multiple full-pool judges without `--primary-judge NAME`).
+
+Optional agreement flags (full-pool judges and decisive P@10 remain strict and unchanged):
+- `--allow-incomplete-sample`: off by default; when enabled, allows `sample`-scope judgment exports to miss sample pairs while still refusing zero-pair sample exports, pairs outside the sample, and any missing pair in `full`-scope exports.
+- `--exclude-agreement-pairs PAIR_ID [PAIR_ID ...]`: drops listed pair IDs (all must exist in `chave-nao-abrir.json`) from every inter-judge agreement computation (`three_category` and `binary_sim_vs_rest` confusion matrices, raw agreement, kappa, and bootstrap CIs) without affecting `decisive` P@10.
 
 ```bash
 uv run --env-file .env python manage.py score_judged_pool \
@@ -506,4 +510,5 @@ Writes `scored_judgments.json` (or `scored_judgments_rehearsal.json` when `rehea
   - `by_report`: per quotation report `items_count`, `corpus_lt_10_count`, `mean_p_at_10`, `diff_mean`, plus macro summary across reports.
 - `per_full_judge`: decisive contrast summary per complete full-pool judge.
 - `sample_by_judge`: P@10 per method on `key["sample"]` under every judge (`sample_items_count`, `sample_pairs_count`, `judges`).
-- `agreement`: pairwise inter-judge agreement on shared pairs for `three_category` (`sim`, `nao`, `nao_sei`) and `binary_sim_vs_rest` (`sim` vs rest), each with `confusion_matrix`, `raw_agreement`, `cohens_kappa`, and item-resampled 95% bootstrap CIs (`raw_agreement_ci_95`, `cohens_kappa_ci_95`), plus `overlap_p_at_10_by_judge`.
+- `constants`: includes `allow_incomplete_sample` and `exclude_agreement_pairs` flag states alongside `cutoff`, `n_bootstrap_resamples`, `n_permutation_resamples`, `seed`, and C11 bounds.
+- `agreement`: pairwise inter-judge agreement on shared answered pairs minus `excluded_pairs` (`shared_pairs_count`, sorted `excluded_pairs`, per-sample-judge sorted `missing_sample_pairs`) for `three_category` (`sim`, `nao`, `nao_sei`) and `binary_sim_vs_rest` (`sim` vs rest), each with `confusion_matrix`, `raw_agreement`, `cohens_kappa`, and item-resampled 95% bootstrap CIs (`raw_agreement_ci_95`, `cohens_kappa_ci_95`), plus `overlap_p_at_10_by_judge`.
