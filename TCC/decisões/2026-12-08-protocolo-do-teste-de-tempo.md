@@ -64,9 +64,9 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
 - **Ensaio.** Antes do fim de semana, o autor faz três ou quatro itens sozinho, só para testar a página. Esses itens não entram na conta.
 - **Análise.**
   - Por item, o tempo de decisão e o número de candidatos examinados.
-  - O contraste entre as condições é a razão das medianas do tempo, com intervalo por reamostragem de itens dentro de cada processo.
+  - O contraste entre as condições é a razão das médias geométricas do tempo, com intervalo por reamostragem de itens dentro de cada processo. Até 14/12 era a razão das medianas; a troca veio com o limiar ([[2026-12-14-limiar-do-r3]]).
   - Todos os pontos aparecem num gráfico.
-- **Limiar.** É fixado antes da sessão, como o C11 previu para R3 a R8. Ainda está aberto.
+- **Limiar.** Fixado em 14/12, antes da sessão, como o C11 previu para R3 a R8: o R3 é aceito se o intervalo de 95% da razão ficar inteiro abaixo de 0,80, pela mesma regra de três desfechos do R1 ([[2026-12-14-limiar-do-r3]]).
 
 ### Parte 2: o teste de campo em janeiro, que descreve
 
