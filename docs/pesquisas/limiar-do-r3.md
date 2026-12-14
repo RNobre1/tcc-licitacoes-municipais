@@ -113,6 +113,30 @@ Números a fixar:
 - Se a sessão render mais de 35 itens (por exemplo 60), o poder sobe; o tamanho do efeito detectável cai com a raiz do número de itens \[Inf.].
 - Se a orientação preferir margem de 30%, aceitar-se-á menos, e o *refutado* ficará mais provável.
 
+## Regra decidida (14/12/2026)
+
+Decisão do autor em 14/12: margem de 20% (razão 0,80); razão das médias geométricas, com o sistema sobre como hoje; a mesma regra do R1 aplicada à razão; intervalo por reamostragem de itens dentro de processo e condição; "sem preço" com o tempo até desistir, e a conta sem eles como sensibilidade.
+
+**Regra.** *Aceito* se o intervalo de 95% ficar todo abaixo de 0,80. *Refutado* se o de 90% couber inteiro em [0,80; 1,25] (empate) ou se o de 95% ficar todo acima de 1,00 (perda). *Inconclusivo* no resto.
+
+**Simulação com esta regra** \[Sim.]. Mesmo desenho da seção 3.4 (35 itens, 6 processos, sorteio metade e metade dentro de cada processo, desvio entre processos de 0,3 no logaritmo), com 1.000 repetições por célula e 2.000 reamostragens por repetição; semente 20261214, gerador `numpy.random.default_rng`; intervalos pelos percentis (2,5 e 97,5 para 95%; 5 e 95 para 90%). Cada célula é aceito / refutado / inconclusivo. A coluna "regra anterior" é a minha da seção 5 (aceito se o limite superior do intervalo de 90% for menor que 0,80), calculada **nos mesmos dados simulados**. O erro de simulação é de cerca de ±1,5 ponto.
+
+| Redução verdadeira | Regra decidida, σ=0,5 | Regra anterior, σ=0,5 | Regra decidida, σ=0,8 | Regra anterior, σ=0,8 |
+|---|---|---|---|---|
+| 0% | 0,002 / 0,120 / 0,878 | 0,004 / 0,491 / 0,505 | 0,005 / 0,056 / 0,939 | 0,007 / 0,326 / 0,667 |
+| 20% | 0,069 / 0,034 / 0,897 | 0,104 / 0,106 / 0,790 | 0,076 / 0,008 / 0,916 | 0,104 / 0,103 / 0,793 |
+| 30% | 0,236 / 0,007 / 0,757 | 0,297 / 0,025 / 0,678 | 0,141 / 0,005 / 0,854 | 0,201 / 0,049 / 0,750 |
+| 40% | 0,545 / 0,000 / 0,455 | 0,634 / 0,002 / 0,364 | 0,333 / 0,000 / 0,667 | 0,416 / 0,008 / 0,576 |
+| 50% | 0,911 / 0,000 / 0,089 | 0,950 / 0,000 / 0,050 | 0,553 / 0,000 / 0,447 | 0,649 / 0,001 / 0,350 |
+| 60% | 0,996 / 0,000 / 0,004 | 0,998 / 0,000 / 0,002 | 0,828 / 0,000 / 0,172 | 0,884 / 0,000 / 0,116 |
+
+**Custo em poder.** Entre 30% e 50% de redução verdadeira, a regra do R1 aceita de 4 a 10 pontos percentuais a menos que a minha (por exemplo, 40% com σ=0,5: 0,545 contra 0,634; 50% com σ=0,8: 0,553 contra 0,649).
+
+**Dois efeitos que a regra decidida tem** \[Inf.], lidos da tabela:
+
+1. **O empate quase não se prova.** Sem efeito nenhum (0%), o desfecho *refutado* sai em 12% (σ=0,5) e 6% (σ=0,8) das repetições; o resto é *inconclusivo*. Com 35 itens, o intervalo de 90% é mais largo que a faixa [0,80; 1,25], de modo que "empate" só é comprovado quando a amostra é favoravelmente estreita. A perda comprovada também é rara.
+2. **Na prática, o R3 tem dois desfechos prováveis: aceito (efeito grande) ou inconclusivo.** Um resultado *inconclusivo* com a razão pontual abaixo de 0,80 deve ser relatado como "não refuta, não confirma", com o ponto e os intervalos à vista.
+
 ## 6. Perguntas abertas
 
 1. **À servidora:** qual redução de tempo por item a faria adotar o sistema? Em minutos ou em fração do tempo de hoje?
