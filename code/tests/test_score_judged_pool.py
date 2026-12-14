@@ -1422,3 +1422,490 @@ def test_score_judged_pool_bootstrap_kappa_resamples_m_items_and_ci90_alpha_10(t
         pytest.approx(0.125, abs=1e-12),
         pytest.approx(0.875, abs=1e-12),
     ]
+
+
+def _make_agreement_synthetic_key(tmp_path: Path) -> dict[str, Any]:
+    """Build a small 3-item key (s1=6 pairs, s2=7 pairs in sample; ns1=2 pairs outside).
+
+    Pair answers for autor (full) vs servidora (sample):
+    - P0001..P0004 (s1): (sim, sim)      [4]
+    - P0005..P0006 (s1): (nao, nao)      [2]
+    - P0007        (s2): (nao, nao)      [1]
+    - P0008        (s2): (nao_sei, nao_sei) [1]
+    - P0009        (s2): (sim, nao)      [1]
+    - P0010        (s2): (nao, nao_sei)  [1]
+    - P0011        (s2): (sim, nao)      [excluded #1]
+    - P0012        (s2): (nao, BLANK)    [left blank by servidora]
+    - P0013        (s2): (nao_sei, sim)  [excluded #2]
+    - P0014..P0015 (ns1): (sim, -), (nao, -) [outside sample]
+    """
+    pairs_public: list[dict[str, str]] = []
+    pairs_key: dict[str, dict[str, Any]] = {}
+    autor_answers: dict[str, dict[str, str]] = {}
+    serv_complete_answers: dict[str, dict[str, str]] = {}
+
+    def _add(
+        num: int,
+        iid: str,
+        icode: str,
+        d_idx: int,
+        method: str,
+        cnt: int,
+        autor_r: str,
+        serv_r: str | None,
+    ) -> str:
+        pid = f"P{num:04d}"
+        pairs_public.append(
+            {
+                "par": pid,
+                "item": icode,
+                "consulta": f"QUERY_{iid}",
+                "candidato": f"CAND_{iid}_{d_idx}",
+            }
+        )
+        pairs_key[pid] = {
+            "item_id": iid,
+            "item_code": icode,
+            "desc_index": d_idx,
+            "labelled": False,
+            "methods": {method: {"positions": [1, 10], "in_boundary": False, "record_count": cnt}},
+        }
+        autor_answers[pid] = {"r": autor_r}
+        if serv_r is not None:
+            serv_complete_answers[pid] = {"r": serv_r}
+        return pid
+
+    # s1 (I001): e5 = 4 descs (cnt 4,3,2,1), bm25 = 2 descs (cnt 5,5)
+    _add(1, "s1", "I001", 0, "e5", 4, "sim", "sim")
+    _add(2, "s1", "I001", 1, "e5", 3, "sim", "sim")
+    _add(3, "s1", "I001", 2, "e5", 2, "sim", "sim")
+    _add(4, "s1", "I001", 3, "e5", 1, "sim", "sim")
+    _add(5, "s1", "I001", 10, "bm25", 5, "nao", "nao")
+    _add(6, "s1", "I001", 11, "bm25", 5, "nao", "nao")
+
+    # s2 (I002): e5 = 4 descs (cnt 4,3,2,1), bm25 = 3 descs (cnt 4,3,3)
+    _add(7, "s2", "I002", 20, "e5", 4, "nao", "nao")
+    _add(8, "s2", "I002", 21, "e5", 3, "nao_sei", "nao_sei")
+    _add(9, "s2", "I002", 22, "e5", 2, "sim", "nao")
+    _add(10, "s2", "I002", 23, "e5", 1, "nao", "nao_sei")
+    _add(11, "s2", "I002", 30, "bm25", 4, "sim", "nao")
+    _add(12, "s2", "I002", 31, "bm25", 3, "nao", "nao")
+    _add(13, "s2", "I002", 32, "bm25", 3, "nao_sei", "sim")
+
+    # ns1 (I003): e5 = 1 desc (cnt 10), bm25 = 1 desc (cnt 10)
+    _add(14, "ns1", "I003", 40, "e5", 10, "sim", None)
+    _add(15, "ns1", "I003", 41, "bm25", 10, "nao", None)
+
+    items_key = {
+        "s1": {
+            "survey_date": "2026-06-01",
+            "corpus_size": 10,
+            "item_code": "I001",
+            "methods": {
+                "e5": {
+                    "full_groups": [
+                        {
+                            "start_pos": 1,
+                            "end_pos": 10,
+                            "size": 10,
+                            "descriptions": [
+                                {"desc_index": 0, "count": 4},
+                                {"desc_index": 1, "count": 3},
+                                {"desc_index": 2, "count": 2},
+                                {"desc_index": 3, "count": 1},
+                            ],
+                        }
+                    ],
+                    "boundary_group": None,
+                },
+                "bm25": {
+                    "full_groups": [
+                        {
+                            "start_pos": 1,
+                            "end_pos": 10,
+                            "size": 10,
+                            "descriptions": [
+                                {"desc_index": 10, "count": 5},
+                                {"desc_index": 11, "count": 5},
+                            ],
+                        }
+                    ],
+                    "boundary_group": None,
+                },
+            },
+        },
+        "s2": {
+            "survey_date": "2026-06-01",
+            "corpus_size": 10,
+            "item_code": "I002",
+            "methods": {
+                "e5": {
+                    "full_groups": [
+                        {
+                            "start_pos": 1,
+                            "end_pos": 10,
+                            "size": 10,
+                            "descriptions": [
+                                {"desc_index": 20, "count": 4},
+                                {"desc_index": 21, "count": 3},
+                                {"desc_index": 22, "count": 2},
+                                {"desc_index": 23, "count": 1},
+                            ],
+                        }
+                    ],
+                    "boundary_group": None,
+                },
+                "bm25": {
+                    "full_groups": [
+                        {
+                            "start_pos": 1,
+                            "end_pos": 10,
+                            "size": 10,
+                            "descriptions": [
+                                {"desc_index": 30, "count": 4},
+                                {"desc_index": 31, "count": 3},
+                                {"desc_index": 32, "count": 3},
+                            ],
+                        }
+                    ],
+                    "boundary_group": None,
+                },
+            },
+        },
+        "ns1": {
+            "survey_date": "2026-06-01",
+            "corpus_size": 10,
+            "item_code": "I003",
+            "methods": {
+                "e5": {
+                    "full_groups": [
+                        {
+                            "start_pos": 1,
+                            "end_pos": 10,
+                            "size": 10,
+                            "descriptions": [{"desc_index": 40, "count": 10}],
+                        }
+                    ],
+                    "boundary_group": None,
+                },
+                "bm25": {
+                    "full_groups": [
+                        {
+                            "start_pos": 1,
+                            "end_pos": 10,
+                            "size": 10,
+                            "descriptions": [{"desc_index": 41, "count": 10}],
+                        }
+                    ],
+                    "boundary_group": None,
+                },
+            },
+        },
+    }
+
+    pares_sha = compute_pairs_sha256(pairs_public)
+    sample_rows = [p for p in pairs_public if p["item"] in {"I001", "I002"}]
+    sample_sha = compute_pairs_sha256(sample_rows)
+
+    key_payload = {
+        "rehearsal": False,
+        "split": "measurement",
+        "split_hash": "hash-agr",
+        "finalist": "e5",
+        "methods": ["e5", "bm25"],
+        "provenance": {
+            "run_output_sha256": "a" * 64,
+            "pares_sha256": pares_sha,
+            "pares_amostra_sha256": sample_sha,
+        },
+        "empty_descriptions": {"total_excluded_records": 0, "by_item": {}},
+        "items": items_key,
+        "pairs": pairs_key,
+        "sample": {
+            "min_pairs": len(sample_rows),
+            "seed": 42,
+            "item_ids": ["s1", "s2"],
+            "item_codes": ["I001", "I002"],
+            "pairs_count": len(sample_rows),
+        },
+    }
+    key_path = tmp_path / "chave-nao-abrir.json"
+    key_path.write_text(json.dumps(key_payload), encoding="utf-8")
+
+    serv_incomplete_answers = {k: dict(v) for k, v in serv_complete_answers.items() if k != "P0012"}
+    return {
+        "key_path": key_path,
+        "pares_sha256": pares_sha,
+        "pares_amostra_sha256": sample_sha,
+        "autor_answers": autor_answers,
+        "serv_complete_answers": serv_complete_answers,
+        "serv_incomplete_answers": serv_incomplete_answers,
+    }
+
+
+def test_score_judged_pool_incomplete_sample_and_excluded_pairs_hand_computed(tmp_path: Path):
+    """Agreement uses intersection minus exclusions and preserves decisive."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    fx = _make_agreement_synthetic_key(tmp_path)
+    j_autor = _write_judgment_file(
+        tmp_path / "autor.json",
+        judge="autor",
+        rehearsal=False,
+        answers=fx["autor_answers"],
+        pool_sha256=fx["pares_sha256"],
+    )
+    j_serv_full = _write_judgment_file(
+        tmp_path / "serv_complete.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=fx["serv_complete_answers"],
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+    j_serv_inc = _write_judgment_file(
+        tmp_path / "serv_incomplete.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=fx["serv_incomplete_answers"],
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+
+    # Default (flags off): incomplete sample still refuses with the exact missing-pair error
+    with pytest.raises(ValueError, match="missing 1 pair"):
+        score_judged_pool(key_path=fx["key_path"], judgment_paths=[j_autor, j_serv_inc])
+
+    # Baseline with complete sample and no exclusions
+    res_base = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_full],
+        n_bootstrap_resamples=400,
+        n_permutation_resamples=200,
+        seed=42,
+    )
+    assert res_base["constants"]["allow_incomplete_sample"] is False
+    assert res_base["constants"]["exclude_agreement_pairs"] == []
+    assert res_base["agreement"][0]["excluded_pairs"] == []
+    assert res_base["agreement"][0]["missing_sample_pairs"] == {"servidora": []}
+
+    # 1. Incomplete sample (P0012 blank) + 2 excluded pairs (P0011, P0013) -> 10 shared pairs
+    res_inc = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_inc],
+        allow_incomplete_sample=True,
+        exclude_agreement_pairs=["P0013", "P0011"],
+        n_bootstrap_resamples=400,
+        n_permutation_resamples=200,
+        seed=42,
+    )
+    assert res_inc["constants"]["allow_incomplete_sample"] is True
+    assert res_inc["constants"]["exclude_agreement_pairs"] == ["P0011", "P0013"]
+
+    # Decisive block is byte-identical with and without exclusions / incomplete sample
+    assert json.dumps(res_base["decisive"], sort_keys=True).encode("utf-8") == json.dumps(
+        res_inc["decisive"], sort_keys=True
+    ).encode("utf-8")
+
+    agr = res_inc["agreement"][0]
+    assert agr["shared_pairs_count"] == 10
+    assert agr["shared_items_count"] == 2
+    assert agr["excluded_pairs"] == ["P0011", "P0013"]
+    assert agr["missing_sample_pairs"] == {"servidora": ["P0012"]}
+
+    # Hand-computed 3-category on P0001..P0010:
+    # [[4, 1, 0], [0, 3, 1], [0, 0, 1]], p_o=0.8, p_e=0.38, kappa=21/31
+    t3 = agr["three_category"]
+    assert t3["confusion_matrix"] == [[4, 1, 0], [0, 3, 1], [0, 0, 1]]
+    assert t3["raw_agreement"] == pytest.approx(0.8, abs=1e-12)
+    assert t3["cohens_kappa"] == pytest.approx(21.0 / 31.0, abs=1e-12)
+    # s1 agrees 6/6=1.0, s2 agrees 2/4=0.5 -> item-bootstrap raw CI must be [0.5, 1.0]
+    # (without excluding P0011 & P0013, {s2, s2} would yield 2/6=1/3).
+    assert t3["raw_agreement_ci_95"] == [
+        pytest.approx(0.5, abs=1e-12),
+        pytest.approx(1.0, abs=1e-12),
+    ]
+
+    # Hand-computed binary sim vs rest on P0001..P0010:
+    # [[4, 1], [0, 5]], p_o=0.9, p_e=0.5, kappa=0.8
+    b2 = agr["binary_sim_vs_rest"]
+    assert b2["confusion_matrix"] == [[4, 1], [0, 5]]
+    assert b2["raw_agreement"] == pytest.approx(0.9, abs=1e-12)
+    assert b2["cohens_kappa"] == pytest.approx(0.8, abs=1e-12)
+
+    # sample_by_judge does not crash on incomplete item s2 (scores complete sample item s1 only)
+    assert res_inc["sample_by_judge"]["judges"]["autor"]["items_count"] == 2
+    assert res_inc["sample_by_judge"]["judges"]["servidora"]["items_count"] == 1
+
+    # 2. Excluded pair that servidora left blank (P0012) + P0011 -> no double counting!
+    # Intersection has 12 pairs; excluding {P0011, P0012} drops only P0011 -> 11.
+    res_overlap = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_inc],
+        allow_incomplete_sample=True,
+        exclude_agreement_pairs=["P0012", "P0011"],
+        n_bootstrap_resamples=400,
+        n_permutation_resamples=200,
+        seed=42,
+    )
+    agr_ov = res_overlap["agreement"][0]
+    assert agr_ov["shared_pairs_count"] == 11
+    assert agr_ov["excluded_pairs"] == ["P0011", "P0012"]
+    assert agr_ov["missing_sample_pairs"] == {"servidora": ["P0012"]}
+    # Adds P0013=(nao_sei, sim):
+    # 3x3: [[4,1,0],[0,3,1],[1,0,1]], p_o=8/11, row=[5,4,2], col=[5,4,2], p_e=45/121, kappa=43/76
+    assert agr_ov["three_category"]["confusion_matrix"] == [[4, 1, 0], [0, 3, 1], [1, 0, 1]]
+    assert agr_ov["three_category"]["raw_agreement"] == pytest.approx(8.0 / 11.0, abs=1e-12)
+    assert agr_ov["three_category"]["cohens_kappa"] == pytest.approx(43.0 / 76.0, abs=1e-12)
+    # 2x2: [[4,1],[1,5]], p_o=9/11, p_e=61/121, kappa=38/60=19/30
+    assert agr_ov["binary_sim_vs_rest"]["confusion_matrix"] == [[4, 1], [1, 5]]
+    assert agr_ov["binary_sim_vs_rest"]["raw_agreement"] == pytest.approx(9.0 / 11.0, abs=1e-12)
+    assert agr_ov["binary_sim_vs_rest"]["cohens_kappa"] == pytest.approx(19.0 / 30.0, abs=1e-12)
+
+    # 3. CLI end-to-end with --allow-incomplete-sample and --exclude-agreement-pairs
+    cli_base_out = tmp_path / "cli_base.json"
+    cli_inc_out = tmp_path / "cli_inc.json"
+    call_command(
+        "score_judged_pool",
+        "--key",
+        str(fx["key_path"]),
+        "--judgments",
+        str(j_autor),
+        str(j_serv_full),
+        "--output",
+        str(cli_base_out),
+        "--bootstrap-resamples",
+        "400",
+        "--permutation-resamples",
+        "200",
+        "--seed",
+        "42",
+    )
+    call_command(
+        "score_judged_pool",
+        "--key",
+        str(fx["key_path"]),
+        "--judgments",
+        str(j_autor),
+        str(j_serv_inc),
+        "--output",
+        str(cli_inc_out),
+        "--allow-incomplete-sample",
+        "--exclude-agreement-pairs",
+        "P0013",
+        "P0011",
+        "--bootstrap-resamples",
+        "400",
+        "--permutation-resamples",
+        "200",
+        "--seed",
+        "42",
+    )
+    cli_base = json.loads(cli_base_out.read_text(encoding="utf-8"))
+    cli_inc = json.loads(cli_inc_out.read_text(encoding="utf-8"))
+    assert json.dumps(cli_base["decisive"], sort_keys=True).encode("utf-8") == json.dumps(
+        cli_inc["decisive"], sort_keys=True
+    ).encode("utf-8")
+    assert cli_inc["constants"]["allow_incomplete_sample"] is True
+    assert cli_inc["constants"]["exclude_agreement_pairs"] == ["P0011", "P0013"]
+    assert cli_inc["agreement"][0]["shared_pairs_count"] == 10
+    assert cli_inc["agreement"][0]["excluded_pairs"] == ["P0011", "P0013"]
+    assert cli_inc["agreement"][0]["missing_sample_pairs"] == {"servidora": ["P0012"]}
+
+
+def test_score_judged_pool_incomplete_sample_and_excluded_pairs_validation_errors(tmp_path: Path):
+    """Error on unknown excluded ID, zero-pair sample, outside-sample answer, or incomplete full."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    fx = _make_agreement_synthetic_key(tmp_path)
+    j_autor = _write_judgment_file(
+        tmp_path / "autor.json",
+        judge="autor",
+        rehearsal=False,
+        answers=fx["autor_answers"],
+        pool_sha256=fx["pares_sha256"],
+    )
+    j_serv_inc = _write_judgment_file(
+        tmp_path / "serv_inc.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=fx["serv_incomplete_answers"],
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+
+    # 1. Excluded pair ID not in key -> error (Python API & CLI)
+    with pytest.raises(ValueError, match="P9999"):
+        score_judged_pool(
+            key_path=fx["key_path"],
+            judgment_paths=[j_autor, j_serv_inc],
+            allow_incomplete_sample=True,
+            exclude_agreement_pairs=["P9999"],
+        )
+    with pytest.raises(CommandError, match="P9999"):
+        call_command(
+            "score_judged_pool",
+            "--key",
+            str(fx["key_path"]),
+            "--judgments",
+            str(j_autor),
+            str(j_serv_inc),
+            "--allow-incomplete-sample",
+            "--exclude-agreement-pairs",
+            "P9999",
+        )
+
+    # 2. Sample judge answered zero pairs -> still errors even with --allow-incomplete-sample
+    j_serv_empty = _write_judgment_file(
+        tmp_path / "serv_empty.json",
+        judge="servidora",
+        rehearsal=False,
+        answers={},
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+    with pytest.raises(ValueError, match="zero"):
+        score_judged_pool(
+            key_path=fx["key_path"],
+            judgment_paths=[j_autor, j_serv_empty],
+            allow_incomplete_sample=True,
+        )
+    with pytest.raises(CommandError, match="zero"):
+        call_command(
+            "score_judged_pool",
+            "--key",
+            str(fx["key_path"]),
+            "--judgments",
+            str(j_autor),
+            str(j_serv_empty),
+            "--allow-incomplete-sample",
+        )
+
+    # 3. Sample judge with an answer outside the sample -> still errors when incomplete allowed
+    outside_ans = dict(fx["serv_incomplete_answers"])
+    outside_ans["P0014"] = {"r": "sim"}
+    j_serv_outside = _write_judgment_file(
+        tmp_path / "serv_outside.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=outside_ans,
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+    with pytest.raises(ValueError, match="outside key sample"):
+        score_judged_pool(
+            key_path=fx["key_path"],
+            judgment_paths=[j_autor, j_serv_outside],
+            allow_incomplete_sample=True,
+        )
+
+    # 4. Full-pool judge missing a pair -> still errors even with --allow-incomplete-sample
+    autor_missing = {k: dict(v) for k, v in fx["autor_answers"].items() if k != "P0015"}
+    j_autor_missing = _write_judgment_file(
+        tmp_path / "autor_missing.json",
+        judge="autor",
+        rehearsal=False,
+        answers=autor_missing,
+        pool_sha256=fx["pares_sha256"],
+    )
+    with pytest.raises(ValueError, match="Full-pool judgment.*missing"):
+        score_judged_pool(
+            key_path=fx["key_path"],
+            judgment_paths=[j_autor_missing, j_serv_inc],
+            allow_incomplete_sample=True,
+        )
