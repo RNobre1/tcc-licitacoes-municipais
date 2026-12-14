@@ -863,6 +863,8 @@ def test_score_judged_pool_kappa_hand_computed_tables_and_item_bootstrap(tmp_pat
     sbj = res1["sample_by_judge"]
     assert sbj["sample_items_count"] == 2
     assert sbj["sample_pairs_count"] == 20
+    assert sbj["judges"]["autor"]["omitted_items_count"] == 0
+    assert sbj["judges"]["servidora"]["omitted_items_count"] == 0
     # Under autor on [repA_1, repA_2]: e5=(0.5+0.3)/2=0.4; bm25=(0.2+0.3)/2=0.25
     assert sbj["judges"]["autor"]["mean_p_at_10"]["e5"] == pytest.approx(0.4, abs=1e-12)
     assert sbj["judges"]["autor"]["mean_p_at_10"]["bm25"] == pytest.approx(0.25, abs=1e-12)
@@ -1723,6 +1725,12 @@ def test_score_judged_pool_incomplete_sample_and_excluded_pairs_hand_computed(tm
         pytest.approx(0.5, abs=1e-12),
         pytest.approx(1.0, abs=1e-12),
     ]
+    # {s2, s2} 3-cat matrix [[0,2,0],[0,2,2],[0,0,2]]: p_o=0.5, p_e=3/8 -> kappa=0.2;
+    # {s1, s1} 3-cat matrix [[8,0,0],[0,4,0],[0,0,0]]: p_o=1.0, p_e=5/9 -> kappa=1.0.
+    assert t3["cohens_kappa_ci_95"] == [
+        pytest.approx(0.2, abs=1e-12),
+        pytest.approx(1.0, abs=1e-12),
+    ]
 
     # Hand-computed binary sim vs rest on P0001..P0010:
     # [[4, 1], [0, 5]], p_o=0.9, p_e=0.5, kappa=0.8
@@ -1730,10 +1738,23 @@ def test_score_judged_pool_incomplete_sample_and_excluded_pairs_hand_computed(tm
     assert b2["confusion_matrix"] == [[4, 1], [0, 5]]
     assert b2["raw_agreement"] == pytest.approx(0.9, abs=1e-12)
     assert b2["cohens_kappa"] == pytest.approx(0.8, abs=1e-12)
+    # s1 6/6 = 1.0; s2 binary over P0007..P0010 = 3/4 = 0.75 -> raw CI [0.75, 1.0].
+    assert b2["raw_agreement_ci_95"] == [
+        pytest.approx(0.75, abs=1e-12),
+        pytest.approx(1.0, abs=1e-12),
+    ]
+    # {s2, s2} binary [[0,2],[0,6]]: p_o=0.75, p_e=(2*0+6*8)/64=0.75 (1-p_e=0.25) -> kappa=0.0;
+    # {s1, s1} binary matrix [[8,0],[0,4]]: p_o=1.0, p_e=5/9 -> kappa=1.0.
+    assert b2["cohens_kappa_ci_95"] == [
+        pytest.approx(0.0, abs=1e-12),
+        pytest.approx(1.0, abs=1e-12),
+    ]
 
     # sample_by_judge does not crash on incomplete item s2 (scores complete sample item s1 only)
     assert res_inc["sample_by_judge"]["judges"]["autor"]["items_count"] == 2
+    assert res_inc["sample_by_judge"]["judges"]["autor"]["omitted_items_count"] == 0
     assert res_inc["sample_by_judge"]["judges"]["servidora"]["items_count"] == 1
+    assert res_inc["sample_by_judge"]["judges"]["servidora"]["omitted_items_count"] == 1
 
     # 2. Excluded pair that servidora left blank (P0012) + P0011 -> no double counting!
     # Intersection has 12 pairs; excluding {P0011, P0012} drops only P0011 -> 11.
@@ -1755,10 +1776,24 @@ def test_score_judged_pool_incomplete_sample_and_excluded_pairs_hand_computed(tm
     assert agr_ov["three_category"]["confusion_matrix"] == [[4, 1, 0], [0, 3, 1], [1, 0, 1]]
     assert agr_ov["three_category"]["raw_agreement"] == pytest.approx(8.0 / 11.0, abs=1e-12)
     assert agr_ov["three_category"]["cohens_kappa"] == pytest.approx(43.0 / 76.0, abs=1e-12)
+    # {s2, s2} 3-cat over 5 pairs (P0007..P0010, P0013): p_o=2/5, p_e=9/25 -> kappa=1/16=0.0625
+    assert agr_ov["three_category"]["cohens_kappa_ci_95"] == [
+        pytest.approx(0.0625, abs=1e-12),
+        pytest.approx(1.0, abs=1e-12),
+    ]
     # 2x2: [[4,1],[1,5]], p_o=9/11, p_e=61/121, kappa=38/60=19/30
     assert agr_ov["binary_sim_vs_rest"]["confusion_matrix"] == [[4, 1], [1, 5]]
     assert agr_ov["binary_sim_vs_rest"]["raw_agreement"] == pytest.approx(9.0 / 11.0, abs=1e-12)
     assert agr_ov["binary_sim_vs_rest"]["cohens_kappa"] == pytest.approx(19.0 / 30.0, abs=1e-12)
+    # {s2, s2} binary over 5 pairs: [[0,1],[1,3]]x2 -> p_o=0.6, p_e=0.68 -> kappa=-0.25
+    assert agr_ov["binary_sim_vs_rest"]["raw_agreement_ci_95"] == [
+        pytest.approx(0.6, abs=1e-12),
+        pytest.approx(1.0, abs=1e-12),
+    ]
+    assert agr_ov["binary_sim_vs_rest"]["cohens_kappa_ci_95"] == [
+        pytest.approx(-0.25, abs=1e-12),
+        pytest.approx(1.0, abs=1e-12),
+    ]
 
     # 3. CLI end-to-end with --allow-incomplete-sample and --exclude-agreement-pairs
     cli_base_out = tmp_path / "cli_base.json"
@@ -1909,3 +1944,158 @@ def test_score_judged_pool_incomplete_sample_and_excluded_pairs_validation_error
             judgment_paths=[j_autor_missing, j_serv_inc],
             allow_incomplete_sample=True,
         )
+
+
+def test_score_judged_pool_excluding_all_pairs_of_item_preserves_overlap_p_at_10(tmp_path: Path):
+    """Excluding every shared pair of an item removes it from kappa only, not overlap P@10."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    fx = _make_agreement_synthetic_key(tmp_path)
+    j_autor = _write_judgment_file(
+        tmp_path / "autor.json",
+        judge="autor",
+        rehearsal=False,
+        answers=fx["autor_answers"],
+        pool_sha256=fx["pares_sha256"],
+    )
+    j_serv_full = _write_judgment_file(
+        tmp_path / "serv_complete.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=fx["serv_complete_answers"],
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+    j_serv_inc = _write_judgment_file(
+        tmp_path / "serv_incomplete.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=fx["serv_incomplete_answers"],
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+
+    res_base = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_full],
+        n_bootstrap_resamples=200,
+        n_permutation_resamples=100,
+        seed=42,
+    )
+    assert res_base["agreement"][0]["overlap_p_at_10_by_judge"]["autor"]["items_count"] == 2
+    assert res_base["agreement"][0]["overlap_p_at_10_by_judge"]["servidora"]["items_count"] == 2
+
+    # Exclude every pair of s2 (P0007..P0013): agreement drops to s1 only, overlap P@10 stays 2.
+    res_excl_s2 = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_full],
+        exclude_agreement_pairs=[f"P{n:04d}" for n in range(7, 14)],
+        n_bootstrap_resamples=200,
+        n_permutation_resamples=100,
+        seed=42,
+    )
+    agr_excl = res_excl_s2["agreement"][0]
+    assert agr_excl["shared_items_count"] == 1
+    assert agr_excl["shared_pairs_count"] == 6
+    assert agr_excl["overlap_p_at_10_by_judge"]["autor"]["items_count"] == 2
+    assert agr_excl["overlap_p_at_10_by_judge"]["servidora"]["items_count"] == 2
+    assert (
+        agr_excl["overlap_p_at_10_by_judge"]
+        == res_base["agreement"][0]["overlap_p_at_10_by_judge"]
+    )
+
+    # Incomplete sample where all shared pairs of s2 (P0007..P0011, P0013) are excluded:
+    # autor still scores s1 and s2 (items_count == 2); servidora scores s1 (items_count == 1).
+    res_inc_base = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_inc],
+        allow_incomplete_sample=True,
+        n_bootstrap_resamples=200,
+        n_permutation_resamples=100,
+        seed=42,
+    )
+    res_inc_excl = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_inc],
+        allow_incomplete_sample=True,
+        exclude_agreement_pairs=["P0007", "P0008", "P0009", "P0010", "P0011", "P0013"],
+        n_bootstrap_resamples=200,
+        n_permutation_resamples=100,
+        seed=42,
+    )
+    assert res_inc_excl["agreement"][0]["shared_items_count"] == 1
+    assert (
+        res_inc_excl["agreement"][0]["overlap_p_at_10_by_judge"]
+        == res_inc_base["agreement"][0]["overlap_p_at_10_by_judge"]
+    )
+    assert res_inc_excl["agreement"][0]["overlap_p_at_10_by_judge"]["autor"]["items_count"] == 2
+    assert res_inc_excl["agreement"][0]["overlap_p_at_10_by_judge"]["servidora"]["items_count"] == 1
+
+
+def test_score_judged_pool_deduplicates_repeated_excluded_pairs(tmp_path: Path):
+    """Repeated pair IDs in exclude_agreement_pairs are deduplicated cleanly (API and CLI)."""
+    from evaluation.battery.judgment_score import score_judged_pool
+
+    fx = _make_agreement_synthetic_key(tmp_path)
+    j_autor = _write_judgment_file(
+        tmp_path / "autor.json",
+        judge="autor",
+        rehearsal=False,
+        answers=fx["autor_answers"],
+        pool_sha256=fx["pares_sha256"],
+    )
+    j_serv_inc = _write_judgment_file(
+        tmp_path / "serv_incomplete.json",
+        judge="servidora",
+        rehearsal=False,
+        answers=fx["serv_incomplete_answers"],
+        pool_sha256=fx["pares_amostra_sha256"],
+    )
+
+    res_unique = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_inc],
+        allow_incomplete_sample=True,
+        exclude_agreement_pairs=["P0013", "P0011"],
+        n_bootstrap_resamples=400,
+        n_permutation_resamples=200,
+        seed=42,
+    )
+    res_dup = score_judged_pool(
+        key_path=fx["key_path"],
+        judgment_paths=[j_autor, j_serv_inc],
+        allow_incomplete_sample=True,
+        exclude_agreement_pairs=["P0013", "P0011", "P0013", "P0011"],
+        n_bootstrap_resamples=400,
+        n_permutation_resamples=200,
+        seed=42,
+    )
+    assert res_dup["constants"]["exclude_agreement_pairs"] == ["P0011", "P0013"]
+    assert res_dup["agreement"][0]["excluded_pairs"] == ["P0011", "P0013"]
+    assert res_dup["agreement"][0]["shared_pairs_count"] == 10
+    assert res_dup["agreement"][0] == res_unique["agreement"][0]
+
+    cli_out = tmp_path / "cli_dup.json"
+    call_command(
+        "score_judged_pool",
+        "--key",
+        str(fx["key_path"]),
+        "--judgments",
+        str(j_autor),
+        str(j_serv_inc),
+        "--output",
+        str(cli_out),
+        "--allow-incomplete-sample",
+        "--exclude-agreement-pairs",
+        "P0013",
+        "P0011",
+        "P0013",
+        "--bootstrap-resamples",
+        "400",
+        "--permutation-resamples",
+        "200",
+        "--seed",
+        "42",
+    )
+    cli_data = json.loads(cli_out.read_text(encoding="utf-8"))
+    assert cli_data["constants"]["exclude_agreement_pairs"] == ["P0011", "P0013"]
+    assert cli_data["agreement"][0]["excluded_pairs"] == ["P0011", "P0013"]
+    assert cli_data["agreement"][0] == res_unique["agreement"][0]
