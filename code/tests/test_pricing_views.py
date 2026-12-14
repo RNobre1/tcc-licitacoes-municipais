@@ -2442,3 +2442,57 @@ def test_build_estimate_panel_and_units_match_use_closed_vocabulary():
     assert units_match("CX", "caixa") is True
     assert units_match("CX C/12", "caixa") is True
     assert units_match("CX C/12", "UN") is False
+
+
+def test_screening_returns_200_and_avoids_caching_when_postgres_count_fails_on_cold_cache(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    from django.core.cache import cache
+    from django.db import OperationalError
+    from qdrant_client import models as qmodels
+
+    from ingestion.models import PublicItem
+    from tests.fake_embedding_model import FakeEmbeddingModel
+
+    cache.clear()
+    window_start, window_end = views.get_screening_date_window()
+
+    mock_qdrant = MagicMock(name="qdrant")
+    mock_qdrant.collection_exists.return_value = True
+    mock_qdrant.count.return_value = SimpleNamespace(count=10)
+    mock_qdrant.scroll.side_effect = lambda **kw: (
+        [
+            SimpleNamespace(
+                id=1,
+                payload={
+                    "published_on": (
+                        window_start
+                        if kw["order_by"].direction == qmodels.Direction.ASC
+                        else window_end - datetime.timedelta(days=1)
+                    ).isoformat()
+                },
+            )
+        ],
+        None,
+    )
+    mock_qdrant.query_points.return_value = SimpleNamespace(points=[])
+
+    def failing_count():
+        raise OperationalError("connection refused")
+
+    monkeypatch.setattr(PublicItem.objects, "count", failing_count)
+    monkeypatch.setattr("semantic_index.get_qdrant_client", lambda *a, **k: mock_qdrant)
+    monkeypatch.setattr(views, "search_function", views.default_search_function)
+    monkeypatch.setattr(views, "corpus_info_function", views.get_corpus_info)
+    monkeypatch.setattr(views, "_EMBEDDING_MODEL", FakeEmbeddingModel())
+
+    no_raise_client = Client(raise_request_exception=False)
+    try:
+        response = no_raise_client.get(reverse("pricing:screening", args=[1]))
+        assert response.status_code == 200
+        assert cache.get("corpus_db_items_count") is None
+        assert "Nenhum preço candidato encontrado" not in response.content.decode()
+    finally:
+        cache.clear()
