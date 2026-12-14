@@ -124,6 +124,55 @@ só-preço, em σ = 0,25, é de 0,0895, com intervalo de 95% de 0,048 a 0,138.
   quase não muda o Recall\@10. A decisão continua com o autor.
 - O R2 na medição segue suspenso pela C15 e pela C24.
 
+## Comparação dos quatro modelos com intervalos (acrescentada em 14/12/2026)
+
+A tabela do resultado traz só as médias. Para o texto e o artigo, os intervalos
+saíram do mesmo arquivo de saída, sem rodar a bateria de novo. Foram calculados
+com a função do próprio arnês, a reamostragem por percentil sobre os 92 itens,
+com 10.000 reamostras e semente 42. Antes, o cálculo reproduziu exatamente o
+R1 diagnóstico gravado: 0,0535, de 0,013 a 0,099.
+
+| Método | Recall\@10 | IC 95% | Diferença para o BM25 | IC 95% da diferença | Arctic menos o método | IC 95% |
+|---|---|---|---|---|---|---|
+| Arctic | 0,0861 | 0,044 a 0,136 | +0,0535 | +0,013 a +0,099 | — | — |
+| E5 | 0,0461 | 0,017 a 0,082 | +0,0135 | −0,022 a +0,052 | +0,0400 | +0,013 a +0,074 |
+| Gemma | 0,0403 | 0,015 a 0,069 | +0,0076 | −0,034 a +0,048 | +0,0459 | +0,005 a +0,094 |
+| BM25 | 0,0326 | 0,005 a 0,065 | — | — | +0,0535 | +0,013 a +0,099 |
+| Serafim | 0,0203 | 0,000 a 0,049 | −0,0123 | −0,049 a +0,024 | +0,0658 | +0,018 a +0,118 |
+
+O que a tabela mostra:
+
+- **Só o Arctic se separa do BM25.** Nos outros três modelos, o intervalo da
+  diferença contém o zero. O E5, o Gemma e o Serafim não mostraram, nesta
+  partição, ganho sobre a busca por palavra.
+- **O Arctic se separa dos outros três modelos.** O intervalo da diferença fica
+  acima de zero contra cada um deles. Contra o Gemma, o limite inferior fica
+  rente ao zero, em +0,005, e a separação não resiste à correção para
+  comparações múltiplas.
+
+Limites da leitura:
+
+- **São várias comparações, e a tabela não as corrige.** Com a correção de
+  Bonferroni para as três comparações do Arctic contra os outros modelos,
+  calculada com a mesma função e a mesma semente, o intervalo contra o Gemma
+  passa a conter o zero, de −0,002 a +0,105. Os intervalos contra o E5 e o
+  Serafim continuam acima de zero, de +0,008 a +0,084 e de +0,008 a +0,129.
+  Contando também o BM25, são quatro comparações, e o intervalo do Arctic
+  contra o BM25 fica de +0,004 a +0,113.
+- **O Arctic foi escolhido nestes mesmos itens.** A partição de ajuste serviu
+  para escolher o finalista, e a vantagem dele aqui tende a ser otimista. A
+  medição, na outra partição, rodou só o Arctic e o BM25, e o resultado que
+  decide é o R1 julgado ([[2026-12-14-r1-julgado]]).
+- **Os intervalos são largos.** Com 92 itens e Recall\@10 abaixo de 0,1, a
+  tabela ordena os modelos com pouca precisão. Ela serve para descrever a
+  escolha do finalista, e não para afirmar qual modelo é melhor em geral.
+
+A saída fica em `dados-dominio/avaliacao/nacional/comparacao_quatro_modelos.json`,
+com o resumo SHA-256
+`0acb860e5e6b04310d58cd46a7bcc3203553f91c6ba996e27dad75bd6e141153`. O script
+que a gerou está ao lado, em `tabela_quatro_modelos.py`. A entrada conferida é
+a de resumo `abc00a76…`, o mesmo registrado acima.
+
 ## Backlinks
 
 - [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]]
