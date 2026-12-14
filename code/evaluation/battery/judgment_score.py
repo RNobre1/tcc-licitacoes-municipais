@@ -603,7 +603,9 @@ def _compute_agreement_pair(
     ans_b: dict[str, str] = judge_b_entry["answers"]
     excluded_set = set(excluded_pairs)
     excluded_sorted = sorted(excluded_set)
-    shared_pairs = sorted((set(ans_a.keys()) & set(ans_b.keys())) - excluded_set)
+    raw_shared_pairs = set(ans_a.keys()) & set(ans_b.keys())
+    overlap_items = sorted({pairs[pid]["item_id"] for pid in raw_shared_pairs})
+    shared_pairs = sorted(raw_shared_pairs - excluded_set)
     if not shared_pairs:
         raise ValueError(
             f"Judges {judge_a_entry['judge']!r} and {judge_b_entry['judge']!r} have no "
@@ -655,15 +657,11 @@ def _compute_agreement_pair(
 
     overlap_p_at_10: dict[str, Any] = {}
     for entry in (judge_a_entry, judge_b_entry):
-        j_all_items_covered = {
-            iid
-            for iid in shared_items
-            if all(pid in entry["answers"] for pid in pairs_by_item[iid])
-        }
-        # Only score P@10 on items where this judge has all pairs of the item in key["pairs"]
+        # Only score P@10 on overlap items (before exclusions) where this judge answered all
+        # pairs of the item in key["pairs"].
         full_item_set = sorted(
             iid
-            for iid in j_all_items_covered
+            for iid in overlap_items
             if all(
                 pid in entry["answers"] for pid, pmeta in pairs.items() if pmeta["item_id"] == iid
             )
@@ -1097,6 +1095,7 @@ def score_judged_pool(
             )
             sample_judges_out[entry["judge"]] = {
                 "items_count": sub["items_count"],
+                "omitted_items_count": len(sample_item_ids) - sub["items_count"],
                 "mean_p_at_10": sub["mean_p_at_10"],
                 "diff_mean": sub["diff_mean"],
                 "ci_95": sub["ci_95"],
