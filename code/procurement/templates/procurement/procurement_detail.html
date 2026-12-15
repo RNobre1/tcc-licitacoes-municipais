@@ -10,6 +10,10 @@
 
 <h1>{{ procurement.title }}</h1>
 
+{% if procurement.is_demo %}
+<p class="notice"><small>Processo de demonstração (somente leitura).</small></p>
+{% endif %}
+
 <div class="paper-sheet items-sheet">
     <table>
         <thead>
@@ -20,7 +24,9 @@
                 <th>Secretaria demandante</th>
                 <th>Nome do item</th>
                 <th>Preços</th>
+                {% if not procurement.is_demo %}
                 <th>Ações</th>
+                {% endif %}
             </tr>
         </thead>
         <tbody>
@@ -32,10 +38,12 @@
                     <td>{{ item.requesting_department }}</td>
                     <td>{{ item.short_description|default:"—" }}</td>
                     <td><a href="{% url 'pricing:screening' item.id %}" class="btn-outline">Triagem</a></td>
+                    {% if not procurement.is_demo %}
                     <td class="row-actions">
                         <a href="{% url 'procurement:item_edit' item.id %}" class="btn-outline">Editar</a>
                         <a href="{% url 'procurement:item_delete' item.id %}" class="btn-outline btn-danger-outline">Remover</a>
                     </td>
+                    {% endif %}
                 </tr>
             {% endfor %}
         </tbody>

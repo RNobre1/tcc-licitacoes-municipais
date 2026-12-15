@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 
 from ingestion.units import canonicalize_unit
 from procurement import demo_data
@@ -99,3 +99,31 @@ def test_repository_lookup_functions():
     assert parent is not None
     assert parent.id == 1
     assert get_procurement_for_item(999) is None
+
+
+def test_load_demo_procurements_aborts_without_writing_if_real_row_occupies_demo_id():
+    demo_procs = demo_data.list_procurements()
+    assert len(demo_procs) >= 2
+    target_demo = demo_procs[1]
+
+    real_proc = Procurement.objects.create(
+        id=target_demo.id,
+        title="Processo municipal real no mesmo ID",
+        is_demo=False,
+    )
+    real_item = RequestedItem.objects.create(
+        procurement=real_proc,
+        description="Item real preservado",
+        quantity=Decimal("3.0000"),
+        unit="CAT:UN",
+    )
+
+    with pytest.raises(CommandError):
+        call_command("load_demo_procurements")
+
+    # Neither the colliding procurement nor earlier demo procurements were written
+    assert Procurement.objects.count() == 1
+    real_proc.refresh_from_db()
+    assert real_proc.is_demo is False
+    assert real_proc.title == "Processo municipal real no mesmo ID"
+    assert list(RequestedItem.objects.values_list("id", flat=True)) == [real_item.id]

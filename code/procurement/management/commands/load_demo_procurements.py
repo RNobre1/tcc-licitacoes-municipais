@@ -1,4 +1,4 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.core.management.color import no_style
 from django.db import connection, transaction
 
@@ -22,9 +22,29 @@ def load_demo_procurements(*, delete: bool = False) -> tuple[int, int]:
             deleted_count, _ = Procurement.objects.filter(is_demo=True).delete()
             return (deleted_count, 0)
 
+        demo_procs = demo_data.list_procurements()
+        demo_proc_ids = [proc.id for proc in demo_procs]
+        demo_item_ids = [item.id for proc in demo_procs for item in proc.items]
+
+        conflicting_proc_ids = list(
+            Procurement.objects.filter(id__in=demo_proc_ids, is_demo=False)
+            .order_by("id")
+            .values_list("id", flat=True)
+        )
+        conflicting_item_ids = list(
+            RequestedItem.objects.filter(id__in=demo_item_ids, procurement__is_demo=False)
+            .order_by("id")
+            .values_list("id", flat=True)
+        )
+        if conflicting_proc_ids or conflicting_item_ids:
+            raise CommandError(
+                "Abortado: existem registros reais (is_demo=False) ocupando IDs de demonstração "
+                f"(processos={conflicting_proc_ids}, itens={conflicting_item_ids})."
+            )
+
         proc_count = 0
         item_count = 0
-        for demo_proc in demo_data.list_procurements():
+        for demo_proc in demo_procs:
             proc, _ = Procurement.objects.update_or_create(
                 id=demo_proc.id,
                 defaults={

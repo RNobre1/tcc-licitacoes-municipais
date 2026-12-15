@@ -360,3 +360,61 @@ def test_add_item_accepts_brazilian_thousand_and_decimal_quantities(client, raw_
     assert response.status_code == 302
     item = RequestedItem.objects.get(procurement=proc)
     assert item.quantity == expected
+
+
+def test_demo_procurement_is_read_only_for_add_edit_and_delete(client):
+    call_command("load_demo_procurements")
+    demo_proc = Procurement.objects.filter(is_demo=True).first()
+    assert demo_proc is not None
+    demo_item = demo_proc.requested_items.first()
+    assert demo_item is not None
+    initial_count = demo_proc.requested_items.count()
+    original_description = demo_item.description
+
+    detail_url = reverse("procurement:detail", args=[demo_proc.id])
+    detail_get = client.get(detail_url)
+    assert detail_get.status_code == 200
+    detail_html = detail_get.content.decode()
+    assert "Adicionar item" not in detail_html
+    assert reverse("procurement:item_edit", args=[demo_item.id]) not in detail_html
+    assert reverse("procurement:item_delete", args=[demo_item.id]) not in detail_html
+
+    add_post = client.post(
+        detail_url,
+        {
+            "description": "Item novo em demonstração",
+            "quantity": "5",
+            "unit": "CAT:UN",
+        },
+    )
+    assert add_post.status_code == 403
+    assert "somente leitura" in add_post.content.decode().lower()
+    assert demo_proc.requested_items.count() == initial_count
+
+    edit_url = reverse("procurement:item_edit", args=[demo_item.id])
+    edit_get = client.get(edit_url)
+    assert edit_get.status_code == 403
+    assert "<form" not in edit_get.content.decode()
+
+    edit_post = client.post(
+        edit_url,
+        {
+            "description": "Descrição adulterada",
+            "quantity": "99",
+            "unit": "CAT:UN",
+        },
+    )
+    assert edit_post.status_code == 403
+    assert "somente leitura" in edit_post.content.decode().lower()
+    demo_item.refresh_from_db()
+    assert demo_item.description == original_description
+
+    delete_url = reverse("procurement:item_delete", args=[demo_item.id])
+    delete_get = client.get(delete_url)
+    assert delete_get.status_code == 403
+    assert "<form" not in delete_get.content.decode()
+
+    delete_post = client.post(delete_url)
+    assert delete_post.status_code == 403
+    assert "somente leitura" in delete_post.content.decode().lower()
+    assert RequestedItem.objects.filter(id=demo_item.id).exists()
