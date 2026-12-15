@@ -676,3 +676,197 @@ def test_command_rejects_positional_and_flag_exports_together(tmp_path: Path):
             plan=str(tmp_path / "plano.json"),
             exports=[str(e1)],
         )
+
+
+def test_a23_changing_only_candidates_leaves_ratio_cis_and_outcome_identical(tmp_path: Path):
+    """A23: changing only examined_candidates keeps ratio, CIs, and outcome identical."""
+    from evaluation.battery.timing_session_analysis import analyze_timing_session
+
+    raw = [
+        {"procurement": f"P{p}", "item": f"I{i}", "description": f"Item {p}-{i}"}
+        for p in range(1, 4)
+        for i in range(1, 5)
+    ]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=21)
+
+    base_times = {}
+    for idx, entry in enumerate(plan["items"]):
+        key = (entry["procurement"], entry["item"])
+        base_times[key] = (
+            20.0 + (idx % 4) * 15.0 if entry["condition"] == "system" else 45.0 + (idx % 3) * 20.0
+        )
+
+    exp_low = _write_export(
+        tmp_path / "cand_low.json",
+        plan_sha256=plan["plan_sha256"],
+        items=_make_export_items(
+            plan,
+            overrides={
+                k: {"active_seconds": t, "examined_candidates": 0} for k, t in base_times.items()
+            },
+        ),
+    )
+    exp_high = _write_export(
+        tmp_path / "cand_high.json",
+        plan_sha256=plan["plan_sha256"],
+        items=_make_export_items(
+            plan,
+            overrides={
+                k: {"active_seconds": t, "examined_candidates": 50 + idx}
+                for idx, (k, t) in enumerate(base_times.items())
+            },
+        ),
+    )
+
+    res_low = analyze_timing_session(
+        plan_path=tmp_path / "plano.json",
+        export_paths=[exp_low],
+        n_bootstrap_resamples=500,
+        seed=42,
+    )
+    res_high = analyze_timing_session(
+        plan_path=tmp_path / "plano.json",
+        export_paths=[exp_high],
+        n_bootstrap_resamples=500,
+        seed=42,
+    )
+
+    assert res_low["complete"] is True
+    assert res_low["outcome"] == res_low["decisive"]["outcome"]
+    assert res_low["decisive"]["ratio"] == res_high["decisive"]["ratio"]
+    assert res_low["decisive"]["ci_95"] == res_high["decisive"]["ci_95"]
+    assert res_low["decisive"]["ci_90"] == res_high["decisive"]["ci_90"]
+    assert res_low["decisive"]["outcome"] == res_high["decisive"]["outcome"]
+    assert (
+        res_low["descriptives"]["examined_candidates"]
+        != res_high["descriptives"]["examined_candidates"]
+    )
+
+
+def test_n2_gap_items_listed_by_index_and_warned_without_changing_calculations(tmp_path: Path):
+    """N2: closed_gap and suspended_gap appear in gap_items and stdout without altering math."""
+    from evaluation.battery.timing_session_analysis import analyze_timing_session
+
+    raw = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"SENSITIVE_GAP_{i}"}
+        for i in range(1, 5)
+    ] + [
+        {"procurement": "P2", "item": f"I{i}", "description": f"SENSITIVE_GAP_P2_{i}"}
+        for i in range(1, 5)
+    ]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+
+    plain_items = _make_export_items(plan)
+    gap_items = _make_export_items(plan)
+    idx_closed = plan["items"][1]["index"]
+    idx_suspended = plan["items"][5]["index"]
+    gap_items[1]["events"].append(
+        {"type": "closed_gap", "epoch_ms": 5000, "perf_ms": 100.0, "gap_ms": 120000}
+    )
+    gap_items[5]["events"].append(
+        {"type": "suspended_gap", "epoch_ms": 9000, "perf_ms": 200.0, "gap_ms": 7200000}
+    )
+
+    plain_exp = _write_export(
+        tmp_path / "plain.json",
+        plan_sha256=plan["plan_sha256"],
+        items=plain_items,
+    )
+    gap_exp = _write_export(
+        tmp_path / "with_gaps.json",
+        plan_sha256=plan["plan_sha256"],
+        items=gap_items,
+    )
+
+    plain_res = analyze_timing_session(
+        plan_path=tmp_path / "plano.json",
+        export_paths=[plain_exp],
+        n_bootstrap_resamples=300,
+        seed=42,
+    )
+    assert plain_res["gap_items"] == []
+
+    out_file = tmp_path / "gap_analysis.json"
+    stdout_buf = StringIO()
+    call_command(
+        "analyze_timing_session",
+        "--plan",
+        str(tmp_path / "plano.json"),
+        "--exports",
+        str(gap_exp),
+        "--output",
+        str(out_file),
+        "--bootstrap-resamples",
+        "300",
+        "--seed",
+        "42",
+        stdout=stdout_buf,
+    )
+    gap_res = json.loads(out_file.read_text(encoding="utf-8"))
+    expected_indices = sorted([idx_closed, idx_suspended])
+    assert gap_res["gap_items"] == expected_indices
+    assert gap_res["decisive"] == plain_res["decisive"]
+    stdout_txt = stdout_buf.getvalue()
+    assert "gap_items" in stdout_txt
+    for idx_val in expected_indices:
+        assert str(idx_val) in stdout_txt
+    assert "SENSITIVE_GAP" not in stdout_txt
+    assert "SEGREDO_OBS" not in stdout_txt
+
+
+def test_n5_partial_analysis_sets_complete_false_null_outcome_and_partial_labels(tmp_path: Path):
+    """N5: incomplete export sets complete=False, outcome=None, partial_* keys, and stdout."""
+    raw = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"HIDDEN_PARTIAL_{i}"}
+        for i in range(1, 5)
+    ] + [
+        {"procurement": "P2", "item": f"I{i}", "description": f"HIDDEN_PARTIAL_P2_{i}"}
+        for i in range(1, 5)
+    ]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+    all_items = _make_export_items(plan)
+    partial_exp = _write_export(
+        tmp_path / "partial.json",
+        plan_sha256=plan["plan_sha256"],
+        items=all_items[:5],
+    )
+    out_file = tmp_path / "partial_analysis.json"
+    stdout_buf = StringIO()
+    call_command(
+        "analyze_timing_session",
+        "--plan",
+        str(tmp_path / "plano.json"),
+        "--exports",
+        str(partial_exp),
+        "--output",
+        str(out_file),
+        "--bootstrap-resamples",
+        "200",
+        "--seed",
+        "42",
+        stdout=stdout_buf,
+    )
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+    assert data["complete"] is False
+    assert data["outcome"] is None
+    assert data["missing_items_count"] == 3
+    dec = data["decisive"]
+    assert dec["outcome"] is None
+    assert dec["inconclusive_point_below_margin"] is None
+    assert "partial_ratio" in dec and isinstance(dec["partial_ratio"], float)
+    assert "partial_ci_95" in dec and len(dec["partial_ci_95"]) == 2
+    assert "partial_ci_90" in dec and len(dec["partial_ci_90"]) == 2
+    assert "partial_geom_mean_seconds" in dec
+    assert "ratio" not in dec
+    assert "ci_95" not in dec
+    assert "ci_90" not in dec
+
+    sens = data["sensitivity"]["without_no_price"]
+    assert sens["outcome"] is None
+    assert "partial_ratio" in sens
+    assert "ratio" not in sens
+
+    stdout_txt = stdout_buf.getvalue()
+    assert "incompleto: 3 itens faltam" in stdout_txt
+    assert "outcome=" not in stdout_txt
+    assert "HIDDEN_PARTIAL" not in stdout_txt
