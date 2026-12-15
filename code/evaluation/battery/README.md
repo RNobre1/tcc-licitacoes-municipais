@@ -596,3 +596,18 @@ Writes JSON with:
 - `decisive`: geometric mean of `active_seconds` per condition (retaining `no_price` items), `ratio`, 10,000-resample stratified percentile bootstrap within `(procurement, condition)` strata (`ci_95`, `ci_90`, `seed`, `strata_sizes`), R3 `outcome` (`accepted`, `refuted_tie`, `refuted_loss`, `inconclusive`, comparing rounded to 12 decimals), and `inconclusive_point_below_margin` (or `partial_geom_mean_seconds`, `partial_ratio`, `partial_ci_95`, `partial_ci_90`, and `outcome: null` when `complete` is `false`).
 - `sensitivity`: `no_price_proportion` per condition and `without_no_price` (same estimator and CIs computed over `outcome == "done"` items only, using `partial_*` and `outcome: null` when incomplete).
 - `descriptives`: `examined_candidates` (count, zeros count, mean, median, `q1`, `q3`, min, max — never deciding and never geometric mean), `prices_chosen` (count, mean, median, total, `reached_three_count`, `reached_three_proportion`), and `per_item_points` (`procurement`, `item`, `condition`, `t`, `candidates`, `outcome`, `prices_chosen`, `reached_three`, `block`, `pair`).
+
+### 11. R3 Price Guess Draw (`draw_price_guess_items`)
+
+Draw the 20 stratified items for the post-session R3 price guess step (`palpites/` inside unversioned `dados-dominio/avaliacao/`):
+
+```bash
+uv run --env-file .env python manage.py draw_price_guess_items \
+  --eval-dir "/path/to/main-checkout/dados-dominio/avaliacao"
+```
+
+Rules and invariants implemented in `evaluation/battery/price_guess_draw.py`:
+- **Universe & exclusions:** union of `tuning_items` and `measurement_items` in `dataset_split.json` (verified against `sha256_hash`), excluding the exact 7 distinct source items from `julgamento/pares-amostra.json` matched 1-to-1 by `compose_query_text` (refuses any count other than `--expected-exclusions`, default `7`, or ambiguous matches).
+- **Strata & Hamilton apportionment:** each item's stratum is its origin quotation report (`report_id`) parsed from `ground_truth_resolved.json` (`<report_id>_it<item_number>_p<idx>`). Eligible counts are apportioned to `--sample-size` (default `20`) using Hamilton's largest-remainder method; equal remainders are broken deterministically by **ascending `report_id`** (`ascending_report_id`).
+- **Deterministic draw:** uses `numpy.random.default_rng(seed)` (default `263795206`) over `item_id`-sorted eligible pools within each `report_id`-sorted stratum, then permutes the drawn items with the same RNG so sheet order is independent of input file ordering and does not group items by report.
+- **Outputs (refused inside git repo outside `dados-dominio/`):** `folha-sessao.json` (`order`, `description`, `unit`, `quantity`; no prices or IDs), `ancora-pontuacao.json` (`order`, `item_id`, `report_id`, `geometric_mean_anchor` via shared `compute_geometric_mean_anchor`), and `manifesto.json` (seed, per-stratum counts, exclusions, input/output SHA-256 digests, and git `code_version`).
