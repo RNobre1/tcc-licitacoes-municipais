@@ -2555,3 +2555,60 @@ def test_search_outcome_map_is_exhaustive_and_singular_pncp_notice_uses_singular
         assert PNCP_FAILURE_SINGULAR in response.content.decode()
     finally:
         cache.clear()
+
+
+def test_search_failure_invalidates_warm_corpus_cache_on_missing_collection(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from django.core.cache import cache
+    from qdrant_client import models as qmodels
+
+    from ingestion.models import PublicItem
+    from pricing.search_outcome import SearchOutcome
+    from tests.fake_embedding_model import FakeEmbeddingModel
+
+    cache.clear()
+    window_start, window_end = views.get_screening_date_window()
+
+    mock_qdrant = MagicMock(name="qdrant")
+    mock_qdrant.collection_exists.return_value = True
+    mock_qdrant.count.return_value = SimpleNamespace(count=10)
+    mock_qdrant.scroll.side_effect = lambda **kw: (
+        [
+            SimpleNamespace(
+                id=1,
+                payload={
+                    "published_on": (
+                        window_start
+                        if kw["order_by"].direction == qmodels.Direction.ASC
+                        else window_end - datetime.timedelta(days=1)
+                    ).isoformat()
+                },
+            )
+        ],
+        None,
+    )
+    mock_qdrant.query_points.return_value = SimpleNamespace(points=[])
+
+    monkeypatch.setattr(PublicItem.objects, "count", lambda: 10)
+    monkeypatch.setattr("semantic_index.get_qdrant_client", lambda *a, **k: mock_qdrant)
+    monkeypatch.setattr(views, "search_function", views.default_search_function)
+    monkeypatch.setattr(views, "corpus_info_function", views.get_corpus_info)
+    monkeypatch.setattr(views, "_EMBEDDING_MODEL", FakeEmbeddingModel())
+
+    try:
+        warm_response = client.get(reverse("pricing:screening", args=[1]))
+        assert warm_response.status_code == 200
+        assert warm_response.context["search_outcome"] == SearchOutcome.NO_MATCH
+
+        # Collection disappears after cache is warm.
+        mock_qdrant.collection_exists.return_value = False
+        stale_response = client.get(reverse("pricing:screening", args=[1]))
+        assert stale_response.status_code == 200
+        assert stale_response.context["search_outcome"] == SearchOutcome.INDEX_EMPTY
+        html = stale_response.content.decode()
+        assert "0 de 10" in html
+        assert "indexados" in html
+        assert "10 de 10 itens do banco indexados" not in html
+    finally:
+        cache.clear()
