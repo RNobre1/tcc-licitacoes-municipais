@@ -2685,3 +2685,9 @@ def test_classify_search_exception_has_no_unused_loading_model_parameter():
     from pricing.search_outcome import classify_search_exception
 
     assert "loading_model" not in inspect.signature(classify_search_exception).parameters
+
+
+def test_screening_context_omits_unused_outcome_notice_level(client):
+    response = client.get(reverse("pricing:screening", args=[1]))
+    assert response.status_code == 200
+    assert "outcome_notice_level" not in response.context

@@ -98,6 +98,9 @@ def _render_screening(
     expected_price: Decimal | None = None,
     procurement: ProcurementStub | None = None,
     corpus_info: object | None = None,
+    search_outcome: object | None = None,
+    outcome_message: str = "",
+    show_partial_corpus_note: bool = False,
 ) -> str:
     request = RequestFactory().get(f"/items/{item.id}/screening/")
     return render_to_string(
@@ -110,6 +113,9 @@ def _render_screening(
             "expected_price": expected_price,
             "procurement": procurement,
             "corpus_info": corpus_info,
+            "search_outcome": search_outcome,
+            "outcome_message": outcome_message,
+            "show_partial_corpus_note": show_partial_corpus_note,
         },
         request=request,
     )
@@ -635,7 +641,9 @@ def test_screening_renders_partial_corpus_notice_when_partial():
         end_date=datetime.date(2026, 10, 30),
         is_partial=True,
     )
-    rendered = _render_screening(item, candidates=[], corpus_info=corpus_info)
+    rendered = _render_screening(
+        item, candidates=[], corpus_info=corpus_info, show_partial_corpus_note=True
+    )
     assert "Busca realizada em corpus parcial" in rendered
     assert "5111 de" in rendered
     assert "26/10/2026 a 30/10/2026" in rendered
@@ -673,6 +681,7 @@ def test_candidate_fragment_renders_fora_do_calculo_orcamento_sigiloso_only_when
 
 def test_screening_renders_qdrant_error_notice_when_qdrant_unavailable():
     """N1 & N7: When Qdrant is down or errored, render Portuguese warning."""
+    from pricing.search_outcome import SearchOutcome, format_outcome_message
     from pricing.views import CorpusInfo
 
     item = _make_item()
@@ -684,12 +693,19 @@ def test_screening_renders_qdrant_error_notice_when_qdrant_unavailable():
         db_items_count=5111,
         qdrant_error=True,
     )
-    rendered = _render_screening(item, candidates=[], corpus_info=corpus_info)
+    rendered = _render_screening(
+        item,
+        candidates=[],
+        corpus_info=corpus_info,
+        search_outcome=SearchOutcome.QDRANT_UNAVAILABLE,
+        outcome_message=format_outcome_message(SearchOutcome.QDRANT_UNAVAILABLE),
+    )
     assert "Índice de busca semântica temporariamente indisponível." in rendered
 
 
 def test_screening_renders_empty_index_notice_when_indexed_is_zero_and_no_error():
     """N1: When index is empty, render Portuguese warning."""
+    from pricing.search_outcome import SearchOutcome, format_outcome_message
     from pricing.views import CorpusInfo
 
     item = _make_item()
@@ -701,7 +717,15 @@ def test_screening_renders_empty_index_notice_when_indexed_is_zero_and_no_error(
         db_items_count=5111,
         empty_index=True,
     )
-    rendered = _render_screening(item, candidates=[], corpus_info=corpus_info)
+    rendered = _render_screening(
+        item,
+        candidates=[],
+        corpus_info=corpus_info,
+        search_outcome=SearchOutcome.INDEX_EMPTY,
+        outcome_message=format_outcome_message(
+            SearchOutcome.INDEX_EMPTY, indexed=0, db_count=5111
+        ),
+    )
     assert "Índice de busca semântica vazio" in rendered
 
 
@@ -717,7 +741,9 @@ def test_screening_renders_both_counts_and_indexed_date_range():
         is_partial=True,
         db_items_count=5111,
     )
-    rendered = _render_screening(item, candidates=[], corpus_info=corpus_info)
+    rendered = _render_screening(
+        item, candidates=[], corpus_info=corpus_info, show_partial_corpus_note=True
+    )
     assert "5111 de 5111 itens do banco indexados" in rendered
     assert "26/10/2026 a 30/10/2026" in rendered
 
@@ -864,3 +890,24 @@ def test_candidate_decision_keeps_action_form_inside_swapped_cell():
         '<button type="submit" id="candidate-7-reject" '
         'name="decision" value="reject">Descartar</button>'
     ) in rendered
+
+
+def test_template_tags_dispatch_view_context_without_reimplementing_corpus_rules():
+    import inspect
+
+    from pricing.search_outcome import SearchOutcome
+    from pricing.templatetags.pricing_extras import (
+        resolve_empty_notice,
+        should_show_partial_corpus_note,
+    )
+
+    assert "corpus_info" not in inspect.signature(resolve_empty_notice).parameters
+    assert "corpus_info" not in inspect.signature(should_show_partial_corpus_note).parameters
+    assert "outcome" not in inspect.signature(should_show_partial_corpus_note).parameters
+
+    assert resolve_empty_notice(SearchOutcome.WINDOW_NOT_COVERED, "janela fora") == {
+        "level": "warning",
+        "message": "janela fora",
+    }
+    assert should_show_partial_corpus_note(True) is True
+    assert should_show_partial_corpus_note(False) is False
