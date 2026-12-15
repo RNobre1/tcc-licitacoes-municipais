@@ -31,7 +31,9 @@ def test_command_help_and_arguments_contain_pinned_revision():
 
 @pytest.mark.django_db
 def test_index_public_items_command_requires_revision_when_model_differs_from_default():
-    fake_model = FakeEmbeddingModel(name="intfloat/multilingual-e5-base", revision="bad", dimension=768)
+    fake_model = FakeEmbeddingModel(
+        name="intfloat/multilingual-e5-base", revision="bad", dimension=768
+    )
     mock_client = MagicMock()
     mock_client.collection_exists.return_value = False
 

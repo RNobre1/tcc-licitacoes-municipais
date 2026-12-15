@@ -51,9 +51,7 @@ class Command(BaseCommand):
         model_name = options["model"]
         revision = options["revision"]
         if model_name != DEFAULT_MODEL and not revision:
-            raise CommandError(
-                f"--revision is required when --model differs from {DEFAULT_MODEL}."
-            )
+            raise CommandError(f"--revision is required when --model differs from {DEFAULT_MODEL}.")
         if not revision:
             revision = DEFAULT_REVISION
 
