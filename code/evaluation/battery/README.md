@@ -567,3 +567,32 @@ uv run --env-file .env python manage.py measure_keyword_search_effort \
 
 - **Exact keyword matching:** streams `descriptions.jsonl.gz` once in blocks of `250,000` distinct descriptions. Each non-empty description is normalized once (`NFKD` -> strip combining marks -> `casefold()`, ASCII fast path), joined as `b"\x00"`-separated UTF-8 bytes with a cumulative byte-offset array `ends`, and scanned once per unique query token using `re.finditer` + `np.searchsorted(ends, positions, side="right")` to cache per-block boolean token masks (~250 KB per token per block). Queries intersect their token masks strictly without reading ground truth, then aggregate per-date `C(q)` item/distinct-description counts (`N`, `N_distinct_descriptions`, `r`, `r_distinct_descriptions`). On 9.93M distinct descriptions, synthetic benchmarks scale to ~5–15 min depending on token density with ~200 MB peak matching buffer.
 - **Full-list BM25 and dense scoring:** BM25 runs first via `SparseBM25Corpus` over active `C(q)` counts (positive, zero-score complement block, and negative tie groups) and is freed before dense scoring. Each `ExactVectorScorer` scores queries in `<= 1 GiB` float32 score-buffer batches (including `empty_vector` on chunk 0 when `empty_count > 0`), sorts descending, groups equal float32 scores with `np.add.reduceat`, and compresses zero-relevance spans before computing `expected_rank_bounds` and `recall_at_equal_effort`. Expected runtime for one split on M4 (16 GiB) is ~25–45 min (well within the 2 h budget), with peak RSS ~2.5–3.5 GiB (well below 10 GB).
+
+### 10. R3 Timing Session (`build_timing_session_page` and `analyze_timing_session`)
+
+Generate the seeded plan JSON (`plano.json` or `plano-ensaio.json` under `--rehearsal`) and single-file offline HTML page (`sessao.html` or `sessao-ensaio.html`) from an unversioned JSON array of `{"process": str, "item": str, "description": str}` (non-empty strings, unique `(process, item)`, at least 2 items per process):
+
+```bash
+uv run --env-file .env python manage.py build_timing_session_page \
+  --input "/path/to/timing_items.json" \
+  --seed 42
+```
+
+Pass `--rehearsal` to render the `ENSAIO` banner and stamp `rehearsal: true` in exports (`--plan-output` and `--output` override the default paths). The planner assigns half of each process's items to `system` and half to `current_tool` (seeded coin on odd count), splits each `process × condition` into balanced blocks of at most 5 items, pairs blocks within each process (leaving any extra block unpartnered) with a coin flip for condition order inside each pair, shuffles all pairs across processes, and schedules breaks after every 2 pairs when another pair follows. The HTML page hides each item's description until `Iniciar` is clicked, records `Date.now()` and `performance.now()` on every event, supports `Candidato +1` / `Candidato −1`, `Pausar` / `Retomar`, `Pronto` (prompting for integer `prices_chosen >= 0`), `Sem preço`, `Desfazer último evento` for the current item, persists state in `localStorage` keyed by `plan_sha256`, warns before splitting an active pair, and exports JSON without any network fetches.
+
+Analyze one or more non-rehearsal exports against the recorded plan (`--exports` or positional arguments; refuses mismatched `plan_sha256`, `rehearsal: true`, duplicate `(process, item)`, or items outside the plan, and reports missing plan items by count only without printing descriptions or observations):
+
+```bash
+uv run --env-file .env python manage.py analyze_timing_session \
+  --plan "/path/to/plano.json" \
+  --exports "/path/to/day1.json" "/path/to/day2.json" \
+  --output "/path/to/timing_session_analysis.json" \
+  --bootstrap-resamples 10000 \
+  --seed 42
+```
+
+Writes JSON with:
+- `plan_items_count`, `done_items_count`, `missing_items_count`.
+- `decisive`: geometric mean of `active_seconds` per condition (retaining `no_price` items), `ratio`, 10,000-resample stratified percentile bootstrap within `(process, condition)` strata (`ci_95`, `ci_90`, `seed`, `strata_sizes`), R3 `outcome` (`accepted`, `refuted_tie`, `refuted_loss`, `inconclusive`), and `inconclusive_point_below_margin`.
+- `sensitivity`: `no_price_proportion` per condition and `without_no_price` (same estimator and CIs computed over `outcome == "done"` items only).
+- `descriptives`: `examined_candidates` (count, zeros count, mean, median, `q1`, `q3`, min, max — never deciding and never geometric mean), `prices_chosen` (count, mean, median, total, `reached_three_count`, `reached_three_proportion`), and `per_item_points` (`process`, `item`, `condition`, `t`, `candidates`, `outcome`, `prices_chosen`, `reached_three`, `block`, `pair`).
