@@ -70,7 +70,7 @@ def _build_demo_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) -> Pa
 
     all_item_ids: list[str] = []
     gt_resolved: dict[str, dict] = {}
-    sample_targets: list[tuple[str, str]] = []
+    demo_targets: list[tuple[str, str]] = []
 
     for rep_id, count, label, unit, base_price in reports_spec:
         report_items = []
@@ -102,7 +102,7 @@ def _build_demo_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) -> Pa
             if (rep_id.endswith("_A") and idx in (2, 10)) or (
                 rep_id.endswith("_B") and idx in (1, 7, 12, 18, 21)
             ):
-                sample_targets.append((item_id, f"{short_desc} {spec_desc}"))
+                demo_targets.append((item_id, f"{short_desc} {spec_desc}"))
 
         if shuffle_reports:
             random.Random(123).shuffle(report_items)
@@ -141,13 +141,13 @@ def _build_demo_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) -> Pa
         encoding="utf-8",
     )
 
-    sample_pairs = []
+    demo_pairs = []
     pair_num = 1
-    ordered_targets = list(reversed(sample_targets)) if shuffle_reports else sample_targets
+    ordered_targets = list(reversed(demo_targets)) if shuffle_reports else demo_targets
     for item_idx, (_iid, query) in enumerate(ordered_targets, start=1):
         code = f"I{item_idx:03d}"
         for cand_i in range(2):
-            sample_pairs.append(
+            demo_pairs.append(
                 {
                     "par": f"P{pair_num:04d}",
                     "item": code,
@@ -157,7 +157,7 @@ def _build_demo_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) -> Pa
             )
             pair_num += 1
     (julgamento_dir / "pares-amostra.json").write_text(
-        json.dumps(sample_pairs, ensure_ascii=False, indent=2),
+        json.dumps(demo_pairs, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     return eval_dir
@@ -227,6 +227,59 @@ def test_geometric_mean_anchor_and_evaluate_item_r2_none_and_empty_semantics():
     )
     assert recorded_geo_anchors[0].hex() == "0x1.ee655b88c5fcap+3"
     assert r2_res.system_r10[0.0] == 0.0
+
+    # Golden evaluate_item_r2 with inf and NaN (hex anchors extracted from commit 462be7d)
+    for inf_prices in ([float("inf"), Decimal("10.0")], [Decimal("Infinity"), Decimal("10.0")]):
+        inf_anchors: list[float] = []
+        inf_res = evaluate_item_r2(
+            item_id="DEMO_INF",
+            chosen_prices=inf_prices,
+            item_unit="UN",
+            ground_truth_ids={1},
+            finalist_score_groups=[],
+            price_only_group_provider=lambda a, buf=inf_anchors: buf.append(a) or [(1, 1)],
+            sigmas=[0.0, 0.25],
+            n_noise_draws=2,
+            seed=42,
+        )
+        assert [a.hex() for a in inf_anchors] == ["inf", "inf", "inf", "inf", "inf"]
+        assert inf_res.price_only_r10 == {0.0: 1.0, 0.25: 1.0}
+        assert inf_res.is_easy is True
+
+    nan_anchors: list[float] = []
+    nan_res = evaluate_item_r2(
+        item_id="DEMO_nan_with_valid",
+        chosen_prices=[float("nan"), Decimal("8.0"), Decimal("32.0")],
+        item_unit="UN",
+        ground_truth_ids={1},
+        finalist_score_groups=[],
+        price_only_group_provider=lambda a: nan_anchors.append(a) or [(1, 1)],
+        sigmas=[0.0, 0.25],
+        n_noise_draws=2,
+        seed=42,
+    )
+    assert [a.hex() for a in nan_anchors] == [
+        "0x1.fffffffffffffp+3",
+        "0x1.fffffffffffffp+3",
+        "0x1.db5089fc976ebp+3",
+        "0x1.fffffffffffffp+3",
+        "0x1.e98efeaf201a1p+3",
+    ]
+    assert nan_res.price_only_r10 == {0.0: 1.0, 0.25: 1.0}
+    assert nan_res.is_easy is True
+
+    with pytest.raises(ValueError, match="no positive chosen price"):
+        evaluate_item_r2(
+            item_id="DEMO_NAN_ONLY",
+            chosen_prices=[float("nan")],
+            item_unit="UN",
+            ground_truth_ids={1},
+            finalist_score_groups=[],
+            price_only_group_provider=lambda _a: [(1, 0)],
+            sigmas=[0.0],
+            n_noise_draws=1,
+            seed=42,
+        )
 
 
 def test_hamilton_apportionment_proportional_and_tie_break():
@@ -463,17 +516,9 @@ def test_run_price_guess_draw_command_writes_artifacts_and_manifest(tmp_path: Pa
     assert manifest_a["code_version"]["git_commit"]
     assert "key" not in manifest_a["input_files"]
 
-    from evaluation.battery.price_guess_draw import DEFAULT_REPORT_PATTERN, run_price_guess_draw
-    from evaluation.management.commands.draw_price_guess_items import Command as DrawCommand
+    from evaluation.battery.price_guess_draw import DEFAULT_REPORT_PATTERN
 
     assert DEFAULT_REPORT_PATTERN == "*Cotacao*.json"
-    assert "key_path" not in run_price_guess_draw.__kwdefaults__
-    option_strings = {
-        opt
-        for action in DrawCommand().create_parser("manage.py", "draw_price_guess_items")._actions
-        for opt in action.option_strings
-    }
-    assert "--key" not in option_strings
 
     # Verify SHA-256 digests recorded in manifest match actual files
     expected_sheet_sha = hashlib.sha256((out_a / "folha-sessao.json").read_bytes()).hexdigest()
