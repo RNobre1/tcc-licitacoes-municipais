@@ -135,16 +135,8 @@ STATICFILES_DIRS = [
 ]
 
 
-# Email and logging
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
+# Logging (no AdminEmailHandler and no dev-only MAILERS override)
 ADMINS = []
-
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
-}
 
 # Console-only WARNING+ logging (also when DEBUG=False) with no AdminEmailHandler,
 # which would include repr(request) and its query string.
@@ -194,3 +186,12 @@ SECURE_HSTS_PRELOAD = _security_settings["SECURE_HSTS_PRELOAD"]
 # Tailscale Funnel is TLS-only; app receives HTTP from loopback and would loop if header vanished.
 SECURE_SSL_REDIRECT = _security_settings["SECURE_SSL_REDIRECT"]
 USE_X_FORWARDED_HOST = _security_settings["USE_X_FORWARDED_HOST"]
+
+SILENCED_SYSTEM_CHECKS = [
+    # Funnel runs under *.ts.net, a domain we do not own, so includeSubDomains is inappropriate.
+    "security.W005",
+    # Funnel terminates TLS and only forwards over HTTPS; a redirect here could loop.
+    "security.W008",
+    # Funnel runs under *.ts.net, a domain we do not own, so HSTS preload cannot be enabled.
+    "security.W021",
+]
