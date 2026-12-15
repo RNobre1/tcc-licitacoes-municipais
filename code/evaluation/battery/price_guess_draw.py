@@ -125,7 +125,9 @@ def draw_price_guess_items(
 
         if not isinstance(item.description, str) or not item.description.strip():
             raise ValueError(f"Missing description for item {item_id!r}")
-        if not isinstance(item.unit, str) or not item.unit.strip():
+        # Presence check only: a blank unit is "" or all whitespace. Written without
+        # strip() because unit normalization belongs to ingestion/units.py.
+        if not isinstance(item.unit, str) or not item.unit or item.unit.isspace():
             raise ValueError(f"Missing unit for item {item_id!r}")
         if item.quantity is None or (isinstance(item.quantity, str) and not item.quantity.strip()):
             raise ValueError(f"Missing quantity for item {item_id!r}")
