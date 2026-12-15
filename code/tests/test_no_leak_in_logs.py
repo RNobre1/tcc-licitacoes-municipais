@@ -1,8 +1,9 @@
+import io
 import logging
 
 import pytest
 from django.conf import settings
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 
 from pricing import views as pricing_views
@@ -95,3 +96,43 @@ def test_logging_disables_admin_email_handler_and_logs_warnings_in_production():
     assert loggers.get("django.request", {}).get("level") == "WARNING"
     assert loggers.get("django.security", {}).get("level") == "WARNING"
     assert logging_cfg.get("root", {}).get("level") == "WARNING"
+
+
+def test_django_request_warning_emits_to_stream_when_debug_is_false(monkeypatch):
+    request_logger = logging.getLogger("django.request")
+    probe = request_logger.makeRecord(
+        "django.request",
+        logging.WARNING,
+        __file__,
+        0,
+        "S2 stream emission probe",
+        (),
+        None,
+    )
+
+    with override_settings(DEBUG=False):
+        active_stream_handlers = []
+        current = request_logger
+        while current is not None:
+            for handler in current.handlers:
+                if (
+                    type(handler) is logging.StreamHandler
+                    and handler.level <= logging.WARNING
+                    and all(flt.filter(probe) for flt in handler.filters)
+                ):
+                    active_stream_handlers.append(handler)
+            if not current.propagate:
+                break
+            current = current.parent
+
+        assert active_stream_handlers, (
+            "No active StreamHandler found along django.request propagation chain with DEBUG=False"
+        )
+
+        captured = io.StringIO()
+        for handler in active_stream_handlers:
+            monkeypatch.setattr(handler, "stream", captured)
+
+        request_logger.warning("S2 stream emission probe")
+
+    assert "S2 stream emission probe" in captured.getvalue()
