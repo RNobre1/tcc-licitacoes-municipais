@@ -28,11 +28,15 @@ the code, not about interface text.
 | Portuguese | Identifier | Meaning |
 | --- | --- | --- |
 | processo de contratação | `Procurement` | One procurement case, from the first demand to the signed documents |
-| secretaria demandante | `RequestingDepartment` | The municipal department that asks for the purchase |
+| objeto do processo | `title` | Required object/title of a `Procurement` |
+| registro de demonstração | `is_demo` | Boolean flag marking `Procurement` rows loaded from `demo_data`, keeping invented prototype rows distinct from registered procurements |
+| secretaria demandante | `RequestingDepartment` | The municipal department that asks for the purchase (stored as optional `requesting_department` on `RequestedItem`) |
 | setor de licitações | `ProcurementOffice` | The office that runs the procurement. Its staff are the users of this system |
 | documento de formalização de demanda | `DemandRequest` | The document in which a department formalizes a need |
-| item demandado | `RequestedItem` | Something a department asks for: description, quantity and unit |
-| unidade de fornecimento | `unit` | The unit in which an item is supplied — box, kilogram, hour |
+| item demandado | `RequestedItem` | Something a department asks for: optional `short_description`, required `description`, positive `quantity`, canonical `unit`, and optional `requesting_department` |
+| descrição completa | `description` | Full item specification on a `RequestedItem` (or `PublicItem`), combined with `short_description` to form `query_text` |
+| quantidade | `quantity` | Positive decimal quantity requested for a `RequestedItem` (or published on a `PublicItem`) |
+| unidade de fornecimento | `unit` | The unit in which an item is supplied — stored on `RequestedItem` as a `canonical_unit_key` from `unit_manifest`, and on `PublicItem` as a free-text `unit_spelling` |
 | órgão | `agency` | A public body that published a contract or a price |
 
 ### Supply units
@@ -43,7 +47,7 @@ the code, not about interface text.
 | instantâneo do catálogo | `catalog_snapshot` | Versioned JSON snapshot of the official `unit_catalog` with retrieval date, source URLs, and SHA-256 payload digest |
 | manifesto de unidades | `unit_manifest` | Single module declaring canonical unit keys and hand-added spellings with reasons |
 | grafia de unidade | `unit_spelling` | Free-text string representing a supply unit as written in PNCP or a quotation report |
-| chave canônica de unidade | `canonical_unit_key` | Closed canonical identifier derived from the `unit_catalog` (or a `project_unit_key`) |
+| chave canônica de unidade | `canonical_unit_key` | Closed canonical identifier derived from the `unit_catalog` (or a `project_unit_key`), also stored in `RequestedItem.unit` |
 | chave de unidade do projeto | `project_unit_key` | Closed canonical key declared in `unit_manifest` outside `unit_catalog` (`PROJ:SERVICO`, `PROJ:KIT`, `PROJ:DIARIA`), kept distinct from catalog keys pending domain-expert review |
 | grafia curta ambígua | `ambiguous_short_form` | A short `unit_spelling` with two or more plausible readings among comparable units, such as `lt` for litro or lata. Declared once in `AMBIGUOUS_SHORT_FORMS` with its reason, and blocked on every lookup path, so it always lands in `unrecognized_unit` |
 | classe não reconhecida | `unrecognized_unit` | Explicit fallback class for any `unit_spelling` that maps to no `canonical_unit_key` |
@@ -125,8 +129,8 @@ the code, not about interface text.
 | janela de datas | `date_window` | The publication period a search is restricted to. IN 65/2021 bounds it |
 | faixa de comparabilidade | `comparability_band` | The band a candidate falls in by similarity, the first key of the RF23 ranking |
 | relatório de cotação | `QuotationReport` | The report of a past price survey from the commercial price bank, with the prices the operator chose |
-| nome do item | `short_description` | The short item title from a `QuotationReport` block header |
-| texto da consulta | `query_text` | The evaluation query composed from `short_description` and `description` |
+| nome do item | `short_description` | Optional short item name on a `RequestedItem`, or the short item title from a `QuotationReport` block header |
+| texto da consulta | `query_text` | The search or evaluation query composed from `short_description` and `description` |
 | estrato de comprimento | `length_stratum` | Descriptive R1 query stratum (`short` vs `long`) determined by whether any relevant item inside `C(q)` exceeds the Serafim token threshold (`length_strata` for the breakdown) |
 | conjunto de avaliação | `evaluation_set` | The requested items of past price surveys, each with the public records the operator chose |
 | gabarito | `ground_truth` | The public records the operator chose for an item, taken as relevant |
