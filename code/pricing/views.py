@@ -142,6 +142,10 @@ def _corpus_index_cache_key(model: Any = None) -> str:
     return f"corpus_index_info:{collection_name_for_model(target_model)}"
 
 
+def _pncp_item_key(public_item: Any) -> Any:
+    return public_item.pk if public_item.pk is not None else id(public_item)
+
+
 def _invalidate_corpus_index_cache() -> None:
     from django.core.cache import cache
 
@@ -356,9 +360,7 @@ def run_screening_search(
         items_to_fetch = []
         for public_item in pending_items:
             if is_fetch_failure_cached(public_item):
-                pncp_failed_keys.add(
-                    public_item.pk if public_item.pk is not None else id(public_item)
-                )
+                pncp_failed_keys.add(_pncp_item_key(public_item))
             else:
                 items_to_fetch.append(public_item)
 
@@ -384,9 +386,7 @@ def run_screening_search(
             for future in not_done:
                 public_item = future_to_item[future]
                 record_fetch_failure(public_item)
-                pncp_failed_keys.add(
-                    public_item.pk if public_item.pk is not None else id(public_item)
-                )
+                pncp_failed_keys.add(_pncp_item_key(public_item))
 
             for future in done:
                 public_item = future_to_item[future]
@@ -394,9 +394,7 @@ def run_screening_search(
                     record = future.result()
                 except Exception:
                     record_fetch_failure(public_item)
-                    pncp_failed_keys.add(
-                        public_item.pk if public_item.pk is not None else id(public_item)
-                    )
+                    pncp_failed_keys.add(_pncp_item_key(public_item))
                 else:
                     with contextlib.suppress(Exception):
                         apply_fetched_item_result_record(public_item, record)
@@ -424,9 +422,7 @@ def run_screening_search(
                 public_item = future_to_item[future]
                 record_fetch_failure(public_item)
                 if has_pending_result(public_item):
-                    pncp_failed_keys.add(
-                        public_item.pk if public_item.pk is not None else id(public_item)
-                    )
+                    pncp_failed_keys.add(_pncp_item_key(public_item))
             for future in done:
                 public_item = future_to_item[future]
                 if has_pending_result(public_item):
@@ -434,14 +430,10 @@ def run_screening_search(
                         future.result()
                     except Exception:
                         record_fetch_failure(public_item)
-                        pncp_failed_keys.add(
-                            public_item.pk if public_item.pk is not None else id(public_item)
-                        )
+                        pncp_failed_keys.add(_pncp_item_key(public_item))
                     else:
                         if is_fetch_failure_cached(public_item):
-                            pncp_failed_keys.add(
-                                public_item.pk if public_item.pk is not None else id(public_item)
-                            )
+                            pncp_failed_keys.add(_pncp_item_key(public_item))
 
     candidates: list[Any] = []
     for public_item, score in extracted:
