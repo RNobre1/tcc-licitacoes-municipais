@@ -9,6 +9,8 @@ dependencies = [
     "rank-bm25>=0.2.2",
     "sentence-transformers>=5.1,<6",
     "transformers==4.57.1",
+    "waitress>=3.0.2",
+    "whitenoise>=6.12.0",
 ]
 
 [dependency-groups]
@@ -30,6 +32,7 @@ testpaths = ["tests"]
 addopts = "-m 'not integration'"
 markers = [
     "integration: marks tests requiring external container services like PostgreSQL or Qdrant (run with pytest -m integration after make up)",
+    "enforce_login: marks tests that keep login-enforcement middleware active (disabled by default for legacy anonymous tests)",
 ]
 
 [tool.ruff]

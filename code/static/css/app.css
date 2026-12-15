@@ -185,6 +185,25 @@ main.container {
     text-decoration: underline;
 }
 
+.site-header nav form {
+    margin: 0;
+}
+
+.site-header nav form button {
+    width: auto;
+    margin: 0;
+    cursor: pointer;
+}
+
+.login-card {
+    max-width: 26rem;
+    margin: 2rem auto;
+}
+
+.login-card form {
+    margin-bottom: 0;
+}
+
 main.container {
     padding-top: 0;
     padding-bottom: 3rem;

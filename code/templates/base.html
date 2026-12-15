@@ -15,9 +15,17 @@
                 <ul>
                     <li><a href="{% url 'procurement:home' %}"><strong>{{ system_name }}</strong></a></li>
                 </ul>
+                {% if user.is_authenticated %}
                 <ul>
                     <li><a href="{% url 'procurement:list' %}">Processos</a></li>
+                    <li>
+                        <form method="post" action="{% url 'logout' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn-outline">Sair</button>
+                        </form>
+                    </li>
                 </ul>
+                {% endif %}
             </nav>
         </div>
     </header>

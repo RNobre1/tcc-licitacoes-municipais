@@ -111,6 +111,7 @@ venv/
 .ruff_cache/
 .coverage
 htmlcov/
+staticfiles/
 
 # --- Banco local --------------------------------------------------------------
 # O Django vem com SQLite por padrão, e o primeiro `migrate` cria o arquivo do

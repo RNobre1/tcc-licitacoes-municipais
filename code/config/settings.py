@@ -12,7 +12,13 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 from pathlib import Path
 
-from config.environment import ALLOWED_HOSTS, DATABASE_CONFIG, DEBUG, SECRET_KEY  # noqa: F401
+from config.environment import (
+    ALLOWED_HOSTS,  # noqa: F401
+    DATABASE_CONFIG,
+    DEBUG,
+    SECRET_KEY,  # noqa: F401
+    load_security_environment,
+)
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -39,10 +45,13 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "config.middleware.NeverCacheMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "config.middleware.HtmxLoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -87,6 +96,16 @@ DATABASES = {
 }
 
 
+# Cache
+# One Waitress process shares one memory; a restart clears throttle counters, which is acceptable.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "OPTIONS": {"MAX_ENTRIES": 10000},
+    }
+}
+
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
@@ -96,6 +115,7 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
     },
     {
         "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator",
@@ -122,19 +142,76 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [
     BASE_DIR / "static",
 ]
 
 
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
+# Logging: ADMINS stays empty so AdminEmailHandler has no recipients, and no MAILERS override is
+# configured because no app module sends email (default SMTP on localhost:25 would apply if any
+# module called django.core.mail, which tests/test_no_leak_in_logs.py forbids).
+ADMINS = []
 
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
+# Console-only WARNING+ logging (also when DEBUG=False) with no AdminEmailHandler,
+# which would include repr(request) and its query string.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+        },
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": [],
+            "level": "WARNING",
+            "propagate": True,
+        },
+        "django.security": {
+            "handlers": [],
+            "level": "WARNING",
+            "propagate": True,
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "WARNING",
     },
 }
 
-# Database-backed sessions (backlog D10).
+# Authentication and sessions
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "procurement:home"
+LOGOUT_REDIRECT_URL = "login"
+
+# Database-backed sessions (backlog D10) with 4-hour sliding idle timeout (D4).
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_AGE = 4 * 60 * 60
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+
+# Security settings for public exposure behind a TLS-terminating reverse proxy.
+_security_settings = load_security_environment(debug=DEBUG)
+SESSION_COOKIE_SECURE = _security_settings["SESSION_COOKIE_SECURE"]
+CSRF_COOKIE_SECURE = _security_settings["CSRF_COOKIE_SECURE"]
+SECURE_PROXY_SSL_HEADER = _security_settings["SECURE_PROXY_SSL_HEADER"]
+CSRF_TRUSTED_ORIGINS = _security_settings["CSRF_TRUSTED_ORIGINS"]
+SECURE_HSTS_SECONDS = _security_settings["SECURE_HSTS_SECONDS"]
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _security_settings["SECURE_HSTS_INCLUDE_SUBDOMAINS"]
+SECURE_HSTS_PRELOAD = _security_settings["SECURE_HSTS_PRELOAD"]
+# Tailscale Funnel is TLS-only; app receives HTTP from loopback and would loop if header vanished.
+SECURE_SSL_REDIRECT = _security_settings["SECURE_SSL_REDIRECT"]
+USE_X_FORWARDED_HOST = _security_settings["USE_X_FORWARDED_HOST"]
+# Keep same-origin Referer for HTTPS CSRF fallback without leaking query strings to external links.
+SECURE_REFERRER_POLICY = "same-origin"
+
+SILENCED_SYSTEM_CHECKS = [
+    # Funnel runs under *.ts.net, a domain we do not own, so includeSubDomains is inappropriate.
+    "security.W005",
+    # Funnel terminates TLS and only forwards over HTTPS; a redirect here could loop.
+    "security.W008",
+    # Funnel runs under *.ts.net, a domain we do not own, so HSTS preload cannot be enabled.
+    "security.W021",
+]

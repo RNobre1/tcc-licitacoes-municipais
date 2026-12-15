@@ -31,7 +31,33 @@ make down  # stops them; the data volumes are kept
 uv run --env-file .env python manage.py migrate
 ```
 
-The prototype screens never query the database: they read demo data from memory and keep screening decisions in a signed-cookie session. `runserver` still connects to PostgreSQL on startup to check migrations, so run `make up` first; Qdrant is not needed for the screens. The ingestion commands need PostgreSQL, and the integration tests need both services.
+The prototype screens read demo data from memory and keep screening decisions in a database-backed session. `runserver` still connects to PostgreSQL on startup to check migrations, so run `make up` first; Qdrant is not needed for the screens. The ingestion commands need PostgreSQL, and the integration tests need both services.
+
+## Public Exposure
+
+For field testing behind a TLS-terminating local reverse proxy, configure `.env` with the production profile:
+
+- `DEBUG=False` (`DEBUG=True` is for loopback-only local development; when `DEBUG=True`, `ALLOWED_HOSTS` is forced to loopback addresses and the production launcher refuses to start).
+- A strong random `SECRET_KEY`.
+- `ALLOWED_HOSTS` set to the exact public hostname (wildcards `*` and leading `.` entries are rejected).
+- `CSRF_TRUSTED_ORIGINS` set to the comma-separated `https://` origin(s) of the public URL.
+- `APP_PORT` set to the loopback port (defaults to `8000`).
+
+Create and rotate user accounts directly with Django's management commands (minimum 12 characters; never store passwords in `.env`, files, or commits):
+
+```bash
+uv run --env-file .env python manage.py createsuperuser
+uv run --env-file .env python manage.py changepassword <username>
+```
+
+Before each exposure, verify Django's deployment checks and start the application server:
+
+```bash
+make check-deploy  # runs manage.py check --deploy --fail-level WARNING
+make serve         # runs check-deploy, collectstatic --noinput, and starts Waitress on 127.0.0.1
+```
+
+The public URL points at the loopback port of `make serve`. Never use `manage.py runserver` when exposed, because it logs the full request line with the query string (and runs without the production WSGI configuration). Note that the login throttle checks and updates the backoff counter around password verification without serializing concurrent login requests across Waitress's worker threads (default `4`), so up to ~4 concurrent guesses can pass one throttle window.
 
 ## Public Data Ingestion
 

@@ -947,3 +947,14 @@ def test_screening_renders_expected_css_class_for_each_outcome_level(outcome):
         rf'<p class="[^"]*\b{re.escape(expected_class)}\b[^"]*">(?:<small>)?{re.escape(message)}',
         rendered,
     )
+
+
+def test_screening_candidate_list_container_serializes_decision_posts_with_hx_sync():
+    rendered = _render_screening(_make_item(), candidates=[_make_candidate(id=1)])
+    tbody_match = re.search(
+        r'<tbody\b[^>]*\bhx-sync="this:queue all"[^>]*>(.*?)</tbody>',
+        rendered,
+        re.S,
+    )
+    assert tbody_match is not None
+    assert 'hx-post="/candidates/1/decision/"' in tbody_match.group(1)

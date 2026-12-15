@@ -1,0 +1,30 @@
+import pytest
+from django.test import Client
+
+LOGIN_MIDDLEWARES = (
+    "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    "config.middleware.HtmxLoginRequiredMiddleware",
+)
+
+
+@pytest.fixture(autouse=True)
+def _bypass_login_required_unless_marked(request, settings):
+    """Strip login-enforcement middleware unless the test is marked `enforce_login`."""
+    if request.node.get_closest_marker("enforce_login") is not None:
+        return
+    settings.MIDDLEWARE = [m for m in settings.MIDDLEWARE if m not in LOGIN_MIDDLEWARES]
+
+
+@pytest.fixture
+def anonymous_client() -> Client:
+    """Return an unauthenticated Django test client."""
+    return Client()
+
+
+@pytest.fixture
+def logged_in_client(db, django_user_model) -> Client:
+    """Return a Django test client authenticated as a synthetic field user."""
+    user = django_user_model.objects.create_user(username="field-user")
+    client = Client()
+    client.force_login(user)
+    return client
