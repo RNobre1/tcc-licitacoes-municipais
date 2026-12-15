@@ -79,7 +79,7 @@ class TestQdrantIntegration:
     def test_create_collection_applies_cold_fp32_storage_mode_on_live_qdrant(
         self, live_qdrant_client
     ):
-        """Integration: reads back memory=cold, FP32, default HNSW, and no quantization."""
+        """Integration: reads back memory=cold, FP32, default HNSW, and 1.5-bit pinned binary."""
         collection_name = f"test_a7_storage_{uuid.uuid4().hex[:8]}"
         try:
             assert (
@@ -99,6 +99,10 @@ class TestQdrantIntegration:
             assert info.config.hnsw_config.ef_construct == 100
             assert info.config.hnsw_config.on_disk is False
             assert info.config.quantization_config is None
+            vec_quant = info.config.params.vectors.quantization_config
+            assert isinstance(vec_quant, models.BinaryQuantization)
+            assert vec_quant.binary.encoding == models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS
+            assert vec_quant.binary.memory == models.Memory.PINNED
 
             rest_uri = str(live_qdrant_client._client.rest_uri).rstrip("/")
             rest_resp = httpx.get(f"{rest_uri}/collections/{collection_name}", timeout=10.0)
@@ -106,7 +110,136 @@ class TestQdrantIntegration:
             rest_config = rest_resp.json()["result"]["config"]
             assert rest_config["params"]["vectors"]["memory"] == "cold"
             assert rest_config["params"]["vectors"]["datatype"] == "float32"
+            assert rest_config["params"]["vectors"]["quantization_config"] == {
+                "binary": {"encoding": "one_and_half_bits", "memory": "pinned"}
+            }
             assert rest_config["quantization_config"] is None
+        finally:
+            with contextlib.suppress(Exception):
+                live_qdrant_client.delete_collection(collection_name)
+
+    def test_create_collection_vector_level_quantization_passes_guard_on_live_qdrant(
+        self, live_qdrant_client, monkeypatch
+    ):
+        """Integration: vector-level 1.5-bit pinned creation reads back and passes guard."""
+        fake_sys_model = SimpleNamespace(name="test-a7-vector", revision=uuid.uuid4().hex[:8])
+        collection_name = f"test_a7_vector_{uuid.uuid4().hex[:8]}"
+        monkeypatch.setattr(semantic_index, "SYSTEM_EMBEDDING_MODEL", fake_sys_model)
+        monkeypatch.setattr(semantic_index, "collection_name_for_model", lambda _m: collection_name)
+        try:
+            assert (
+                create_collection(
+                    live_qdrant_client,
+                    collection_name=collection_name,
+                    vector_size=16,
+                    distance=models.Distance.COSINE,
+                )
+                is True
+            )
+
+            info = live_qdrant_client.get_collection(collection_name)
+            vec_quant = info.config.params.vectors.quantization_config
+            assert isinstance(vec_quant, models.BinaryQuantization)
+            assert vec_quant.binary.encoding == models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS
+            assert vec_quant.binary.memory == models.Memory.PINNED
+
+            assert (
+                create_collection(
+                    live_qdrant_client,
+                    collection_name=collection_name,
+                    vector_size=16,
+                    distance=models.Distance.COSINE,
+                )
+                is True
+            )
+        finally:
+            with contextlib.suppress(Exception):
+                live_qdrant_client.delete_collection(collection_name)
+
+    def test_create_collection_collection_level_patch_passes_guard_on_live_qdrant(
+        self, live_qdrant_client, monkeypatch
+    ):
+        """Integration: collection-level PATCH of 1.5-bit pinned quantization passes guard."""
+        fake_sys_model = SimpleNamespace(name="test-a7-patch", revision=uuid.uuid4().hex[:8])
+        collection_name = f"test_a7_patch_{uuid.uuid4().hex[:8]}"
+        monkeypatch.setattr(semantic_index, "SYSTEM_EMBEDDING_MODEL", fake_sys_model)
+        monkeypatch.setattr(semantic_index, "collection_name_for_model", lambda _m: collection_name)
+        try:
+            live_qdrant_client.create_collection(
+                collection_name=collection_name,
+                vectors_config=models.VectorParams(
+                    size=16,
+                    distance=models.Distance.COSINE,
+                    memory=models.Memory.COLD,
+                    datatype=models.Datatype.FLOAT32,
+                ),
+            )
+            rest_uri = str(live_qdrant_client._client.rest_uri).rstrip("/")
+            patch_resp = httpx.patch(
+                f"{rest_uri}/collections/{collection_name}",
+                json={
+                    "quantization_config": {
+                        "binary": {
+                            "encoding": "one_and_half_bits",
+                            "memory": "pinned",
+                        }
+                    }
+                },
+                timeout=10.0,
+            )
+            patch_resp.raise_for_status()
+
+            info = live_qdrant_client.get_collection(collection_name)
+            assert info.config.params.vectors.quantization_config is None
+            coll_quant = info.config.quantization_config
+            assert isinstance(coll_quant, models.BinaryQuantization)
+            assert coll_quant.binary.encoding == models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS
+            assert coll_quant.binary.memory == models.Memory.PINNED
+
+            assert (
+                create_collection(
+                    live_qdrant_client,
+                    collection_name=collection_name,
+                    vector_size=16,
+                    distance=models.Distance.COSINE,
+                )
+                is True
+            )
+        finally:
+            with contextlib.suppress(Exception):
+                live_qdrant_client.delete_collection(collection_name)
+
+    def test_create_collection_rejects_two_bits_quantization_on_live_qdrant(
+        self, live_qdrant_client, monkeypatch
+    ):
+        """Integration: system collection with 2-bit binary quantization raises mismatch."""
+        fake_sys_model = SimpleNamespace(name="test-a7-two-bits", revision=uuid.uuid4().hex[:8])
+        collection_name = f"test_a7_two_bits_{uuid.uuid4().hex[:8]}"
+        monkeypatch.setattr(semantic_index, "SYSTEM_EMBEDDING_MODEL", fake_sys_model)
+        monkeypatch.setattr(semantic_index, "collection_name_for_model", lambda _m: collection_name)
+        try:
+            live_qdrant_client.create_collection(
+                collection_name=collection_name,
+                vectors_config=models.VectorParams(
+                    size=16,
+                    distance=models.Distance.COSINE,
+                    memory=models.Memory.COLD,
+                    datatype=models.Datatype.FLOAT32,
+                    quantization_config=models.BinaryQuantization(
+                        binary=models.BinaryQuantizationConfig(
+                            encoding=models.BinaryQuantizationEncoding.TWO_BITS,
+                            memory=models.Memory.PINNED,
+                        )
+                    ),
+                ),
+            )
+            with pytest.raises(CollectionConfigurationMismatchError, match="storage"):
+                create_collection(
+                    live_qdrant_client,
+                    collection_name=collection_name,
+                    vector_size=16,
+                    distance=models.Distance.COSINE,
+                )
         finally:
             with contextlib.suppress(Exception):
                 live_qdrant_client.delete_collection(collection_name)
