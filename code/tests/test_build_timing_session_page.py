@@ -1392,3 +1392,215 @@ if (appState.lastExport !== exportBefore) {
     # Note: stop any heartbeat interval if created during render() before exiting
     proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"N4/N6/N8 failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_o4_record_heartbeat_ignores_sleep_when_paused_or_confirming_prices(tmp_path: Path):
+    """O4: 2h sleep in recordHeartbeat while paused or confirming_prices never triggers gap."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    items = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)
+    ]
+    in_path = tmp_path / "items.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    harness = (
+        _node_preamble()
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s = eng.createInitialState();
+eng.startCurrentItem(s);
+fakePerf += 5000; fakeEpoch += 5000;
+eng.pauseCurrentItem(s);
+if (s.current.status !== "paused") throw new Error("Expected paused status");
+
+// Simulate 2h sleep while paused (Date.now() +2h, performance.now() +5s)
+fakeEpoch += 7200000;
+fakePerf += 5000;
+const beatPaused = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+if (beatPaused && beatPaused.gapDetected) {
+  throw new Error("O4: paused item must not trigger suspended_gap");
+}
+if (s.current.events.some(ev => ev.type === "suspended_gap")) {
+  throw new Error("O4: paused item emitted suspended_gap");
+}
+if (s.gapNotice !== null) {
+  throw new Error("O4: paused item set gapNotice: " + s.gapNotice);
+}
+if (s.current.status !== "paused") {
+  throw new Error("O4: paused status changed to " + s.current.status);
+}
+
+// Open prices prompt (done_pending -> confirming_prices), then simulate 2h sleep
+eng.beginDonePrompt(s);
+if (s.current.status !== "confirming_prices") {
+  throw new Error("Expected confirming_prices status, got " + s.current.status);
+}
+fakeEpoch += 7200000;
+fakePerf += 5000;
+const beatPrompt = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+if (beatPrompt && beatPrompt.gapDetected) {
+  throw new Error("O4: confirming_prices must not trigger suspended_gap");
+}
+if (s.current.events.some(ev => ev.type === "suspended_gap")) {
+  throw new Error("O4: confirming_prices emitted suspended_gap");
+}
+if (s.gapNotice !== null) {
+  throw new Error("O4: confirming_prices set gapNotice: " + s.gapNotice);
+}
+if (s.current.status !== "confirming_prices") {
+  throw new Error("O4: confirming_prices status changed to " + s.current.status);
+}
+
+const rec = eng.confirmDone(s, 3, "");
+if (!rec || Math.abs(rec.active_seconds - 5.0) > 1e-4) {
+  throw new Error("O4: unexpected active_seconds: " + JSON.stringify(rec));
+}
+if (Math.abs(rec.paused_seconds - 5.0) > 1e-4 || rec.pauses_count !== 1) {
+  throw new Error("O4: unexpected pause summary: " + JSON.stringify(rec));
+}
+"""
+    )
+    proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"O4 failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_o1_o20_exact_60000ms_vs_60001ms_threshold_for_closed_and_suspended_gaps(
+    tmp_path: Path,
+):
+    """O1/O20: 60000 ms exact never creates a gap; 60001 ms does, for both gap types."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    items = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)
+    ]
+    in_path = tmp_path / "items.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    # Part A: suspended_gap boundary at deltaEpoch - deltaPerf === 60000 vs 60001
+    susp_harness = (
+        _node_preamble()
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s = eng.createInitialState();
+eng.startCurrentItem(s);
+fakePerf += 2000; fakeEpoch += 2000;
+eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+
+// Exact 60000 ms clock divergence -> must NOT emit suspended_gap
+fakePerf += 5000;
+fakeEpoch += 65000;
+const beatExact = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+if (beatExact && beatExact.gapDetected) {
+  throw new Error("O1/O20: 60000 ms divergence must NOT trigger suspended_gap");
+}
+if (s.current.events.some(ev => ev.type === "suspended_gap") || s.gapNotice !== null) {
+  throw new Error("O1/O20: 60000 ms divergence mutated events or gapNotice");
+}
+
+// 60001 ms clock divergence -> MUST emit suspended_gap
+fakePerf += 5000;
+fakeEpoch += 65001;
+const beatOver = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+if (!beatOver || !beatOver.gapDetected || Math.abs(beatOver.gapMs - 60001) > 1e-3) {
+  throw new Error("O1/O20: 60001 ms expected suspended_gap: " + JSON.stringify(beatOver));
+}
+if (!s.current.events.some(ev => ev.type === "suspended_gap") || !s.gapNotice) {
+  throw new Error("O1/O20: missing suspended_gap event or notice at 60001 ms");
+}
+"""
+    )
+    p_susp = subprocess.run(
+        ["node", "-e", susp_harness], capture_output=True, text=True, check=False
+    )
+    assert p_susp.returncode == 0, (
+        f"suspended_gap boundary failed:\nSTDOUT:{p_susp.stdout}\nSTDERR:{p_susp.stderr}"
+    )
+
+    # Part B: closed_gap boundary at nowEpoch - last_alive_epoch_ms === 60000 vs 60001
+    boot1 = (
+        _node_preamble()
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s = eng.createInitialState();
+eng.startCurrentItem(s);
+fakePerf += 3000; fakeEpoch += 3000;
+eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+console.log(JSON.stringify({
+  key: STORAGE_KEY,
+  raw: storageMap.get(STORAGE_KEY),
+  aliveEpoch: fakeEpoch,
+}));
+"""
+    )
+    p_b1 = subprocess.run(["node", "-e", boot1], capture_output=True, text=True, check=False)
+    assert p_b1.returncode == 0, p_b1.stderr
+    b1 = json.loads(p_b1.stdout.strip())
+
+    boot2_exact = (
+        _node_preamble()
+        + f"""
+storageMap.set({json.dumps(b1["key"])}, {json.dumps(b1["raw"])});
+fakeEpoch = {b1["aliveEpoch"]} + 60000;
+fakePerf = 200;
+"""
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s2 = eng.loadState(fakePerf, fakeEpoch);
+if (s2.gapNotice !== null || s2.current.events.some(ev => ev.type === "closed_gap")) {
+  throw new Error("O1/O20: 60000 ms closed gap must NOT trigger closed_gap");
+}
+"""
+    )
+    p_b2_exact = subprocess.run(
+        ["node", "-e", boot2_exact], capture_output=True, text=True, check=False
+    )
+    assert p_b2_exact.returncode == 0, (
+        f"closed_gap 60000ms failed:\nSTDOUT:{p_b2_exact.stdout}\nSTDERR:{p_b2_exact.stderr}"
+    )
+
+    boot2_over = (
+        _node_preamble()
+        + f"""
+storageMap.set({json.dumps(b1["key"])}, {json.dumps(b1["raw"])});
+fakeEpoch = {b1["aliveEpoch"]} + 60001;
+fakePerf = 200;
+"""
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s2 = eng.loadState(fakePerf, fakeEpoch);
+const closedEv = s2.current.events.find(ev => ev.type === "closed_gap");
+if (!closedEv || closedEv.gap_ms !== 60001 || !s2.gapNotice) {
+  throw new Error("O1/O20: 60001 ms expected closed_gap: " + JSON.stringify(closedEv));
+}
+"""
+    )
+    p_b2_over = subprocess.run(
+        ["node", "-e", boot2_over], capture_output=True, text=True, check=False
+    )
+    assert p_b2_over.returncode == 0, (
+        f"closed_gap 60001ms failed:\nSTDOUT:{p_b2_over.stdout}\nSTDERR:{p_b2_over.stderr}"
+    )
