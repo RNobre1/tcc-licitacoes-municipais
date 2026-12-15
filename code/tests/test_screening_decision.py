@@ -3,6 +3,7 @@ import threading
 from decimal import Decimal
 
 import pytest
+from django.contrib.sessions.models import Session
 from django.db import IntegrityError, connection, connections, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -196,6 +197,18 @@ def test_decide_writes_screening_decision_to_db_without_touching_session(client)
     assert row.item_description == item.description
 
 
+def test_decide_unknown_candidate_with_valid_item_returns_404_and_creates_no_rows(client):
+    item = _make_item()
+
+    response = client.post(
+        reverse("pricing:decide", args=[999999]),
+        {"decision": "accept", "item_id": item.id},
+    )
+
+    assert response.status_code == 404
+    assert ScreeningDecision.objects.count() == 0
+
+
 def test_decide_atomic_upsert_replaces_decision_and_updates_timestamp(client, monkeypatch):
     item = _make_item()
     pi = _make_public_item(pk=8102)
@@ -279,6 +292,41 @@ def test_decide_concurrent_requests_for_different_candidates_both_survive():
     assert saved == {pi_a.id: "accept", pi_b.id: "reject"}
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("round_", range(6))
+def test_decide_concurrent_requests_for_same_candidate_leave_one_row_and_no_error(round_):
+    item = _make_item()
+    pi = _make_public_item(pk=8400 + round_)
+    thread_count = 6
+    barrier = threading.Barrier(thread_count)
+    statuses: list[int] = []
+    errors: list[BaseException] = []
+
+    def worker(idx: int) -> None:
+        worker_client = Client()
+        try:
+            barrier.wait(timeout=5)
+            resp = worker_client.post(
+                reverse("pricing:decide", args=[pi.id]),
+                {"decision": "accept" if idx % 2 == 0 else "reject", "item_id": item.id},
+            )
+            statuses.append(resp.status_code)
+        except BaseException as exc:
+            errors.append(repr(exc))
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(thread_count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=15)
+
+    assert not errors, errors
+    assert statuses == [200] * thread_count
+    assert ScreeningDecision.objects.filter(item=item, candidate_id=pi.id).count() == 1
+
+
 def test_build_item_estimate_panel_reads_decisions_from_db():
     item = _make_item()
     pi_in = _make_public_item(pk=8201, price="20.00")
@@ -305,23 +353,120 @@ def test_build_item_estimate_panel_reads_decisions_from_db():
     assert out_of_list_count == 1
 
 
-def test_parse_item_decisions_and_session_key_removed_from_pricing_production_code():
-    from pathlib import Path
+@pytest.mark.enforce_login
+def test_screening_and_decide_write_no_extra_session_keys_and_remove_parser(
+    logged_in_client, monkeypatch
+):
+    from semantic_index.search import ScoredPublicItem
 
     assert not hasattr(views, "_parse_item_decisions")
-    pricing_dir = Path(__file__).resolve().parent.parent / "pricing"
-    for path in pricing_dir.rglob("*"):
-        if "migrations" in path.parts:
-            continue
-        if path.is_file() and path.suffix in {".py", ".html"}:
-            text = path.read_text()
-            assert "session" not in text, str(path)
-            if path.name == "models.py":
-                assert text.count("screening_decisions") == text.count(
-                    'related_name="screening_decisions"'
+
+    item = _make_item()
+    pi = _make_public_item(pk=8501)
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.90)],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(1, datetime.date.today(), datetime.date.today(), is_partial=False),
+    )
+
+    screening_url = reverse("pricing:screening", args=[item.id])
+    assert logged_in_client.get(screening_url).status_code == 200
+    assert (
+        logged_in_client.get(
+            screening_url,
+            {"expected_price": "25,00", "query": "papel sulfite"},
+        ).status_code
+        == 200
+    )
+
+    decide_url = reverse("pricing:decide", args=[pi.id])
+    for decision in ("accept", "reject"):
+        assert (
+            logged_in_client.post(
+                decide_url,
+                {
+                    "decision": decision,
+                    "item_id": item.id,
+                    "expected_price": "25,00",
+                    "query": "papel sulfite",
+                },
+            ).status_code
+            == 200
+        )
+
+    assert logged_in_client.get(screening_url).status_code == 200
+
+    session_keys = set(logged_in_client.session.keys())
+    assert session_keys
+    assert all(key.startswith("_auth_") for key in session_keys)
+    sessions = list(Session.objects.all())
+    assert sessions
+    for s in sessions:
+        assert all(key.startswith("_auth_") for key in s.get_decoded())
+
+
+@pytest.mark.enforce_login
+def test_expected_price_sentinel_is_stored_nowhere_in_database_or_session(
+    logged_in_client, monkeypatch
+):
+    from semantic_index.search import ScoredPublicItem
+
+    sentinel = "48.219,37"
+    item = _make_item()
+    pi = _make_public_item(pk=8601)
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.90)],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(1, datetime.date.today(), datetime.date.today(), is_partial=False),
+    )
+
+    assert (
+        logged_in_client.get(
+            reverse("pricing:screening", args=[item.id]),
+            {"expected_price": sentinel},
+        ).status_code
+        == 200
+    )
+    assert (
+        logged_in_client.post(
+            reverse("pricing:decide", args=[pi.id]),
+            {"decision": "accept", "item_id": item.id, "expected_price": sentinel},
+        ).status_code
+        == 200
+    )
+
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' "
+            "AND table_name <> 'django_session'"
+        )
+        tables = [row[0] for row in cur.fetchall()]
+        assert tables
+        for table in tables:
+            for needle in ("48219", "48.219"):
+                cur.execute(
+                    f'SELECT count(*) FROM "{table}" x WHERE x::text LIKE %s',
+                    [f"%{needle}%"],
                 )
-            else:
-                assert "screening_decisions" not in text, str(path)
+                assert cur.fetchone()[0] == 0, f"{needle!r} leaked into {table}"
+
+    sessions = list(Session.objects.all())
+    assert sessions
+    for s in sessions:
+        serialized = repr(s.get_decoded())
+        assert "48219" not in serialized
+        assert "48.219" not in serialized
 
 
 def test_screening_rendered_estimate_matches_base_session_output(client, monkeypatch):
@@ -405,6 +550,24 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         state="PA",
         item_kind="product",
     )
+    pi_out_rejected = PublicItem.objects.create(
+        id=9105,
+        cnpj="00000000000007",
+        year=today.year,
+        purchase_sequence=9105,
+        item_number=1,
+        description="Papel sulfite A4 descartado fora da lista",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency_name="Órgão E",
+        published_on=today,
+        awarded_unit_price=Decimal("40.00"),
+        estimated_unit_price=Decimal("42.00"),
+        secret_budget=False,
+        modality=6,
+        state="PA",
+        item_kind="product",
+    )
 
     monkeypatch.setattr(
         views,
@@ -418,7 +581,7 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
     monkeypatch.setattr(
         views,
         "corpus_info_function",
-        lambda: views.CorpusInfo(4, today, today, is_partial=False, db_items_count=4),
+        lambda: views.CorpusInfo(5, today, today, is_partial=False, db_items_count=5),
     )
 
     for cand_id, dec in (
@@ -426,6 +589,7 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         (pi_in_2.id, "accept"),
         (pi_in_3.id, "reject"),
         (pi_out.id, "accept"),
+        (pi_out_rejected.id, "reject"),
     ):
         post_resp = client.post(
             reverse("pricing:decide", args=[cand_id]),

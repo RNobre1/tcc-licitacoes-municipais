@@ -1269,9 +1269,6 @@ def test_screening_ignores_legacy_unscoped_decisions(client, monkeypatch):
         "corpus_info_function",
         lambda: views.CorpusInfo(0, None, None, is_partial=False),
     )
-    session = client.session
-    session["screening_decisions"] = {"1": "accept"}
-    session.save()
     ScreeningDecision.objects.create(
         item=None,
         recorded_item_id=2,
