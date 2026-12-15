@@ -4,6 +4,7 @@ from django.contrib.auth.middleware import LoginRequiredMiddleware
 from django.contrib.auth.views import redirect_to_login
 from django.http import HttpResponse
 from django.shortcuts import resolve_url
+from django.utils.cache import add_never_cache_headers
 from django.utils.http import url_has_allowed_host_and_scheme
 
 
@@ -34,3 +35,15 @@ class HtmxLoginRequiredMiddleware(LoginRequiredMiddleware):
             status=401,
             headers={"HX-Redirect": redirect_response["Location"]},
         )
+
+
+class NeverCacheMiddleware:
+    """Disable browser and proxy caching for all dynamic responses."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        add_never_cache_headers(response)
+        return response
