@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
 from ingestion.units import units_equal
-from procurement.demo_data import get_item, get_procurement_for_item
+from procurement.repository import get_item, get_procurement_for_item
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 from . import demo_data

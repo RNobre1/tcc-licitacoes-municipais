@@ -186,6 +186,7 @@ class Env:
         self.monkeypatch.setattr(views, "search_function", views.default_search_function)
         self.monkeypatch.setattr(views, "corpus_info_function", views.get_corpus_info)
         self.monkeypatch.setattr(views, "get_item", lambda item_id: self.item)
+        self.monkeypatch.setattr(views, "get_procurement_for_item", lambda item_id: None)
         if self.model_loader_error is None:
             self.monkeypatch.setattr(views, "_EMBEDDING_MODEL", self.model)
         else:

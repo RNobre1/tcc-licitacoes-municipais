@@ -5,13 +5,14 @@ from html import escape
 from unittest.mock import MagicMock
 
 import pytest
+from django.core.management import call_command
 from django.test import Client
 from django.urls import reverse
 
 from pricing import demo_data, views
 from pricing.ranking import rank_candidates
 from pricing.views import build_estimate_panel
-from procurement.demo_data import get_item, get_procurement_for_item, list_procurements
+from procurement.repository import get_item, get_procurement_for_item, list_procurements
 
 pytestmark = pytest.mark.django_db
 
@@ -39,6 +40,11 @@ def _estimate(client, item_id):
 
 def _demo_estimate(item, decisions):
     return build_estimate_panel(item, decisions, candidates=demo_data.candidates_for(item.id))
+
+
+@pytest.fixture(autouse=True)
+def _load_demo_procurements():
+    call_command("load_demo_procurements")
 
 
 @pytest.fixture(autouse=True)
@@ -200,7 +206,7 @@ def test_screening_links_back_to_the_procurement_of_every_item(client):
         for item in procurement.items:
             response = client.get(reverse("pricing:screening", args=[item.id]))
             detail_url = reverse("procurement:detail", args=[procurement.id])
-            assert response.context["procurement"] is procurement
+            assert response.context["procurement"] == procurement
             assert re.search(
                 rf'<a\s+[^>]*href="{re.escape(detail_url)}"[^>]*>\s*Voltar para o processo\s*</a>',
                 response.content.decode(),
@@ -427,7 +433,7 @@ def test_decide_uses_the_unit_of_the_candidates_own_item(client):
 
     assert "Aceito" in html
     assert "unidade diferente" not in html
-    assert response.context["item_unit"] == "unidade"
+    assert response.context["item_unit"] == get_item(2).unit
     assert response.context["estimate"]["count"] == 1
 
 

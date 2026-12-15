@@ -26,7 +26,7 @@
                 <tr>
                     <td>{{ item.description }}</td>
                     <td>{{ item.quantity|format_decimal }}</td>
-                    <td>{{ item.unit }}</td>
+                    <td>{{ item.get_unit_display|default:item.unit }}</td>
                     <td>{{ item.requesting_department }}</td>
                     <td><a href="{% url 'pricing:screening' item.id %}" class="btn-outline">Triagem</a></td>
                 </tr>
