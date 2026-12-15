@@ -165,21 +165,29 @@ def test_sentence_transformer_embedding_model_forwards_arctic_kwargs_and_prefixe
         )
 
 
-def test_sentence_transformer_embedding_model_infers_arctic_prefixes_when_omitted():
+@pytest.mark.parametrize(
+    "model_name",
+    [
+        "acme/whale5-embed",
+        "Snowflake/snowflake-arctic-embed-m",
+        "Snowflake/snowflake-arctic-embed-m-v2.0",
+    ],
+)
+def test_sentence_transformer_embedding_model_defaults_to_empty_prefixes_outside_e5_family(
+    model_name: str,
+):
     mock_st_instance = MagicMock()
     mock_st_instance.get_sentence_embedding_dimension.return_value = 768
     mock_st_instance.encode.side_effect = lambda texts, **kwargs: [[0.3] * 768 for _ in texts]
 
     with patch("sentence_transformers.SentenceTransformer", return_value=mock_st_instance):
         model = SentenceTransformerEmbeddingModel(
-            model_name="Snowflake/snowflake-arctic-embed-m-v2.0",
-            revision="95c2741480856aa9666782eb4afe11959938017f",
+            model_name=model_name,
+            revision="deadbeef",
         )
 
         model.embed_queries(["caneta azul"])
-        mock_st_instance.encode.assert_called_with(
-            ["query: caneta azul"], normalize_embeddings=True
-        )
+        mock_st_instance.encode.assert_called_with(["caneta azul"], normalize_embeddings=True)
 
         model.embed_passages(["Caneta esferográfica azul"])
         mock_st_instance.encode.assert_called_with(

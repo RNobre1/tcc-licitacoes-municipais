@@ -2,6 +2,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
+_E5_MODEL_RE = re.compile(r"(^|/)(multilingual-)?e5-(small|base|large)(-v2)?$", re.IGNORECASE)
+
 
 @runtime_checkable
 class EmbeddingModel(Protocol):
@@ -48,23 +50,15 @@ class SentenceTransformerEmbeddingModel:
         if max_seq_length is not None:
             self._st_model.max_seq_length = max_seq_length
 
-        # Default prefix logic:
-        # - E5 models require "query: " and "passage: "
-        # - Snowflake Arctic models require "query: " on queries and "" on passages
-        lowered_name = model_name.lower()
-        if query_prefix is not None:
-            self._query_prefix = query_prefix
-        elif "e5" in lowered_name or "arctic" in lowered_name:
-            self._query_prefix = "query: "
-        else:
-            self._query_prefix = ""
-
-        if passage_prefix is not None:
-            self._passage_prefix = passage_prefix
-        elif "e5" in lowered_name:
-            self._passage_prefix = "passage: "
-        else:
-            self._passage_prefix = ""
+        # Default prefixes apply only to the E5 family; system models pass explicit prefixes
+        # and other models default to empty prefixes.
+        is_e5_family = bool(_E5_MODEL_RE.search(model_name))
+        self._query_prefix = (
+            query_prefix if query_prefix is not None else ("query: " if is_e5_family else "")
+        )
+        self._passage_prefix = (
+            passage_prefix if passage_prefix is not None else ("passage: " if is_e5_family else "")
+        )
 
     @property
     def name(self) -> str:
