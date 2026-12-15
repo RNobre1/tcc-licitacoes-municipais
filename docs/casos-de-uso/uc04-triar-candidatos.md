@@ -1,0 +1,97 @@
+# UC04 — Triar candidatos a preço de referência
+
+| | |
+|---|---|
+| **Ator** | Operador, o servidor do setor de licitações |
+| **Requisitos** | RF16, RF20, RF23, RF40 e RF43, implementados; RF17, RF18, RF21 e RF32, ainda não |
+| **Regras de negócio** | RN06, mínimo de três preços; RN07, janela de doze meses; RN16, unidade de fornecimento |
+| **Decisões** | Ordenação dos candidatos (RF23); texto da consulta (C22); reescrita da busca (15/12/2026); formato dos números digitados (D12); decisões da triagem no banco (15/12/2026) |
+
+O caso de uso parte de um item já cadastrado (UC01) e termina com os preços que
+o operador aceitou como comparáveis a ele. O sistema busca na base nacional de
+contratações os itens de descrição mais próxima pelo significado, mostra cada
+candidato com a evidência que sustenta a decisão, e o operador aceita ou
+descarta um a um. As decisões ficam guardadas, e a triagem pode ser retomada em
+outro dia.
+
+## Pré-condição
+
+O operador entrou no sistema com a sua conta, e o item existe num processo de
+contratação.
+
+## Fluxo principal
+
+1. Na página do processo, o operador escolhe **Triagem** na linha do item.
+2. O sistema faz a primeira busca com o texto do item: o nome, quando houver,
+   seguido da descrição completa, quando o nome ainda não aparece nela (C22).
+   Esse texto nunca é cortado. A consulta usada fica registrada no item.
+3. A busca vale só para contratações dos últimos doze meses (RN07), e a tela
+   informa o período buscado.
+4. O sistema mostra até 20 candidatos. Cada linha traz:
+   - a descrição integral do item contratado;
+   - o órgão, a data e o link para o edital no Portal Nacional de Contratações
+     Públicas;
+   - a unidade e a quantidade contratadas;
+   - o preço unitário homologado, ou a marca **estimado** quando só há o valor
+     estimado;
+   - a semelhança com o item demandado.
+5. O operador aceita ou descarta cada candidato com **Aceitar** ou
+   **Descartar**. A linha recebe o carimbo da decisão sem recarregar a página, e
+   a decisão é gravada no banco.
+6. A cada decisão, o painel **Valor estimado** se refaz com os aceitos: média,
+   mediana, menor valor e quantos preços entraram no cálculo. Com menos de três
+   preços, o painel avisa que a pesquisa exige justificativa (RN06).
+
+## Fluxos alternativos
+
+**A1. Reescrever a consulta (RF43).** Quando o texto do item não encontra bons
+candidatos, o operador edita a **Consulta da busca** e escolhe **Buscar**. A
+nova consulta é registrada no item, e só é registrada outra vez quando muda.
+Uma consulta reescrita é limitada a 500 caracteres, e a tela avisa quando isso
+acontece. **Voltar ao texto do item** refaz a busca com o texto original.
+
+**A2. Informar o preço esperado (RF23).** O operador digita o **Preço
+esperado**, no formato brasileiro (D12), e busca de novo. Os candidatos passam a
+ser ordenados primeiro pela faixa de semelhança e, dentro de cada faixa, pela
+proximidade de valor: quantas vezes o preço do candidato está acima ou abaixo
+do esperado, contadas em escala logarítmica para que o dobro e a metade fiquem à
+mesma distância. Cada linha mostra essa razão, como em "1,25× acima". As duas
+dimensões aparecem separadas e não viram um escore único. Um preço esperado fora
+do formato é ignorado, com aviso. O valor pode ser sigiloso (Lei 14.133/2021,
+art. 24) e não é gravado no banco: ele vive só no endereço da página.
+
+**A3. Aceito que não entra no cálculo.** Um candidato aceito fica **fora do
+cálculo**, com o motivo na linha, quando a unidade é diferente da do item
+(RN16), quando o preço é só estimado, quando a contratação de origem tem
+orçamento sigiloso, ou quando não há preço.
+
+**A4. Mudar uma decisão.** Os dois botões continuam disponíveis depois da
+decisão. A decisão nova substitui a anterior.
+
+**A5. Retomar outro dia (RF40).** As decisões ficam no banco, ligadas ao item, e
+não à sessão do navegador. Depois de sair, de a sessão expirar ou de entrar por
+outro navegador, a triagem reabre com os carimbos e o painel como estavam.
+
+**A6. Aceito fora da lista atual.** Depois de uma consulta reescrita, um
+candidato aceito antes pode não aparecer mais entre os 20. Ele continua no
+cálculo, e o painel informa quantos aceitos estão fora da lista atual.
+
+**A7. Busca sem resultado ou com falha.** Sem candidatos, a tela diz por quê: a
+descrição está vazia, o índice está vazio, o período buscado não está coberto
+pelo índice, o modelo ou o índice semântico estão indisponíveis, ou nenhum item
+foi encontrado. Quando o preço homologado de algum candidato não pôde ser
+consultado no portal a tempo, a tela avisa.
+
+## O que este caso de uso ainda não faz
+
+- Não filtra os candidatos por ordem de grandeza da quantidade nem por recorte
+  geográfico (RF17). A unidade, por enquanto, só afasta o candidato da
+  proximidade de valor e do cálculo.
+- Não distingue produto de serviço (RF18).
+- Não aponta as especificações do item que a descrição do candidato não permite
+  verificar (RF21).
+- Guarda o último estado de cada decisão, com o momento em que foi tomada e o
+  da última mudança. Ainda não guarda quem decidiu nem o histórico das mudanças,
+  que a trilha de auditoria pede (RF32).
+- O cálculo do valor estimado pelo critério escolhido e o mapa de cotação são o
+  UC05.
