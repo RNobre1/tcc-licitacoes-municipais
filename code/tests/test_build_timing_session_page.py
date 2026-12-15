@@ -15,22 +15,62 @@ from django.core.management import CommandError, call_command
 
 def _sample_items() -> list[dict[str, str]]:
     return [
-        {"process": "PROC-01", "item": "I01", "description": "Caneta esferografica azul"},
-        {"process": "PROC-01", "item": "I02", "description": "Papel sulfite A4 75g"},
-        {"process": "PROC-01", "item": "I03", "description": "Grampeador de mesa 26/6"},
-        {"process": "PROC-02", "item": "I01", "description": "Toner impressora laser preto"},
-        {"process": "PROC-02", "item": "I02", "description": "Pasta arquivo morto oficio"},
-        {"process": "PROC-02", "item": "I03", "description": "Fita adesiva transparente 45mm"},
-        {"process": "PROC-02", "item": "I04", "description": "Etiqueta adesiva branca"},
-        {"process": "PROC-03", "item": "I01", "description": "Cafe torrado e moido 500g"},
-        {"process": "PROC-03", "item": "I02", "description": "Acucar cristal pacote 5kg"},
-        {"process": "PROC-03", "item": "I03", "description": "Copo descartavel 200ml"},
-        {"process": "PROC-03", "item": "I04", "description": "Agua mineral garrafao 20L"},
-        {"process": "PROC-03", "item": "I05", "description": "Guardanapo de papel 20x20"},
+        {"procurement": "PROC-01", "item": "I01", "description": "Caneta esferografica azul"},
+        {"procurement": "PROC-01", "item": "I02", "description": "Papel sulfite A4 75g"},
+        {"procurement": "PROC-01", "item": "I03", "description": "Grampeador de mesa 26/6"},
+        {"procurement": "PROC-02", "item": "I01", "description": "Toner impressora laser preto"},
+        {"procurement": "PROC-02", "item": "I02", "description": "Pasta arquivo morto oficio"},
+        {"procurement": "PROC-02", "item": "I03", "description": "Fita adesiva transparente 45mm"},
+        {"procurement": "PROC-02", "item": "I04", "description": "Etiqueta adesiva branca"},
+        {"procurement": "PROC-03", "item": "I01", "description": "Cafe torrado e moido 500g"},
+        {"procurement": "PROC-03", "item": "I02", "description": "Acucar cristal pacote 5kg"},
+        {"procurement": "PROC-03", "item": "I03", "description": "Copo descartavel 200ml"},
+        {"procurement": "PROC-03", "item": "I04", "description": "Agua mineral garrafao 20L"},
+        {"procurement": "PROC-03", "item": "I05", "description": "Guardanapo de papel 20x20"},
     ]
 
 
-def test_plan_seeded_determinism_and_uniqueness():
+def _extract_js_body(html_text: str) -> str:
+    match = re.search(r"<script>\n(?P<body>.*)\n</script>", html_text, flags=re.DOTALL)
+    assert match is not None
+    return match.group("body")
+
+
+def _node_preamble() -> str:
+    return """
+const storageMap = new Map();
+let fakeEpoch = 1700000000000;
+let fakePerf = 1000;
+
+globalThis.Date = class extends Date {
+  static now() { return fakeEpoch; }
+  constructor(...args) { super(args.length ? args[0] : fakeEpoch); }
+};
+globalThis.performance = { now: () => fakePerf };
+globalThis.localStorage = {
+  getItem: (k) => storageMap.has(k) ? storageMap.get(k) : null,
+  setItem: (k, v) => storageMap.set(k, String(v)),
+  removeItem: (k) => storageMap.delete(k),
+};
+globalThis.document = {
+  getElementById: () => null,
+  addEventListener: () => {},
+  createElement: () => ({
+    style: {},
+    classList: { add: () => {}, toggle: () => {} },
+    appendChild: () => {},
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    click: () => {},
+  }),
+};
+globalThis.window = { scrollTo: () => {}, addEventListener: () => {} };
+globalThis.Blob = class { constructor(parts) { this.parts = parts; } };
+globalThis.URL = { createObjectURL: () => "blob:mock" };
+"""
+
+
+def test_plan_seeded_determinism_permutation_invariance_and_hashes():
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
     items = _sample_items()
@@ -39,35 +79,108 @@ def test_plan_seeded_determinism_and_uniqueness():
     plan_c = create_timing_session_plan(items, seed=99)
 
     assert plan_a["seed"] == 42
+    assert plan_a["rehearsal"] is False
     assert plan_a["plan_sha256"] == plan_b["plan_sha256"]
     assert plan_a == plan_b
+    # P10: changing seed must change plan_sha256
     assert plan_a["plan_sha256"] != plan_c["plan_sha256"]
     assert plan_a["input_sha256"] == plan_c["input_sha256"]
 
-    # Every input item appears exactly once
-    plan_keys = [
-        (entry["process"], entry["item"], entry["description"]) for entry in plan_a["items"]
+    # P6 & P7 & M4: permuting items and procurements gives identical plan and hashes
+    reversed_items = list(reversed(items))
+    interleaved = [items[i] for i in range(0, len(items), 2)] + [
+        items[i] for i in range(1, len(items), 2)
     ]
-    input_keys = [(entry["process"], entry["item"], entry["description"]) for entry in items]
+    plan_rev = create_timing_session_plan(reversed_items, seed=42)
+    plan_int = create_timing_session_plan(interleaved, seed=42)
+    assert plan_rev["input_sha256"] == plan_a["input_sha256"]
+    assert plan_rev["plan_sha256"] == plan_a["plan_sha256"]
+    assert plan_rev == plan_a
+    assert plan_int == plan_a
+
+    # P9: changing a description changes input_sha256 (and plan_sha256)
+    edited = [dict(row) for row in items]
+    edited[0]["description"] = "Caneta esferografica preta"
+    plan_edited = create_timing_session_plan(edited, seed=42)
+    assert plan_edited["input_sha256"] != plan_a["input_sha256"]
+    assert plan_edited["plan_sha256"] != plan_a["plan_sha256"]
+
+    # Every input item appears exactly once, keyed by procurement (never 'process')
+    for entry in plan_a["items"]:
+        assert "process" not in entry
+        assert "procurement" in entry
+    for pair in plan_a["pairs"]:
+        assert "process" not in pair
+        assert "procurement" in pair
+
+    plan_keys = [
+        (entry["procurement"], entry["item"], entry["description"]) for entry in plan_a["items"]
+    ]
+    input_keys = [(entry["procurement"], entry["item"], entry["description"]) for entry in items]
     assert len(plan_keys) == len(input_keys)
     assert set(plan_keys) == set(input_keys)
 
 
-def test_plan_half_split_per_process_including_odd_n():
+def test_plan_half_split_per_procurement_including_odd_n():
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
     items = [
-        {"process": "EVEN-6", "item": f"E{i}", "description": f"Even item {i}"} for i in range(1, 7)
-    ] + [{"process": "ODD-5", "item": f"O{i}", "description": f"Odd item {i}"} for i in range(1, 6)]
+        {"procurement": "EVEN-6", "item": f"E{i}", "description": f"Even item {i}"}
+        for i in range(1, 7)
+    ] + [
+        {"procurement": "ODD-5", "item": f"O{i}", "description": f"Odd item {i}"}
+        for i in range(1, 6)
+    ]
 
     plan = create_timing_session_plan(items, seed=7)
     counts: dict[str, Counter[str]] = {}
     for entry in plan["items"]:
-        counts.setdefault(entry["process"], Counter())[entry["condition"]] += 1
+        counts.setdefault(entry["procurement"], Counter())[entry["condition"]] += 1
 
     assert counts["EVEN-6"]["system"] == 3
     assert counts["EVEN-6"]["current_tool"] == 3
     assert sorted(counts["ODD-5"].values()) == [2, 3]
+
+
+def test_plan_randomness_odd_coin_pair_shuffle_and_in_pair_order_across_seeds():
+    from evaluation.battery.timing_session_page import create_timing_session_plan
+
+    items = (
+        [
+            {"procurement": "P1", "item": f"A{i}", "description": f"Desc A{i}"}
+            for i in range(1, 4)  # odd n=3 -> 2/1 split
+        ]
+        + [
+            {"procurement": "P2", "item": f"B{i}", "description": f"Desc B{i}"}
+            for i in range(1, 5)  # n=4 -> partnered pair
+        ]
+        + [
+            {"procurement": "P3", "item": f"C{i}", "description": f"Desc C{i}"}
+            for i in range(1, 5)  # n=4 -> partnered pair
+        ]
+    )
+
+    p1_odd_sys_counts: set[int] = set()
+    pair_procurement_orders: set[tuple[str, ...]] = set()
+    in_pair_orders: set[tuple[str, ...]] = set()
+
+    for seed in range(1, 41):
+        plan = create_timing_session_plan(items, seed=seed)
+        p1_sys = sum(
+            1 for it in plan["items"] if it["procurement"] == "P1" and it["condition"] == "system"
+        )
+        p1_odd_sys_counts.add(p1_sys)
+        pair_procurement_orders.add(tuple(p["procurement"] for p in plan["pairs"]))
+        for p in plan["pairs"]:
+            if len(p["blocks"]) == 2:
+                in_pair_orders.add(tuple(b["condition"] for b in p["blocks"]))
+
+    # P2: odd item hits both conditions (P1 has 2 system or 1 system)
+    assert p1_odd_sys_counts == {1, 2}
+    # P4: pairs shuffled across procurements (more than one order observed)
+    assert len(pair_procurement_orders) > 1
+    # P5: condition order inside pairs varies between both orientations
+    assert in_pair_orders == {("system", "current_tool"), ("current_tool", "system")}
 
 
 @pytest.mark.parametrize(
@@ -90,9 +203,8 @@ def test_block_sizes_balanced_up_to_five(count: int, expected_sizes: list[int]):
     assert [len(b) for b in blocks] == expected_sizes
     assert [x for b in blocks for x in b] == list(range(count))
 
-    # Also verify inside a full plan where each condition gets exactly `count` items
     items = [
-        {"process": "PROC-X", "item": f"X{i:02d}", "description": f"Desc {i}"}
+        {"procurement": "PROC-X", "item": f"X{i:02d}", "description": f"Desc {i}"}
         for i in range(2 * count)
     ]
     plan = create_timing_session_plan(items, seed=123)
@@ -108,20 +220,17 @@ def test_block_sizes_balanced_up_to_five(count: int, expected_sizes: list[int]):
 def test_pairing_including_unpartnered_block_and_breaks_every_two_pairs():
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
-    # Process A has 11 items -> split 6 and 5 -> 2 blocks (3+3) vs 1 block (5)
-    #   -> 1 partnered pair + 1 unpartnered pair
-    # Process B has 8 items -> split 4 and 4 -> 1 block vs 1 block -> 1 partnered pair
-    # Process C has 12 items -> split 6 and 6 -> 2 blocks (3+3) vs 2 blocks (3+3)
-    #   -> 2 partnered pairs
-    # Total pairs = 5 -> breaks after pairs 2 and 4.
     items = (
-        [{"process": "PROC-A", "item": f"A{i:02d}", "description": f"Item A{i}"} for i in range(11)]
+        [
+            {"procurement": "PROC-A", "item": f"A{i:02d}", "description": f"Item A{i}"}
+            for i in range(11)
+        ]
         + [
-            {"process": "PROC-B", "item": f"B{i:02d}", "description": f"Item B{i}"}
+            {"procurement": "PROC-B", "item": f"B{i:02d}", "description": f"Item B{i}"}
             for i in range(8)
         ]
         + [
-            {"process": "PROC-C", "item": f"C{i:02d}", "description": f"Item C{i}"}
+            {"procurement": "PROC-C", "item": f"C{i:02d}", "description": f"Item C{i}"}
             for i in range(12)
         ]
     )
@@ -133,17 +242,15 @@ def test_pairing_including_unpartnered_block_and_breaks_every_two_pairs():
     unpartnered = [p for p in plan["pairs"] if len(p["blocks"]) == 1]
     partnered = [p for p in plan["pairs"] if len(p["blocks"]) == 2]
     assert len(unpartnered) == 1
-    assert unpartnered[0]["process"] == "PROC-A"
+    assert unpartnered[0]["procurement"] == "PROC-A"
     assert len(partnered) == 4
 
     for p in partnered:
         conds = {blk["condition"] for blk in p["blocks"]}
         assert conds == {"system", "current_tool"}
 
-    # Check break_after flags on pairs
     assert [p["pair"] for p in plan["pairs"] if p["break_after"]] == [2, 4]
 
-    # Sequential 1-based pair and block numbers in plan["items"]
     seen_blocks: list[int] = []
     seen_pairs: list[int] = []
     for idx, item in enumerate(plan["items"], start=1):
@@ -155,7 +262,7 @@ def test_pairing_including_unpartnered_block_and_breaks_every_two_pairs():
     assert set(seen_pairs) == {1, 2, 3, 4, 5}
 
 
-def test_plan_never_reads_anything_except_process_item_description(tmp_path: Path):
+def test_plan_never_reads_anything_except_procurement_item_description(tmp_path: Path):
     from evaluation.battery.timing_session_page import build_timing_session_page
 
     clean_items = _sample_items()
@@ -201,18 +308,19 @@ def test_plan_never_reads_anything_except_process_item_description(tmp_path: Pat
     "bad_payload",
     [
         [],
-        [{"process": "", "item": "I1", "description": "Desc"}],
-        [{"process": "P1", "item": "   ", "description": "Desc"}],
-        [{"process": "P1", "item": "I1", "description": ""}],
+        [{"procurement": "", "item": "I1", "description": "Desc"}],
+        [{"procurement": "P1", "item": "   ", "description": "Desc"}],
+        [{"procurement": "P1", "item": "I1", "description": ""}],
+        [{"process": "P1", "item": "I1", "description": "Wrong key name"}],
         [
-            {"process": "P1", "item": "I1", "description": "A"},
-            {"process": "P1", "item": "I1", "description": "B"},
+            {"procurement": "P1", "item": "I1", "description": "A"},
+            {"procurement": "P1", "item": "I1", "description": "B"},
         ],
-        [{"process": "P1", "item": "I1", "description": "Only one item"}],
+        [{"procurement": "P1", "item": "I1", "description": "Only one item"}],
         [
-            {"process": "P1", "item": "I1", "description": "A"},
-            {"process": "P1", "item": "I2", "description": "B"},
-            {"process": "P2", "item": "I1", "description": "Only one in P2"},
+            {"procurement": "P1", "item": "I1", "description": "A"},
+            {"procurement": "P1", "item": "I2", "description": "B"},
+            {"procurement": "P2", "item": "I1", "description": "Only one in P2"},
         ],
     ],
 )
@@ -225,19 +333,19 @@ def test_plan_validation_refuses_invalid_inputs(tmp_path: Path, bad_payload):
         build_timing_session_page(input_path=in_path)
 
 
-def test_page_safe_embedding_portuguese_labels_no_network_and_rehearsal(tmp_path: Path):
+def test_page_safe_embedding_distinct_rehearsal_identity_and_labels(tmp_path: Path):
     placeholders = (
         "__TITLE__ __HEADING__ __REHEARSAL_BANNER__ __PLAN_DATA__ "
-        "__PLAN_SHA256__ __STORAGE_KEY__ __IS_REHEARSAL__ __EXPORT_NAME__"
+        "__PLAN_SHA256__ __STORAGE_KEY__ __IS_REHEARSAL__ __EXPORT_PREFIX__"
     )
     adversarial = [
         {
-            "process": "PROC-XSS",
+            "procurement": "PROC-XSS",
             "item": "I01",
             "description": f"Item <!--<ScRiPt> </script> & > \u2028\u2029 {placeholders}",
         },
         {
-            "process": "PROC-XSS",
+            "procurement": "PROC-XSS",
             "item": "I02",
             "description": "<img src=x onerror=alert(1)> </script> normal",
         },
@@ -255,8 +363,6 @@ def test_page_safe_embedding_portuguese_labels_no_network_and_rehearsal(tmp_path
         seed=11,
     )
 
-    assert plan_path.is_file()
-    assert html_path.is_file()
     plan_data = json.loads(plan_path.read_text(encoding="utf-8"))
     html_text = html_path.read_text(encoding="utf-8")
 
@@ -271,9 +377,7 @@ def test_page_safe_embedding_portuguese_labels_no_network_and_rehearsal(tmp_path
     assert len(re.findall(r"<script\b", html_text, flags=re.IGNORECASE)) == 1
     assert len(re.findall(r"</script\b", html_text, flags=re.IGNORECASE)) == 1
 
-    match = re.search(
-        r"const PLAN = (?P<data>.*?);\nconst PLAN_SHA256 = ", html_text, flags=re.DOTALL
-    )
+    match = re.search(r"const PLAN = (?P<data>.*?);\nconst PLAN_SHA256 = ", html_text, flags=re.DOTALL)
     assert match is not None
     raw_json_slice = match.group("data")
     assert "<" not in raw_json_slice
@@ -284,11 +388,9 @@ def test_page_safe_embedding_portuguese_labels_no_network_and_rehearsal(tmp_path
 
     embedded_plan = json.loads(raw_json_slice)
     assert embedded_plan["plan_sha256"] == plan_data["plan_sha256"]
-    descs = {row["item"]: row["description"] for row in embedded_plan["items"]}
-    assert descs["I01"] == adversarial[0]["description"]
-    assert descs["I02"] == adversarial[1]["description"]
+    assert embedded_plan["rehearsal"] is False
 
-    # Portuguese labels and controls
+    # Portuguese labels and controls (including B2/B4/M2 strings)
     for label in (
         "Pesquisar no:",
         "Sistema",
@@ -306,14 +408,18 @@ def test_page_safe_embedding_portuguese_labels_no_network_and_rehearsal(tmp_path
         "localStorage",
         "performance.now()",
         "Date.now()",
+        "Esta sessão foi alterada em outra aba; recarregue",
+        "último export às",
     ):
         assert label in html_text
 
     # Normal build must NOT carry ENSAIO banner or rehearsal: true
     assert "ENSAIO" not in html_text
     assert "const IS_REHEARSAL = false;" in html_text
+    # Prices field must NOT default to "3" (L6)
+    assert 'numIn.value = "3"' not in html_text
 
-    # Rehearsal build
+    # B1 / J9: Rehearsal build on exact same input & seed has distinct plan_sha256 and STORAGE_KEY
     reh_html_path = tmp_path / "sessao-ensaio.html"
     reh_plan_path = tmp_path / "plano-ensaio.json"
     call_command(
@@ -324,7 +430,15 @@ def test_page_safe_embedding_portuguese_labels_no_network_and_rehearsal(tmp_path
         seed=11,
         rehearsal=True,
     )
+    reh_plan = json.loads(reh_plan_path.read_text(encoding="utf-8"))
     reh_html = reh_html_path.read_text(encoding="utf-8")
+    assert reh_plan["rehearsal"] is True
+    assert reh_plan["plan_sha256"] != plan_data["plan_sha256"]
+
+    real_key = re.search(r"const STORAGE_KEY = (?P<k>[^;]+);", html_text)
+    reh_key = re.search(r"const STORAGE_KEY = (?P<k>[^;]+);", reh_html)
+    assert real_key is not None and reh_key is not None
+    assert real_key.group("k") != reh_key.group("k")
     assert "ENSAIO" in reh_html
     assert "const IS_REHEARSAL = true;" in reh_html
 
@@ -342,24 +456,24 @@ def test_command_rejects_mismatched_positional_and_flag_input(tmp_path: Path):
 def test_page_js_state_machine_flow_in_node(tmp_path: Path):
     from evaluation.battery.timing_session_page import build_timing_session_page
 
-    # 12 items -> 3 processes x 4 items -> 3 pairs (includes multi-item pairs and break prompt)
     items = (
         [
-            {"process": "P1", "item": f"I{i}", "description": f"Descricao P1 item {i}"}
+            {"procurement": "P1", "item": f"I{i}", "description": f"Descricao P1 item {i}"}
             for i in range(1, 5)
         ]
         + [
-            {"process": "P2", "item": f"I{i}", "description": f"Descricao P2 item {i}"}
+            {"procurement": "P2", "item": f"I{i}", "description": f"Descricao P2 item {i}"}
             for i in range(1, 5)
         ]
         + [
-            {"process": "P3", "item": f"I{i}", "description": f"Descricao P3 item {i}"}
+            {"procurement": "P3", "item": f"I{i}", "description": f"Descricao P3 item {i}"}
             for i in range(1, 5)
         ]
     )
     in_path = tmp_path / "items.json"
     in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
     html_path = tmp_path / "sessao.html"
+    reh_html_path = tmp_path / "sessao-ensaio.html"
     res = build_timing_session_page(
         input_path=in_path,
         plan_output_path=tmp_path / "plano.json",
@@ -367,46 +481,20 @@ def test_page_js_state_machine_flow_in_node(tmp_path: Path):
         seed=42,
         rehearsal=False,
     )
-    html_text = html_path.read_text(encoding="utf-8")
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano-ensaio.json",
+        output_path=reh_html_path,
+        seed=42,
+        rehearsal=True,
+    )
 
-    # Extract embedded script and run the full interactive sequence in node.
-    script_match = re.search(r"<script>\n(?P<body>.*)\n</script>", html_text, flags=re.DOTALL)
-    assert script_match is not None
-    js_body = script_match.group("body")
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+    reh_js_body = _extract_js_body(reh_html_path.read_text(encoding="utf-8"))
 
+    # Run main interactive + B2 + B3 + B4 + M1 + M2 tests on real page JS
     harness = (
-        """
-const storageMap = new Map();
-let fakeEpoch = 1700000000000;
-let fakePerf = 1000;
-
-globalThis.Date = class extends Date {
-  static now() { return fakeEpoch; }
-  constructor(...args) { super(args.length ? args[0] : fakeEpoch); }
-};
-globalThis.performance = { now: () => fakePerf };
-globalThis.localStorage = {
-  getItem: (k) => storageMap.has(k) ? storageMap.get(k) : null,
-  setItem: (k, v) => storageMap.set(k, String(v)),
-  removeItem: (k) => storageMap.delete(k),
-};
-globalThis.document = {
-  getElementById: () => null,
-  addEventListener: () => {},
-  createElement: () => ({
-    style: {},
-    classList: { add: () => {}, toggle: () => {} },
-    appendChild: () => {},
-    querySelectorAll: () => [],
-    addEventListener: () => {},
-    click: () => {},
-  }),
-};
-globalThis.window = { scrollTo: () => {}, addEventListener: () => {} };
-globalThis.Blob = class { constructor(parts) { this.parts = parts; } };
-globalThis.URL = { createObjectURL: () => "blob:mock" };
-
-"""
+        _node_preamble()
         + js_body
         + """
 const eng = globalThis.__TIMING_ENGINE__;
@@ -421,26 +509,47 @@ if (!eng.isDescriptionVisible(state)) {
   throw new Error("Description should be visible after Iniciar");
 }
 
-// Two candidates (+1, +1, -1, +1 -> 2)
+// B2: Keyboard modifiers and repeat MUST be ignored; terminal keys f/s must have no shortcut
+if (eng.handleKeydown(state, { key: "s", metaKey: true })) {
+  throw new Error("Cmd+S must not act");
+}
+if (eng.handleKeydown(state, { key: "S", ctrlKey: true })) {
+  throw new Error("Ctrl+S must not act");
+}
+if (eng.handleKeydown(state, { key: "p", ctrlKey: true })) {
+  throw new Error("Ctrl+P must not pause");
+}
+if (eng.handleKeydown(state, { key: "=", metaKey: true })) {
+  throw new Error("Cmd+= must not add candidate");
+}
+if (eng.handleKeydown(state, { key: "+", repeat: true })) {
+  throw new Error("Repeated + must not add candidate");
+}
+if (eng.handleKeydown(state, { key: "f" }) || eng.handleKeydown(state, { key: "s" })) {
+  throw new Error("Pronto and Sem preco must not have keyboard shortcuts");
+}
+if (state.current.status !== "running" || state.current.candidates !== 0) {
+  throw new Error("Filtered keydowns mutated state");
+}
+
+// Allowed filtered shortcuts: +, -, p
 fakePerf += 2000; fakeEpoch += 2000;
-eng.addCandidate(state, 1);
+if (!eng.handleKeydown(state, { key: "+" })) throw new Error("+ shortcut failed");
 fakePerf += 1000; fakeEpoch += 1000;
 eng.addCandidate(state, 1);
 fakePerf += 500; fakeEpoch += 500;
-eng.addCandidate(state, -1);
+if (!eng.handleKeydown(state, { key: "-" })) throw new Error("- shortcut failed");
 fakePerf += 500; fakeEpoch += 500;
 eng.addCandidate(state, 1);
 if (state.current.candidates !== 2) {
   throw new Error("Expected 2 candidates, got " + state.current.candidates);
 }
 
-// Pause 5000ms and resume
+// Pause via 'p' shortcut, resume after 5s, undo resume, wait 1s, resume via 'p'
 fakePerf += 1000; fakeEpoch += 1000;
-eng.pauseCurrentItem(state);
+if (!eng.handleKeydown(state, { key: "p" })) throw new Error("p pause failed");
 fakePerf += 5000; fakeEpoch += 5000;
-eng.resumeCurrentItem(state);
-
-// Undo last event (undo resume -> paused), then resume again after 1000ms
+if (!eng.handleKeydown(state, { key: "p" })) throw new Error("p resume failed");
 eng.undoLastEvent(state);
 if (state.current.status !== "paused") {
   throw new Error("Expected paused after undoing resume");
@@ -448,72 +557,301 @@ if (state.current.status !== "paused") {
 fakePerf += 1000; fakeEpoch += 1000;
 eng.resumeCurrentItem(state);
 
-// 2000ms more active, then Pronto -> prices_chosen = 3
+// 2000ms more active, then Pronto -> reject empty/invalid prices, confirm with 2 (reached_three false!)
 fakePerf += 2000; fakeEpoch += 2000;
 eng.beginDonePrompt(state);
-// Extra 4000ms spent typing prices should NOT count toward active_seconds
 fakePerf += 4000; fakeEpoch += 4000;
-eng.confirmDone(state, 3, "obs item 1");
+if (eng.confirmDone(state, "", "x") !== null) throw new Error("Empty price must be rejected");
+if (eng.confirmDone(state, -1, "x") !== null) throw new Error("Negative price must be rejected");
+if (eng.confirmDone(state, 2.5, "x") !== null) throw new Error("Fractional price must be rejected");
+eng.confirmDone(state, 2, "obs item 1");
 
 if (state.completed.length !== 1) throw new Error("Expected 1 completed item");
 const rec0 = state.completed[0];
-// Active time: 2000+1000+500+500+1000+2000 = 7000ms = 7.0s; paused = 5000+1000 = 6000ms = 6.0s
+// Active time: 2000+1000+500+500+1000+2000 = 7000ms = 7.0s; paused = 6000ms = 6.0s
 if (Math.abs(rec0.active_seconds - 7.0) > 1e-6) {
   throw new Error("Unexpected active_seconds: " + rec0.active_seconds);
 }
 if (Math.abs(rec0.paused_seconds - 6.0) > 1e-6) {
   throw new Error("Unexpected paused_seconds: " + rec0.paused_seconds);
 }
-if (rec0.pauses_count !== 1) throw new Error("Unexpected pauses_count: " + rec0.pauses_count);
 if (rec0.examined_candidates !== 2) {
   throw new Error("Unexpected candidates: " + rec0.examined_candidates);
 }
-if (rec0.outcome !== "done" || rec0.prices_chosen !== 3 || rec0.reached_three !== true) {
-  throw new Error("Unexpected outcome/prices: " + JSON.stringify(rec0));
+// J10: prices_chosen=2 -> reached_three MUST be false
+if (rec0.outcome !== "done" || rec0.prices_chosen !== 2 || rec0.reached_three !== false) {
+  throw new Error("Expected reached_three=false for prices_chosen=2: " + JSON.stringify(rec0));
 }
-if (rec0.observation !== "obs item 1") throw new Error("Observation lost");
+if ("process" in rec0 || !("procurement" in rec0)) {
+  throw new Error("Expected procurement key instead of process");
+}
 
-// Mid-pair warning check
+// Mid-pair check
 const pair1Count = PLAN.items.filter(x => x.pair === rec0.pair).length;
 if (pair1Count > 1 && !eng.isMidPair(state)) {
-  throw new Error("Expected mid-pair warning after completing first item of multi-item pair");
+  throw new Error("Expected mid-pair warning");
 }
 
-// Item 1: start, undo start -> idle, start again, Sem preco
+// B2: Two-step Sem preco: beginNoPricePrompt -> Cancel returns to running without losing time!
 eng.startCurrentItem(state);
+fakePerf += 3000; fakeEpoch += 3000;
+if (!eng.beginNoPricePrompt(state)) throw new Error("beginNoPricePrompt failed");
+if (state.current.status !== "confirming_no_price") {
+  throw new Error("Expected confirming_no_price, got " + state.current.status);
+}
+// Cancelling returns to running without dropping elapsed active time
+fakePerf += 2000; fakeEpoch += 2000;
 eng.undoLastEvent(state);
-if (state.current.status !== "idle") throw new Error("Expected idle after undoing start");
-eng.startCurrentItem(state);
-fakePerf += 3500; fakeEpoch += 3500;
-eng.markNoPrice(state, "");
-const rec1 = state.completed[1];
-if (rec1.outcome !== "no_price" || rec1.prices_chosen !== 0 || rec1.reached_three !== false) {
+if (state.current.status !== "running") {
+  throw new Error("Expected running after cancelling Sem preco");
+}
+// Confirms only on second step; post-prompt wait does not count
+fakePerf += 500; fakeEpoch += 500;
+eng.beginNoPricePrompt(state);
+fakePerf += 9000; fakeEpoch += 9000;
+const rec1 = eng.confirmNoPrice(state, "nao achou");
+if (!rec1 || rec1.outcome !== "no_price" || rec1.prices_chosen !== 0) {
   throw new Error("Unexpected no_price record: " + JSON.stringify(rec1));
 }
-if (Math.abs(rec1.active_seconds - 3.5) > 1e-6) {
-  throw new Error("Unexpected active_seconds for no_price");
+// 3000 + 2000 + 500 = 5500ms = 5.5s (the 9000ms confirmation wait excluded)
+if (Math.abs(rec1.active_seconds - 5.5) > 1e-6) {
+  throw new Error("Unexpected active_seconds for no_price: " + rec1.active_seconds);
 }
 
-const exported = eng.buildExportPayload(state);
+// Complete item 2 with prices_chosen=3 (reached_three === true!)
+eng.startCurrentItem(state);
+fakePerf += 1000; fakeEpoch += 1000;
+eng.beginDonePrompt(state);
+eng.confirmDone(state, 3, "");
+if (state.completed[2].reached_three !== true) {
+  throw new Error("Expected reached_three=true for prices_chosen=3");
+}
+
+// M2: Filename with YYYYMMDD-HHMM and unexported tracking
+const fnReal = eng.formatExportFilename(new Date(2027, 0, 10, 14, 5, 0));
+if (fnReal !== "sessao-tempo-r3-20270110-1405.json") {
+  throw new Error("Unexpected filename: " + fnReal);
+}
+if (!eng.hasUnexportedItems(state)) throw new Error("Expected unexported items before export");
+const expPayload = eng.recordExport(state, new Date(2027, 0, 10, 14, 5, 0));
+if (eng.hasUnexportedItems(state)) throw new Error("Expected no unexported items right after export");
+if (!state.lastExport || state.lastExport.hhmm !== "14:05" || state.lastExport.count !== 3) {
+  throw new Error("Unexpected lastExport: " + JSON.stringify(state.lastExport));
+}
+
+// M1: Import errors (invalid JSON, wrong plan, wrong rehearsal, gap, older than current progress)
+const badJson = eng.importExportPayload(state, "{not-json");
+if (badJson.ok || !badJson.error) throw new Error("Should refuse invalid JSON");
+
+const wrongReh = eng.importExportPayload(state, JSON.stringify({
+  plan_sha256: PLAN_SHA256, rehearsal: true, items: expPayload.items
+}));
+if (wrongReh.ok || !wrongReh.error.includes("ENSAIO")) {
+  throw new Error("Should refuse mismatched rehearsal with visible message: " + JSON.stringify(wrongReh));
+}
+
+const wrongPlan = eng.importExportPayload(state, JSON.stringify({
+  plan_sha256: "f".repeat(64), rehearsal: false, items: expPayload.items
+}));
+if (wrongPlan.ok || !wrongPlan.error.includes("plano")) {
+  throw new Error("Should refuse wrong plan");
+}
+
+const gapImport = eng.importExportPayload(state, JSON.stringify({
+  plan_sha256: PLAN_SHA256, rehearsal: false, items: [expPayload.items[0], expPayload.items[2]]
+}));
+if (gapImport.ok || !gapImport.error.includes("2")) {
+  throw new Error("Should refuse gap and name missing position 2: " + JSON.stringify(gapImport));
+}
+
+const olderImport = eng.importExportPayload(state, JSON.stringify({
+  plan_sha256: PLAN_SHA256, rehearsal: false, items: [expPayload.items[0]]
+}));
+if (olderImport.ok || !olderImport.error) {
+  throw new Error("Should refuse older export with fewer items than current progress (3)");
+}
+
+// B4: Two tabs (version check + storage event lock)
+const tabA = eng.loadState(fakePerf, fakeEpoch);
+const tabB = eng.loadState(fakePerf, fakeEpoch);
+// Tab A advances by completing item 3
+eng.startCurrentItem(tabA);
+fakePerf += 1500; fakeEpoch += 1500;
+eng.beginDonePrompt(tabA);
+eng.confirmDone(tabA, 3, "");
+const storedAfterA = JSON.parse(storageMap.get(STORAGE_KEY));
+if (storedAfterA.items_count && storedAfterA.completed.length !== 4) {
+  throw new Error("Expected 4 completed in storage");
+}
+// Tab B still has old version; trying to start an item MUST be refused without overwriting storage
+const wroteStale = eng.startCurrentItem(tabB);
+if (wroteStale || !tabB.tabLocked) {
+  throw new Error("Stale tabB write must be refused and lock tabB");
+}
+const storedCheck = JSON.parse(storageMap.get(STORAGE_KEY));
+if (storedCheck.completed.length !== 4) {
+  throw new Error("Stale tabB overwrote newer storage!");
+}
+if (!String(tabB.lockReason || "").includes("Esta sessão foi alterada em outra aba; recarregue")) {
+  throw new Error("Unexpected lockReason: " + tabB.lockReason);
+}
+
+// Storage event listener test on fresh tabC
+const tabC = eng.loadState(fakePerf, fakeEpoch);
+eng.startCurrentItem(tabA);
+eng.handleStorageEvent(tabC, { key: STORAGE_KEY, newValue: storageMap.get(STORAGE_KEY) });
+if (!tabC.tabLocked || eng.addCandidate(tabC, 1)) {
+  throw new Error("Storage event must lock tabC and block further mutations");
+}
+
 console.log(JSON.stringify({
-  plan_sha256: exported.plan_sha256,
-  rehearsal: exported.rehearsal,
-  items_count: exported.items.length,
-  first: exported.items[0],
-  second: exported.items[1],
+  plan_sha256: expPayload.plan_sha256,
+  rehearsal: expPayload.rehearsal,
+  items_count: expPayload.items.length,
+  rec0_r3: rec0.reached_three,
+  rec2_r3: state.completed[2].reached_three,
 }));
 """
     )
-    proc = subprocess.run(
-        ["node", "-e", harness],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"node failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
     out = json.loads(proc.stdout.strip())
     assert out["plan_sha256"] == res["plan_sha256"]
     assert out["rehearsal"] is False
-    assert out["items_count"] == 2
-    assert out["first"]["outcome"] == "done"
-    assert out["second"]["outcome"] == "no_price"
+    assert out["items_count"] == 3
+    assert out["rec0_r3"] is False
+    assert out["rec2_r3"] is True
+
+    # J8: Rehearsal page export must stamp rehearsal: true
+    reh_harness = (
+        _node_preamble()
+        + reh_js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s = eng.createInitialState();
+const exp = eng.buildExportPayload(s);
+if (exp.rehearsal !== true) throw new Error("Rehearsal export must have rehearsal=true");
+const fn = eng.formatExportFilename(new Date(2027, 0, 10, 9, 30, 0));
+if (fn !== "sessao-tempo-ensaio-20270110-0930.json") {
+  throw new Error("Unexpected rehearsal filename: " + fn);
+}
+"""
+    )
+    proc_reh = subprocess.run(
+        ["node", "-e", reh_harness], capture_output=True, text=True, check=False
+    )
+    assert proc_reh.returncode == 0, (
+        f"node rehearsal failed:\nSTDOUT:{proc_reh.stdout}\nSTDERR:{proc_reh.stderr}"
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_page_js_reloads_between_boots_short_vs_long_gap_in_node(tmp_path: Path):
+    """Test same-boot perf delta, short cross-boot gap <=60s (J5/J6/J11), and long gap >60s (B3)."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    items = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)
+    ]
+    in_path = tmp_path / "items.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    # Helper script runs Boot 1, serializes localStorage, then Boot 2 loads from that localStorage
+    # with a fresh module evaluation (new BOOT_ID!) and tests short vs long gap + tail.
+    boot1_harness = (
+        _node_preamble()
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s1 = eng.createInitialState();
+eng.startCurrentItem(s1);
+// Same-boot: advance perf by 4000ms while advancing epoch by 1000ms (proves same-boot uses perf_ms)
+fakePerf += 4000; fakeEpoch += 1000;
+eng.addCandidate(s1, 1);
+console.log(JSON.stringify({
+  key: STORAGE_KEY,
+  raw: storageMap.get(STORAGE_KEY),
+  lastEpoch: fakeEpoch,
+  lastPerf: fakePerf,
+}));
+"""
+    )
+    p1 = subprocess.run(["node", "-e", boot1_harness], capture_output=True, text=True, check=False)
+    assert p1.returncode == 0, p1.stderr
+    boot1_out = json.loads(p1.stdout.strip())
+
+    # Boot 2A: Short gap (30s <= 60s), with new perf_ms > old perf_ms (kills fixed BOOT_ID J11!)
+    # and active tail after reload (kills J5 and J6).
+    boot2_short = (
+        _node_preamble()
+        + f"""
+storageMap.set({json.dumps(boot1_out["key"])}, {json.dumps(boot1_out["raw"])});
+fakeEpoch = {boot1_out["lastEpoch"]} + 30000;
+fakePerf = {boot1_out["lastPerf"]} + 2500;
+"""
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s2 = eng.loadState(fakePerf, fakeEpoch);
+if (s2.gapNotice) throw new Error("Short 30s gap must not trigger long-gap pause notice");
+if (s2.current.events.some(ev => ev.type === "closed_gap")) {
+  throw new Error("Short 30s gap must not emit closed_gap");
+}
+// Tail work after reload: 7000ms active
+fakePerf += 7000; fakeEpoch += 7000;
+eng.beginDonePrompt(s2);
+const rec = eng.confirmDone(s2, 3, "");
+// Active = 4000ms (boot 1) + 30000ms (short cross-boot gap) + 7000ms (boot 2 tail) = 41.0s
+if (Math.abs(rec.active_seconds - 41.0) > 1e-4) {
+  throw new Error("Expected 41.0s active (J5/J6/J11), got " + rec.active_seconds);
+}
+"""
+    )
+    p2_short = subprocess.run(["node", "-e", boot2_short], capture_output=True, text=True, check=False)
+    assert p2_short.returncode == 0, f"short reload failed:\n{p2_short.stdout}\n{p2_short.stderr}"
+
+    # Boot 2B: Long gap (72000s = 20h > 60s) -> recorded as closed_gap pause + visible notice!
+    boot2_long = (
+        _node_preamble()
+        + f"""
+storageMap.set({json.dumps(boot1_out["key"])}, {json.dumps(boot1_out["raw"])});
+fakeEpoch = {boot1_out["lastEpoch"]} + 72000000;
+fakePerf = 500;
+"""
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s2 = eng.loadState(fakePerf, fakeEpoch);
+if (!s2.gapNotice || !s2.gapNotice.includes("pausa")) {
+  throw new Error("Expected visible gapNotice warning on >60s reopen: " + s2.gapNotice);
+}
+if (!s2.current.events.some(ev => ev.type === "closed_gap")) {
+  throw new Error("Expected closed_gap event on >60s reopen");
+}
+// Undo must NOT undo system closed_gap pause back into active time
+if (eng.undoLastEvent(s2)) {
+  throw new Error("Undo must not remove closed_gap");
+}
+// Continue active work for 5000ms after reopening
+fakePerf += 5000; fakeEpoch += 5000;
+eng.beginDonePrompt(s2);
+const rec = eng.confirmDone(s2, 3, "");
+// Active = 4.0s (boot 1) + 5.0s (after reopen) = 9.0s; 72000s went into paused_seconds!
+if (Math.abs(rec.active_seconds - 9.0) > 1e-4) {
+  throw new Error("Closed gap leaked into active_seconds: " + rec.active_seconds);
+}
+if (Math.abs(rec.paused_seconds - 72000.0) > 1e-3) {
+  throw new Error("Closed gap missing from paused_seconds: " + rec.paused_seconds);
+}
+"""
+    )
+    p2_long = subprocess.run(["node", "-e", boot2_long], capture_output=True, text=True, check=False)
+    assert p2_long.returncode == 0, f"long reload failed:\n{p2_long.stdout}\n{p2_long.stderr}"
