@@ -490,6 +490,56 @@ def test_golden_catalog_abbreviations_and_names_resolve_to_their_catalog_key():
         assert canonicalize_unit(spelling).canonical_key is None, spelling
 
 
+_PRE_EXPANSION_PROJECT_KEYS = frozenset({"PROJ:SERVICO", "PROJ:KIT", "PROJ:DIARIA"})
+_EXPANSION_PROJECT_KEYS = frozenset(
+    {
+        "PROJ:PORCENTAGEM",
+        "PROJ:PESSOA",
+        "PROJ:KM2",
+        "PROJ:HORA_MAQUINA",
+        "PROJ:HECTARE",
+        "PROJ:SEMANA",
+        "PROJ:KWH",
+        "PROJ:DECILITRO",
+        "PROJ:CUBA",
+        "PROJ:DIA_HOMEM",
+        "PROJ:KILOLITRO",
+        "PROJ:CALORIA",
+        "PROJ:SEGUNDO",
+        "PROJ:DECIGRAMA",
+        "PROJ:DECIBEL",
+        "PROJ:GRAU_FAHRENHEIT",
+        "PROJ:HORA_TRATOR",
+        "PROJ:CENTIGRAMA",
+        "PROJ:DECIMETRO",
+        "PROJ:HECTOMETRO",
+        "PROJ:COULOMB",
+        "PROJ:GRAU_CELSIUS",
+        "PROJ:MEGAGRAMA",
+        "PROJ:GIGAWATT_HORA",
+        "PROJ:HECTOLITRO",
+        "PROJ:HERTZ",
+        "PROJ:MEGA_HERTZ",
+        "PROJ:PARTE_POR_MILHAO",
+        "PROJ:QUILO_HERTZ",
+        "PROJ:QUILOWATT",
+        "PROJ:ROTACAO_POR_MINUTO",
+        "PROJ:ROTACAO_POR_SEGUNDO",
+    }
+)
+
+
+def test_expansion_project_keys_are_in_manifest_and_display_names_resolve_to_them():
+    from ingestion.units import canonicalize_unit
+
+    # Pins the expansion's project keys: an unlisted new key or a missing one fails here.
+    assert set(unit_manifest.PROJECT_UNITS) - _PRE_EXPANSION_PROJECT_KEYS == _EXPANSION_PROJECT_KEYS
+    assert _EXPANSION_PROJECT_KEYS <= set(unit_manifest.UNIT_MANIFEST)
+    for key in sorted(_EXPANSION_PROJECT_KEYS):
+        display_name = unit_manifest.UNIT_MANIFEST[key].display_name
+        assert canonicalize_unit(display_name).canonical_key == key, display_name
+
+
 def test_manifest_hand_added_spellings_and_project_keys_have_reasons_and_isolation():
     from ingestion.unit_manifest import (
         CATALOG_KEY_SOURCE,
