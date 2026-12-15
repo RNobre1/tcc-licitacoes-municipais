@@ -9,7 +9,7 @@ import math
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
-from ingestion.units import units_equal
+from pricing.units import pricing_units_match
 
 if TYPE_CHECKING:
     from pricing.demo_data import PriceCandidate
@@ -28,7 +28,7 @@ def compute_proximity(price, expected_price, candidate_unit, item_unit) -> float
     if candidate_unit is None or item_unit is None:
         return None
 
-    if not units_equal(candidate_unit, item_unit):
+    if not pricing_units_match(candidate_unit, item_unit):
         return None
 
     return abs(math.log(float(price) / float(expected_price)))
@@ -44,7 +44,7 @@ def format_proximity(price, expected_price, proximity, candidate_unit, item_unit
     if item_unit is None or candidate_unit is None:
         return "—"
 
-    if not units_equal(item_unit, candidate_unit):
+    if not pricing_units_match(item_unit, candidate_unit):
         return "unidade diferente"
 
     if proximity is not None:

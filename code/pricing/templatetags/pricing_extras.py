@@ -22,9 +22,9 @@ def lookup(mapping: dict[Any, Any] | None, key: Any) -> Any:
 
 @register.filter
 def units_match(unit_a: Any, unit_b: Any) -> bool:
-    from ingestion.units import units_equal
+    from pricing.units import pricing_units_match
 
-    return units_equal(unit_a, unit_b)
+    return pricing_units_match(unit_a, unit_b)
 
 
 @register.filter

@@ -12,8 +12,8 @@ from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
-from ingestion.units import units_equal
 from pricing.models import ScreeningQuery
+from pricing.units import pricing_units_match
 from procurement.models import RequestedItem
 from procurement.repository import get_item, get_procurement_for_item
 from semantic_index.query import compose_query_text
@@ -306,7 +306,7 @@ def compose_item_query(item) -> str:
     short_description = raw_short if isinstance(raw_short, str) else ""
     raw_description = getattr(item, "description", "")
     description = raw_description if isinstance(raw_description, str) else ""
-    return compose_query_text(short_description, description)
+    return " ".join(compose_query_text(short_description, description).split())
 
 
 def resolve_screening_query(item, raw_query: str | None) -> tuple[str, bool, bool]:
@@ -315,7 +315,7 @@ def resolve_screening_query(item, raw_query: str | None) -> tuple[str, bool, boo
     if raw_query is None or not str(raw_query).strip():
         return (item_query, True, False)
 
-    cleaned = str(raw_query).strip()
+    cleaned = " ".join(str(raw_query).split())
     query_truncated = len(cleaned) > MAX_SCREENING_QUERY_LENGTH
     effective = cleaned[:MAX_SCREENING_QUERY_LENGTH].strip() if query_truncated else cleaned
     if not effective:
@@ -618,7 +618,7 @@ def build_estimate_panel(
     for c in calculation_candidates:
         if (
             decisions.get(c.id) == "accept"
-            and units_equal(c.unit, item.unit)
+            and pricing_units_match(c.unit, item.unit)
             and c.usable_calculation_price is not None
         ):
             counted_candidate_ids.add(c.id)
