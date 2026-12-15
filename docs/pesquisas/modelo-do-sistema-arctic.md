@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "O sistema pode adotar o Arctic? Custo de cada caminho contra o `transformers` 5.x (A2)"
-status: recomendação por medição, pendente de decisão do autor
+status: decidida pelo autor em 15/12 — ver TCC/decisões/2026-12-15-modelo-do-sistema.md
 criado: 2026-12-15
 autor: Rafael Nobre de Souza
 relacionado:
@@ -31,7 +31,7 @@ tags: [pesquisa, modelo, arctic, transformers, a2, embeddings, medição]
 | Qual custa menos? | **Fixar o 4.x** (`transformers==4.57.1`, `sentence-transformers` abaixo de 6): duas linhas de dependência, código do modelo intacto, a mesma pilha que gerou os vetores da bateria. Plano B: o código do modelo corrigido para o 5.x |
 | Quanto custa a consulta? | **18 ms** (CPU) e **11 ms** (MPS) de mediana por consulta; p95 de 30 e 16 ms. O E5 do sistema atual: 15 e 10 ms. A diferença de latência entre os caminhos é nula; **a diferença é operacional** |
 | E manter o E5 no sistema? | Custa zero de código e **custa a evidência**: o E5 nunca foi julgado no R1 (só Arctic e BM25), e no ajuste ficou com Recall\@10 de 0,0461 contra 0,0861 do Arctic |
-| ONNX | **Não medido**, por decisão do coordenador (pacote novo). Os três caminhos medidos funcionam, então o ONNX **não** virou o candidato provável |
+| ONNX | **Não medido**: exigiria instalar um pacote novo, o que pede decisão própria. Os três caminhos medidos funcionam, então o ONNX **não** virou o candidato provável |
 
 ## 1. O ponto de partida
 
@@ -127,8 +127,8 @@ repetições (faixa de 0,2 a 3 ms entre repetições).
 
 ### (4) ONNX — não medido
 
-Decisão do coordenador: pacote novo (`onnxruntime`), mesmo num ambiente descartável, exige o aval
-do autor. O que a documentação e o repositório do modelo dizem:
+Um pacote novo (`onnxruntime`), mesmo num ambiente descartável, exige decisão própria, e não a
+tomei. O que a documentação e o repositório do modelo dizem:
 
 * O repositório do Arctic, na **mesma revisão** (`95c2741…`), já traz `onnx/model.onnx` (1.169 MiB,
   FP32), `model_fp16` (585), `model_int8` / `model_quantized` / `model_uint8` (297), `model_q4`

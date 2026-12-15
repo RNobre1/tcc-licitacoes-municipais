@@ -120,6 +120,8 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Limiar do R3 (C32) | Razão das médias geométricas do tempo por item abaixo de 0,80 no intervalo de 95%, com a regra de três desfechos do R1; o "sem preço" entra com o tempo até a desistência |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
+| Modelo do sistema (A2) | Arctic-embed-M v2.0, o finalista da bateria, com o `transformers` fixado em 4.57.1: é a pilha que calculou os vetores avaliados |
+| Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação |
 
 ## Política de dados
 
@@ -225,13 +227,15 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 14/12/2026, só para orientar a leitura:
+O caminho crítico em 15/12/2026, só para orientar a leitura:
 
-1. Decidir qual modelo o sistema adota (A2) e como a coleção nacional fica
-   guardada no Qdrant (A7), para construir o índice definitivo.
-2. Preparar a sessão do R3, prevista para o início de janeiro: o protocolo foi
-   decidido em 08/12 (C19) e o limiar em 14/12 (C32); falta a página de
-   cronômetro.
+1. Trocar o modelo do sistema pelo Arctic (A2) e construir o índice definitivo
+   com um ponto por item (A7), ambos decididos em 15/12.
+2. Preparar a sessão do R3, prevista para o início de janeiro: a página de
+   cronômetro está pronta; falta o sorteio, que espera a lista de itens pedida
+   à servidora (C34).
+3. Escolher onde o sistema roda no teste de campo de janeiro (A8), que precisa
+   ser gratuito.
 
 O Arctic saiu finalista na rodada de ajuste de 05/12/2026. O R1, julgado às
 cegas e com a chave aberta em 14/12, saiu inconclusivo, com sinal a favor do

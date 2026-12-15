@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "Como guardar a coleção nacional no Qdrant: FP32 em disco, int8 ou binário (A7)"
-status: recomendação por medição, pendente de decisão do autor
+status: decidida pelo autor em 15/12, com um ponto por item, e não por descrição como recomendado aqui — ver TCC/decisões/2026-12-15-armazenamento-da-colecao-nacional.md
 criado: 2026-12-15
 autor: Rafael Nobre de Souza
 relacionado:
