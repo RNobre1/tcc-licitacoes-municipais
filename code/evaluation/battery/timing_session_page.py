@@ -35,12 +35,12 @@ def _json_for_html_script(value: Any) -> str:
 
 
 def validate_timing_session_input(raw_items: Any) -> list[dict[str, str]]:
-    """Validate and extract strictly (process, item, description) from input items."""
+    """Validate and extract strictly (procurement, item, description) from input items."""
     if not isinstance(raw_items, list) or not raw_items:
         raise ValueError("Timing session input must be a non-empty JSON list")
 
     seen_keys: set[tuple[str, str]] = set()
-    counts_by_process: dict[str, int] = {}
+    counts_by_procurement: dict[str, int] = {}
     cleaned: list[dict[str, str]] = []
 
     for idx, entry in enumerate(raw_items):
@@ -48,39 +48,44 @@ def validate_timing_session_input(raw_items: Any) -> list[dict[str, str]]:
             raise ValueError(f"Input entry {idx} must be a JSON object")
 
         extracted: dict[str, str] = {}
-        for field in ("process", "item", "description"):
+        for field in ("procurement", "item", "description"):
             val = entry.get(field)
             if not isinstance(val, str) or not val.strip():
                 raise ValueError(f"Input entry {idx} must have a non-empty string {field!r}")
             extracted[field] = val
 
-        key = (extracted["process"], extracted["item"])
+        key = (extracted["procurement"], extracted["item"])
         if key in seen_keys:
-            raise ValueError(f"Duplicate (process, item) pair in input: {key!r}")
+            raise ValueError(f"Duplicate (procurement, item) pair in input: {key!r}")
         seen_keys.add(key)
 
-        counts_by_process[extracted["process"]] = counts_by_process.get(extracted["process"], 0) + 1
+        proc = extracted["procurement"]
+        counts_by_procurement[proc] = counts_by_procurement.get(proc, 0) + 1
         cleaned.append(extracted)
 
-    underpopulated = sorted(proc for proc, cnt in counts_by_process.items() if cnt < 2)
+    underpopulated = sorted(proc for proc, cnt in counts_by_procurement.items() if cnt < 2)
     if underpopulated:
         raise ValueError(
-            "Every process must have at least 2 items; underpopulated: " + ", ".join(underpopulated)
+            "Every procurement must have at least 2 items; underpopulated: "
+            + ", ".join(underpopulated)
         )
 
     return cleaned
 
 
 def compute_input_sha256(items: Sequence[Mapping[str, str]]) -> str:
-    """Compute canonical SHA-256 over strictly (process, item, description) entries."""
-    canonical = [
-        {
-            "process": entry["process"],
-            "item": entry["item"],
-            "description": entry["description"],
-        }
-        for entry in items
-    ]
+    """Compute canonical permutation-invariant SHA-256 over (procurement, item, description)."""
+    canonical = sorted(
+        (
+            {
+                "procurement": entry["procurement"],
+                "item": entry["item"],
+                "description": entry["description"],
+            }
+            for entry in items
+        ),
+        key=lambda row: (row["procurement"], row["item"]),
+    )
     payload = json.dumps(canonical, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -115,20 +120,21 @@ def create_timing_session_plan(
     raw_items: Sequence[Mapping[str, Any]],
     *,
     seed: int = 42,
+    rehearsal: bool = False,
 ) -> dict[str, Any]:
     """Build the seeded R3 timing session plan according to the pre-registered rules."""
     items = validate_timing_session_input(list(raw_items))
     input_sha256 = compute_input_sha256(items)
 
-    by_process: dict[str, list[dict[str, str]]] = {}
+    by_procurement: dict[str, list[dict[str, str]]] = {}
     for entry in items:
-        by_process.setdefault(entry["process"], []).append(entry)
+        by_procurement.setdefault(entry["procurement"], []).append(entry)
 
     rng = random.Random(seed)
     raw_pairs: list[dict[str, Any]] = []
 
-    for proc in sorted(by_process):
-        proc_items = sorted(by_process[proc], key=lambda row: row["item"])
+    for proc in sorted(by_procurement):
+        proc_items = sorted(by_procurement[proc], key=lambda row: row["item"])
         rng.shuffle(proc_items)
 
         half = len(proc_items) // 2
@@ -163,7 +169,7 @@ def create_timing_session_plan(
             else:
                 blocks_spec = [("current_tool", cur_blocks[i])]
 
-            raw_pairs.append({"process": proc, "blocks_spec": blocks_spec})
+            raw_pairs.append({"procurement": proc, "blocks_spec": blocks_spec})
 
     rng.shuffle(raw_pairs)
 
@@ -185,7 +191,7 @@ def create_timing_session_plan(
                 plan_items.append(
                     {
                         "index": item_counter,
-                        "process": entry["process"],
+                        "procurement": entry["procurement"],
                         "item": entry["item"],
                         "description": entry["description"],
                         "condition": cond,
@@ -205,7 +211,7 @@ def create_timing_session_plan(
         plan_pairs.append(
             {
                 "pair": pair_idx,
-                "process": raw_pair["process"],
+                "procurement": raw_pair["procurement"],
                 "blocks": pair_blocks,
                 "break_after": (pair_idx % 2 == 0 and pair_idx < pairs_count),
             }
@@ -213,6 +219,7 @@ def create_timing_session_plan(
 
     plan_body: dict[str, Any] = {
         "seed": int(seed),
+        "rehearsal": bool(rehearsal),
         "input_sha256": input_sha256,
         "items_count": len(plan_items),
         "blocks_count": block_counter,
@@ -236,6 +243,7 @@ _HTML_TEMPLATE = """<!doctype html>
   --cur-bg:#f4efe2;--cur-fg:#5b4311;--cur-line:#dcc894;
   --ok:#2f7d4f;--danger:#a23b2a;--pause:#8a6d1d;
   --warn-bg:#fff3cd;--warn-fg:#664d03;--warn-line:#ffecb5;
+  --err-bg:#fbeaea;--err-fg:#7f1d1d;--err-line:#e6b8b8;
   --break-bg:#e7f3ec;--break-fg:#1c5233;--break-line:#a8d5ba
 }
 @media (prefers-color-scheme: dark){
@@ -245,6 +253,7 @@ _HTML_TEMPLATE = """<!doctype html>
     --cur-bg:#2e2819;--cur-fg:#f0d68a;--cur-line:#6e5b2b;
     --ok:#5fb383;--danger:#e07a66;--pause:#d6b45a;
     --warn-bg:#332701;--warn-fg:#ffda6a;--warn-line:#664d03;
+    --err-bg:#3b1616;--err-fg:#f5b7b1;--err-line:#78281f;
     --break-bg:#193223;--break-fg:#9be0b7;--break-line:#2d5e41
   }
 }
@@ -264,6 +273,10 @@ h1{font-size:22px;margin:0}
 .warn-banner{
   background:var(--warn-bg);color:var(--warn-fg);border:1px solid var(--warn-line);
   border-radius:10px;padding:12px 16px;margin:14px 0;font-weight:600;font-size:15px
+}
+.err-banner{
+  background:var(--err-bg);color:var(--err-fg);border:2px solid var(--err-line);
+  border-radius:10px;padding:12px 16px;margin:14px 0;font-weight:700;font-size:15px
 }
 .break-card{
   background:var(--break-bg);color:var(--break-fg);border:2px solid var(--break-line);
@@ -314,6 +327,7 @@ button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 .prices-prompt{
   border:2px solid var(--ok);border-radius:12px;padding:16px;margin:14px 0;background:var(--bg)
 }
+.prices-prompt.danger{border-color:var(--danger)}
 .prices-prompt label{display:block;font-weight:700;margin-bottom:10px;font-size:18px}
 .prices-quick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .prices-input-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -328,6 +342,7 @@ textarea{width:100%;min-height:64px;resize:vertical}
   display:flex;flex-wrap:wrap;gap:10px;align-items:center;
   justify-content:space-between;margin-top:16px
 }
+.status-col{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
 .key-hint{font-size:13px;opacity:.8;margin-left:4px;font-weight:500}
 </style></head><body><main>
 <header>
@@ -335,6 +350,9 @@ textarea{width:100%;min-height:64px;resize:vertical}
   <span class="muted" id="progress-summary"></span>
 </header>
 __REHEARSAL_BANNER__
+<div id="tab-lock-banner" class="err-banner" style="display:none"></div>
+<div id="gap-notice-banner" class="warn-banner" style="display:none"></div>
+<div id="import-error-banner" class="err-banner" style="display:none"></div>
 <div id="mid-pair-warning" class="warn-banner" style="display:none"></div>
 <section id="stage"></section>
 <div class="footer-bar">
@@ -344,7 +362,10 @@ __REHEARSAL_BANNER__
       <input type="file" id="inp-import" accept=".json">
     </label>
   </div>
-  <span class="muted" id="storage-status"></span>
+  <div class="status-col">
+    <span class="muted" id="export-status"></span>
+    <span class="muted" id="storage-status"></span>
+  </div>
 </div>
 </main>
 <script>
@@ -352,7 +373,8 @@ const PLAN = __PLAN_DATA__;
 const PLAN_SHA256 = __PLAN_SHA256__;
 const STORAGE_KEY = __STORAGE_KEY__;
 const IS_REHEARSAL = __IS_REHEARSAL__;
-const EXPORT_NAME = __EXPORT_NAME__;
+const EXPORT_PREFIX = __EXPORT_PREFIX__;
+const CLOSED_GAP_THRESHOLD_MS = 60000;
 const BOOT_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 function cloneEmptyCurrent(index) {
@@ -367,11 +389,30 @@ function cloneEmptyCurrent(index) {
 function createInitialState() {
   return {
     plan_sha256: PLAN_SHA256,
+    storageVersion: 0,
+    tabLocked: false,
+    lockReason: null,
+    gapNotice: null,
+    importError: null,
+    lastExport: null,
     currentIndex: 0,
     completed: [],
     pendingBreakAfterPair: null,
     current: cloneEmptyCurrent(0)
   };
+}
+
+function formatGapReadable(ms) {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  if (mins >= 60) {
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return `${hours} h ${remMins} min`;
+  }
+  if (mins > 0) return `${mins} min ${secs} s`;
+  return `${secs} s`;
 }
 
 function replayCurrentEvents(current, nowPerf, nowEpoch) {
@@ -387,6 +428,8 @@ function replayCurrentEvents(current, nowPerf, nowEpoch) {
   let pauseStartEpoch = null;
   let donePendingPerf = null;
   let donePendingEpoch = null;
+  let noPricePendingPerf = null;
+  let noPricePendingEpoch = null;
   let prevBootId = null;
   let prevPerf = null;
   let prevEpoch = null;
@@ -408,6 +451,19 @@ function replayCurrentEvents(current, nowPerf, nowEpoch) {
       startPerf = evPerf;
       startEpoch = evEpoch;
       prevBootId = ev.boot_id || null;
+      prevPerf = evPerf;
+      prevEpoch = evEpoch;
+      continue;
+    }
+
+    if (ev.type === "closed_gap") {
+      const gapDelta = Number.isFinite(Number(ev.gap_ms))
+        ? Math.max(0, Number(ev.gap_ms))
+        : Math.max(0, evEpoch - (prevEpoch !== null ? prevEpoch : evEpoch));
+      pausedMs += gapDelta;
+      pausesCount += 1;
+      status = "running";
+      prevBootId = ev.boot_id || prevBootId;
       prevPerf = evPerf;
       prevEpoch = evEpoch;
       continue;
@@ -442,6 +498,12 @@ function replayCurrentEvents(current, nowPerf, nowEpoch) {
       donePendingEpoch = evEpoch;
       pauseStartPerf = null;
       pauseStartEpoch = null;
+    } else if (ev.type === "no_price_pending") {
+      status = "confirming_no_price";
+      noPricePendingPerf = evPerf;
+      noPricePendingEpoch = evEpoch;
+      pauseStartPerf = null;
+      pauseStartEpoch = null;
     }
 
     prevBootId = ev.boot_id || prevBootId;
@@ -473,7 +535,9 @@ function replayCurrentEvents(current, nowPerf, nowEpoch) {
     pauseStartPerf: pauseStartPerf,
     pauseStartEpoch: pauseStartEpoch,
     donePendingPerf: donePendingPerf,
-    donePendingEpoch: donePendingEpoch
+    donePendingEpoch: donePendingEpoch,
+    noPricePendingPerf: noPricePendingPerf,
+    noPricePendingEpoch: noPricePendingEpoch
   };
 }
 
@@ -498,14 +562,14 @@ function isMidPair(state) {
 
 function getActiveMidPairNumber(state) {
   if (state.completed.length >= PLAN.items.length) return null;
-  const completedKeys = new Set(state.completed.map(c => `${c.process}::${c.item}`));
+  const completedKeys = new Set(state.completed.map(c => `${c.procurement}::${c.item}`));
   const startedCurrent = replayCurrentEvents(state.current).status !== "idle";
   const currentItem = PLAN.items[state.currentIndex] || null;
   const byPair = {};
   for (const it of PLAN.items) {
     if (!byPair[it.pair]) byPair[it.pair] = { total: 0, done: 0, started: false };
     byPair[it.pair].total += 1;
-    if (completedKeys.has(`${it.process}::${it.item}`)) {
+    if (completedKeys.has(`${it.procurement}::${it.item}`)) {
       byPair[it.pair].done += 1;
     } else if (startedCurrent && currentItem && currentItem.pair === it.pair) {
       byPair[it.pair].started = true;
@@ -520,7 +584,9 @@ function getActiveMidPairNumber(state) {
   return null;
 }
 
-function loadState() {
+function loadState(nowPerfArg, nowEpochArg) {
+  const nowPerf = nowPerfArg !== undefined ? nowPerfArg : performance.now();
+  const nowEpoch = nowEpochArg !== undefined ? nowEpochArg : Date.now();
   const initial = createInitialState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -534,30 +600,67 @@ function loadState() {
       return initial;
     }
     const completed = Array.isArray(parsed.completed) ? parsed.completed : [];
-    const rawIdx = Number(parsed.currentIndex) || completed.length;
-    const idx = Math.max(0, Math.min(PLAN.items.length, rawIdx));
+    const rawIdx = Number(parsed.currentIndex);
+    const idx = Number.isFinite(rawIdx)
+      ? Math.max(0, Math.min(PLAN.items.length, rawIdx))
+      : completed.length;
     const hasCurrent = parsed.current && parsed.current.index === idx;
     const obsText = (hasCurrent && typeof parsed.current.observation === "string")
       ? parsed.current.observation
       : "";
     const evList = (hasCurrent && Array.isArray(parsed.current.events))
-      ? parsed.current.events
+      ? parsed.current.events.map(ev => ({ ...ev }))
       : [];
+    const savedGapNotice = (hasCurrent && typeof parsed.current.gapNotice === "string")
+      ? parsed.current.gapNotice
+      : null;
     const current = hasCurrent
       ? {
           index: idx,
           bootId: parsed.current.bootId || BOOT_ID,
           events: evList,
-          observation: obsText
+          observation: obsText,
+          gapNotice: savedGapNotice
         }
       : cloneEmptyCurrent(idx);
     const loaded = {
       plan_sha256: PLAN_SHA256,
+      storageVersion: Number(parsed.version) || 0,
+      tabLocked: false,
+      lockReason: null,
+      gapNotice: savedGapNotice,
+      importError: null,
+      lastExport: parsed.lastExport || null,
       currentIndex: idx,
       completed: completed,
       pendingBreakAfterPair: parsed.pendingBreakAfterPair || null,
       current: current
     };
+
+    const preSummary = hydrateCurrentSummary(loaded);
+    if (preSummary.status === "running" && loaded.current.events.length > 0) {
+      const lastEv = loaded.current.events[loaded.current.events.length - 1];
+      const gapMs = Math.max(0, nowEpoch - Number(lastEv.epoch_ms));
+      if (gapMs > CLOSED_GAP_THRESHOLD_MS) {
+        loaded.current.events.push({
+          type: "closed_gap",
+          epoch_ms: nowEpoch,
+          perf_ms: nowPerf,
+          boot_id: BOOT_ID,
+          gap_ms: gapMs,
+          gap_from_epoch_ms: Number(lastEv.epoch_ms),
+          system_locked: true
+        });
+        loaded.gapNotice =
+          `Aviso: página reaberta após ${formatGapReadable(gapMs)} (acima de 60 s); ` +
+          "esse intervalo foi registrado como pausa.";
+        loaded.current.gapNotice = loaded.gapNotice;
+        hydrateCurrentSummary(loaded);
+        saveState(loaded);
+        return loaded;
+      }
+    }
+
     hydrateCurrentSummary(loaded);
     return loaded;
   } catch (e) {
@@ -567,20 +670,82 @@ function loadState() {
 }
 
 function saveState(state) {
+  if (state.tabLocked) {
+    return false;
+  }
   try {
+    const existingRaw = localStorage.getItem(STORAGE_KEY);
+    if (existingRaw) {
+      const existing = JSON.parse(existingRaw);
+      const existingVer = Number(existing && existing.version) || 0;
+      if (existingVer !== (Number(state.storageVersion) || 0)) {
+        state.tabLocked = true;
+        state.lockReason = "Esta sessão foi alterada em outra aba; recarregue";
+        const el = document.getElementById("storage-status");
+        if (el) el.textContent = state.lockReason;
+        return false;
+      }
+    }
+    const nextVersion = (Number(state.storageVersion) || 0) + 1;
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      version: nextVersion,
       plan_sha256: state.plan_sha256,
+      lastExport: state.lastExport || null,
       currentIndex: state.currentIndex,
       completed: state.completed,
       pendingBreakAfterPair: state.pendingBreakAfterPair,
       current: state.current
     }));
+    state.storageVersion = nextVersion;
     const el = document.getElementById("storage-status");
     if (el) el.textContent = "Progresso salvo neste navegador.";
+    return true;
   } catch (e) {
     const el = document.getElementById("storage-status");
     if (el) el.textContent = "Aviso: falha ao salvar no navegador.";
+    return false;
   }
+}
+
+function _snapshotForRollback(state) {
+  return JSON.stringify({
+    currentIndex: state.currentIndex,
+    completed: state.completed,
+    pendingBreakAfterPair: state.pendingBreakAfterPair,
+    current: state.current,
+    lastExport: state.lastExport,
+    gapNotice: state.gapNotice
+  });
+}
+
+function _restoreRollback(state, snapRaw) {
+  const snap = JSON.parse(snapRaw);
+  state.currentIndex = snap.currentIndex;
+  state.completed = snap.completed;
+  state.pendingBreakAfterPair = snap.pendingBreakAfterPair;
+  state.current = snap.current;
+  state.lastExport = snap.lastExport;
+  state.gapNotice = snap.gapNotice;
+  hydrateCurrentSummary(state);
+}
+
+function handleStorageEvent(state, ev) {
+  if (!ev || (ev.key !== null && ev.key !== STORAGE_KEY)) return false;
+  if (ev.newValue === null) return false;
+  try {
+    const parsed = JSON.parse(ev.newValue);
+    const newVer = Number(parsed && parsed.version) || 0;
+    if (newVer !== (Number(state.storageVersion) || 0)) {
+      state.tabLocked = true;
+      state.lockReason = "Esta sessão foi alterada em outra aba; recarregue";
+      return true;
+    }
+  } catch (e) {
+    state.tabLocked = true;
+    state.lockReason = "Esta sessão foi alterada em outra aba; recarregue";
+    return true;
+  }
+  return false;
 }
 
 function nowStamp() {
@@ -588,10 +753,12 @@ function nowStamp() {
 }
 
 function startCurrentItem(state) {
+  if (state.tabLocked) return false;
   if (state.pendingBreakAfterPair !== null) return false;
   if (state.currentIndex >= PLAN.items.length) return false;
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "idle") return false;
+  const snap = _snapshotForRollback(state);
   const ts = nowStamp();
   state.current.events.push({
     type: "start",
@@ -602,14 +769,19 @@ function startCurrentItem(state) {
     description_shown_perf_ms: ts.perf_ms
   });
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
   return true;
 }
 
 function addCandidate(state, delta) {
+  if (state.tabLocked) return false;
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "running") return false;
   if (delta < 0 && summary.candidates <= 0) return false;
+  const snap = _snapshotForRollback(state);
   const ts = nowStamp();
   const nextCount = Math.max(0, summary.candidates + (delta >= 0 ? 1 : -1));
   state.current.events.push({
@@ -620,13 +792,18 @@ function addCandidate(state, delta) {
     count: nextCount
   });
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
   return true;
 }
 
 function pauseCurrentItem(state) {
+  if (state.tabLocked) return false;
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "running") return false;
+  const snap = _snapshotForRollback(state);
   const ts = nowStamp();
   state.current.events.push({
     type: "pause",
@@ -635,13 +812,18 @@ function pauseCurrentItem(state) {
     boot_id: ts.boot_id
   });
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
   return true;
 }
 
 function resumeCurrentItem(state) {
+  if (state.tabLocked) return false;
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "paused") return false;
+  const snap = _snapshotForRollback(state);
   const ts = nowStamp();
   state.current.events.push({
     type: "resume",
@@ -650,13 +832,18 @@ function resumeCurrentItem(state) {
     boot_id: ts.boot_id
   });
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
   return true;
 }
 
 function beginDonePrompt(state) {
+  if (state.tabLocked) return false;
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "running" && summary.status !== "paused") return false;
+  const snap = _snapshotForRollback(state);
   const ts = nowStamp();
   state.current.events.push({
     type: "done_pending",
@@ -665,11 +852,35 @@ function beginDonePrompt(state) {
     boot_id: ts.boot_id
   });
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
+  return true;
+}
+
+function beginNoPricePrompt(state) {
+  if (state.tabLocked) return false;
+  const summary = hydrateCurrentSummary(state);
+  if (summary.status !== "running" && summary.status !== "paused") return false;
+  const snap = _snapshotForRollback(state);
+  const ts = nowStamp();
+  state.current.events.push({
+    type: "no_price_pending",
+    epoch_ms: ts.epoch_ms,
+    perf_ms: ts.perf_ms,
+    boot_id: ts.boot_id
+  });
+  hydrateCurrentSummary(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
   return true;
 }
 
 function _finalizeCurrentItem(state, outcome, pricesChosen, observation) {
+  if (state.tabLocked) return null;
   const planItem = PLAN.items[state.currentIndex];
   const obs = typeof observation === "string" ? observation : (state.current.observation || "");
   const ts = nowStamp();
@@ -680,6 +891,9 @@ function _finalizeCurrentItem(state, outcome, pricesChosen, observation) {
   if (outcome === "done" && preSummary.donePendingPerf !== null) {
     refPerf = preSummary.donePendingPerf;
     refEpoch = preSummary.donePendingEpoch;
+  } else if (outcome === "no_price" && preSummary.noPricePendingPerf !== null) {
+    refPerf = preSummary.noPricePendingPerf;
+    refEpoch = preSummary.noPricePendingEpoch;
   }
 
   const finalSummary = replayCurrentEvents(state.current, refPerf, refEpoch);
@@ -696,7 +910,7 @@ function _finalizeCurrentItem(state, outcome, pricesChosen, observation) {
   });
 
   const record = {
-    process: planItem.process,
+    procurement: planItem.procurement,
     item: planItem.item,
     condition: planItem.condition,
     block: planItem.block,
@@ -712,11 +926,13 @@ function _finalizeCurrentItem(state, outcome, pricesChosen, observation) {
     observation: obs
   };
 
+  const snap = _snapshotForRollback(state);
   state.completed.push(record);
   const justCompletedPair = planItem.pair;
   const nextIdx = state.currentIndex + 1;
   state.currentIndex = nextIdx;
   state.current = cloneEmptyCurrent(nextIdx);
+  state.gapNotice = null;
   if (
     nextIdx < PLAN.items.length &&
     PLAN.items[nextIdx].pair !== justCompletedPair &&
@@ -726,54 +942,254 @@ function _finalizeCurrentItem(state, outcome, pricesChosen, observation) {
     state.pendingBreakAfterPair = justCompletedPair;
   }
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return null;
+  }
   return record;
 }
 
+function parseNonNegativeIntInput(rawVal) {
+  if (typeof rawVal === "number") {
+    return Number.isInteger(rawVal) && rawVal >= 0 ? rawVal : null;
+  }
+  if (typeof rawVal === "string") {
+    const trimmed = rawVal.trim();
+    if (!/^\\d+$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
 function confirmDone(state, pricesChosenRaw, observation) {
+  if (state.tabLocked) return null;
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "confirming_prices") return null;
-  const pricesChosen = Math.floor(Number(pricesChosenRaw));
-  if (!Number.isFinite(pricesChosen) || pricesChosen < 0) return null;
+  const pricesChosen = parseNonNegativeIntInput(pricesChosenRaw);
+  if (pricesChosen === null) return null;
   return _finalizeCurrentItem(state, "done", pricesChosen, observation);
 }
 
-function markNoPrice(state, observation) {
+function confirmNoPrice(state, observation) {
+  if (state.tabLocked) return null;
   const summary = hydrateCurrentSummary(state);
-  if (summary.status !== "running" && summary.status !== "paused") return null;
+  if (summary.status !== "confirming_no_price") return null;
   return _finalizeCurrentItem(state, "no_price", 0, observation);
 }
 
 function undoLastEvent(state) {
+  if (state.tabLocked) return false;
   if (state.pendingBreakAfterPair !== null) return false;
   if (!state.current || !Array.isArray(state.current.events) || state.current.events.length === 0) {
     return false;
   }
+  const top = state.current.events[state.current.events.length - 1];
+  if (top && (top.type === "closed_gap" || top.system_locked)) {
+    return false;
+  }
+  const snap = _snapshotForRollback(state);
   state.current.events.pop();
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
   return true;
 }
 
 function continueAfterBreak(state) {
+  if (state.tabLocked) return false;
   if (state.pendingBreakAfterPair === null) return false;
+  const snap = _snapshotForRollback(state);
   state.pendingBreakAfterPair = null;
   hydrateCurrentSummary(state);
-  saveState(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return false;
+  }
   return true;
 }
 
-function buildExportPayload(state) {
+function handleKeydown(state, ev) {
+  if (!ev || state.tabLocked) return false;
+  const tag = (ev.target && ev.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return false;
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return false;
+
+  const key = String(ev.key || "");
+  if (key === "+" || key === "=") {
+    return addCandidate(state, 1);
+  }
+  if (key === "-" || key === "_") {
+    return addCandidate(state, -1);
+  }
+  if (key.toLowerCase() === "p") {
+    const s = replayCurrentEvents(state.current).status;
+    if (s === "running") return pauseCurrentItem(state);
+    if (s === "paused") return resumeCurrentItem(state);
+  }
+  return false;
+}
+
+function _pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function formatExportFilename(dateArg) {
+  const d = dateArg instanceof Date ? dateArg : new Date();
+  const y = d.getFullYear();
+  const m = _pad2(d.getMonth() + 1);
+  const day = _pad2(d.getDate());
+  const hh = _pad2(d.getHours());
+  const mm = _pad2(d.getMinutes());
+  return `${EXPORT_PREFIX}-${y}${m}${day}-${hh}${mm}.json`;
+}
+
+function buildExportPayload(state, dateArg) {
+  const d = dateArg instanceof Date ? dateArg : new Date();
   return {
     plan_sha256: PLAN_SHA256,
-    exported_at: new Date().toISOString(),
+    exported_at: d.toISOString(),
     rehearsal: IS_REHEARSAL,
     items: state.completed
   };
 }
 
+function recordExport(state, dateArg) {
+  const d = dateArg instanceof Date ? dateArg : new Date();
+  const payload = buildExportPayload(state, d);
+  const hhmm = `${_pad2(d.getHours())}:${_pad2(d.getMinutes())}`;
+  state.lastExport = {
+    hhmm: hhmm,
+    count: state.completed.length,
+    exported_at: payload.exported_at
+  };
+  if (!state.tabLocked) {
+    saveState(state);
+  }
+  return payload;
+}
+
+function hasUnexportedItems(state) {
+  const exportedCount = state.lastExport ? (Number(state.lastExport.count) || 0) : 0;
+  return state.completed.length > exportedCount;
+}
+
+function importExportPayload(state, rawText) {
+  if (state.tabLocked) {
+    return { ok: false, error: state.lockReason || "Aba bloqueada; recarregue." };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (e) {
+    const err = "Erro ao restaurar: arquivo inválido (não é um JSON válido).";
+    state.importError = err;
+    return { ok: false, error: err };
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    const err = "Erro ao restaurar: o arquivo JSON deve conter um objeto de registro.";
+    state.importError = err;
+    return { ok: false, error: err };
+  }
+
+  if (parsed.plan_sha256 !== PLAN_SHA256) {
+    const err = "Erro ao restaurar: arquivo pertence a outro plano (plan_sha256 incompatível).";
+    state.importError = err;
+    return { ok: false, error: err };
+  }
+
+  if (typeof parsed.rehearsal !== "boolean" || parsed.rehearsal !== IS_REHEARSAL) {
+    const err = IS_REHEARSAL
+      ? "Erro ao restaurar: arquivo da sessão real não pode ser restaurado na página de ENSAIO."
+      : "Erro ao restaurar: arquivo de ENSAIO não pode ser restaurado na sessão real.";
+    state.importError = err;
+    return { ok: false, error: err };
+  }
+
+  if (!Array.isArray(parsed.items)) {
+    const err = "Erro ao restaurar: lista 'items' ausente no arquivo.";
+    state.importError = err;
+    return { ok: false, error: err };
+  }
+
+  const planKeys = new Map();
+  for (let i = 0; i < PLAN.items.length; i++) {
+    const it = PLAN.items[i];
+    planKeys.set(`${it.procurement}::${it.item}`, i);
+  }
+
+  const importedByKey = new Map();
+  for (let idx = 0; idx < parsed.items.length; idx++) {
+    const row = parsed.items[idx];
+    if (!row || typeof row !== "object") {
+      const err = `Erro ao restaurar: item ${idx + 1} malformado.`;
+      state.importError = err;
+      return { ok: false, error: err };
+    }
+    const key = `${row.procurement}::${row.item}`;
+    if (!planKeys.has(key)) {
+      const err = `Erro ao restaurar: item ${key} não pertence ao plano desta sessão.`;
+      state.importError = err;
+      return { ok: false, error: err };
+    }
+    if (importedByKey.has(key)) {
+      const err = `Erro ao restaurar: item duplicado no arquivo (${key}).`;
+      state.importError = err;
+      return { ok: false, error: err };
+    }
+    importedByKey.set(key, row);
+  }
+
+  const completed = [];
+  let firstMissingIdx = null;
+  for (let i = 0; i < PLAN.items.length; i++) {
+    const it = PLAN.items[i];
+    const key = `${it.procurement}::${it.item}`;
+    if (importedByKey.has(key)) {
+      if (firstMissingIdx !== null) {
+        const missingItem = PLAN.items[firstMissingIdx];
+        const err =
+          `Erro ao restaurar: o registro possui lacuna — falta a posição ${firstMissingIdx + 1} ` +
+          `(${missingItem.procurement} / ${missingItem.item}).`;
+        state.importError = err;
+        return { ok: false, error: err };
+      }
+      completed.push(importedByKey.get(key));
+    } else if (firstMissingIdx === null) {
+      firstMissingIdx = i;
+    }
+  }
+
+  if (completed.length < state.completed.length) {
+    const err =
+      `Erro ao restaurar: o arquivo possui ${completed.length} itens, menos do que o progresso ` +
+      `atual (${state.completed.length}). Progresso mais novo não pode ser substituído.`;
+    state.importError = err;
+    return { ok: false, error: err };
+  }
+
+  const snap = _snapshotForRollback(state);
+  state.currentIndex = completed.length;
+  state.completed = completed;
+  state.pendingBreakAfterPair = null;
+  state.current = cloneEmptyCurrent(completed.length);
+  state.gapNotice = null;
+  state.importError = null;
+  hydrateCurrentSummary(state);
+  if (!saveState(state)) {
+    _restoreRollback(state, snap);
+    return { ok: false, error: state.lockReason || "Falha ao salvar restauração." };
+  }
+  return { ok: true, itemsCount: completed.length };
+}
+
 globalThis.__TIMING_ENGINE__ = {
   createInitialState,
+  loadState,
+  saveState,
   replayCurrentEvents,
   isDescriptionVisible,
   isMidPair,
@@ -784,9 +1200,16 @@ globalThis.__TIMING_ENGINE__ = {
   resumeCurrentItem,
   beginDonePrompt,
   confirmDone,
-  markNoPrice,
+  beginNoPricePrompt,
+  confirmNoPrice,
   undoLastEvent,
   continueAfterBreak,
+  handleKeydown,
+  handleStorageEvent,
+  formatExportFilename,
+  recordExport,
+  hasUnexportedItems,
+  importExportPayload,
   buildExportPayload
 };
 
@@ -813,18 +1236,62 @@ function updateLiveTimers() {
   }
 }
 
-function updateWarningBanner() {
+function updateBanners() {
+  const lockEl = document.getElementById("tab-lock-banner");
+  if (lockEl) {
+    if (appState.tabLocked && appState.lockReason) {
+      lockEl.style.display = "block";
+      lockEl.textContent = appState.lockReason;
+    } else {
+      lockEl.style.display = "none";
+      lockEl.textContent = "";
+    }
+  }
+
+  const gapEl = document.getElementById("gap-notice-banner");
+  if (gapEl) {
+    if (appState.gapNotice) {
+      gapEl.style.display = "block";
+      gapEl.textContent = appState.gapNotice;
+    } else {
+      gapEl.style.display = "none";
+      gapEl.textContent = "";
+    }
+  }
+
+  const impErrEl = document.getElementById("import-error-banner");
+  if (impErrEl) {
+    if (appState.importError) {
+      impErrEl.style.display = "block";
+      impErrEl.textContent = appState.importError;
+    } else {
+      impErrEl.style.display = "none";
+      impErrEl.textContent = "";
+    }
+  }
+
   const warnEl = document.getElementById("mid-pair-warning");
-  if (!warnEl) return;
-  const pairNum = getActiveMidPairNumber(appState);
-  if (pairNum !== null) {
-    warnEl.style.display = "block";
-    warnEl.textContent =
-      `Aviso: par ${pairNum} em andamento. ` +
-      "Um par não deve ser dividido entre dias — conclua o par antes de encerrar.";
-  } else {
-    warnEl.style.display = "none";
-    warnEl.textContent = "";
+  if (warnEl) {
+    const pairNum = getActiveMidPairNumber(appState);
+    if (pairNum !== null) {
+      warnEl.style.display = "block";
+      warnEl.textContent =
+        `Aviso: par ${pairNum} em andamento. ` +
+        "Um par não deve ser dividido entre dias — conclua o par antes de encerrar.";
+    } else {
+      warnEl.style.display = "none";
+      warnEl.textContent = "";
+    }
+  }
+
+  const expStatusEl = document.getElementById("export-status");
+  if (expStatusEl) {
+    if (appState.lastExport) {
+      expStatusEl.textContent =
+        `último export às ${appState.lastExport.hhmm}, ${appState.lastExport.count} itens`;
+    } else {
+      expStatusEl.textContent = "Nenhum export realizado nesta sessão.";
+    }
   }
 }
 
@@ -848,8 +1315,11 @@ function render() {
   if (!stage || !prog) return;
 
   prog.textContent = `${appState.completed.length} de ${PLAN.items.length} itens concluídos`;
-  updateWarningBanner();
+  updateBanners();
   stage.innerHTML = "";
+
+  const impInput = document.getElementById("inp-import");
+  if (impInput) impInput.disabled = Boolean(appState.tabLocked);
 
   if (tickHandle !== null) {
     clearInterval(tickHandle);
@@ -865,17 +1335,26 @@ function render() {
     p.textContent =
       `Par ${appState.pendingBreakAfterPair} concluído (pausa programada a cada 2 pares). ` +
       "Faça uma pausa antes de seguir para o próximo par.";
+    br.appendChild(h2);
+    br.appendChild(p);
+    if (hasUnexportedItems(appState)) {
+      const rem = document.createElement("div");
+      rem.className = "warn-banner";
+      rem.textContent =
+        "Lembrete: há itens concluídos desde o último export. " +
+        "Exporte o registro antes de interromper para a pausa.";
+      br.appendChild(rem);
+    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "primary";
     btn.id = "btn-break-continue";
+    btn.disabled = Boolean(appState.tabLocked);
     btn.textContent = "Continuar após a pausa";
     btn.onclick = () => {
       continueAfterBreak(appState);
       render();
     };
-    br.appendChild(h2);
-    br.appendChild(p);
     br.appendChild(btn);
     stage.appendChild(br);
     return;
@@ -892,6 +1371,14 @@ function render() {
       'Clique em "Exportar registro" abaixo para baixar o arquivo JSON.';
     doneCard.appendChild(h2);
     doneCard.appendChild(p);
+    if (hasUnexportedItems(appState)) {
+      const rem = document.createElement("div");
+      rem.className = "warn-banner";
+      rem.textContent =
+        "Lembrete: existem itens concluídos ainda não exportados. " +
+        'Clique em "Exportar registro" antes de fechar a página.';
+      doneCard.appendChild(rem);
+    }
     stage.appendChild(doneCard);
     return;
   }
@@ -899,6 +1386,7 @@ function render() {
   const item = PLAN.items[appState.currentIndex];
   const summary = replayCurrentEvents(appState.current, performance.now(), Date.now());
   const status = summary.status;
+  const locked = Boolean(appState.tabLocked);
 
   const card = document.createElement("div");
   card.className = "card";
@@ -911,7 +1399,7 @@ function render() {
 
   const procEl = document.createElement("div");
   procEl.className = "proc";
-  procEl.textContent = `Processo: ${item.process} · Item ${item.item}`;
+  procEl.textContent = `Processo: ${item.procurement} · Item ${item.item}`;
   card.appendChild(procEl);
 
   const toolEl = document.createElement("div");
@@ -960,7 +1448,8 @@ function render() {
     idle: "Aguardando início",
     running: "Cronômetro ativo",
     paused: "Em pausa",
-    confirming_prices: "Informar preços escolhidos"
+    confirming_prices: "Informar preços escolhidos",
+    confirming_no_price: "Confirmar sem preço"
   };
   statusPill.textContent = statusLabels[status] || status;
   metricsRow.appendChild(statusPill);
@@ -974,7 +1463,7 @@ function render() {
     b.type = "button";
     b.id = id;
     if (cls) b.className = cls;
-    b.disabled = Boolean(disabled);
+    b.disabled = Boolean(locked || disabled);
     b.appendChild(document.createTextNode(label));
     if (hint) {
       const sp = document.createElement("span");
@@ -987,7 +1476,7 @@ function render() {
   };
 
   if (status === "idle") {
-    controls.appendChild(mkBtn("btn-start", "Iniciar", "I", "primary", false, () => {
+    controls.appendChild(mkBtn("btn-start", "Iniciar", "", "primary", false, () => {
       startCurrentItem(appState);
       render();
     }));
@@ -1020,22 +1509,25 @@ function render() {
 
   const canFinish = status === "running" || status === "paused";
   controls.appendChild(
-    mkBtn("btn-done", "Pronto", "F", "ok", !canFinish, () => {
+    mkBtn("btn-done", "Pronto", "", "ok", !canFinish, () => {
       beginDonePrompt(appState);
       render();
     })
   );
 
   controls.appendChild(
-    mkBtn("btn-no-price", "Sem preço", "S", "danger", !canFinish, () => {
-      markNoPrice(appState, appState.current.observation);
+    mkBtn("btn-no-price", "Sem preço", "", "danger", !canFinish, () => {
+      beginNoPricePrompt(appState);
       render();
     })
   );
 
-  const hasEvents = Boolean(appState.current.events && appState.current.events.length > 0);
+  const lastEv = (appState.current.events && appState.current.events.length > 0)
+    ? appState.current.events[appState.current.events.length - 1]
+    : null;
+  const canUndo = Boolean(lastEv && lastEv.type !== "closed_gap" && !lastEv.system_locked);
   controls.appendChild(
-    mkBtn("btn-undo", "Desfazer último evento", "Z", "", !hasEvents, () => {
+    mkBtn("btn-undo", "Desfazer último evento", "", "", !canUndo, () => {
       undoLastEvent(appState);
       render();
     })
@@ -1051,20 +1543,6 @@ function render() {
     lbl.textContent = "Quantos preços ela escolheu? (inteiro ≥ 0)";
     promptBox.appendChild(lbl);
 
-    const quickRow = document.createElement("div");
-    quickRow.className = "prices-quick";
-    for (let n = 0; n <= 5; n++) {
-      const qb = document.createElement("button");
-      qb.type = "button";
-      qb.textContent = String(n);
-      qb.onclick = () => {
-        confirmDone(appState, n, appState.current.observation);
-        render();
-      };
-      quickRow.appendChild(qb);
-    }
-    promptBox.appendChild(quickRow);
-
     const inRow = document.createElement("div");
     inRow.className = "prices-input-row";
     const numIn = document.createElement("input");
@@ -1072,20 +1550,51 @@ function render() {
     numIn.id = "prices-input";
     numIn.min = "0";
     numIn.step = "1";
-    numIn.value = "3";
+    numIn.value = "";
+    numIn.placeholder = "0 ou mais";
+    numIn.disabled = locked;
+
+    const errNote = document.createElement("div");
+    errNote.className = "muted";
+    errNote.style.color = "var(--danger)";
+    errNote.style.marginTop = "8px";
+
+    const quickRow = document.createElement("div");
+    quickRow.className = "prices-quick";
+    for (let n = 0; n <= 5; n++) {
+      const qb = document.createElement("button");
+      qb.type = "button";
+      qb.disabled = locked;
+      qb.textContent = String(n);
+      qb.onclick = () => {
+        numIn.value = String(n);
+        errNote.textContent = "";
+      };
+      quickRow.appendChild(qb);
+    }
+    promptBox.appendChild(quickRow);
+
     const confirmBtn = document.createElement("button");
     confirmBtn.type = "button";
     confirmBtn.id = "btn-confirm-prices";
     confirmBtn.className = "ok";
+    confirmBtn.disabled = locked;
     confirmBtn.textContent = "Confirmar preços";
     confirmBtn.onclick = () => {
-      const val = Number(numIn.value);
-      if (!Number.isInteger(val) || val < 0) return;
-      confirmDone(appState, val, appState.current.observation);
+      const rec = confirmDone(appState, numIn.value, appState.current.observation);
+      if (!rec) {
+        if (!appState.tabLocked) {
+          errNote.textContent = "Informe um número inteiro ≥ 0 antes de confirmar.";
+        }
+        if (appState.tabLocked) render();
+        return;
+      }
       render();
     };
     const cancelBtn = document.createElement("button");
     cancelBtn.type = "button";
+    cancelBtn.id = "btn-cancel-prices";
+    cancelBtn.disabled = locked;
     cancelBtn.textContent = "Cancelar";
     cancelBtn.onclick = () => {
       undoLastEvent(appState);
@@ -1095,6 +1604,41 @@ function render() {
     inRow.appendChild(confirmBtn);
     inRow.appendChild(cancelBtn);
     promptBox.appendChild(inRow);
+    promptBox.appendChild(errNote);
+    card.appendChild(promptBox);
+  }
+
+  if (status === "confirming_no_price") {
+    const promptBox = document.createElement("div");
+    promptBox.className = "prices-prompt danger";
+    const lbl = document.createElement("label");
+    lbl.textContent = "Confirmar que não encontrou preço utilizável para este item?";
+    promptBox.appendChild(lbl);
+
+    const btnRow = document.createElement("div");
+    btnRow.className = "controls";
+    const confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.id = "btn-confirm-no-price";
+    confirmBtn.className = "danger";
+    confirmBtn.disabled = locked;
+    confirmBtn.textContent = "Confirmar sem preço";
+    confirmBtn.onclick = () => {
+      confirmNoPrice(appState, appState.current.observation);
+      render();
+    };
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.id = "btn-cancel-no-price";
+    cancelBtn.disabled = locked;
+    cancelBtn.textContent = "Cancelar";
+    cancelBtn.onclick = () => {
+      undoLastEvent(appState);
+      render();
+    };
+    btnRow.appendChild(confirmBtn);
+    btnRow.appendChild(cancelBtn);
+    promptBox.appendChild(btnRow);
     card.appendChild(promptBox);
   }
 
@@ -1107,9 +1651,10 @@ function render() {
   obsIn.id = "obs-input";
   obsIn.placeholder = "Observação (opcional)";
   obsIn.value = appState.current.observation || "";
+  obsIn.disabled = locked;
   const syncObs = () => {
     appState.current.observation = obsIn.value;
-    saveState(appState);
+    if (!saveState(appState)) render();
   };
   obsIn.oninput = syncObs;
   obsIn.onchange = syncObs;
@@ -1125,38 +1670,25 @@ function render() {
 }
 
 document.addEventListener("keydown", ev => {
-  const tag = (ev.target && ev.target.tagName) || "";
-  if (tag === "INPUT" || tag === "TEXTAREA") return;
-  const k = ev.key.toLowerCase();
-  if (k === "i") {
-    if (startCurrentItem(appState)) render();
-  } else if (ev.key === "+" || ev.key === "=") {
-    if (addCandidate(appState, 1)) render();
-  } else if (ev.key === "-" || ev.key === "_") {
-    if (addCandidate(appState, -1)) render();
-  } else if (k === "p") {
-    const s = replayCurrentEvents(appState.current).status;
-    if (s === "running" && pauseCurrentItem(appState)) render();
-    else if (s === "paused" && resumeCurrentItem(appState)) render();
-  } else if (k === "f") {
-    if (beginDonePrompt(appState)) render();
-  } else if (k === "s") {
-    if (markNoPrice(appState, appState.current.observation)) render();
-  } else if (k === "z") {
-    if (undoLastEvent(appState)) render();
-  }
+  if (handleKeydown(appState, ev)) render();
+});
+
+window.addEventListener("storage", ev => {
+  if (handleStorageEvent(appState, ev)) render();
 });
 
 const expBtn = document.getElementById("btn-export");
 if (expBtn) {
   expBtn.onclick = () => {
-    updateWarningBanner();
-    const payload = buildExportPayload(appState);
+    const now = new Date();
+    const payload = recordExport(appState, now);
+    updateBanners();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = EXPORT_NAME;
+    a.download = formatExportFilename(now);
     a.click();
+    render();
   };
 }
 
@@ -1166,35 +1698,8 @@ if (impInput) {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
     f.text().then(txt => {
-      const parsed = JSON.parse(txt);
-      if (!parsed || parsed.plan_sha256 !== PLAN_SHA256 || !Array.isArray(parsed.items)) {
-        return;
-      }
-      const importedByKey = new Map();
-      for (const row of parsed.items) {
-        importedByKey.set(`${row.process}::${row.item}`, row);
-      }
-      const completed = [];
-      let nextIdx = 0;
-      for (let i = 0; i < PLAN.items.length; i++) {
-        const it = PLAN.items[i];
-        const key = `${it.process}::${it.item}`;
-        if (importedByKey.has(key)) {
-          completed.push(importedByKey.get(key));
-          nextIdx = i + 1;
-        } else {
-          break;
-        }
-      }
-      appState = {
-        plan_sha256: PLAN_SHA256,
-        currentIndex: nextIdx,
-        completed: completed,
-        pendingBreakAfterPair: null,
-        current: cloneEmptyCurrent(nextIdx)
-      };
-      hydrateCurrentSummary(appState);
-      saveState(appState);
+      importExportPayload(appState, txt);
+      impInput.value = "";
       render();
     });
   };
@@ -1240,7 +1745,7 @@ def build_timing_session_page(
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"Invalid timing session input JSON file: {in_path}") from exc
 
-    plan = create_timing_session_plan(raw_items, seed=seed)
+    plan = create_timing_session_plan(raw_items, seed=seed, rehearsal=rehearsal)
 
     out_html = (
         Path(output_path)
@@ -1257,8 +1762,9 @@ def build_timing_session_page(
     _atomic_write_json(out_plan, plan)
 
     plan_sha256 = plan["plan_sha256"]
-    storage_key = f"timing-session-r3-{plan_sha256[:12]}"
-    export_name = "sessao-tempo-ensaio.json" if rehearsal else "sessao-tempo-r3.json"
+    mode_tag = "ensaio" if rehearsal else "r3"
+    storage_key = f"timing-session-{mode_tag}-{plan_sha256[:12]}"
+    export_prefix = "sessao-tempo-ensaio" if rehearsal else "sessao-tempo-r3"
 
     title = "Sessão de Tempo R3 — ENSAIO" if rehearsal else "Sessão de Tempo R3"
     heading = "Sessão de tempo R3 (ENSAIO)" if rehearsal else "Sessão de tempo R3"
@@ -1276,7 +1782,7 @@ def build_timing_session_page(
         "__PLAN_SHA256__": _json_for_html_script(plan_sha256),
         "__STORAGE_KEY__": _json_for_html_script(storage_key),
         "__IS_REHEARSAL__": "true" if rehearsal else "false",
-        "__EXPORT_NAME__": _json_for_html_script(export_name),
+        "__EXPORT_PREFIX__": _json_for_html_script(export_prefix),
     }
     pattern = re.compile("|".join(re.escape(k) for k in replacements))
     rendered = pattern.sub(lambda m: replacements[m.group(0)], _HTML_TEMPLATE)

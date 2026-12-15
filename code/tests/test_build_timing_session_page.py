@@ -44,7 +44,7 @@ let fakePerf = 1000;
 
 globalThis.Date = class extends Date {
   static now() { return fakeEpoch; }
-  constructor(...args) { super(args.length ? args[0] : fakeEpoch); }
+  constructor(...args) { super(...(args.length ? args : [fakeEpoch])); }
 };
 globalThis.performance = { now: () => fakePerf };
 globalThis.localStorage = {
@@ -377,7 +377,9 @@ def test_page_safe_embedding_distinct_rehearsal_identity_and_labels(tmp_path: Pa
     assert len(re.findall(r"<script\b", html_text, flags=re.IGNORECASE)) == 1
     assert len(re.findall(r"</script\b", html_text, flags=re.IGNORECASE)) == 1
 
-    match = re.search(r"const PLAN = (?P<data>.*?);\nconst PLAN_SHA256 = ", html_text, flags=re.DOTALL)
+    match = re.search(
+        r"const PLAN = (?P<data>.*?);\nconst PLAN_SHA256 = ", html_text, flags=re.DOTALL
+    )
     assert match is not None
     raw_json_slice = match.group("data")
     assert "<" not in raw_json_slice
@@ -414,7 +416,8 @@ def test_page_safe_embedding_distinct_rehearsal_identity_and_labels(tmp_path: Pa
         assert label in html_text
 
     # Normal build must NOT carry ENSAIO banner or rehearsal: true
-    assert "ENSAIO" not in html_text
+    assert "ENSAIO (treino" not in html_text
+    assert "Sessão de tempo R3 (ENSAIO)" not in html_text
     assert "const IS_REHEARSAL = false;" in html_text
     # Prices field must NOT default to "3" (L6)
     assert 'numIn.value = "3"' not in html_text
@@ -557,7 +560,7 @@ if (state.current.status !== "paused") {
 fakePerf += 1000; fakeEpoch += 1000;
 eng.resumeCurrentItem(state);
 
-// 2000ms more active, then Pronto -> reject empty/invalid prices, confirm with 2 (reached_three false!)
+// 2000ms active, then Pronto -> reject empty/invalid, confirm 2 (reached_three false!)
 fakePerf += 2000; fakeEpoch += 2000;
 eng.beginDonePrompt(state);
 fakePerf += 4000; fakeEpoch += 4000;
@@ -634,7 +637,9 @@ if (fnReal !== "sessao-tempo-r3-20270110-1405.json") {
 }
 if (!eng.hasUnexportedItems(state)) throw new Error("Expected unexported items before export");
 const expPayload = eng.recordExport(state, new Date(2027, 0, 10, 14, 5, 0));
-if (eng.hasUnexportedItems(state)) throw new Error("Expected no unexported items right after export");
+if (eng.hasUnexportedItems(state)) {
+  throw new Error("Expected no unexported items right after export");
+}
 if (!state.lastExport || state.lastExport.hhmm !== "14:05" || state.lastExport.count !== 3) {
   throw new Error("Unexpected lastExport: " + JSON.stringify(state.lastExport));
 }
@@ -647,7 +652,7 @@ const wrongReh = eng.importExportPayload(state, JSON.stringify({
   plan_sha256: PLAN_SHA256, rehearsal: true, items: expPayload.items
 }));
 if (wrongReh.ok || !wrongReh.error.includes("ENSAIO")) {
-  throw new Error("Should refuse mismatched rehearsal with visible message: " + JSON.stringify(wrongReh));
+  throw new Error("Refuse mismatched rehearsal message: " + JSON.stringify(wrongReh));
 }
 
 const wrongPlan = eng.importExportPayload(state, JSON.stringify({
@@ -815,7 +820,9 @@ if (Math.abs(rec.active_seconds - 41.0) > 1e-4) {
 }
 """
     )
-    p2_short = subprocess.run(["node", "-e", boot2_short], capture_output=True, text=True, check=False)
+    p2_short = subprocess.run(
+        ["node", "-e", boot2_short], capture_output=True, text=True, check=False
+    )
     assert p2_short.returncode == 0, f"short reload failed:\n{p2_short.stdout}\n{p2_short.stderr}"
 
     # Boot 2B: Long gap (72000s = 20h > 60s) -> recorded as closed_gap pause + visible notice!
@@ -853,5 +860,7 @@ if (Math.abs(rec.paused_seconds - 72000.0) > 1e-3) {
 }
 """
     )
-    p2_long = subprocess.run(["node", "-e", boot2_long], capture_output=True, text=True, check=False)
+    p2_long = subprocess.run(
+        ["node", "-e", boot2_long], capture_output=True, text=True, check=False
+    )
     assert p2_long.returncode == 0, f"long reload failed:\n{p2_long.stdout}\n{p2_long.stderr}"
