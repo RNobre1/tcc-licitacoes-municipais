@@ -243,3 +243,32 @@ def test_reset_link_restores_item_text_and_preserves_expected_price(client, monk
         ("resma reciclada", False),
         (expected_query, True),
     ]
+
+
+def test_deleting_item_keeps_recorded_queries_with_copies_and_null_fk(client, monkeypatch):
+    item = _make_item(
+        short_description="Caneta esferográfica",
+        description="Caneta azul ponta média 1,0 mm, caixa com 50 unidades",
+    )
+    item_id = item.id
+    monkeypatch.setattr(views, "search_function", lambda query, date_window, limit=20: [])
+    url = reverse("pricing:screening", args=[item_id])
+
+    client.get(url)
+    client.get(url, {"query": "caneta azul ponta media"})
+
+    assert ScreeningQuery.objects.filter(item=item).count() == 2
+
+    item.delete()
+
+    remaining = list(ScreeningQuery.objects.filter(recorded_item_id=item_id).order_by("id"))
+    assert len(remaining) == 2
+    for row in remaining:
+        assert row.item is None
+        assert row.recorded_item_id == item_id
+        assert row.item_short_description == "Caneta esferográfica"
+        assert row.item_description == "Caneta azul ponta média 1,0 mm, caixa com 50 unidades"
+    assert [row.query_text for row in remaining] == [
+        "Caneta esferográfica Caneta azul ponta média 1,0 mm, caixa com 50 unidades",
+        "caneta azul ponta media",
+    ]

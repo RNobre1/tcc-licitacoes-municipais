@@ -338,6 +338,9 @@ def record_screening_query(item, query_text: str, *, is_item_text: bool) -> None
     if last_query != query_text:
         ScreeningQuery.objects.create(
             item=item,
+            recorded_item_id=item.id,
+            item_short_description=item.short_description,
+            item_description=item.description,
             query_text=query_text,
             is_item_text=is_item_text,
         )

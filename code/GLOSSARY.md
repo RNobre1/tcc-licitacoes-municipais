@@ -78,7 +78,10 @@ the code, not about interface text.
 | pesquisa de preços | `PriceSurvey` | The search for reference prices that grounds the estimated value |
 | preço candidato | `PriceCandidate` | A price found in public records that may be comparable to the requested item |
 | triagem | `screening` | The operator deciding, candidate by candidate, whether it is comparable |
-| consulta da triagem | `ScreeningQuery` | Database record of each executed screening search for a `RequestedItem`: `query_text`, `is_item_text`, and creation timestamp (never `expected_price`) |
+| consulta da triagem | `ScreeningQuery` | Database record of each executed screening search for a `RequestedItem`: nullable `item` (`SET_NULL`), snapshot copies (`recorded_item_id`, `item_short_description`, `item_description`), `query_text`, `is_item_text`, and creation timestamp (never `expected_price`) |
+| identificador registrado do item | `recorded_item_id` | Snapshot copy of `RequestedItem.id` stored on `ScreeningQuery` at record time so diagnostics can still group queries if the item is deleted |
+| nome registrado do item | `item_short_description` | Snapshot copy of `RequestedItem.short_description` stored on `ScreeningQuery` at record time |
+| descrição registrada do item | `item_description` | Snapshot copy of `RequestedItem.description` stored on `ScreeningQuery` at record time |
 | texto do item (na consulta) | `is_item_text` | Boolean flag on `ScreeningQuery` marking whether `query_text` matches the composed item text rather than a rewritten operator query |
 | semelhança do item | `similarity` | First ranking dimension: how close the candidate's description is to the requested item |
 | proximidade de valor | `price_proximity` | Second ranking dimension: how close the candidate's price is to the expected price |
