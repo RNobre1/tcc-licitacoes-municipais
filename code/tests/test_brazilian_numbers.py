@@ -18,6 +18,9 @@ from pricing.formatting import format_decimal
         ("  1.234,50  ", Decimal("1234.50")),
         ("0", Decimal("0")),
         ("0,0050", Decimal("0.0050")),
+        ("0,500", Decimal("0.5")),
+        ("007", Decimal("7")),
+        ("01,5", Decimal("1.5")),
     ],
 )
 def test_parse_brazilian_decimal_accepts_valid_inputs(raw, expected):
@@ -32,6 +35,9 @@ def test_parse_brazilian_decimal_accepts_valid_inputs(raw, expected):
         "   ",
         True,
         False,
+        "0.500",
+        "00.500",
+        "000.001",
         "1.5",
         "27.00",
         "1.50",

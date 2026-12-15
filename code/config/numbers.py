@@ -4,7 +4,7 @@ from typing import Any
 
 BRAZILIAN_NUMBER_HINT = "use vírgula para os centavos e ponto só para milhar, como em 1.234,50"
 
-_BRAZILIAN_DECIMAL_RE = re.compile(r"^(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)(?:,[0-9]+)?$")
+_BRAZILIAN_DECIMAL_RE = re.compile(r"^(?:[1-9][0-9]{0,2}(?:\.[0-9]{3})+|[0-9]+)(?:,[0-9]+)?$")
 
 
 def parse_brazilian_decimal(raw: Any) -> Decimal | None:
