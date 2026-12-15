@@ -691,20 +691,19 @@ escolha não se sustentava.
     \toprule
     \textbf{\#} & \textbf{Decisão} & \textbf{Aguarda} \\
     \midrule
-    A3 & Política de atualização da ingestão & A hospedagem (A8). Para a
+    A3 & Política de atualização da ingestão & A escolha da rotina na
+      máquina que hospeda o teste de campo. Para a
       avaliação, o índice é construído uma vez, depois da coleta nacional; para
       o uso, a direção é uma rotina diária que coleta e indexa o dia anterior \\
     A4 & Onde reside a geração dos documentos & Dimensionar quanto essa parte
       cresce \\
-    A8 & Onde o sistema roda para a servidora usá-lo remotamente & Um caminho
-      sem custo, com a regra escrita para os dados que a prefeitura digita \\
     \bottomrule
   \end{tabularx}
   \end{ufopaespacosimples}
   \fonte{Elaborado pelo autor.}
 \end{table}
 
-Duas decisões saíram desta lista em 15/12/2026, com medição própria. A A2, como
+Três decisões saíram desta lista em 15/12/2026, duas delas com medição própria. A A2, como
 representar as descrições de item para a busca, era a que mais afetava o
 resultado do trabalho, e a bateria de modelos a fechou. O sistema adota o
 Arctic-embed-M v2.0\pendente{citar o artigo do Arctic-Embed 2.0 após conferir a
@@ -731,11 +730,30 @@ distinta ocuparia cerca de 40\% menos espaço, mas o filtro por data, unidade e
 modalidade deixaria de ser exato no próprio índice, e esse filtro é o centro do
 recorte de banco de dados deste trabalho.
 
+Construída a coleção inteira, com 16,4 milhões de pontos, a busca de uma
+consulta nova levava cerca de 1,5\,s no servidor, porque cada consulta lia do
+disco centenas de megabytes. A decisão foi revista no mesmo dia, de novo por
+medição, agora na própria coleção. Os vetores passaram a ter também uma cópia
+binária compacta, de um bit e meio por dimensão, cerca de vinte vezes menor, que
+conduz a busca no grafo; os vetores em precisão simples continuam no disco e
+reordenam os candidatos encontrados. Nas 231 consultas do conjunto de avaliação, essa
+configuração recuperou 99,6\% dos dez vizinhos da busca exata, o mesmo valor
+da precisão simples sozinha, e a mediana de uma consulta nova caiu para 43\,ms.
+A busca exata que mede o R1 não muda, porque roda fora do Qdrant.
+
+A A8, onde o sistema roda para a servidora usá-lo da prefeitura, fechou sem
+custo. O teste de campo roda no computador do autor, exposto à internet por um
+túnel cifrado, e o canal seguro termina nesse mesmo computador. Assim, o valor
+estimado sigiloso que a servidora digitar fica só no banco dessa máquina: não
+entra em registro de acesso, não é versionado e não vai para cópia em nuvem. O
+sistema passou a exigir senha em todas as telas e a limitar as tentativas de
+acesso, porque o endereço fica público durante o teste.
+
 A A3 aguardava a medição do volume da base pública, que saiu em 05/11/2026. A
 coleta nacional mostrou depois a escala real: cerca de treze itens por compra,
 o que leva o corpus de doze meses, por estimativa, a mais de dez milhões de
-itens; a coleta terminou com 16,4 milhões. Dessa escala veio a A7. A A3 fecha
-junto com a A8, e a A8 espera um caminho sem custo para o teste de campo do
-início de 2027. Antes da A2 e da A7, duas decisões já tinham saído da lista
+itens; a coleta terminou com 16,4 milhões. Dessa escala veio a A7. Com a A8
+decidida, a A3 passa a depender só da rotina de coleta e indexação naquela
+máquina. Antes da A2 e da A7, duas decisões já tinham saído da lista
 com a definição da pilha tecnológica registrada acima, a de linguagem e a de
 arcabouço.
