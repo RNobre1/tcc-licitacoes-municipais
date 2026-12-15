@@ -5,6 +5,16 @@ from types import MappingProxyType
 from typing import Any
 
 
+def _freeze_for_hash(value: Any) -> Any:
+    if isinstance(value, (dict, MappingProxyType)):
+        return tuple(sorted((k, _freeze_for_hash(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_for_hash(v) for v in value)
+    if isinstance(value, set):
+        return frozenset(_freeze_for_hash(v) for v in value)
+    return value
+
+
 @dataclass(frozen=True)
 class SystemEmbeddingModelSpec:
     """Declarative specification for the pinned system embedding model."""
@@ -17,6 +27,20 @@ class SystemEmbeddingModelSpec:
     config_kwargs: MappingProxyType[str, Any]
     max_seq_length: int
     reasons: MappingProxyType[str, str] = field(repr=False)
+
+    def __hash__(self) -> int:
+        return hash(
+            (
+                self.name,
+                self.revision,
+                self.query_prefix,
+                self.passage_prefix,
+                self.trust_remote_code,
+                _freeze_for_hash(self.config_kwargs),
+                self.max_seq_length,
+                _freeze_for_hash(self.reasons),
+            )
+        )
 
     def sentence_transformer_kwargs(self) -> dict[str, Any]:
         """Return keyword arguments for SentenceTransformerEmbeddingModel."""
@@ -32,24 +56,17 @@ class SystemEmbeddingModelSpec:
 
 
 SYSTEM_EMBEDDING_MODEL = SystemEmbeddingModelSpec(
-    # Why: Selected in decision A2 for higher R1/R2 performance under the 12-month window.
     name="Snowflake/snowflake-arctic-embed-m-v2.0",
-    # Why: Pinned commit on Hugging Face Hub for deterministic weights and reproducibility.
     revision="95c2741480856aa9666782eb4afe11959938017f",
-    # Why: Arctic-embed-m-v2.0 requires the 'query: ' instruction prefix on queries.
     query_prefix="query: ",
-    # Why: Battery passage vectors were computed without prefix, so passages stay unprefixed.
     passage_prefix="",
-    # Why: Required by the Snowflake Arctic repository for its custom modeling code.
     trust_remote_code=True,
-    # Why: Disables xFormers/unpadding so local encodings stay >=0.9999 cosine with the battery.
     config_kwargs=MappingProxyType(
         {
             "use_memory_efficient_attention": False,
             "unpad_inputs": False,
         }
     ),
-    # Why: Uses the full 8192-token context length recorded in the battery manifest.
     max_seq_length=8192,
     reasons=MappingProxyType(
         {

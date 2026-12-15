@@ -181,6 +181,23 @@ def test_system_embedding_model_single_source_of_truth_and_reasons():
         assert isinstance(reason, str) and reason.strip()
 
 
+def test_system_embedding_model_spec_is_hashable_and_has_single_reason_source():
+    from dataclasses import replace
+
+    from semantic_index import system_model
+    from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
+
+    assert isinstance(hash(SYSTEM_EMBEDDING_MODEL), int)
+    assert {SYSTEM_EMBEDDING_MODEL: "ok"}[SYSTEM_EMBEDDING_MODEL] == "ok"
+
+    clone = replace(SYSTEM_EMBEDDING_MODEL)
+    assert clone == SYSTEM_EMBEDDING_MODEL
+    assert hash(clone) == hash(SYSTEM_EMBEDDING_MODEL)
+
+    source = Path(system_model.__file__).read_text(encoding="utf-8")
+    assert "# Why:" not in source
+
+
 def test_views_and_commands_derive_model_defaults_from_single_source():
     from pricing import views
     from semantic_index.management.commands import index_public_items, prune_index
