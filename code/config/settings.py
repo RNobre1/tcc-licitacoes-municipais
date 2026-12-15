@@ -148,7 +148,9 @@ STATICFILES_DIRS = [
 ]
 
 
-# Logging (no AdminEmailHandler and no dev-only MAILERS override)
+# Logging: ADMINS stays empty so AdminEmailHandler has no recipients, and no MAILERS override is
+# configured because no app module sends email (default SMTP on localhost:25 would apply if any
+# module called django.core.mail, which tests/test_no_leak_in_logs.py forbids).
 ADMINS = []
 
 # Console-only WARNING+ logging (also when DEBUG=False) with no AdminEmailHandler,

@@ -1,5 +1,7 @@
+import ast
 import io
 import logging
+from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -11,6 +13,9 @@ from pricing import views as pricing_views
 pytestmark = pytest.mark.django_db
 
 SENTINEL_PRICE = "7331.42"
+FORBIDDEN_MAIL_CALLS = frozenset(
+    {"send_mail", "send_mass_mail", "mail_admins", "mail_managers", "EmailMessage"}
+)
 
 
 def _assert_no_sentinel_in_logs(caplog, sentinel: str) -> None:
@@ -136,3 +141,39 @@ def test_django_request_warning_emits_to_stream_when_debug_is_false(monkeypatch)
         request_logger.warning("S2 stream emission probe")
 
     assert "S2 stream emission probe" in captured.getvalue()
+
+
+def test_no_non_test_module_imports_or_calls_django_mail():
+    code_dir = Path(__file__).resolve().parent.parent
+    violations: list[str] = []
+
+    for path in sorted(code_dir.rglob("*.py")):
+        rel_parts = path.relative_to(code_dir).parts
+        if rel_parts[0] in {"tests", ".venv"} or "__pycache__" in rel_parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = path.relative_to(code_dir)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "django.core.mail" or alias.name.startswith(
+                        "django.core.mail."
+                    ):
+                        violations.append(f"{rel}:{node.lineno}: import {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if mod == "django.core.mail" or mod.startswith("django.core.mail."):
+                    violations.append(f"{rel}:{node.lineno}: from {mod} import ...")
+            elif isinstance(node, ast.Call):
+                func = node.func
+                name = (
+                    func.id
+                    if isinstance(func, ast.Name)
+                    else func.attr
+                    if isinstance(func, ast.Attribute)
+                    else None
+                )
+                if name in FORBIDDEN_MAIL_CALLS:
+                    violations.append(f"{rel}:{node.lineno}: call {name}()")
+
+    assert not violations, f"Unexpected email usage in non-test modules: {violations}"
