@@ -458,6 +458,10 @@ sobreamostragem 3. Ver a revisão em `TCC/decisões/2026-12-15-armazenamento-da-
 - A guarda de memória foi um processo externo, durante a medição. Em uso, quem protege a VM é o próprio
   kernel, e uma falta de memória mataria um processo do Qdrant ou do PostgreSQL.
 - A quantização foi aplicada na configuração da coleção, e o código de criação a aplica na configuração
-  do vetor. A equivalência das duas formas ainda precisa de teste.
+  do vetor. A guarda do código, atualizada em 15/12, aceita as duas formas, com teste num Qdrant real.
+- A tela pede ao Qdrant 40 candidatos para mostrar 20. Em 20 consultas inéditas por braço, sorteadas e
+  intercaladas, a mediana do servidor foi de 74 ms com 40 candidatos (p90 de 130 ms) e de 50 ms com 20
+  (p90 de 72 ms). A busca completa pela tela, com a codificação da consulta e a leitura no PostgreSQL,
+  levou cerca de 140 ms de mediana.
 
 Os resultados brutos, só métricas e sem dado de processo, ficam fora do repositório.

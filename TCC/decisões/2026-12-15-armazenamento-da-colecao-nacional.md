@@ -137,17 +137,27 @@ numa VM que já trabalha com swap, e a latência é a mesma.
 - A busca exata da avaliação não muda: ela é em numpy, fora do Qdrant. Muda o
   índice do sistema, que passa a ser aproximado em duas etapas, a quantizada e o
   rescore com os vetores FP32.
-- O código de criação da coleção ainda diz "sem quantização". Até o ticket que o
-  atualiza sair, o código e a coleção divergem. O ticket precisa provar que
-  criar a coleção com a quantização no vetor dá a mesma configuração que o
-  `PATCH` aplicado nela.
+- O código de criação da coleção e os parâmetros da busca passaram a declarar
+  a quantização na mesma data, com teste. A guarda do código aceita a
+  quantização tanto na configuração do vetor, que é como o código cria a
+  coleção, quanto na da coleção, que é como o `PATCH` a aplicou, e a coleção
+  real passa por ela.
+- A tela pede ao Qdrant o dobro dos candidatos que mostra, 40 para 20, e com a
+  sobreamostragem 3 reavalia 120 vetores, contra os 60 da medição. Pelo caminho
+  da tela, em 20 consultas inéditas, a mediana do servidor ficou em 74 ms,
+  contra 50 ms com 20 candidatos, ainda abaixo do critério.
 - A primeira busca depois de horas sem uso pode levar algumas centenas de
   milissegundos, enquanto a memória volta do swap.
 
-**Novo critério de revisão.** Se a VM começar a matar processos por falta de
-memória, ou se a mediana das consultas inéditas voltar a passar de 100 ms, a
-quantização é desligada e a coleção volta ao FP32 em disco, que continua
-guardado e serve de volta atrás.
+**Novo critério de revisão.**
+
+- Se a VM começar a matar processos por falta de memória, a quantização é
+  desligada e a coleção volta ao FP32 em disco, que continua guardado e serve
+  de volta atrás.
+- Se a mediana das consultas inéditas, pelo caminho da tela, passar de 100 ms,
+  a decisão é reaberta. Voltar ao FP32 não resolveria, porque ele é mais lento;
+  as saídas são pedir menos candidatos ao Qdrant, baixar a sobreamostragem ou
+  reduzir os segmentos, cada uma medida antes.
 
 ## Backlinks
 

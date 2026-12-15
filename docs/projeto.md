@@ -236,18 +236,16 @@ envelhece num deles, e quem lê não descobre qual.
 O caminho crítico em 15/12/2026, só para orientar a leitura:
 
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
-   cronômetro e o sorteio dos palpites (C33) estão prontos; faltam o sorteio
-   dos itens cronometrados, que espera a lista pedida à servidora (C34), e a
-   tela de cadastro dos itens (RF42), com a reescrita da busca (RF43).
-2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): implementar o
-   endurecimento decidido em 15/12, a começar pelo login, e ensaiar da rede da
-   servidora.
-3. Levar ao código a quantização da coleção nacional (A7), adotada em 15/12:
-   a coleção já está quantizada, e o código de criação ainda não.
+   cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
+   (RF42), com a reescrita da busca (RF43), estão prontos; falta o sorteio dos
+   itens cronometrados, que espera a lista pedida à servidora (C34).
+2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): o endurecimento
+   está integrado; faltam guardar as decisões da triagem no banco (RF40), a
+   conta da Tailscale e o ensaio da rede da servidora.
 
 O modelo do sistema passou a ser o Arctic (A2), e o índice definitivo, com um
-ponto por item (A7), foi construído em 15/12: são 16,4 milhões de pontos, e a
-tela de pesquisa já busca nele.
+ponto por item (A7), foi construído em 15/12: são 16,4 milhões de pontos, com
+quantização binária de 1,5 bit, e a tela de pesquisa já busca nele.
 
 O Arctic saiu finalista na rodada de ajuste de 05/12/2026. O R1, julgado às
 cegas e com a chave aberta em 14/12, saiu inconclusivo, com sinal a favor do
