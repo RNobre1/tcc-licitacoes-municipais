@@ -1,6 +1,7 @@
 import contextlib
 import uuid
 
+import httpx
 import pytest
 from qdrant_client import models
 
@@ -68,6 +69,66 @@ class TestQdrantIntegration:
             info = live_qdrant_client.get_collection(collection_name)
             assert info.config.params.vectors.size == 384
             assert info.config.params.vectors.distance == models.Distance.EUCLID
+        finally:
+            with contextlib.suppress(Exception):
+                live_qdrant_client.delete_collection(collection_name)
+
+    def test_create_collection_applies_cold_fp32_storage_mode_on_live_qdrant(
+        self, live_qdrant_client
+    ):
+        """Integration: reads back memory=cold, FP32, default HNSW, and no quantization."""
+        collection_name = f"test_a7_storage_{uuid.uuid4().hex[:8]}"
+        try:
+            assert (
+                create_collection(
+                    live_qdrant_client,
+                    collection_name=collection_name,
+                    vector_size=16,
+                    distance=models.Distance.COSINE,
+                )
+                is True
+            )
+
+            info = live_qdrant_client.get_collection(collection_name)
+            assert info.config.params.vectors.memory == models.Memory.COLD
+            assert info.config.params.vectors.datatype == models.Datatype.FLOAT32
+            assert info.config.hnsw_config.m == 16
+            assert info.config.hnsw_config.ef_construct == 100
+            assert info.config.hnsw_config.on_disk is False
+            assert info.config.quantization_config is None
+
+            rest_uri = str(live_qdrant_client._client.rest_uri).rstrip("/")
+            rest_resp = httpx.get(f"{rest_uri}/collections/{collection_name}", timeout=10.0)
+            rest_resp.raise_for_status()
+            rest_config = rest_resp.json()["result"]["config"]
+            assert rest_config["params"]["vectors"]["memory"] == "cold"
+            assert rest_config["params"]["vectors"]["datatype"] == "float32"
+            assert rest_config["quantization_config"] is None
+        finally:
+            with contextlib.suppress(Exception):
+                live_qdrant_client.delete_collection(collection_name)
+
+    def test_create_collection_with_conflicting_storage_mode_raises_on_live_qdrant(
+        self, live_qdrant_client
+    ):
+        """Integration: existing cached collection conflicts with cold FP32 storage mode."""
+        collection_name = f"test_a7_storage_conflict_{uuid.uuid4().hex[:8]}"
+        try:
+            live_qdrant_client.create_collection(
+                collection_name=collection_name,
+                vectors_config=models.VectorParams(
+                    size=16,
+                    distance=models.Distance.COSINE,
+                    memory=models.Memory.CACHED,
+                ),
+            )
+            with pytest.raises(CollectionConfigurationMismatchError, match="storage"):
+                create_collection(
+                    live_qdrant_client,
+                    collection_name=collection_name,
+                    vector_size=16,
+                    distance=models.Distance.COSINE,
+                )
         finally:
             with contextlib.suppress(Exception):
                 live_qdrant_client.delete_collection(collection_name)

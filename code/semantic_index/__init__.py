@@ -13,16 +13,23 @@ from semantic_index.embedding import (
 )
 from semantic_index.indexing import index_public_items
 from semantic_index.search import ScoredPublicItem, StructuredFilter, semantic_search
-from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL, SystemEmbeddingModelSpec
+from semantic_index.system_model import (
+    SYSTEM_COLLECTION_STORAGE,
+    SYSTEM_EMBEDDING_MODEL,
+    SystemCollectionStorageSpec,
+    SystemEmbeddingModelSpec,
+)
 
 __all__ = [
     "CollectionConfigurationMismatchError",
     "EmbeddingModel",
     "PAYLOAD_INDEX_FIELDS",
+    "SYSTEM_COLLECTION_STORAGE",
     "SYSTEM_EMBEDDING_MODEL",
     "ScoredPublicItem",
     "SentenceTransformerEmbeddingModel",
     "StructuredFilter",
+    "SystemCollectionStorageSpec",
     "SystemEmbeddingModelSpec",
     "check_health",
     "collection_name_for_model",
@@ -42,7 +49,7 @@ PAYLOAD_INDEX_FIELDS = [
 
 
 class CollectionConfigurationMismatchError(ValueError):
-    """Raised when an existing collection has a different vector size or distance."""
+    """Raised when an existing collection has a different vector or storage configuration."""
 
 
 def get_qdrant_client(url: str | None = None) -> QdrantClient:
@@ -60,6 +67,15 @@ def check_health(client: Any) -> bool:
         return False
 
 
+def _effective_vector_memory(vectors: Any) -> models.Memory:
+    memory = getattr(vectors, "memory", None)
+    if memory is not None:
+        return memory
+    if getattr(vectors, "on_disk", None) is True:
+        return models.Memory.COLD
+    return models.Memory.CACHED
+
+
 def _assert_matching_configuration(
     client: Any,
     collection_name: str,
@@ -73,6 +89,37 @@ def _assert_matching_configuration(
             f"Collection '{collection_name}' exists with configuration "
             f"({existing_vectors.size}, {existing_vectors.distance}), "
             f"conflicting with requested ({vector_size}, {distance})"
+        )
+
+    expected = SYSTEM_COLLECTION_STORAGE
+    existing_memory = _effective_vector_memory(existing_vectors)
+    existing_datatype = getattr(existing_vectors, "datatype", None) or models.Datatype.FLOAT32
+    existing_quant = getattr(existing_vectors, "quantization_config", None) or getattr(
+        info.config, "quantization_config", None
+    )
+    existing_vec_hnsw = getattr(existing_vectors, "hnsw_config", None)
+    info_hnsw = getattr(info.config, "hnsw_config", None)
+    hnsw_mismatch = existing_vec_hnsw != expected.hnsw_config
+    if expected.hnsw_config is None and info_hnsw is not None:
+        hnsw_mismatch = hnsw_mismatch or (
+            getattr(info_hnsw, "m", 16),
+            getattr(info_hnsw, "ef_construct", 100),
+            getattr(info_hnsw, "on_disk", False),
+        ) != (16, 100, False)
+
+    if (
+        existing_memory != expected.memory
+        or existing_datatype != expected.datatype
+        or existing_quant != expected.quantization_config
+        or hnsw_mismatch
+    ):
+        raise CollectionConfigurationMismatchError(
+            f"Collection '{collection_name}' exists with storage mode "
+            f"(memory={existing_memory}, datatype={existing_datatype}, "
+            f"quantization={existing_quant}, hnsw={existing_vec_hnsw}), "
+            f"conflicting with requested storage mode "
+            f"(memory={expected.memory}, datatype={expected.datatype}, "
+            f"quantization={expected.quantization_config}, hnsw={expected.hnsw_config})"
         )
 
 
@@ -99,13 +146,16 @@ def create_collection(
     vector_size: int,
     distance: models.Distance,
 ) -> bool:
-    """Create a collection idempotently with payload indexes on filtered fields."""
+    """Create a collection idempotently with A7 storage config and payload indexes."""
     if client.collection_exists(collection_name):
         _assert_matching_configuration(client, collection_name, vector_size, distance)
         _ensure_payload_indexes(client, collection_name)
         return True
 
-    vectors_config = models.VectorParams(size=vector_size, distance=distance)
+    vectors_config = SYSTEM_COLLECTION_STORAGE.vector_params(
+        size=vector_size,
+        distance=distance,
+    )
     try:
         client.create_collection(
             collection_name=collection_name,

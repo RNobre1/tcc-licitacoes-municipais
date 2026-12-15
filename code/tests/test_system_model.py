@@ -212,6 +212,46 @@ def test_system_embedding_model_spec_is_hashable_and_has_single_reason_source():
     assert "# Why:" not in source
 
 
+def test_system_collection_storage_single_source_of_truth_and_reasons():
+    from dataclasses import replace
+
+    from qdrant_client import models
+
+    from semantic_index.system_model import SYSTEM_COLLECTION_STORAGE
+
+    assert SYSTEM_COLLECTION_STORAGE.memory == models.Memory.COLD
+    assert SYSTEM_COLLECTION_STORAGE.datatype == models.Datatype.FLOAT32
+    assert SYSTEM_COLLECTION_STORAGE.hnsw_config is None
+    assert SYSTEM_COLLECTION_STORAGE.quantization_config is None
+    assert SYSTEM_COLLECTION_STORAGE.hnsw_ef == 200
+
+    required_fields = (
+        "memory",
+        "datatype",
+        "hnsw_config",
+        "quantization_config",
+        "hnsw_ef",
+    )
+    assert set(SYSTEM_COLLECTION_STORAGE.reasons.keys()) == set(required_fields)
+    for field_name in required_fields:
+        reason = SYSTEM_COLLECTION_STORAGE.reasons[field_name]
+        assert isinstance(reason, str) and reason.strip()
+
+    assert isinstance(hash(SYSTEM_COLLECTION_STORAGE), int)
+    assert replace(SYSTEM_COLLECTION_STORAGE) == SYSTEM_COLLECTION_STORAGE
+
+    vp = SYSTEM_COLLECTION_STORAGE.vector_params(size=768, distance=models.Distance.COSINE)
+    assert vp.size == 768
+    assert vp.distance == models.Distance.COSINE
+    assert vp.memory == models.Memory.COLD
+    assert vp.datatype == models.Datatype.FLOAT32
+    assert vp.hnsw_config is None
+    assert vp.quantization_config is None
+
+    assert SYSTEM_COLLECTION_STORAGE.search_params() == models.SearchParams(hnsw_ef=200)
+    assert SYSTEM_COLLECTION_STORAGE.search_params(exact=True) == models.SearchParams(exact=True)
+
+
 def test_views_and_commands_derive_model_defaults_from_single_source():
     from pricing import views
     from semantic_index.management.commands import index_public_items, prune_index

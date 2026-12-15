@@ -1,8 +1,10 @@
-"""Single source of truth for the system's semantic embedding model."""
+"""Single source of truth for the system's semantic embedding model and collection storage."""
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
+
+from qdrant_client import models
 
 
 def _freeze_for_hash(value: Any) -> Any:
@@ -55,6 +57,49 @@ class SystemEmbeddingModelSpec:
         }
 
 
+@dataclass(frozen=True)
+class SystemCollectionStorageSpec:
+    """Declarative Qdrant storage and search parameters for the national collection (A7)."""
+
+    memory: models.Memory
+    datatype: models.Datatype
+    hnsw_config: models.HnswConfigDiff | None
+    quantization_config: models.QuantizationConfig | None
+    hnsw_ef: int
+    reasons: MappingProxyType[str, str] = field(repr=False)
+
+    def __hash__(self) -> int:
+        return hash(
+            (
+                self.memory,
+                self.datatype,
+                _freeze_for_hash(self.hnsw_config.model_dump() if self.hnsw_config else None),
+                _freeze_for_hash(
+                    self.quantization_config.model_dump() if self.quantization_config else None
+                ),
+                self.hnsw_ef,
+                _freeze_for_hash(self.reasons),
+            )
+        )
+
+    def vector_params(self, *, size: int, distance: models.Distance) -> models.VectorParams:
+        """Return Qdrant VectorParams enforcing the pinned A7 storage mode."""
+        return models.VectorParams(
+            size=size,
+            distance=distance,
+            memory=self.memory,
+            datatype=self.datatype,
+            hnsw_config=self.hnsw_config,
+            quantization_config=self.quantization_config,
+        )
+
+    def search_params(self, *, exact: bool = False) -> models.SearchParams:
+        """Return Qdrant SearchParams using exact scan or the pinned A7 hnsw_ef."""
+        if exact:
+            return models.SearchParams(exact=True)
+        return models.SearchParams(hnsw_ef=self.hnsw_ef)
+
+
 SYSTEM_EMBEDDING_MODEL = SystemEmbeddingModelSpec(
     name="Snowflake/snowflake-arctic-embed-m-v2.0",
     revision="95c2741480856aa9666782eb4afe11959938017f",
@@ -91,6 +136,36 @@ SYSTEM_EMBEDDING_MODEL = SystemEmbeddingModelSpec(
             ),
             "max_seq_length": (
                 "Uses the full 8192-token context length recorded in the battery manifest."
+            ),
+        }
+    ),
+)
+
+SYSTEM_COLLECTION_STORAGE = SystemCollectionStorageSpec(
+    memory=models.Memory.COLD,
+    datatype=models.Datatype.FLOAT32,
+    hnsw_config=None,
+    quantization_config=None,
+    hnsw_ef=200,
+    reasons=MappingProxyType(
+        {
+            "memory": (
+                "Cold on-disk vector placement keeps 16.41M vectors under the 1 GiB RAM budget "
+                "(A7)."
+            ),
+            "datatype": (
+                "FP32 preserves full Arctic retrieval quality without precision loss (A7)."
+            ),
+            "hnsw_config": (
+                "Default Qdrant HNSW (m=16, ef_construct=100) met the A7 recall target without "
+                "extra build cost."
+            ),
+            "quantization_config": (
+                "No quantization avoids recall degradation on 768-dim Arctic vectors (A7)."
+            ),
+            "hnsw_ef": (
+                "Query-time hnsw_ef=200 met the A7 recall and latency targets under 12-month "
+                "filters."
             ),
         }
     ),

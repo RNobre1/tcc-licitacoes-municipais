@@ -85,7 +85,12 @@ class RejectingClient(FakeQdrantClient):
 class RacingClient(FakeQdrantClient):
     """Client simulating another process creating collection between check and create."""
 
-    created_as = VectorParams(size=128, distance=Distance.COSINE)
+    created_as = VectorParams(
+        size=128,
+        distance=Distance.COSINE,
+        memory=models.Memory.COLD,
+        datatype=models.Datatype.FLOAT32,
+    )
 
     def collection_exists(self, collection_name: str) -> bool:
         return False
@@ -113,6 +118,65 @@ class TestSemanticIndexCollectionUnit:
     def test_mismatch_error_is_subclass_of_value_error(self):
         """N8: CollectionConfigurationMismatchError must inherit from ValueError."""
         assert issubclass(CollectionConfigurationMismatchError, ValueError)
+
+    def test_create_collection_applies_cold_fp32_storage_mode_to_client(self):
+        client = FakeQdrantClient()
+        assert (
+            create_collection(
+                client=client,
+                collection_name="items",
+                vector_size=768,
+                distance=Distance.COSINE,
+            )
+            is True
+        )
+        sent = client.collections["items"]
+        assert sent.size == 768
+        assert sent.distance == Distance.COSINE
+        assert sent.memory == models.Memory.COLD
+        assert sent.datatype == models.Datatype.FLOAT32
+        assert sent.hnsw_config is None
+        assert sent.quantization_config is None
+
+    @pytest.mark.parametrize(
+        "conflicting_vectors",
+        [
+            VectorParams(size=768, distance=Distance.COSINE, memory=models.Memory.CACHED),
+            VectorParams(size=768, distance=Distance.COSINE),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT16,
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                quantization_config=models.ScalarQuantization(
+                    scalar=models.ScalarQuantizationConfig(type=models.ScalarType.INT8)
+                ),
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                hnsw_config=models.HnswConfigDiff(m=32),
+            ),
+        ],
+    )
+    def test_existing_collection_with_different_storage_mode_raises(
+        self, conflicting_vectors: VectorParams
+    ):
+        client = FakeQdrantClient()
+        client.collections["items"] = conflicting_vectors
+        with pytest.raises(CollectionConfigurationMismatchError, match="storage"):
+            create_collection(
+                client=client,
+                collection_name="items",
+                vector_size=768,
+                distance=Distance.COSINE,
+            )
 
     @pytest.mark.parametrize(
         ("size", "distance"),
