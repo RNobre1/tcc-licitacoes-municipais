@@ -909,3 +909,41 @@ def test_template_tags_dispatch_view_context_without_reimplementing_corpus_rules
     }
     assert should_show_partial_corpus_note(True) is True
     assert should_show_partial_corpus_note(False) is False
+
+
+def _level_cases():
+    from pricing.search_outcome import SearchOutcome, get_outcome_notice_level
+
+    return [o for o in SearchOutcome if get_outcome_notice_level(o) != "none"]
+
+
+@pytest.mark.parametrize("outcome", _level_cases(), ids=lambda o: o.value)
+def test_screening_renders_expected_css_class_for_each_outcome_level(outcome):
+    from pricing.search_outcome import format_outcome_message, get_outcome_notice_level
+
+    expected_class_by_level = {
+        "error": "notice notice-error",
+        "warning": "notice-warning",
+        "empty_state": "empty-state",
+    }
+    level = get_outcome_notice_level(outcome)
+    expected_class = expected_class_by_level[level]
+    message = format_outcome_message(
+        outcome,
+        indexed=0,
+        db_count=10,
+        date_window=(datetime.date(2025, 11, 24), datetime.date(2026, 11, 24)),
+        index_range=(datetime.date(2024, 1, 1), datetime.date(2025, 6, 30)),
+    )
+
+    rendered = _render_screening(
+        _make_item(),
+        candidates=[],
+        search_outcome=outcome,
+        outcome_message=message,
+    )
+
+    assert re.search(
+        rf'<p class="[^"]*\b{re.escape(expected_class)}\b[^"]*">(?:<small>)?{re.escape(message)}',
+        rendered,
+    )

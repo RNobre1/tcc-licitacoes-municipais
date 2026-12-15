@@ -2809,3 +2809,47 @@ def test_run_screening_search_collapses_repeated_internal_whitespace():
     views.run_screening_search(item, search_fn=spy_search)
 
     assert captured_queries == ["Papel sulfite A4 branco"]
+
+
+def test_default_search_function_wraps_model_os_error_as_model_unavailable(monkeypatch):
+    from pricing.search_outcome import ModelUnavailableError
+
+    def failing_loader():
+        raise OSError("model cache unreachable")
+
+    monkeypatch.setattr(views, "get_embedding_model", failing_loader)
+
+    with pytest.raises(ModelUnavailableError, match="model cache unreachable"):
+        views.default_search_function(
+            query="Papel A4",
+            date_window=(datetime.date(2025, 11, 24), datetime.date(2026, 11, 24)),
+        )
+
+
+def test_partial_corpus_note_is_omitted_when_search_times_out(client, monkeypatch):
+    from pricing.search_outcome import OUTCOME_SENTENCES, SearchOutcome
+
+    w_start, w_end = views.get_screening_date_window()
+
+    def timed_out_search(*, query, date_window, limit):
+        raise TimeoutError("qdrant timed out")
+
+    monkeypatch.setattr(views, "search_function", timed_out_search)
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(
+            indexed_items_count=5,
+            start_date=w_start,
+            end_date=w_end - datetime.timedelta(days=1),
+            is_partial=True,
+            db_items_count=10,
+        ),
+    )
+
+    response = client.get(reverse("pricing:screening", args=[1]))
+    assert response.status_code == 200
+    assert response.context["search_outcome"] == SearchOutcome.TIMED_OUT
+    html = response.content.decode()
+    assert OUTCOME_SENTENCES[SearchOutcome.TIMED_OUT] in html
+    assert "Busca realizada em corpus parcial" not in html
