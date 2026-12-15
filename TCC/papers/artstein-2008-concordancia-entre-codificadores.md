@@ -114,7 +114,7 @@ O que a fonte sustenta na frase atual:
   o *α*. A **reamostragem de itens** é uma escolha legítima do método, mas a fonte
   não a descreve para o *κ*, e o texto não deve atribuir essa escolha a ela.
 
-Três pontos metodológicos que **não decidi** e levo ao coordenador, porque mexem
+Três pontos metodológicos que **ficam em aberto** e pedem decisão, porque mexem
 na medida e no que o texto afirma:
 
 1. **Escolha do coeficiente (p. 571, 590).** O desenho é de um subconjunto duplo

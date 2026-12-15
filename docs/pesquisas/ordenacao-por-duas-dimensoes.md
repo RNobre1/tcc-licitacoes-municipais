@@ -74,8 +74,8 @@ conferidas por busca literal no texto extraído. Metadado conferido por
 Crossref e pelo registro do arXiv, nunca de memória.
 
 Não houve mensagem de assinatura nem contador nos resultados do Consensus. O
-único bloco final foi a instrução de citação, que reproduzo na resposta ao
-coordenador.
+único bloco final foi a instrução de citação, seguida nas referências desta
+nota.
 
 ## 4. Fontes lidas por inteiro
 

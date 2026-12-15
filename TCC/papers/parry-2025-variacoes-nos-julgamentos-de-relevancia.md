@@ -80,8 +80,8 @@ trabalho como referência para o do TCC.
 fonte sobre o uso da medida em concordância de julgadores de relevância. O trecho:
 "We additionally use Cohen's κ over both 4-grade and binarized relevance" (p. 3391).
 
-Duas observações para a seção de limitações do método, que são do coordenador
-decidir se entram:
+Duas observações para a seção de limitações do método, ainda por decidir se
+entram:
 
 - Em recuperação de informação o κ costuma vir **baixo** mesmo entre julgadores
   treinados (p. 3392). Isso é razão para o texto não fixar de antemão um limiar de

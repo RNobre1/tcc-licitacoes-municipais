@@ -13,8 +13,8 @@ A tela de triagem exibe a proximidade de valor como fator, por exemplo "1,35×
 acima", com duas casas. A ordem usa a distância exata. A revisão da T05.3
 mostrou dois efeitos do arredondamento: "1,00× abaixo" para 27,90 contra 28,00,
 e dois candidatos com "1,07×" na mesma faixa, o menos parecido em cima. A ordem
-está certa, mas parece contradizer a regra de desempate. A decisão foi delegada
-pelo autor ao coordenador, com a exigência de ser justificada. A investigação
+está certa, mas parece contradizer a regra de desempate. A decisão foi tomada
+com a exigência de ser justificada por investigação. A investigação
 está em `docs/pesquisas/precisao-do-fator-de-proximidade.md`.
 
 ## Opções consideradas
