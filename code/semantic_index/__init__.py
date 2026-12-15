@@ -13,14 +13,17 @@ from semantic_index.embedding import (
 )
 from semantic_index.indexing import index_public_items
 from semantic_index.search import ScoredPublicItem, StructuredFilter, semantic_search
+from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL, SystemEmbeddingModelSpec
 
 __all__ = [
     "CollectionConfigurationMismatchError",
     "EmbeddingModel",
     "PAYLOAD_INDEX_FIELDS",
+    "SYSTEM_EMBEDDING_MODEL",
     "ScoredPublicItem",
     "SentenceTransformerEmbeddingModel",
     "StructuredFilter",
+    "SystemEmbeddingModelSpec",
     "check_health",
     "collection_name_for_model",
     "create_collection",

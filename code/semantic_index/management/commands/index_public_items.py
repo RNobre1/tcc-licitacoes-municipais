@@ -6,9 +6,10 @@ from django.core.management.base import BaseCommand
 from ingestion.models import PublicItem
 from semantic_index.embedding import SentenceTransformerEmbeddingModel
 from semantic_index.indexing import index_public_items
+from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
-DEFAULT_MODEL = "intfloat/multilingual-e5-base"
-DEFAULT_REVISION = "d13f1b27baf31030b7fd040960d60d909913633f"
+DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
+DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 
 
 def _parse_command_date(val: str | None) -> date | None:
@@ -65,10 +66,21 @@ class Command(BaseCommand):
         end_d = _parse_command_date(options.get("end"))
 
         self.stdout.write(f"Loading embedding model '{model_name}' (revision: {revision})...")
-        model = SentenceTransformerEmbeddingModel(
-            model_name=model_name,
-            revision=revision,
-        )
+        if model_name == SYSTEM_EMBEDDING_MODEL.name:
+            model = SentenceTransformerEmbeddingModel(
+                model_name=model_name,
+                revision=revision,
+                query_prefix=SYSTEM_EMBEDDING_MODEL.query_prefix,
+                passage_prefix=SYSTEM_EMBEDDING_MODEL.passage_prefix,
+                trust_remote_code=SYSTEM_EMBEDDING_MODEL.trust_remote_code,
+                config_kwargs=dict(SYSTEM_EMBEDDING_MODEL.config_kwargs),
+                max_seq_length=SYSTEM_EMBEDDING_MODEL.max_seq_length,
+            )
+        else:
+            model = SentenceTransformerEmbeddingModel(
+                model_name=model_name,
+                revision=revision,
+            )
 
         items = PublicItem.objects.all().order_by("pk")
         if start_d is not None:

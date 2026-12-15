@@ -1,0 +1,312 @@
+import ast
+import io
+import re
+import zoneinfo
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+from django.core.management import call_command
+
+_HF_REPO_SHAPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]+/[A-Za-z0-9][A-Za-z0-9_.-]{2,}$")
+_MODEL_TOKEN_RE = re.compile(r"[-_.\d]")
+_MIME_PREFIXES = (
+    "application/",
+    "audio/",
+    "font/",
+    "image/",
+    "multipart/",
+    "text/",
+    "video/",
+)
+_ASSET_EXTENSIONS = (
+    ".css",
+    ".csv",
+    ".gz",
+    ".htm",
+    ".html",
+    ".ico",
+    ".js",
+    ".json",
+    ".md",
+    ".npy",
+    ".npz",
+    ".png",
+    ".sql",
+    ".svg",
+    ".txt",
+    ".yaml",
+    ".yml",
+)
+_DEMO_CODE_RE = re.compile(r"^DEMO-\d+/\d{4}-\d{2}$")
+_TIMEZONES = zoneinfo.available_timezones()
+_MODEL_VAR_NAMES = {"DEFAULT_MODEL", "MODEL_NAME", "EMBEDDING_MODEL", "SYSTEM_MODEL"}
+_MODEL_CALL_NAMES = {
+    "SentenceTransformer",
+    "SentenceTransformerEmbeddingModel",
+    "from_pretrained",
+}
+_MODEL_KWARG_NAMES = {"model_name", "model", "pretrained_model_name_or_path"}
+_IGNORED_SCAN_PARTS = {"tests", "scripts", ".venv", "__pycache__", "migrations"}
+
+
+def _is_non_model_slash_literal(value: str) -> bool:
+    if value in _TIMEZONES:
+        return True
+    if value.startswith(_MIME_PREFIXES):
+        return True
+    if value.lower().endswith(_ASSET_EXTENSIONS):
+        return True
+    return bool(_DEMO_CODE_RE.match(value))
+
+
+def _looks_like_hf_model_id(value: str, *, in_model_context: bool = False) -> bool:
+    if not _HF_REPO_SHAPE_RE.match(value):
+        return False
+    if _is_non_model_slash_literal(value):
+        return False
+    if in_model_context:
+        return True
+    return bool(_MODEL_TOKEN_RE.search(value))
+
+
+def _scan_hardcoded_hf_models(
+    code_root: Path,
+    *,
+    defining_path: Path,
+) -> tuple[int, list[str]]:
+    """Scan Python modules under code_root for hardcoded Hugging Face model ID strings."""
+    resolved_def = defining_path.resolve()
+    defining_hits = 0
+    violations: list[str] = []
+
+    for py_file in sorted(code_root.rglob("*.py")):
+        rel_parts = py_file.relative_to(code_root).parts
+        if any(part in _IGNORED_SCAN_PARTS for part in rel_parts):
+            continue
+        # evaluation/battery/ is the frozen offline benchmark & R1 length-stratum harness.
+        if len(rel_parts) >= 2 and rel_parts[0] == "evaluation" and rel_parts[1] == "battery":
+            continue
+
+        rel = py_file.relative_to(code_root).as_posix()
+        src = py_file.read_text(encoding="utf-8")
+        tree = ast.parse(src, filename=str(py_file))
+
+        if py_file.resolve() == resolved_def:
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and _looks_like_hf_model_id(node.value, in_model_context=True)
+                ):
+                    defining_hits += 1
+            continue
+
+        context_string_ids: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                if (
+                    any(isinstance(t, ast.Name) and t.id in _MODEL_VAR_NAMES for t in node.targets)
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                ):
+                    context_string_ids.add(id(node.value))
+            elif isinstance(node, ast.AnnAssign):
+                if (
+                    isinstance(node.target, ast.Name)
+                    and node.target.id in _MODEL_VAR_NAMES
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                ):
+                    context_string_ids.add(id(node.value))
+            elif isinstance(node, ast.Call):
+                func_name = None
+                if isinstance(node.func, ast.Name):
+                    func_name = node.func.id
+                elif isinstance(node.func, ast.Attribute):
+                    func_name = node.func.attr
+                if func_name in _MODEL_CALL_NAMES:
+                    if (
+                        node.args
+                        and isinstance(node.args[0], ast.Constant)
+                        and isinstance(node.args[0].value, str)
+                    ):
+                        context_string_ids.add(id(node.args[0]))
+                    for kw in node.keywords:
+                        if (
+                            kw.arg in _MODEL_KWARG_NAMES
+                            and isinstance(kw.value, ast.Constant)
+                            and isinstance(kw.value.value, str)
+                        ):
+                            context_string_ids.add(id(kw.value))
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                in_ctx = id(node) in context_string_ids
+                if _looks_like_hf_model_id(node.value, in_model_context=in_ctx):
+                    violations.append(
+                        f"{rel}:{getattr(node, 'lineno', 0)}: hardcoded HF model id {node.value!r}"
+                    )
+
+    return defining_hits, violations
+
+
+def test_system_embedding_model_single_source_of_truth_and_reasons():
+    from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
+
+    assert SYSTEM_EMBEDDING_MODEL.name == "Snowflake/snowflake-arctic-embed-m-v2.0"
+    assert SYSTEM_EMBEDDING_MODEL.revision == "95c2741480856aa9666782eb4afe11959938017f"
+    assert SYSTEM_EMBEDDING_MODEL.query_prefix == "query: "
+    assert SYSTEM_EMBEDDING_MODEL.passage_prefix == ""
+    assert SYSTEM_EMBEDDING_MODEL.trust_remote_code is True
+    assert dict(SYSTEM_EMBEDDING_MODEL.config_kwargs) == {
+        "use_memory_efficient_attention": False,
+        "unpad_inputs": False,
+    }
+    assert SYSTEM_EMBEDDING_MODEL.max_seq_length == 8192
+
+    required_fields = (
+        "name",
+        "revision",
+        "query_prefix",
+        "passage_prefix",
+        "trust_remote_code",
+        "config_kwargs",
+        "max_seq_length",
+    )
+    assert set(SYSTEM_EMBEDDING_MODEL.reasons.keys()) == set(required_fields)
+    for field_name in required_fields:
+        reason = SYSTEM_EMBEDDING_MODEL.reasons[field_name]
+        assert isinstance(reason, str) and reason.strip()
+
+
+def test_views_and_commands_derive_model_defaults_from_single_source():
+    from pricing import views
+    from semantic_index.management.commands import index_public_items, prune_index
+    from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
+
+    expected_name = SYSTEM_EMBEDDING_MODEL.name
+    expected_revision = SYSTEM_EMBEDDING_MODEL.revision
+
+    assert expected_name == views.DEFAULT_MODEL
+    assert expected_revision == views.DEFAULT_REVISION
+    assert expected_name == index_public_items.DEFAULT_MODEL
+    assert expected_revision == index_public_items.DEFAULT_REVISION
+    assert expected_name == prune_index.DEFAULT_MODEL
+    assert expected_revision == prune_index.DEFAULT_REVISION
+
+
+def test_get_embedding_model_passes_full_system_model_spec(monkeypatch):
+    from pricing import views
+    from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
+
+    monkeypatch.setattr(views, "_EMBEDDING_MODEL", None)
+    mock_cls = MagicMock()
+    monkeypatch.setattr("semantic_index.embedding.SentenceTransformerEmbeddingModel", mock_cls)
+
+    views.get_embedding_model()
+
+    mock_cls.assert_called_once_with(
+        model_name=SYSTEM_EMBEDDING_MODEL.name,
+        revision=SYSTEM_EMBEDDING_MODEL.revision,
+        query_prefix=SYSTEM_EMBEDDING_MODEL.query_prefix,
+        passage_prefix=SYSTEM_EMBEDDING_MODEL.passage_prefix,
+        trust_remote_code=SYSTEM_EMBEDDING_MODEL.trust_remote_code,
+        config_kwargs=dict(SYSTEM_EMBEDDING_MODEL.config_kwargs),
+        max_seq_length=SYSTEM_EMBEDDING_MODEL.max_seq_length,
+    )
+
+
+@pytest.mark.django_db
+def test_index_public_items_command_default_passes_full_system_model_spec():
+    from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
+
+    fake_model = SimpleNamespace(
+        name=SYSTEM_EMBEDDING_MODEL.name,
+        revision=SYSTEM_EMBEDDING_MODEL.revision,
+        dimension=768,
+    )
+    mock_client = MagicMock()
+    mock_client.collection_exists.return_value = False
+    out = io.StringIO()
+
+    with (
+        patch(
+            "semantic_index.management.commands.index_public_items.SentenceTransformerEmbeddingModel",
+            autospec=True,
+            return_value=fake_model,
+        ) as mock_cls,
+        patch("semantic_index.get_qdrant_client", return_value=mock_client),
+    ):
+        call_command("index_public_items", stdout=out)
+
+    mock_cls.assert_called_once_with(
+        model_name=SYSTEM_EMBEDDING_MODEL.name,
+        revision=SYSTEM_EMBEDDING_MODEL.revision,
+        query_prefix=SYSTEM_EMBEDDING_MODEL.query_prefix,
+        passage_prefix=SYSTEM_EMBEDDING_MODEL.passage_prefix,
+        trust_remote_code=SYSTEM_EMBEDDING_MODEL.trust_remote_code,
+        config_kwargs=dict(SYSTEM_EMBEDDING_MODEL.config_kwargs),
+        max_seq_length=SYSTEM_EMBEDDING_MODEL.max_seq_length,
+    )
+
+
+def test_arctic_battery_vector_test_skips_with_clear_reason_when_files_absent(
+    monkeypatch, tmp_path: Path
+):
+    from tests.integration import test_arctic_battery_vectors as mod
+
+    monkeypatch.setattr(mod, "QUERIES_PATH", tmp_path / "missing_queries.jsonl.gz")
+    monkeypatch.setattr(mod, "ARCTIC_VECTORS_DIR", tmp_path / "missing_arctic")
+
+    with pytest.raises(pytest.skip.Exception, match="Recorded Arctic battery files are absent"):
+        mod.test_arctic_system_model_matches_recorded_battery_query_vectors()
+
+
+def test_no_hardcoded_hf_model_ids_outside_single_source_of_truth(tmp_path: Path):
+    from semantic_index import system_model
+
+    code_root = Path(__file__).resolve().parent.parent
+    defining_path = Path(system_model.__file__).resolve()
+
+    defining_hits, violations = _scan_hardcoded_hf_models(code_root, defining_path=defining_path)
+    assert defining_hits == 1
+    assert violations == [], (
+        "Found hardcoded Hugging Face model IDs outside semantic_index/system_model.py:\n"
+        + "\n".join(violations)
+    )
+
+    # Self-test: synthetic scan catches violations in arbitrary modules and ignores tests/scripts
+    fake_code = tmp_path / "fake_code"
+    (fake_code / "semantic_index").mkdir(parents=True)
+    (fake_code / "pricing").mkdir(parents=True)
+    (fake_code / "tests").mkdir(parents=True)
+    (fake_code / "scripts").mkdir(parents=True)
+
+    fake_def = fake_code / "semantic_index" / "system_model.py"
+    fake_def.write_text('NAME = "Snowflake/snowflake-arctic-embed-m-v2.0"\n', encoding="utf-8")
+    (fake_code / "pricing" / "dup.py").write_text(
+        'DEFAULT_MODEL = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
+    (fake_code / "pricing" / "plain_call.py").write_text(
+        'SentenceTransformer("customorg/plainmodel")\n', encoding="utf-8"
+    )
+    (fake_code / "pricing" / "clean.py").write_text(
+        'MIME = "application/json"\nTPL = "pricing/screening.html"\nTZ = "America/Sao_Paulo"\n',
+        encoding="utf-8",
+    )
+    (fake_code / "tests" / "test_ok.py").write_text(
+        'M = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
+    (fake_code / "scripts" / "bench.py").write_text(
+        'M = "Snowflake/snowflake-arctic-embed-m-v2.0"\n', encoding="utf-8"
+    )
+
+    fake_hits, fake_violations = _scan_hardcoded_hf_models(fake_code, defining_path=fake_def)
+    assert fake_hits == 1
+    assert any(v.startswith("pricing/dup.py:") for v in fake_violations)
+    assert any(v.startswith("pricing/plain_call.py:") for v in fake_violations)
+    assert not any(v.startswith("pricing/clean.py:") for v in fake_violations)
+    assert not any(v.startswith("tests/") for v in fake_violations)
+    assert not any(v.startswith("scripts/") for v in fake_violations)

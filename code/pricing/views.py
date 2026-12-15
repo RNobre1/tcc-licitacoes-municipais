@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 
 from ingestion.units import units_equal
 from procurement.demo_data import get_item, get_procurement_for_item
+from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 from . import demo_data
 from .candidates import (
@@ -45,8 +46,8 @@ from .search_outcome import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "intfloat/multilingual-e5-base"
-DEFAULT_REVISION = "d13f1b27baf31030b7fd040960d60d909913633f"
+DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
+DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 MAX_SCREENING_CANDIDATES = 20
 ON_DEMAND_FETCH_TIMEOUT_SECONDS = 2.0
 PAGE_FETCH_BUDGET_SECONDS = 3.0
@@ -65,8 +66,7 @@ def get_embedding_model():
                 from semantic_index.embedding import SentenceTransformerEmbeddingModel
 
                 _EMBEDDING_MODEL = SentenceTransformerEmbeddingModel(
-                    model_name=DEFAULT_MODEL,
-                    revision=DEFAULT_REVISION,
+                    **SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs()
                 )
     return _EMBEDDING_MODEL
 

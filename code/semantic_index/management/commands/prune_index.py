@@ -6,11 +6,11 @@ from django.core.management.base import BaseCommand, CommandError
 
 from semantic_index import get_qdrant_client
 from semantic_index.embedding import collection_name_for_model
-from semantic_index.management.commands.index_public_items import (
-    DEFAULT_MODEL,
-    DEFAULT_REVISION,
-)
 from semantic_index.pruning import DEFAULT_PRUNE_BATCH_SIZE, prune_orphan_points
+from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
+
+DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
+DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 
 
 class Command(BaseCommand):
