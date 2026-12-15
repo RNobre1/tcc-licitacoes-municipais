@@ -78,6 +78,8 @@ the code, not about interface text.
 | pesquisa de preços | `PriceSurvey` | The search for reference prices that grounds the estimated value |
 | preço candidato | `PriceCandidate` | A price found in public records that may be comparable to the requested item |
 | triagem | `screening` | The operator deciding, candidate by candidate, whether it is comparable |
+| consulta da triagem | `ScreeningQuery` | Database record of each executed screening search for a `RequestedItem`: `query_text`, `is_item_text`, and creation timestamp (never `expected_price`) |
+| texto do item (na consulta) | `is_item_text` | Boolean flag on `ScreeningQuery` marking whether `query_text` matches the composed item text rather than a rewritten operator query |
 | semelhança do item | `similarity` | First ranking dimension: how close the candidate's description is to the requested item |
 | proximidade de valor | `price_proximity` | Second ranking dimension: how close the candidate's price is to the expected price |
 | preço esperado | `expected_price` | The operator's own estimate, optional |
@@ -130,7 +132,7 @@ the code, not about interface text.
 | faixa de comparabilidade | `comparability_band` | The band a candidate falls in by similarity, the first key of the RF23 ranking |
 | relatório de cotação | `QuotationReport` | The report of a past price survey from the commercial price bank, with the prices the operator chose |
 | nome do item | `short_description` | Optional short item name on a `RequestedItem`, or the short item title from a `QuotationReport` block header |
-| texto da consulta | `query_text` | The search or evaluation query composed from `short_description` and `description` |
+| texto da consulta | `query_text` | The search or evaluation query composed from `short_description` and `description`, or rewritten by the operator in `ScreeningQuery` |
 | estrato de comprimento | `length_stratum` | Descriptive R1 query stratum (`short` vs `long`) determined by whether any relevant item inside `C(q)` exceeds the Serafim token threshold (`length_strata` for the breakdown) |
 | conjunto de avaliação | `evaluation_set` | The requested items of past price surveys, each with the public records the operator chose |
 | gabarito | `ground_truth` | The public records the operator chose for an item, taken as relevant |
