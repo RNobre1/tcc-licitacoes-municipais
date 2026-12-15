@@ -201,6 +201,8 @@ SECURE_HSTS_PRELOAD = _security_settings["SECURE_HSTS_PRELOAD"]
 # Tailscale Funnel is TLS-only; app receives HTTP from loopback and would loop if header vanished.
 SECURE_SSL_REDIRECT = _security_settings["SECURE_SSL_REDIRECT"]
 USE_X_FORWARDED_HOST = _security_settings["USE_X_FORWARDED_HOST"]
+# Keep same-origin Referer for HTTPS CSRF fallback without leaking query strings to external links.
+SECURE_REFERRER_POLICY = "same-origin"
 
 SILENCED_SYSTEM_CHECKS = [
     # Funnel runs under *.ts.net, a domain we do not own, so includeSubDomains is inappropriate.
