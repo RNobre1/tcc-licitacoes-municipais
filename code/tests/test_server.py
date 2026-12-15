@@ -40,7 +40,7 @@ def test_whitenoise_middleware_and_static_root_configured():
 
 @pytest.mark.django_db
 def test_static_assets_referenced_in_templates_are_served_when_debug_is_false(
-    tmp_path, django_user_model, monkeypatch
+    tmp_path, django_user_model, demo_procurements, monkeypatch
 ):
     monkeypatch.setattr(pricing_views, "search_function", lambda **kwargs: [])
     monkeypatch.setattr(pricing_views, "corpus_info_function", lambda: None)

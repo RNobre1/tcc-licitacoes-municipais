@@ -12,21 +12,26 @@ from pricing import views as pricing_views
 
 pytestmark = pytest.mark.django_db
 
-SENTINEL_PRICE = "7331.42"
+# A valid expected price under D12, so the value is actually parsed and used.
+SENTINEL_PRICE = "7.331,42"
+# Every rendering of the same value that must never reach a log line.
+SENTINEL_FORMS = ("7.331,42", "7331,42", "7331.42")
 FORBIDDEN_MAIL_CALLS = frozenset(
     {"send_mail", "send_mass_mail", "mail_admins", "mail_managers", "EmailMessage"}
 )
 
 
 def _assert_no_sentinel_in_logs(caplog, sentinel: str) -> None:
-    for record in caplog.records:
-        assert sentinel not in record.getMessage()
-        assert sentinel not in (record.exc_text or "")
-    assert sentinel not in caplog.text
+    assert sentinel == SENTINEL_PRICE
+    for form in SENTINEL_FORMS:
+        for record in caplog.records:
+            assert form not in record.getMessage()
+            assert form not in (record.exc_text or "")
+        assert form not in caplog.text
 
 
 def test_screening_search_exception_logs_without_leaking_expected_price(
-    logged_in_client, monkeypatch, caplog
+    logged_in_client, demo_procurements, monkeypatch, caplog
 ):
     def _boom(**kwargs):
         raise RuntimeError("Simulated semantic search failure")
@@ -48,7 +53,9 @@ def test_screening_search_exception_logs_without_leaking_expected_price(
     _assert_no_sentinel_in_logs(caplog, SENTINEL_PRICE)
 
 
-def test_decide_post_logs_nothing_with_expected_price(logged_in_client, monkeypatch, caplog):
+def test_decide_post_logs_nothing_with_expected_price(
+    logged_in_client, demo_procurements, monkeypatch, caplog
+):
     monkeypatch.setattr(pricing_views, "search_function", lambda **kwargs: [])
     monkeypatch.setattr(pricing_views, "corpus_info_function", lambda: None)
 

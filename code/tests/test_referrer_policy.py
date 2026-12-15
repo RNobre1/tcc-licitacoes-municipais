@@ -24,7 +24,7 @@ class _ExternalAssetParser(HTMLParser):
 
 
 def test_screening_sets_same_origin_referrer_policy_and_loads_no_external_assets(
-    logged_in_client, monkeypatch
+    logged_in_client, demo_procurements, monkeypatch
 ):
     assert settings.is_overridden("SECURE_REFERRER_POLICY")
     assert settings.SECURE_REFERRER_POLICY == "same-origin"
@@ -34,7 +34,7 @@ def test_screening_sets_same_origin_referrer_policy_and_loads_no_external_assets
 
     response = logged_in_client.get(
         reverse("pricing:screening", args=[1]),
-        {"expected_price": "7331.42"},
+        {"expected_price": "7.331,42"},
     )
     assert response.status_code == 200
     assert response.headers.get("Referrer-Policy") == "same-origin"

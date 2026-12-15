@@ -27,21 +27,23 @@ def _assert_never_cached(response):
     assert "private" in cache_control
 
 
-def test_sensitive_pages_and_actions_forbid_caching(anonymous_client, logged_in_client):
+def test_sensitive_pages_and_actions_forbid_caching(
+    anonymous_client, logged_in_client, demo_procurements
+):
     login_resp = anonymous_client.get(reverse("login"))
     assert login_resp.status_code == 200
     _assert_never_cached(login_resp)
 
     screening_resp = logged_in_client.get(
         reverse("pricing:screening", args=[1]),
-        {"expected_price": "7331.42"},
+        {"expected_price": "7.331,42"},
     )
     assert screening_resp.status_code == 200
     _assert_never_cached(screening_resp)
 
     decide_resp = logged_in_client.post(
         reverse("pricing:decide", args=[1]),
-        {"decision": "accept", "expected_price": "7331.42"},
+        {"decision": "accept", "expected_price": "7.331,42"},
     )
     assert decide_resp.status_code == 200
     _assert_never_cached(decide_resp)

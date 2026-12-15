@@ -1,4 +1,7 @@
+from io import StringIO
+
 import pytest
+from django.core.management import call_command
 from django.test import Client
 
 LOGIN_MIDDLEWARES = (
@@ -28,3 +31,9 @@ def logged_in_client(db, django_user_model) -> Client:
     client = Client()
     client.force_login(user)
     return client
+
+
+@pytest.fixture
+def demo_procurements(db) -> None:
+    """Load the demo procurements and items into the test database, as the app does."""
+    call_command("load_demo_procurements", stdout=StringIO())
