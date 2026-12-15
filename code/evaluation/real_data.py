@@ -403,9 +403,10 @@ def _resolve_measurement_tuning(
     cli_finalist: str | None,
     expected_synthetic: bool,
     expected_items_count: int,
-    thresholds_note: Path,
+    thresholds_note: Path | None,
     default_tuning_filename: str = "benchmark_tuning_results.json",
     thresholds_guard_fn: Callable[..., str] = check_thresholds_note_guard,
+    require_thresholds_and_finalist: bool = True,
 ) -> VerifiedMeasurementTuning:
     """Resolve, SHA-verify, parse, and validate measurement tuning output inside eval_dir."""
     resolved_eval_dir = eval_dir.resolve()
@@ -433,11 +434,14 @@ def _resolve_measurement_tuning(
         raise ValueError(f"Tuning output file is invalid: {tuning_file}") from exc
 
     actual_tuning_sha256 = hashlib.sha256(tuning_bytes).hexdigest()
-    thresholds_guard_fn(
-        thresholds_note,
-        split_hash=split_hash,
-        tuning_output_hash=actual_tuning_sha256,
-    )
+    if require_thresholds_and_finalist:
+        if thresholds_note is None:
+            raise ValueError("thresholds_note is required to validate measurement tuning output.")
+        thresholds_guard_fn(
+            thresholds_note,
+            split_hash=split_hash,
+            tuning_output_hash=actual_tuning_sha256,
+        )
 
     try:
         tuning_data = json.loads(tuning_bytes.decode("utf-8"))
@@ -473,57 +477,60 @@ def _resolve_measurement_tuning(
             f"({expected_items_count})."
         )
 
-    methods_payload = tuning_data.get("methods")
-    if not isinstance(methods_payload, dict) or not methods_payload:
-        raise ValueError(f"Tuning output is missing 'methods' metrics: {tuning_file}")
+    tuning_finalist = ""
+    if require_thresholds_and_finalist:
+        methods_payload = tuning_data.get("methods")
+        if not isinstance(methods_payload, dict) or not methods_payload:
+            raise ValueError(f"Tuning output is missing 'methods' metrics: {tuning_file}")
 
-    reconstructed_metrics: dict[str, dict[str, float]] = {}
-    for method_name, method_entry in methods_payload.items():
-        if not isinstance(method_entry, dict):
-            raise ValueError(f"Invalid method entry '{method_name}' in tuning output.")
-        metrics = method_entry.get("metrics")
-        if not isinstance(metrics, dict):
-            raise ValueError(f"Missing metrics for method '{method_name}' in tuning output.")
-        recall_10 = metrics.get("recall_at_10")
-        mrr_20 = metrics.get("mrr_at_20")
+        reconstructed_metrics: dict[str, dict[str, float]] = {}
+        for method_name, method_entry in methods_payload.items():
+            if not isinstance(method_entry, dict):
+                raise ValueError(f"Invalid method entry '{method_name}' in tuning output.")
+            metrics = method_entry.get("metrics")
+            if not isinstance(metrics, dict):
+                raise ValueError(f"Missing metrics for method '{method_name}' in tuning output.")
+            recall_10 = metrics.get("recall_at_10")
+            mrr_20 = metrics.get("mrr_at_20")
+            if (
+                isinstance(recall_10, bool)
+                or not isinstance(recall_10, (int, float))
+                or isinstance(mrr_20, bool)
+                or not isinstance(mrr_20, (int, float))
+            ):
+                raise ValueError(
+                    f"Tuning metrics for '{method_name}' must include numeric "
+                    "recall_at_10 and mrr_at_20."
+                )
+            reconstructed_metrics[str(method_name)] = {
+                "recall_at_10": float(recall_10),
+                "mrr_at_20": float(mrr_20),
+            }
+
+        raw_finalist = tuning_data.get("finalist")
         if (
-            isinstance(recall_10, bool)
-            or not isinstance(recall_10, (int, float))
-            or isinstance(mrr_20, bool)
-            or not isinstance(mrr_20, (int, float))
+            not isinstance(raw_finalist, str)
+            or not raw_finalist.strip()
+            or raw_finalist == "bm25"
+            or raw_finalist not in reconstructed_metrics
         ):
             raise ValueError(
-                f"Tuning metrics for '{method_name}' must include numeric "
-                "recall_at_10 and mrr_at_20."
+                f"Tuning output does not contain a valid finalist candidate: {tuning_file}"
             )
-        reconstructed_metrics[str(method_name)] = {
-            "recall_at_10": float(recall_10),
-            "mrr_at_20": float(mrr_20),
-        }
 
-    tuning_finalist = tuning_data.get("finalist")
-    if (
-        not isinstance(tuning_finalist, str)
-        or not tuning_finalist.strip()
-        or tuning_finalist == "bm25"
-        or tuning_finalist not in reconstructed_metrics
-    ):
-        raise ValueError(
-            f"Tuning output does not contain a valid finalist candidate: {tuning_file}"
-        )
+        expected_finalist = select_finalist(reconstructed_metrics, baseline_name="bm25")
+        if raw_finalist != expected_finalist:
+            raise ValueError(
+                f"Tuning output finalist '{raw_finalist}' does not match recomputed finalist "
+                f"'{expected_finalist}' from tuning metrics."
+            )
 
-    expected_finalist = select_finalist(reconstructed_metrics, baseline_name="bm25")
-    if tuning_finalist != expected_finalist:
-        raise ValueError(
-            f"Tuning output finalist '{tuning_finalist}' does not match recomputed finalist "
-            f"'{expected_finalist}' from tuning metrics."
-        )
-
-    if cli_finalist is not None and cli_finalist != tuning_finalist:
-        raise ValueError(
-            f"Requested --finalist '{cli_finalist}' does not match pinned tuning finalist "
-            f"'{tuning_finalist}'."
-        )
+        if cli_finalist is not None and cli_finalist != raw_finalist:
+            raise ValueError(
+                f"Requested --finalist '{cli_finalist}' does not match pinned tuning finalist "
+                f"'{raw_finalist}'."
+            )
+        tuning_finalist = raw_finalist
 
     return VerifiedMeasurementTuning(
         path=tuning_file,
@@ -602,28 +609,30 @@ def load_real_benchmark_items(
     resolved_finalist = finalist
     tuning_output_path: Path | None = None
     tuning_output_data: dict[str, Any] | None = None
+    default_thresholds_note = (
+        base_dir.parent / "TCC" / "decisões" / "2026-11-24-limiares-de-aceitacao-r1-r2.md"
+    )
+    note_path = Path(thresholds_note) if thresholds_note else default_thresholds_note
     if require_thresholds_and_finalist:
-        default_thresholds_note = (
-            base_dir.parent / "TCC" / "decisões" / "2026-11-24-limiares-de-aceitacao-r1-r2.md"
-        )
-        note_path = Path(thresholds_note) if thresholds_note else default_thresholds_note
         thresholds_guard_fn(note_path, split_hash=split_hash)
 
-        if split_name == "measurement":
-            verified_tuning = _resolve_measurement_tuning(
-                eval_dir=eval_dir,
-                tuning_output=tuning_output,
-                split_hash=split_hash,
-                cli_finalist=finalist,
-                expected_synthetic=False,
-                expected_items_count=len(tuning_items),
-                thresholds_note=note_path,
-                default_tuning_filename=default_tuning_filename,
-                thresholds_guard_fn=thresholds_guard_fn,
-            )
+    if split_name == "measurement":
+        verified_tuning = _resolve_measurement_tuning(
+            eval_dir=eval_dir,
+            tuning_output=tuning_output,
+            split_hash=split_hash,
+            cli_finalist=finalist,
+            expected_synthetic=False,
+            expected_items_count=len(tuning_items),
+            thresholds_note=note_path if require_thresholds_and_finalist else None,
+            default_tuning_filename=default_tuning_filename,
+            thresholds_guard_fn=thresholds_guard_fn,
+            require_thresholds_and_finalist=require_thresholds_and_finalist,
+        )
+        if require_thresholds_and_finalist:
             resolved_finalist = verified_tuning.finalist
-            tuning_output_path = verified_tuning.path
-            tuning_output_data = verified_tuning.data
+        tuning_output_path = verified_tuning.path
+        tuning_output_data = verified_tuning.data
 
     ground_truth_path = eval_dir / "ground_truth_resolved.json"
     if not ground_truth_path.is_file():

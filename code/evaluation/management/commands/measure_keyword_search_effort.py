@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
+from typing import Any
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -16,14 +18,9 @@ from evaluation.battery.export import (
     DEFAULT_QUERIES_PATH,
     write_queries_jsonl_gz,
 )
-from evaluation.battery.keyword_effort import (
-    DEFAULT_EFFORT_BM25_B,
-    DEFAULT_EFFORT_BM25_EPSILON,
-    DEFAULT_EFFORT_BM25_K1,
-    run_keyword_search_effort,
-)
-from evaluation.battery.national import parse_named_dir_specs
-from evaluation.real_data import load_real_benchmark_items
+from evaluation.battery.keyword_effort import run_keyword_search_effort
+from evaluation.battery.national import _stream_file_sha256, parse_named_dir_specs
+from evaluation.real_data import load_real_benchmark_items, resolve_bm25_params
 
 
 class Command(BaseCommand):
@@ -108,12 +105,31 @@ class Command(BaseCommand):
             help="Repeatable name=/path/to/empty_passage_vectors_dir pair.",
         )
         parser.add_argument(
+            "--bm25-grid-output",
+            type=str,
+            default=None,
+            help=(
+                "Path to tune_national_bm25 JSON output (required for --split tuning with "
+                "--allow-real-data)."
+            ),
+        )
+        parser.add_argument(
+            "--tuning-output",
+            type=str,
+            default=None,
+            help=(
+                "Path to tuning run JSON inside --eval-dir (used on --split measurement to "
+                "derive BM25 parameters; defaults to "
+                "<eval_dir>/national_benchmark_tuning_results.json)."
+            ),
+        )
+        parser.add_argument(
             "--reference-output",
             type=str,
             default=None,
             help=(
-                "Optional path to stored run_national_benchmark JSON output used as an "
-                "equivalence counterproof on per_item recall_at_10."
+                "Path to stored run_national_benchmark JSON output used as an equivalence "
+                "counterproof on per_item recall_at_10 (required with --allow-real-data)."
             ),
         )
         parser.add_argument(
@@ -129,9 +145,6 @@ class Command(BaseCommand):
             default=None,
             help="Path to output JSON file.",
         )
-        parser.add_argument("--bm25-k1", type=float, default=DEFAULT_EFFORT_BM25_K1)
-        parser.add_argument("--bm25-b", type=float, default=DEFAULT_EFFORT_BM25_B)
-        parser.add_argument("--bm25-epsilon", type=float, default=DEFAULT_EFFORT_BM25_EPSILON)
 
     def handle(self, *args, **options):
         split_name = str(options["split"])
@@ -144,6 +157,14 @@ class Command(BaseCommand):
         descriptions_path = Path(options["descriptions"])
         items_index_path = Path(options["items_index"])
         reference_output = options.get("reference_output")
+        bm25_grid_output = options.get("bm25_grid_output")
+        tuning_output = options.get("tuning_output")
+
+        if allow_real_data and not reference_output:
+            raise CommandError(
+                "Real execution (--allow-real-data) requires --reference-output for the "
+                "equivalence counterproof."
+            )
 
         try:
             dataset = load_real_benchmark_items(
@@ -151,7 +172,7 @@ class Command(BaseCommand):
                 eval_dir=eval_dir,
                 thresholds_note=None,
                 finalist=None,
-                tuning_output=None,
+                tuning_output=tuning_output,
                 report_pattern=report_pattern,
                 allow_real_data=allow_real_data,
                 base_dir=Path(settings.BASE_DIR),
@@ -160,21 +181,99 @@ class Command(BaseCommand):
                 require_thresholds_and_finalist=False,
             )
 
+            resolved_bm25 = resolve_bm25_params(
+                split_name=split_name,
+                split_hash=dataset.split_hash,
+                expected_synthetic=not allow_real_data,
+                bm25_grid_output=bm25_grid_output,
+                tuning_data=dataset.tuning_output_data,
+                tuning_path=dataset.tuning_output_path,
+                descriptions_path=descriptions_path,
+                items_index_path=items_index_path,
+                top_n=20,
+                items_count=(
+                    len(dataset.benchmark_items)
+                    if split_name == "tuning"
+                    else len(dataset.tuning_items)
+                ),
+                require_manifests=True,
+            )
+
+            bm25_params_source: dict[str, Any] | None = None
+            if split_name == "tuning" and resolved_bm25.bm25_grid is not None:
+                bm25_params_source = {
+                    "kind": "bm25_grid",
+                    "file": resolved_bm25.bm25_grid["file"],
+                    "sha256": resolved_bm25.bm25_grid["sha256"],
+                }
+            elif split_name == "measurement" and dataset.tuning_output_path is not None:
+                bm25_params_source = {
+                    "kind": "tuning_output",
+                    "file": dataset.tuning_output_path.name,
+                    "sha256": _stream_file_sha256(dataset.tuning_output_path),
+                }
+
             queries_manifest_path = Path(f"{queries_output}.manifest.json")
-            if not queries_output.is_file() or not queries_manifest_path.is_file():
+            resolved_empty_passage = (
+                Path(empty_passage_output)
+                if empty_passage_output is not None
+                else queries_output.parent / "empty_passage.jsonl.gz"
+            )
+            empty_manifest_path = Path(f"{resolved_empty_passage}.manifest.json")
+
+            queries_exists = queries_output.exists()
+            manifest_exists = queries_manifest_path.exists()
+            if queries_exists != manifest_exists:
+                raise CommandError(
+                    f"Existing queries artifact pair is incomplete ({queries_output.name} vs "
+                    f"{queries_manifest_path.name}); remove or regenerate them via "
+                    "`run_national_benchmark --dry-run` before retrying."
+                )
+
+            if not queries_exists:
                 queries_manifest = write_queries_jsonl_gz(
                     dataset.all_query_items,
                     queries_output,
-                    empty_passage_output=empty_passage_output,
+                    empty_passage_output=resolved_empty_passage,
                     overwrite=True,
                 )
-                resolved_empty_passage = queries_manifest["empty_passage_path"]
+                resolved_empty_passage = Path(queries_manifest["empty_passage_path"])
             else:
-                resolved_empty_passage = (
-                    Path(empty_passage_output)
-                    if empty_passage_output is not None
-                    else queries_output.parent / "empty_passage.jsonl.gz"
-                )
+                with tempfile.TemporaryDirectory() as tmp_dir_str:
+                    tmp_dir = Path(tmp_dir_str)
+                    tmp_queries = tmp_dir / queries_output.name
+                    tmp_empty = tmp_dir / resolved_empty_passage.name
+                    tmp_manifest = write_queries_jsonl_gz(
+                        dataset.all_query_items,
+                        tmp_queries,
+                        empty_passage_output=tmp_empty,
+                        overwrite=True,
+                    )
+                    existing_q_sha = _stream_file_sha256(queries_output)
+                    expected_q_sha = str(tmp_manifest["file_sha256"])
+                    if existing_q_sha != expected_q_sha:
+                        raise CommandError(
+                            f"Existing {queries_output.name} SHA-256 ({existing_q_sha}) does "
+                            f"not match regenerated queries SHA-256 ({expected_q_sha}); do not "
+                            "reuse stale query artifacts. Delete or regenerate them via "
+                            "`run_national_benchmark --dry-run` and re-encode query vectors."
+                        )
+                    if resolved_empty_passage.is_file():
+                        existing_ep_sha = _stream_file_sha256(resolved_empty_passage)
+                        expected_ep_sha = str(tmp_manifest["empty_passage_file_sha256"])
+                        if existing_ep_sha != expected_ep_sha:
+                            raise CommandError(
+                                f"Existing {resolved_empty_passage.name} SHA-256 "
+                                f"({existing_ep_sha}) does not match regenerated empty passage "
+                                f"SHA-256 ({expected_ep_sha}); regenerate query artifacts before "
+                                "continuing."
+                            )
+                    elif empty_manifest_path.exists():
+                        raise CommandError(
+                            f"Incomplete empty passage artifact pair "
+                            f"({resolved_empty_passage.name} vs {empty_manifest_path.name}); "
+                            "regenerate query artifacts before continuing."
+                        )
 
             model_dirs = parse_named_dir_specs(options["model_dir"], flag_name="--model-dir")
             query_dirs = parse_named_dir_specs(options["query_dir"], flag_name="--query-dir")
@@ -198,9 +297,11 @@ class Command(BaseCommand):
                 split_name=split_name,
                 split_hash=dataset.split_hash,
                 synthetic=not allow_real_data,
-                bm25_k1=float(options["bm25_k1"]),
-                bm25_b=float(options["bm25_b"]),
-                bm25_epsilon=float(options["bm25_epsilon"]),
+                bm25_k1=resolved_bm25.k1,
+                bm25_b=resolved_bm25.b,
+                bm25_epsilon=resolved_bm25.epsilon,
+                bm25_grid=resolved_bm25.bm25_grid,
+                bm25_params_source=bm25_params_source,
                 reference_output_path=reference_output,
             )
         except ValueError as exc:

@@ -341,10 +341,9 @@ def _resolve_query_row_map(
         raise ValueError("Duplicate item_id values in query ordering")
 
     row_map = {item_id: idx for idx, item_id in enumerate(ordered_ids)}
-    for item in eval_items:
-        item_id = str(item["item_id"])
-        if item_id not in row_map:
-            raise ValueError(f"Evaluation item '{item_id}' is missing from queries index")
+    missing_count = sum(1 for item in eval_items if str(item["item_id"]) not in row_map)
+    if missing_count > 0:
+        raise ValueError(f"{missing_count} evaluation item(s) are missing from queries index")
     return row_map, queries_manifest
 
 

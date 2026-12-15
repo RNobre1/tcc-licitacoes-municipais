@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import gc
 import gzip
 import json
@@ -35,9 +36,6 @@ from evaluation.benchmark import (
     compute_expected_recall_at_k_from_groups,
 )
 
-DEFAULT_EFFORT_BM25_K1: float = 2.0
-DEFAULT_EFFORT_BM25_B: float = 0.75
-DEFAULT_EFFORT_BM25_EPSILON: float = 0.25
 COUNTERPROOF_TOLERANCE: float = 1e-12
 
 _TOKEN_SPLIT_RE = re.compile(r"[\W_]+")
@@ -221,10 +219,13 @@ def _build_bm25_full_groups(
 
     rel_score_by_desc: dict[int, float] = {}
     if rel_by_desc:
-        nz_lookup = {int(nz_desc_idx[i]): float(nz_scores[i]) for i in range(nz_desc_idx.size)}
-        for d_rel in rel_by_desc:
-            if d_rel in nz_lookup:
-                rel_score_by_desc[d_rel] = nz_lookup[d_rel]
+        pos_rel_keys = [d for d in rel_by_desc if d >= 0]
+        if pos_rel_keys:
+            rel_keys = np.asarray(pos_rel_keys, dtype=nz_desc_idx.dtype)
+            hit_positions = np.flatnonzero(np.isin(nz_desc_idx, rel_keys))
+            for pos in hit_positions.tolist():
+                d_rel = int(nz_desc_idx[pos])
+                rel_score_by_desc[d_rel] = float(nz_scores[pos])
 
     groups: list[tuple[int, int]] = []
     if pos_split > 0:
@@ -241,7 +242,7 @@ def _build_bm25_full_groups(
     nz_size = int(np.sum(desc_counts[nz_desc_idx], dtype=np.int64))
     zero_size = int(corpus_size) - nz_size
     if zero_size > 0:
-        nz_rel = sum(rel_by_desc.get(int(d), 0) for d in nz_desc_idx)
+        nz_rel = sum(rel_by_desc[d] for d in rel_score_by_desc)
         zero_rel = int(total_rel_in_cq) - int(nz_rel)
         groups.append((zero_size, zero_rel))
 
@@ -283,8 +284,14 @@ def _load_and_validate_reference_output(
     all_method_names: Sequence[str],
     split_name: str,
     split_hash: str,
+    synthetic: bool,
 ) -> tuple[Path | None, str | None, dict[str, dict[str, float]], list[str]]:
     if reference_output_path is None:
+        if not synthetic:
+            raise ValueError(
+                "Real execution requires a reference output (--reference-output) for the "
+                "equivalence counterproof."
+            )
         return None, None, {}, []
 
     ref_path = Path(reference_output_path)
@@ -299,11 +306,14 @@ def _load_and_validate_reference_output(
 
     if not isinstance(ref_data, dict):
         raise ValueError(f"Reference output must be a JSON object: {ref_path}")
-    if "split" in ref_data and ref_data["split"] != split_name:
+    if "split" not in ref_data or ref_data["split"] != split_name:
         raise ValueError(
-            f"Reference output split ({ref_data['split']!r}) != current split ({split_name!r})"
+            f"Reference output split ({ref_data.get('split')!r}) != current split ({split_name!r})"
         )
-    if split_hash and "split_hash" in ref_data and ref_data["split_hash"] != split_hash:
+    ref_split_hash = ref_data.get("split_hash")
+    if not isinstance(ref_split_hash, str) or not ref_split_hash.strip():
+        raise ValueError("Reference output is missing non-empty 'split_hash'.")
+    if (split_hash or not synthetic) and ref_split_hash != split_hash:
         raise ValueError(
             "Reference output split_hash does not match the current dataset split hash."
         )
@@ -312,8 +322,8 @@ def _load_and_validate_reference_output(
     if not isinstance(ref_per_item, dict):
         raise ValueError(f"Reference output is missing 'per_item' mapping: {ref_path}")
 
+    expected_methods = set(all_method_names)
     ref_scores: dict[str, dict[str, float]] = {}
-    checked_methods_set: set[str] | None = None
 
     for idx, item_id in enumerate(eval_item_ids):
         if item_id not in ref_per_item or not isinstance(ref_per_item[item_id], dict):
@@ -321,13 +331,14 @@ def _load_and_validate_reference_output(
         r10_map = ref_per_item[item_id].get("recall_at_10")
         if not isinstance(r10_map, dict):
             raise ValueError(f"Reference output per_item[{idx}] is missing 'recall_at_10' mapping")
-        shared = {m for m in all_method_names if m in r10_map}
-        if checked_methods_set is None:
-            checked_methods_set = shared
-        elif shared != checked_methods_set:
-            raise ValueError(f"Reference output per_item methods mismatch at item index {idx}")
+        missing_methods = sorted(expected_methods - set(r10_map.keys()))
+        if missing_methods:
+            raise ValueError(
+                f"Reference output per_item[{idx}] is missing requested method(s): "
+                f"{missing_methods}"
+            )
         ref_scores[item_id] = {}
-        for method in shared:
+        for method in all_method_names:
             val = r10_map[method]
             if isinstance(val, bool) or not isinstance(val, (int, float)):
                 raise ValueError(
@@ -335,33 +346,26 @@ def _load_and_validate_reference_output(
                 )
             ref_scores[item_id][method] = float(val)
 
-    checked_methods = [
-        m for m in all_method_names if checked_methods_set and m in checked_methods_set
-    ]
-    if not checked_methods:
-        raise ValueError("Reference output shares no evaluated methods with the current run.")
-
-    return ref_path, ref_sha256, ref_scores, checked_methods
+    return ref_path, ref_sha256, ref_scores, list(all_method_names)
 
 
 def _compute_positions_summary(
     bounds_list: Sequence[dict[str, dict[str, float | int]] | None],
-) -> tuple[int, dict[str, dict[str, float]] | None]:
+) -> tuple[int, dict[str, dict[str, dict[str, float]]] | None]:
     hits = [b for b in bounds_list if b is not None]
     if not hits:
         return 0, None
-    first_vals = np.array([float(b["first"]["expected"]) for b in hits], dtype=np.float64)
-    last_vals = np.array([float(b["last"]["expected"]) for b in hits], dtype=np.float64)
-    return len(hits), {
-        "first": {
-            "mean": float(np.mean(first_vals)),
-            "median": float(np.median(first_vals)),
-        },
-        "last": {
-            "mean": float(np.mean(last_vals)),
-            "median": float(np.median(last_vals)),
-        },
-    }
+    summary: dict[str, dict[str, dict[str, float]]] = {}
+    for end_key in ("first", "last"):
+        end_summary: dict[str, dict[str, float]] = {}
+        for stat_key in ("expected", "best", "worst"):
+            vals = np.array([float(b[end_key][stat_key]) for b in hits], dtype=np.float64)
+            end_summary[stat_key] = {
+                "mean": float(np.mean(vals)),
+                "median": float(np.median(vals)),
+            }
+        summary[end_key] = end_summary
+    return len(hits), summary
 
 
 def _build_definitions_block(
@@ -373,7 +377,9 @@ def _build_definitions_block(
     return {
         "unit": "public item (one price line)",
         "search_space": (
-            "C(q): survey_date - 365 days <= published_on <= survey_date and allowed modalities"
+            "C(q): calendar year prior to survey_date (survey_date_window: start = previous "
+            "year with Feb 29 mapped to Feb 28, start <= published_on <= survey_date) and "
+            "allowed modalities"
         ),
         "queries": {
             "name": "eval item short_description",
@@ -430,9 +436,11 @@ def run_keyword_search_effort(
     split_name: str = "tuning",
     split_hash: str = "",
     synthetic: bool = False,
-    bm25_k1: float = DEFAULT_EFFORT_BM25_K1,
-    bm25_b: float = DEFAULT_EFFORT_BM25_B,
-    bm25_epsilon: float = DEFAULT_EFFORT_BM25_EPSILON,
+    bm25_k1: float,
+    bm25_b: float,
+    bm25_epsilon: float,
+    bm25_grid: dict[str, Any] | None = None,
+    bm25_params_source: dict[str, Any] | None = None,
     reference_output_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Compute simulated keyword search effort and full-list BM25/dense model bounds."""
@@ -471,6 +479,7 @@ def run_keyword_search_effort(
             all_method_names=all_method_names,
             split_name=split_name,
             split_hash=split_hash,
+            synthetic=synthetic,
         )
     )
     ref_checked_set = set(ref_checked_methods)
@@ -627,6 +636,7 @@ def run_keyword_search_effort(
     date_gt_rel_maps: dict[date, list[tuple[dict[int, int], int, int]]] = {}
     eval_R: list[int] = [0] * n_eval
     eval_relevant_in_cq: list[int] = [0] * n_eval
+    eval_corpus_sizes: list[int] = [0] * n_eval
 
     for s_date in sorted_dates:
         date_eval_indices = eval_indices_by_date[s_date]
@@ -636,7 +646,8 @@ def run_keyword_search_effort(
             s_date,
             allowed_modalities=ALLOWED_MODALITIES,
         )
-        if int(np.count_nonzero(mask_date)) <= 0:
+        date_cq_size = int(np.count_nonzero(mask_date))
+        if date_cq_size <= 0:
             raise ValueError(f"Empty candidate corpus C(q) for survey date {s_date.isoformat()}")
 
         rel_maps_for_date: list[tuple[dict[int, int], int, int]] = []
@@ -653,6 +664,7 @@ def run_keyword_search_effort(
             total_rel = len(gt_ids)
             eval_R[eval_idx] = total_rel
             eval_relevant_in_cq[eval_idx] = rel_in_cq
+            eval_corpus_sizes[eval_idx] = date_cq_size
             rel_maps_for_date.append((rel_by_desc, rel_in_cq, total_rel))
         date_gt_rel_maps[s_date] = rel_maps_for_date
 
@@ -851,6 +863,7 @@ def run_keyword_search_effort(
     t_bm25_start = time.perf_counter()
     per_item_methods: list[dict[str, dict[str, Any]]] = [{} for _ in range(n_eval)]
     counterproof_max_diff = 0.0
+    counterproof_checks = 0
 
     def _record_and_check_method(
         *,
@@ -858,8 +871,26 @@ def run_keyword_search_effort(
         eval_idx: int,
         groups: list[tuple[int, int]],
     ) -> None:
-        nonlocal counterproof_max_diff
+        nonlocal counterproof_max_diff, counterproof_checks
         total_rel = eval_R[eval_idx]
+        group_size_sum = 0
+        group_rel_sum = 0
+        for g, rel in groups:
+            group_size_sum += int(g)
+            group_rel_sum += int(rel)
+        expected_cq_size = eval_corpus_sizes[eval_idx]
+        if group_size_sum != expected_cq_size:
+            raise ValueError(
+                f"Full-list groups size sum ({group_size_sum}) != |C(q)| ({expected_cq_size}) "
+                f"at item index {eval_idx} for method '{method}'"
+            )
+        expected_rel_in_cq = eval_relevant_in_cq[eval_idx]
+        if group_rel_sum != expected_rel_in_cq:
+            raise ValueError(
+                f"Full-list groups relevant sum ({group_rel_sum}) != relevant_in_cq "
+                f"({expected_rel_in_cq}) at item index {eval_idx} for method '{method}'"
+            )
+
         bounds = expected_rank_bounds(groups)
         eq_recall: dict[str, float | None] = {}
         for q_kind in ("name", "full"):
@@ -881,6 +912,7 @@ def run_keyword_search_effort(
             truncated = truncate_groups_at_k(groups, 10)
             pred_r10 = compute_expected_recall_at_k_from_groups(truncated, total_rel, k=10)
             diff = abs(pred_r10 - ref_r10)
+            counterproof_checks += 1
             if diff > counterproof_max_diff:
                 counterproof_max_diff = diff
             if diff > COUNTERPROOF_TOLERANCE:
@@ -1116,6 +1148,10 @@ def run_keyword_search_effort(
             "b": float(bm25_b),
             "epsilon": float(bm25_epsilon),
         },
+        "bm25_grid": copy.deepcopy(bm25_grid) if bm25_grid is not None else None,
+        "bm25_params_source": (
+            copy.deepcopy(bm25_params_source) if bm25_params_source is not None else None
+        ),
         "vectors": {
             name: {
                 "corpus": scorers[name].provenance(),
@@ -1134,7 +1170,10 @@ def run_keyword_search_effort(
                 "checked_methods": ref_checked_methods,
                 "max_abs_diff": counterproof_max_diff,
                 "tolerance": COUNTERPROOF_TOLERANCE,
-                "passed": True,
+                "passed": bool(
+                    ref_checked_methods == all_method_names
+                    and counterproof_checks == n_eval * len(all_method_names)
+                ),
             }
             if ref_path is not None
             else None
