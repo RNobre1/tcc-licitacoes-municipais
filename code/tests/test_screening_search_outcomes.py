@@ -197,6 +197,7 @@ class Env:
         self.monkeypatch.setattr(views, "get_item", lambda item_id: self.item)
         self.monkeypatch.setattr(views, "get_procurement_for_item", lambda item_id: None)
         self.monkeypatch.setattr(views, "record_screening_query", lambda *a, **k: None)
+        self.monkeypatch.setattr(views, "get_item_decisions", lambda item: {})
         if self.model_loader_error is None:
             self.monkeypatch.setattr(views, "_EMBEDDING_MODEL", self.model)
         else:
