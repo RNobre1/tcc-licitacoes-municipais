@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -20,6 +18,7 @@ from evaluation.benchmark import (
     compute_geometric_mean_anchor,
     verify_split_hash,
 )
+from evaluation.files import atomic_write_json, file_sha256
 
 PRICE_GUESS_SEED = 263795206
 PRICE_GUESS_SAMPLE_SIZE = 20
@@ -242,21 +241,6 @@ def draw_price_guess_items(
     }
 
 
-def _file_sha256(path: Path) -> str:
-    hasher = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            hasher.update(chunk)
-    return hasher.hexdigest()
-
-
-def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = Path(f"{path}.tmp")
-    tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp_path, path)
-
-
 def _load_json_file(path: Path, *, label: str) -> Any:
     if not path.is_file():
         raise ValueError(f"{label} does not exist: {path}")
@@ -465,7 +449,7 @@ def run_price_guess_draw(
             {
                 "report_id": rep_id,
                 "file": report_file.name,
-                "sha256": _file_sha256(report_file),
+                "sha256": file_sha256(report_file),
             }
         )
     report_meta.sort(key=lambda entry: entry["report_id"])
@@ -529,25 +513,25 @@ def run_price_guess_draw(
     anchor_path = resolved_output_dir / SCORING_ANCHOR_FILENAME
     manifest_path = resolved_output_dir / MANIFEST_FILENAME
 
-    _atomic_write_json(sheet_path, draw_result["session_sheet"])
-    _atomic_write_json(anchor_path, draw_result["scoring_anchor"])
+    atomic_write_json(sheet_path, draw_result["session_sheet"])
+    atomic_write_json(anchor_path, draw_result["scoring_anchor"])
 
-    sheet_sha256 = _file_sha256(sheet_path)
-    anchor_sha256 = _file_sha256(anchor_path)
+    sheet_sha256 = file_sha256(sheet_path)
+    anchor_sha256 = file_sha256(anchor_path)
 
     input_files_manifest: dict[str, Any] = {
         "dataset_split": {
             "file": resolved_split_path.name,
-            "sha256": _file_sha256(resolved_split_path),
+            "sha256": file_sha256(resolved_split_path),
             "split_hash": split_hash,
         },
         "ground_truth_resolved": {
             "file": resolved_gt_path.name,
-            "sha256": _file_sha256(resolved_gt_path),
+            "sha256": file_sha256(resolved_gt_path),
         },
         "sample_pairs": {
             "file": resolved_sample_pairs_path.name,
-            "sha256": _file_sha256(resolved_sample_pairs_path),
+            "sha256": file_sha256(resolved_sample_pairs_path),
         },
         "quotation_reports": report_meta,
     }
@@ -582,7 +566,7 @@ def run_price_guess_draw(
         },
         "code_version": _resolve_code_version(Path(__file__).resolve().parent),
     }
-    _atomic_write_json(manifest_path, manifest)
+    atomic_write_json(manifest_path, manifest)
 
     return {
         "output_dir": str(resolved_output_dir),
@@ -591,7 +575,7 @@ def run_price_guess_draw(
         "manifest_path": str(manifest_path),
         "session_sheet_sha256": sheet_sha256,
         "scoring_anchor_sha256": anchor_sha256,
-        "manifest_sha256": _file_sha256(manifest_path),
+        "manifest_sha256": file_sha256(manifest_path),
         "seed": draw_result["seed"],
         "universe_count": draw_result["universe_count"],
         "excluded_count": draw_result["excluded_count"],

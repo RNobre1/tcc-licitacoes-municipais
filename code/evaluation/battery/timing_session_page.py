@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from evaluation.files import atomic_write_json
+
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 
 
@@ -36,13 +38,6 @@ def validate_repo_output_privacy(
             f"Refusing to write {label} inside git repository ({resolved}); "
             "write outside the repository or under dados-dominio/."
         )
-
-
-def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = Path(f"{path}.tmp")
-    tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp_path, path)
 
 
 def _json_for_html_script(value: Any) -> str:
@@ -1997,7 +1992,7 @@ def build_timing_session_page(
     validate_repo_output_privacy(out_plan, label="timing session plan")
 
     # Write the plan file before building the page.
-    _atomic_write_json(out_plan, plan)
+    atomic_write_json(out_plan, plan)
 
     plan_sha256 = plan["plan_sha256"]
     mode_tag = "ensaio" if rehearsal else "r3"

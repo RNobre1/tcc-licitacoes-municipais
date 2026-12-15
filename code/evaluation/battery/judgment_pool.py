@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import os
 import random
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -20,6 +19,7 @@ from evaluation.battery.national import (
     _stream_file_sha256,
 )
 from evaluation.benchmark import ALLOWED_MODALITIES, candidate_corpus_mask
+from evaluation.files import atomic_write_json
 
 DEFAULT_BOUNDARY_CAP = 20
 DEFAULT_BOUNDARY_SEED = 42
@@ -93,13 +93,6 @@ def _load_verified_queries(
             f"Queries row count ({len(query_texts)}) != manifest item_ids ({len(item_ids)})"
         )
     return query_texts
-
-
-def _atomic_write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = Path(f"{path}.tmp")
-    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp_path, path)
 
 
 def export_judgment_pool(
@@ -448,7 +441,7 @@ def export_judgment_pool(
 
     out_path.mkdir(parents=True, exist_ok=True)
     pares_path = out_path / "pares.json"
-    _atomic_write_json(pares_path, pares)
+    atomic_write_json(pares_path, pares)
     pares_sha256 = compute_pairs_sha256(pares)
     pares_file_sha256 = _stream_file_sha256(pares_path)
 
@@ -471,7 +464,7 @@ def export_judgment_pool(
             p for iid in shuffled_item_ids if iid in sampled_set for p in pares_by_item[iid]
         ]
         amostra_path = out_path / "pares-amostra.json"
-        _atomic_write_json(amostra_path, sample_pares)
+        atomic_write_json(amostra_path, sample_pares)
         pares_amostra_sha256 = compute_pairs_sha256(sample_pares)
         pares_amostra_file_sha256 = _stream_file_sha256(amostra_path)
         sample_meta = {
@@ -528,7 +521,7 @@ def export_judgment_pool(
         "aggregates": aggregates,
     }
     resolved_key_dir.mkdir(parents=True, exist_ok=True)
-    _atomic_write_json(resolved_key_dir / "chave-nao-abrir.json", key_payload)
+    atomic_write_json(resolved_key_dir / "chave-nao-abrir.json", key_payload)
 
     if rehearsal:
         (out_path / "REHEARSAL.txt").write_text(

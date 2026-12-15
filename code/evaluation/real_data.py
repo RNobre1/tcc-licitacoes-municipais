@@ -21,6 +21,7 @@ from evaluation.benchmark import (
     select_finalist,
     verify_split_hash,
 )
+from evaluation.files import file_sha256
 from evaluation.parser import parse_date_br
 from ingestion.models import PublicItem
 
@@ -93,14 +94,6 @@ def _check_manual_bm25_overrides(
             )
 
 
-def _file_sha256(path: Path) -> str:
-    hasher = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            hasher.update(chunk)
-    return hasher.hexdigest()
-
-
 def _verify_manifest_sha256_provenance(
     *,
     provenance: dict[str, Any],
@@ -145,7 +138,7 @@ def _verify_manifest_sha256_provenance(
                 raise ValueError(f"{label} does not exist: {manifest_path}")
             unchecked_manifests.append(field_name)
             continue
-        actual_manifest_sha256 = _file_sha256(manifest_path)
+        actual_manifest_sha256 = file_sha256(manifest_path)
         if expected_sha != actual_manifest_sha256:
             raise ValueError(f"{source_name} provenance.{field_name} does not match {desc_label}.")
     return tuple(unchecked_manifests)

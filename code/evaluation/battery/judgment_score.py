@@ -8,13 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from evaluation.battery.judgment_pool import _atomic_write_json
 from evaluation.battery.national import _stream_file_sha256
 from evaluation.benchmark import (
     bootstrap_paired_difference,
     evaluate_r1_acceptance,
     permutation_test_paired,
 )
+from evaluation.files import atomic_write_json
 
 VALID_JUDGMENTS = frozenset({"sim", "nao", "nao_sei"})
 THREE_CATEGORIES: tuple[str, ...] = ("sim", "nao", "nao_sei")
@@ -1214,6 +1214,6 @@ def score_judged_pool(
     }
 
     if output_path is not None:
-        _atomic_write_json(Path(output_path), result)
+        atomic_write_json(Path(output_path), result)
 
     return result
