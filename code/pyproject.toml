@@ -9,6 +9,8 @@ dependencies = [
     "rank-bm25>=0.2.2",
     "sentence-transformers>=5.1,<6",
     "transformers==4.57.1",
+    "waitress>=3.0.2",
+    "whitenoise>=6.12.0",
 ]
 
 [dependency-groups]
