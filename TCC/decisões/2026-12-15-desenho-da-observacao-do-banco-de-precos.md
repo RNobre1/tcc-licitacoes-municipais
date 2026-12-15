@@ -112,7 +112,9 @@ do que está aberto, está em `TCC/requisitos/`, que não é versionado.
   - se o banco guarda e exporta a hora de cada preço incluído, que é o critério
     de revisão da C19;
   - a lista de 30 a 40 itens de processos encerrados mais antigos, sem preços,
-    separados por processo.
+    separados por processo, com o nome do item e a descrição completa como
+    aparecem no banco. Assim a consulta do sistema no R3 é montada como a do
+    R1 (C22). Decidido pelo autor em 15/12.
   Sem a lista não há sorteio, e o sorteio precisa de semente gravada antes da
   sessão.
 - **O texto do TCC I** ganha a observação na metodologia, no lugar da pendência
