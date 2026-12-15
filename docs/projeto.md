@@ -229,13 +229,17 @@ envelhece num deles, e quem lê não descobre qual.
 
 O caminho crítico em 15/12/2026, só para orientar a leitura:
 
-1. Trocar o modelo do sistema pelo Arctic (A2) e construir o índice definitivo
-   com um ponto por item (A7), ambos decididos em 15/12.
-2. Preparar a sessão do R3, prevista para o início de janeiro: a página de
+1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro está pronta; falta o sorteio, que espera a lista de itens pedida
    à servidora (C34).
-3. Escolher onde o sistema roda no teste de campo de janeiro (A8), que precisa
+2. Escolher onde o sistema roda no teste de campo de janeiro (A8), que precisa
    ser gratuito.
+3. Decidir se a coleção nacional ganha quantização (A7): a busca inédita leva
+   1,8 s, e o critério de revisão da decisão era 100 ms.
+
+O modelo do sistema passou a ser o Arctic (A2), e o índice definitivo, com um
+ponto por item (A7), foi construído em 15/12: são 16,4 milhões de pontos, e a
+tela de pesquisa já busca nele.
 
 O Arctic saiu finalista na rodada de ajuste de 05/12/2026. O R1, julgado às
 cegas e com a chave aberta em 14/12, saiu inconclusivo, com sinal a favor do

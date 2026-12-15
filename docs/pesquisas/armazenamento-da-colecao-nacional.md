@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "Como guardar a coleção nacional no Qdrant: FP32 em disco, int8 ou binário (A7)"
-status: decidida pelo autor em 15/12, com um ponto por item, e não por descrição como recomendado aqui — ver TCC/decisões/2026-12-15-armazenamento-da-colecao-nacional.md
+status: decidida pelo autor em 15/12, com um ponto por item, e não por descrição como recomendado aqui — ver TCC/decisões/2026-12-15-armazenamento-da-colecao-nacional.md. Critério de revisão disparado na coleção real, em 15/12 (seção 11), e aguarda o autor
 criado: 2026-12-15
 autor: Rafael Nobre de Souza
 relacionado:
@@ -303,3 +303,89 @@ fora do repositório, e a amostra de 6 GB de vetores foi apagada do diretório t
 Scripts: `code/scripts/vector_bench_metrics.py` (recall *tie-aware*, top-k exato, latência),
 `code/scripts/a7_storage_bench.py` (`sample`, `truth`, `build`, `search`, `constrain`, `drop`),
 `code/scripts/a7_summarize.py` (tabelas) e `code/tests/test_vector_bench_metrics.py` (12 testes).
+
+## 11. Complemento de 15/12: a latência na coleção real
+
+A coleção do sistema foi construída em 15/12 na configuração decidida: um ponto por item, FP32 em
+disco (`memory: cold`), HNSW padrão, `hnsw_ef` = 200, sem quantização. São 16.408.810 pontos, 55 GiB
+em disco e 26 segmentos. A latência foi medida logo depois, na máquina de uso, que é a VM de 8 GiB do
+OrbStack no Mac.
+
+**Como.** As consultas foram escritas para o teste: descrições genéricas de produto, sem dado de
+processo real, codificadas pelo modelo do sistema. A latência é a do servidor (campo `time`), pela API
+REST, como na seção 2. Salvo indicação, o limite é de 20 candidatos, o mesmo da tela de pesquisa, e o
+filtro é a janela de 12 meses. "Inédita" é a primeira vez que a consulta roda.
+
+| Condição | Mediana do servidor | Pior caso | n |
+| --- | --- | --- | --- |
+| Inédita, janela de 12 meses, `ef` = 200 | **1.520 ms** | 2.187 ms | 10 |
+| As mesmas consultas, repetidas logo depois | 85 ms | 129 ms | 10 |
+| Inédita, sem filtro, `ef` = 200 | 3.424 ms | 4.030 ms | 5 |
+| Inédita, janela, `ef` = 64 (padrão do Qdrant) | 678 ms | 733 ms | 5 |
+| Janela e estado PA, 200 candidatos | 7,1 ms | p95 de 9,2 ms | 40 |
+
+Ponta a ponta, pela função que a tela chama, cinco consultas inéditas levaram de 1,36 a 2,2 s, com
+mediana de **1,79 s**. A função inclui a codificação da consulta, a busca e a leitura no PostgreSQL.
+
+**Onde vai o tempo.**
+
+- Cada consulta inédita leu, em média, 72,6 mil blocos e 458 MiB do disco da VM. A média vem de cinco
+  consultas.
+- Durante o teste, o cache de páginas da VM ficou entre 0,2 e 0,3 GiB, com 5,8 GiB livres.
+- O processo do Qdrant ocupava 548 MiB. A seção 4 previa 3,9 GiB de RAM anônima para esta
+  configuração, com o grafo em memória.
+
+O que está provado: a consulta inédita é limitada pelo disco, e nem os vetores nem o grafo ficam na
+memória da VM.
+
+O que não está provado é por que o cache da VM não guarda o que leu. Há duas hipóteses, nenhuma
+testada:
+
+- a VM do OrbStack devolve a memória livre ao macOS e descarta o cache;
+- o modo `cold` do Qdrant lê sem passar pelo cache.
+
+A repetição rápida sugere que o próprio macOS guarda, por algum tempo, o arquivo do disco da VM
+\[Inf.]. Numa rodada com 20 consultas entre uma repetição e outra, e 200 candidatos, a repetição já não
+foi rápida: deu 1.451 ms de mediana.
+
+**O critério de revisão disparou.** A nota de decisão fixou esta regra: se a mediana sob filtro, na
+máquina de uso, passar de 100 ms, a coleção passa ao binário de 2 bits com rescore. A mediana da
+consulta inédita ficou em 15 vezes isso.
+
+Só que o binário de 2 bits, por item, pode não caber nesta máquina:
+
+- a seção 4 prevê 6,9 GiB fixados, numa VM de 8 GiB que também roda o PostgreSQL;
+- a parte de 255 B por ponto daquela conta não está residente hoje, então o valor real pode ser menor,
+  entre 2,9 GiB (só os vetores quantizados) e 6,9 GiB \[Inf.].
+
+**Opções.**
+
+| Opção | O que se ganha | Custo e risco |
+| --- | --- | --- |
+| A. Manter como está | Nada muda. Os 1,8 s de cada busca entram no tempo do sistema no R3, o que pesa contra a hipótese, o lado conservador | Lentidão visível para a servidora no teste de campo |
+| B. Binário de 2 bits com rescore | Abaixo de 1 ms em 2M, com recall de 0,999 e sobreamostragem de 3 a 5 | De 2,9 a 6,9 GiB fixados numa VM de 8 GiB que também roda o PostgreSQL. Subir a memória da VM tira memória do macOS, que roda o modelo e o navegador |
+| C. Binário de 1,5 bit com rescore | 144 B por ponto, cerca de 2,2 GiB fixados | Recall medido só em 1M, não nesta coleção |
+| D. Menos segmentos, hoje 26 | Cada consulta percorre 26 grafos; menos segmentos devem significar menos leituras \[Inf.] | Reconstrução do grafo, que leva horas; o ganho não foi medido |
+
+Em B e C, a quantização é acrescentada à coleção existente, sem recarregar os vetores. Os originais em
+FP32 ficam para o rescore, e é por eles que se volta atrás. A documentação do Qdrant permite ligar a
+quantização numa coleção existente, e isso precisa ser conferido antes de aplicar.
+
+**Recomendação.** Manter A para a sessão do R3. Antes da sessão, e com o ok do autor, medir C na
+própria coleção, e B se couber:
+
+1. ligar a quantização;
+2. medir a RAM, a latência e o recall contra a busca exata em numpy;
+3. desligar, se não servir.
+
+Os motivos são três:
+
+- o remédio que a decisão previa (B) pode não caber na VM;
+- 1,8 s é tolerável numa busca de uso humano;
+- a mudança é reversível, então medir custa pouco.
+
+**O que mudaria a recomendação:**
+
+- Se C couber, com recall de pelo menos 0,99 contra o exato, adota-se C.
+- Se a hospedagem do teste de campo (A8) for para uma máquina com 16 GiB livres, B volta.
+- Se a servidora fizer muitas buscas por item na sessão, a espera passa a pesar no tempo medido.
