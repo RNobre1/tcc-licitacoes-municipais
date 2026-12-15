@@ -10,6 +10,7 @@ from qdrant_client import models
 
 from ingestion.units import normalize_unit
 from semantic_index.embedding import EmbeddingModel, collection_name_for_model
+from semantic_index.system_model import SYSTEM_COLLECTION_STORAGE
 
 _MODALITY_VALIDATION_LOCK = threading.Lock()
 _MODALITY_MISSING_COUNTS: WeakKeyDictionary[Any, dict[str, int]] = WeakKeyDictionary()
@@ -238,9 +239,8 @@ def semantic_search(
         "query": query_vector,
         "query_filter": qdrant_filter,
         "limit": fetch_limit,
+        "search_params": SYSTEM_COLLECTION_STORAGE.search_params(exact=exact),
     }
-    if exact:
-        query_kwargs["search_params"] = models.SearchParams(exact=True)
     response = qdrant_client.query_points(**query_kwargs)
 
     scored_points = response.points

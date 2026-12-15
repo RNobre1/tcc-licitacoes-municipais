@@ -547,3 +547,46 @@ class TestSemanticSearchSyncUnit:
         )
         assert len(results) == 1
         assert results[0].item == existing
+
+
+class TestSemanticSearchParamsUnit:
+    """Unit tests for search_params passed by semantic_search."""
+
+    def test_semantic_search_uses_hnsw_ef_from_single_source_when_not_exact(self):
+        from semantic_index import StructuredFilter, semantic_search
+        from semantic_index.system_model import SYSTEM_COLLECTION_STORAGE
+        from tests.fake_embedding_model import FakeEmbeddingModel
+
+        client = MagicMock()
+        client.collection_exists.return_value = True
+        client.query_points.return_value = SimpleNamespace(points=[])
+
+        semantic_search(
+            model=FakeEmbeddingModel(dimension=16),
+            query="papel",
+            structured_filter=StructuredFilter(date_window=(date(2026, 1, 1), date(2026, 6, 1))),
+            client=client,
+        )
+
+        search_params = client.query_points.call_args.kwargs.get("search_params")
+        assert search_params == SYSTEM_COLLECTION_STORAGE.search_params(exact=False)
+        assert search_params == models.SearchParams(hnsw_ef=200)
+
+    def test_semantic_search_passes_exact_true_when_exact(self):
+        from semantic_index import StructuredFilter, semantic_search
+        from tests.fake_embedding_model import FakeEmbeddingModel
+
+        client = MagicMock()
+        client.collection_exists.return_value = True
+        client.query_points.return_value = SimpleNamespace(points=[])
+
+        semantic_search(
+            model=FakeEmbeddingModel(dimension=16),
+            query="papel",
+            structured_filter=StructuredFilter(date_window=(date(2026, 1, 1), date(2026, 6, 1))),
+            client=client,
+            exact=True,
+        )
+
+        search_params = client.query_points.call_args.kwargs.get("search_params")
+        assert search_params == models.SearchParams(exact=True)
