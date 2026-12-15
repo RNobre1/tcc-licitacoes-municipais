@@ -533,7 +533,7 @@ def test_expansion_project_keys_are_in_manifest_and_display_names_resolve_to_the
 
     # Pins the expansion's project keys: an unlisted new key or a missing one fails here.
     assert set(unit_manifest.PROJECT_UNITS) - _PRE_EXPANSION_PROJECT_KEYS == _EXPANSION_PROJECT_KEYS
-    assert _EXPANSION_PROJECT_KEYS <= set(unit_manifest.UNIT_MANIFEST)
+    assert set(unit_manifest.UNIT_MANIFEST) >= _EXPANSION_PROJECT_KEYS
     for key in sorted(_EXPANSION_PROJECT_KEYS):
         display_name = unit_manifest.UNIT_MANIFEST[key].display_name
         assert canonicalize_unit(display_name).canonical_key == key, display_name
@@ -617,6 +617,7 @@ def test_ambiguous_short_forms_declaration_includes_required_entries():
         "ha",
         "sem",
         "hm",
+        "h/m",
         "pes",
         "dl",
         "cub",
@@ -702,7 +703,6 @@ def test_every_declared_ambiguous_short_form_is_unrecognized(entry):
         ("horas/máquina", "PROJ:HORA_MAQUINA"),
         ("horas/maquinas", "PROJ:HORA_MAQUINA"),
         ("horamaquina", "PROJ:HORA_MAQUINA"),
-        ("h/m", "PROJ:HORA_MAQUINA"),
         ("HORA MÁQUINA (HM)", "PROJ:HORA_MAQUINA"),
         # Hectare
         ("hectare", "PROJ:HECTARE"),
@@ -832,6 +832,8 @@ def test_expanded_vocabulary_preserves_collisions_and_skips_ambiguous_forms():
         "cal",
         "seman",
         "SEMAN",
+        "h/m",
+        "H/M",
     ):
         assert canonicalize_unit(unmapped).canonical_key is None, unmapped
 
@@ -854,6 +856,7 @@ def test_expanded_vocabulary_preserves_collisions_and_skips_ambiguous_forms():
     assert not units_equal("ha", "hectare")
     assert not units_equal("sem", "semana")
     assert not units_equal("hm", "hora-máquina")
+    assert not units_equal("h/m", "hora-máquina")
     assert not units_equal("hm", "hectômetro")
     assert not units_equal("dl", "decilitro")
     assert not units_equal("cub", "cuba")

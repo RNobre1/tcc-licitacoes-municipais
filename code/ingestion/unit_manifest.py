@@ -286,13 +286,13 @@ PROJECT_UNITS: dict[str, CanonicalUnitSpec] = {
         source=PROJECT_KEY_SOURCE,
         primary_abbr="HORA-MAQUINA",
         display_name="HORA-MÁQUINA",
-        abbreviations=("HORA-MAQUINA", "HORA MAQUINA", "HORA/MAQUINA", "H/M"),
+        abbreviations=("HORA-MAQUINA", "HORA MAQUINA", "HORA/MAQUINA"),
         catalog_names=(),
         catalog_origins=(),
         reason=(
             "Machine-hour unit (audit court unit list received 2026-12-08); absent from "
-            "Compras.gov.br catalog and kept separate from CAT:H (HORA). Bare 'hm' stays "
-            "excluded as ambiguous."
+            "Compras.gov.br catalog and kept separate from CAT:H (HORA). Bare 'hm' and 'h/m' "
+            "stay excluded as ambiguous."
         ),
     ),
     "PROJ:HECTARE": CanonicalUnitSpec(
@@ -709,6 +709,13 @@ AMBIGUOUS_SHORT_FORMS: tuple[AmbiguousSpelling, ...] = (
         "Ambiguous short form in PNCP items (5 of 6 items, 83.3%, are heavy machinery hours vs "
         "1 of 6, 16.7%, advisory consulting, plus symbol collision with hectômetro); keep "
         "PROJ:HORA_MAQUINA for 'hora maquina (hm)' and PROJ:HECTOMETRO for 'hectômetro'.",
+    ),
+    AmbiguousSpelling(
+        "h/m",
+        "Ambiguous short form in PNCP items: 14 of 17 items (82.4%, 3 purchases) are "
+        "heavy-machinery hours by keyword (truck, excavator, motor grader, loader, roller, "
+        "earthmoving) and 3 of 17 (17.6%, 2 purchases) are indeterminate; it could also read "
+        "as hora/mês or homem/mês. Bare 'h/m' stays unrecognized per rule (b).",
     ),
     AmbiguousSpelling(
         "pes",
