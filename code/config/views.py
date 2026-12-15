@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 import threading
 import time
@@ -17,8 +18,22 @@ throttle_clock = time.monotonic
 _THROTTLE_LOCK = threading.Lock()
 
 
+def _normalize_client_ip(client_ip: str) -> str:
+    raw = client_ip.strip()
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return raw
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
+
+
 def _throttle_key(client_ip: str) -> tuple[str, str]:
-    digest = salted_hmac("config.login_throttle", client_ip, algorithm="sha256").hexdigest()
+    normalized = _normalize_client_ip(client_ip)
+    digest = salted_hmac("config.login_throttle", normalized, algorithm="sha256").hexdigest()
     return digest, f"login_throttle:{digest}"
 
 

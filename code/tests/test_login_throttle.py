@@ -239,3 +239,69 @@ def test_throttle_does_not_lock_account_for_another_client_ip(
         REMOTE_ADDR="198.51.100.2",
     )
     assert ok_resp.status_code == 302
+
+
+def test_ipv6_addresses_share_counter_per_64_while_ipv4_stays_per_address(
+    anonymous_client, django_user_model, monkeypatch
+):
+    from config import views as config_views
+
+    clock = _FakeClock(1000.0)
+    monkeypatch.setattr(config_views, "throttle_clock", clock)
+
+    password = get_random_string(16)
+    django_user_model.objects.create_user(username="field-user", password=password)
+    login_url = reverse("login")
+
+    # Exhaust free attempts from one IPv6 address in 2001:db8:1:2::/64
+    for _ in range(5):
+        assert (
+            anonymous_client.post(
+                login_url,
+                {"username": "field-user", "password": "wrong"},
+                REMOTE_ADDR="2001:db8:1:2::1",
+            ).status_code
+            == 200
+        )
+
+    # Another address in the same /64 shares the counter and is throttled
+    same_64_resp = anonymous_client.post(
+        login_url,
+        {"username": "field-user", "password": password},
+        REMOTE_ADDR="2001:db8:1:2:abcd::99",
+    )
+    assert same_64_resp.status_code == 429
+
+    # Different /64 is unaffected
+    other_64_client = anonymous_client.__class__()
+    other_64_resp = other_64_client.post(
+        login_url,
+        {"username": "field-user", "password": password},
+        REMOTE_ADDR="2001:db8:1:3::1",
+    )
+    assert other_64_resp.status_code == 302
+
+    # IPv4 addresses in the same /24 remain independent
+    for _ in range(5):
+        anonymous_client.post(
+            login_url,
+            {"username": "field-user", "password": "wrong"},
+            REMOTE_ADDR="198.51.100.10",
+        )
+    assert (
+        anonymous_client.post(
+            login_url,
+            {"username": "field-user", "password": password},
+            REMOTE_ADDR="198.51.100.10",
+        ).status_code
+        == 429
+    )
+    ipv4_neighbor_client = anonymous_client.__class__()
+    assert (
+        ipv4_neighbor_client.post(
+            login_url,
+            {"username": "field-user", "password": password},
+            REMOTE_ADDR="198.51.100.11",
+        ).status_code
+        == 302
+    )
