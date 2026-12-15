@@ -26,6 +26,8 @@ def _assert_no_sentinel_in_logs(caplog, sentinel: str) -> None:
     for form in SENTINEL_FORMS:
         for record in caplog.records:
             assert form not in record.getMessage()
+            assert form not in str(record.msg)
+            assert form not in repr(record.args)
             assert form not in (record.exc_text or "")
         assert form not in caplog.text
 
@@ -91,6 +93,33 @@ def test_unhandled_exception_logs_django_request_without_leaking_expected_price(
 
     assert response.status_code == 500
     assert any(record.name == "django.request" for record in caplog.records)
+    _assert_no_sentinel_in_logs(caplog, SENTINEL_PRICE)
+
+
+def test_csrf_referer_failure_logs_warning_without_query_string(caplog):
+    csrf_client = Client(enforce_csrf_checks=True)
+    referer = f"https://other.ts.net/items/12/screening/?expected_price={SENTINEL_PRICE}"
+
+    with caplog.at_level(0):
+        response = csrf_client.post(
+            reverse("pricing:decide", args=[1]),
+            {"decision": "accept"},
+            secure=True,
+            HTTP_REFERER=referer,
+        )
+
+    assert response.status_code == 403
+    csrf_records = [
+        record
+        for record in caplog.records
+        if record.name == "django.security.csrf" and record.levelno == logging.WARNING
+    ]
+    assert len(csrf_records) == 1
+    message = csrf_records[0].getMessage()
+    assert "Referer checking failed" in message
+    assert "https://other.ts.net/items/12/screening/" in message
+    assert "does not match any trusted origins." in message
+    assert "expected_price" not in message
     _assert_no_sentinel_in_logs(caplog, SENTINEL_PRICE)
 
 
