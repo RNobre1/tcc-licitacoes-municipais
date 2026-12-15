@@ -57,7 +57,10 @@ do que está aberto, está em `TCC/requisitos/`, que não é versionado.
    que espera para cerca de 20 itens já cotados do conjunto de avaliação. O erro
    é o logaritmo da razão entre o palpite e a média geométrica dos preços que
    ela escolheu, a mesma construção da âncora do R2. O viés e o desvio-padrão
-   são relatados separados.
+   são relatados separados. Os itens saem de um sorteio com semente gravada,
+   decidido pelo autor também em 15/12: entre os 231 itens do conjunto de
+   avaliação, estratificado por relatório, sem os 7 itens que ela julgou em
+   06/12.
 4. **Em seguida vêm algumas buscas de teste no banco**, que ela digita enquanto o
    autor anota (todas as palavras ou qualquer uma, acento, palavra contida,
    ordem do resultado), e perguntas gerais sobre a rotina, sem referência a item

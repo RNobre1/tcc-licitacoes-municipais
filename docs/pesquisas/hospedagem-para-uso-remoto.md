@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "Hospedagem para uso remoto: onde o sistema roda para a servidora usá-lo pelo navegador (A8)"
-status: proposta; a decisão é do autor; requisitos recalculados com a A7 no complemento 3 de 15/12; caminhos gratuitos no complemento 4 de 15/12, que recomenda o Mac com Tailscale Funnel para janeiro
+status: decidida pelo autor em 15/12, pelo Mac com Tailscale Funnel (ver TCC/decisões/2026-12-15-hospedagem-do-teste-de-campo.md); requisitos recalculados com a A7 no complemento 3 de 15/12; caminhos gratuitos no complemento 4 de 15/12, que recomenda o Mac com Tailscale Funnel para janeiro
 criado: 2026-12-14
 autor: Rafael Nobre de Souza
 relacionado:

@@ -122,6 +122,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 | Modelo do sistema (A2) | Arctic-embed-M v2.0, o finalista da bateria, com o `transformers` fixado em 4.57.1: é a pilha que calculou os vetores avaliados |
 | Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação |
+| Hospedagem do teste de campo (A8) | O Mac do autor, exposto pelo Tailscale Funnel, a R$ 0: o TLS termina no Mac, e o orçamento sigiloso não sai dele |
 
 ## Política de dados
 
@@ -134,6 +135,11 @@ A regra vale também para as notas do vault: não colar trecho literal de
 documento real, nem "só para ilustrar". O repositório é público, e nome de
 servidor, CNPJ de fornecedor e valor contratado não voltam atrás depois de
 publicados.
+
+O teste de campo pode receber orçamento sigiloso real (Lei 14.133/2021,
+art. 24), decidido em 15/12/2026. Esse valor fica só no banco do Mac do autor:
+não aparece em log, não é versionado, não vai para cópia em nuvem e não sai em
+exportação de teste.
 
 ## Convenções do vault
 
@@ -232,10 +238,10 @@ O caminho crítico em 15/12/2026, só para orientar a leitura:
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro está pronta; falta o sorteio, que espera a lista de itens pedida
    à servidora (C34).
-2. Escolher onde o sistema roda no teste de campo de janeiro (A8), que precisa
-   ser gratuito.
-3. Decidir se a coleção nacional ganha quantização (A7): a busca inédita leva
-   1,8 s, e o critério de revisão da decisão era 100 ms.
+2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): endurecer o
+   sistema para exposição pública e ensaiar da rede da servidora.
+3. Medir a quantização da coleção nacional (A7), de forma reversível: a busca
+   inédita leva 1,8 s, e o critério de revisão da decisão era 100 ms.
 
 O modelo do sistema passou a ser o Arctic (A2), e o índice definitivo, com um
 ponto por item (A7), foi construído em 15/12: são 16,4 milhões de pontos, e a
