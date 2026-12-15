@@ -121,6 +121,27 @@ def test_plan_seeded_determinism_permutation_invariance_and_hashes():
     assert set(plan_keys) == set(input_keys)
 
 
+def test_p10_identical_plan_layout_with_different_seeds_has_distinct_plan_sha256():
+    """P10: even on 2 items where two seeds yield identical layout, plan_sha256 must differ."""
+    from evaluation.battery.timing_session_page import create_timing_session_plan
+
+    minimal = [
+        {"procurement": "P1", "item": "I1", "description": "Item A"},
+        {"procurement": "P1", "item": "I2", "description": "Item B"},
+    ]
+    plan_ref = create_timing_session_plan(minimal, seed=1)
+    matching_other = None
+    for candidate_seed in range(2, 100):
+        candidate = create_timing_session_plan(minimal, seed=candidate_seed)
+        if candidate["items"] == plan_ref["items"] and candidate["pairs"] == plan_ref["pairs"]:
+            matching_other = candidate
+            break
+
+    assert matching_other is not None, "Expected to find a second seed with identical 2-item layout"
+    assert matching_other["seed"] != plan_ref["seed"]
+    assert matching_other["plan_sha256"] != plan_ref["plan_sha256"]
+
+
 def test_plan_half_split_per_procurement_including_odd_n():
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
@@ -333,6 +354,72 @@ def test_plan_validation_refuses_invalid_inputs(tmp_path: Path, bad_payload):
         build_timing_session_page(input_path=in_path)
 
 
+def test_n3_build_refuses_output_or_plan_output_inside_git_repo_except_dados_dominio(
+    tmp_path: Path,
+):
+    """N3: build_timing_session_page refuses git repo outputs outside dados-dominio."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    in_path = tmp_path / "items.json"
+    in_path.write_text(
+        json.dumps(
+            [
+                {"procurement": "P1", "item": "I1", "description": "SEGREDO_DESC_1"},
+                {"procurement": "P1", "item": "I2", "description": "SEGREDO_DESC_2"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    fake_repo = tmp_path / "repo_dir"
+    (fake_repo / ".git").mkdir(parents=True)
+
+    bad_html = fake_repo / "code" / "sessao.html"
+    ok_plan = tmp_path / "ok_plano.json"
+    with pytest.raises(ValueError, match="git repository|dados-dominio"):
+        build_timing_session_page(
+            input_path=in_path,
+            plan_output_path=ok_plan,
+            output_path=bad_html,
+        )
+    assert not bad_html.exists()
+    assert not ok_plan.exists()
+
+    bad_plan = fake_repo / "code" / "plano.json"
+    ok_html = tmp_path / "ok_sessao.html"
+    with pytest.raises(ValueError, match="git repository|dados-dominio"):
+        build_timing_session_page(
+            input_path=in_path,
+            plan_output_path=bad_plan,
+            output_path=ok_html,
+        )
+    assert not bad_plan.exists()
+    assert not ok_html.exists()
+
+    # Worktree .git file detection as well
+    wt_repo = tmp_path / "wt_repo"
+    wt_repo.mkdir()
+    (wt_repo / ".git").write_text("gitdir: /some/worktree\n", encoding="utf-8")
+    with pytest.raises(CommandError, match="git repository|dados-dominio"):
+        call_command(
+            "build_timing_session_page",
+            str(in_path),
+            output=str(wt_repo / "sessao.html"),
+            plan_output=str(tmp_path / "wt_plano.json"),
+        )
+
+    # Allowed inside dados-dominio/ under git repo
+    allowed_dir = fake_repo / "dados-dominio" / "r3"
+    res = build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=allowed_dir / "plano.json",
+        output_path=allowed_dir / "sessao.html",
+    )
+    assert Path(res["plan_output_path"]).is_file()
+    assert Path(res["output_path"]).is_file()
+
+
 def test_page_safe_embedding_distinct_rehearsal_identity_and_labels(tmp_path: Path):
     placeholders = (
         "__TITLE__ __HEADING__ __REHEARSAL_BANNER__ __PLAN_DATA__ "
@@ -392,7 +479,7 @@ def test_page_safe_embedding_distinct_rehearsal_identity_and_labels(tmp_path: Pa
     assert embedded_plan["plan_sha256"] == plan_data["plan_sha256"]
     assert embedded_plan["rehearsal"] is False
 
-    # Portuguese labels and controls (including B2/B4/M2 strings)
+    # Portuguese labels and controls (including B2/B4/M2 + N1/N4 listeners)
     for label in (
         "Pesquisar no:",
         "Sistema",
@@ -412,6 +499,9 @@ def test_page_safe_embedding_distinct_rehearsal_identity_and_labels(tmp_path: Pa
         "Date.now()",
         "Esta sessão foi alterada em outra aba; recarregue",
         "último export às",
+        "last_alive_epoch_ms",
+        "pagehide",
+        "visibilitychange",
     ):
         assert label in html_text
 
@@ -868,3 +958,371 @@ if (Math.abs(rec.paused_seconds - 72000.0) > 1e-3) {
         ["node", "-e", boot2_long], capture_output=True, text=True, check=False
     )
     assert p2_long.returncode == 0, f"long reload failed:\n{p2_long.stdout}\n{p2_long.stderr}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_n1_heartbeat_79s_silent_alive_reload_counts_active_while_20h_closed_is_pause(
+    tmp_path: Path,
+):
+    """N1: closed gap starts from last_alive_epoch_ms, not last event epoch_ms."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    items = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)
+    ]
+    in_path = tmp_path / "items.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    # Boot 1: clerk starts item, silent & alive for 79s (5s heartbeats + pagehide)
+    boot1_alive = (
+        _node_preamble()
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+if (typeof eng.recordHeartbeat !== "function") {
+  throw new Error("Missing recordHeartbeat in __TIMING_ENGINE__");
+}
+const s1 = eng.createInitialState();
+eng.startCurrentItem(s1);
+for (let k = 0; k < 15; k++) {
+  fakePerf += 5000;
+  fakeEpoch += 5000;
+  const beat = eng.recordHeartbeat(s1, fakePerf, fakeEpoch);
+  if (beat && beat.gapDetected) throw new Error("5s heartbeat should not trigger suspension");
+}
+// Remaining 4s before pagehide (total 79s silent & alive without clicks)
+fakePerf += 4000;
+fakeEpoch += 4000;
+eng.recordHeartbeat(s1, fakePerf, fakeEpoch);
+const stored = JSON.parse(storageMap.get(STORAGE_KEY));
+if (stored.last_alive_epoch_ms !== fakeEpoch) {
+  throw new Error("Missing last_alive_epoch_ms: " + stored.last_alive_epoch_ms);
+}
+console.log(JSON.stringify({
+  key: STORAGE_KEY,
+  raw: storageMap.get(STORAGE_KEY),
+  aliveEpoch: fakeEpoch,
+}));
+"""
+    )
+    p1 = subprocess.run(["node", "-e", boot1_alive], capture_output=True, text=True, check=False)
+    assert p1.returncode == 0, f"boot1 alive failed:\n{p1.stdout}\n{p1.stderr}"
+    b1 = json.loads(p1.stdout.strip())
+
+    # Reload 5s after last_alive_epoch_ms (84s after start event, but only 5s closed -> ALL active!)
+    boot2_short_reload = (
+        _node_preamble()
+        + f"""
+storageMap.set({json.dumps(b1["key"])}, {json.dumps(b1["raw"])});
+fakeEpoch = {b1["aliveEpoch"]} + 5000;
+fakePerf = 200;
+"""
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s2 = eng.loadState(fakePerf, fakeEpoch);
+if (s2.gapNotice) throw new Error("79s alive + 5s reload must NOT produce gapNotice");
+if (s2.current.events.some(ev => ev.type === "closed_gap")) {
+  throw new Error("79s alive + 5s reload must NOT emit closed_gap");
+}
+eng.beginDonePrompt(s2);
+const rec = eng.confirmDone(s2, 3, "");
+if (Math.abs(rec.active_seconds - 84.0) > 1e-4) {
+  throw new Error("Expected full 84.0s active (79s alive + 5s reload), got " + rec.active_seconds);
+}
+if (rec.paused_seconds !== 0) {
+  throw new Error("Expected 0 paused_seconds, got " + rec.paused_seconds);
+}
+"""
+    )
+    p2_short = subprocess.run(
+        ["node", "-e", boot2_short_reload], capture_output=True, text=True, check=False
+    )
+    assert p2_short.returncode == 0, (
+        f"79s alive reload failed:\n{p2_short.stdout}\n{p2_short.stderr}"
+    )
+
+    # Closed for 20h after last_alive_epoch_ms -> 79s active, 20h pause!
+    boot2_20h_closed = (
+        _node_preamble()
+        + f"""
+storageMap.set({json.dumps(b1["key"])}, {json.dumps(b1["raw"])});
+fakeEpoch = {b1["aliveEpoch"]} + 72000000;
+fakePerf = 200;
+"""
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s2 = eng.loadState(fakePerf, fakeEpoch);
+if (!s2.gapNotice || !s2.gapNotice.includes("pausa")) {
+  throw new Error("Expected visible pause notice on 20h closed gap");
+}
+if (!s2.current.events.some(ev => ev.type === "closed_gap")) {
+  throw new Error("Expected closed_gap event on 20h closed gap");
+}
+fakePerf += 6000; fakeEpoch += 6000;
+eng.beginDonePrompt(s2);
+const rec = eng.confirmDone(s2, 3, "");
+// 79s alive before close + 6s after reopen = 85s active; 72000s closed = pause
+if (Math.abs(rec.active_seconds - 85.0) > 1e-4) {
+  throw new Error("Expected 85.0s active (79s before close + 6s after), got " + rec.active_seconds);
+}
+if (Math.abs(rec.paused_seconds - 72000.0) > 1e-3) {
+  throw new Error("Expected 72000.0s paused for 20h closed gap, got " + rec.paused_seconds);
+}
+"""
+    )
+    p2_20h = subprocess.run(
+        ["node", "-e", boot2_20h_closed], capture_output=True, text=True, check=False
+    )
+    assert p2_20h.returncode == 0, f"20h closed reload failed:\n{p2_20h.stdout}\n{p2_20h.stderr}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_suspended_gap_two_hour_clock_jump_between_heartbeats_in_node(tmp_path: Path):
+    """Suspension without reload: 2h jump between heartbeats recorded as suspended_gap."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    items = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)
+    ]
+    in_path = tmp_path / "items.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    # Case A: performance.now() ALSO jumps +2h with Date.now() during sleep
+    # Case B: performance.now() barely moves (+500ms) while Date.now() jumps +2h during sleep
+    for perf_jump_ms, label in [(7200000, "perf_jumped"), (500, "perf_frozen")]:
+        harness = (
+            _node_preamble()
+            + js_body
+            + f"""
+const eng = globalThis.__TIMING_ENGINE__;
+const s = eng.createInitialState();
+eng.startCurrentItem(s);
+// 5s normal work before sleep
+fakePerf += 5000; fakeEpoch += 5000;
+eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+
+// Simulate 2h (7200000ms) clock jump without reload
+fakeEpoch += 7200000;
+fakePerf += {perf_jump_ms};
+const beatRes = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+if (!beatRes || !beatRes.gapDetected) {{
+  throw new Error("{label}: expected gapDetected on 2h jump");
+}}
+if (!s.gapNotice || !s.gapNotice.includes("pausa")) {{
+  throw new Error("{label}: expected visible pause gapNotice, got " + s.gapNotice);
+}}
+const susp = s.current.events.find(ev => ev.type === "suspended_gap");
+if (!susp) throw new Error("{label}: expected suspended_gap event");
+if (eng.undoLastEvent(s)) {{
+  throw new Error("{label}: undo must not remove suspended_gap");
+}}
+
+// 3s more active work after waking up
+fakePerf += 3000; fakeEpoch += 3000;
+const live = eng.replayCurrentEvents(s.current, fakePerf, fakeEpoch);
+if (Math.abs(live.activeMs - 8000) > 1e-3) {{
+  throw new Error("{label}: live activeMs leaked sleep jump: " + live.activeMs);
+}}
+eng.beginDonePrompt(s);
+const rec = eng.confirmDone(s, 3, "");
+if (Math.abs(rec.active_seconds - 8.0) > 1e-4) {{
+  throw new Error("{label}: active_seconds leaked sleep jump: " + rec.active_seconds);
+}}
+if (Math.abs(rec.paused_seconds - 7200.0) > 1e-3) {{
+  throw new Error("{label}: expected 7200s paused_seconds, got " + rec.paused_seconds);
+}}
+if (rec.pauses_count !== 1) {{
+  throw new Error("{label}: expected pauses_count=1, got " + rec.pauses_count);
+}}
+"""
+        )
+        proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, (
+            f"suspended_gap ({label}) failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+        )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_n4_n6_n8_import_in_progress_locked_export_button_and_confirm_no_price_guard(
+    tmp_path: Path,
+):
+    """N4 active import refusal, N6 locked #btn-export disable, and N8 confirmNoPrice guard."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    items = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)
+    ]
+    in_path = tmp_path / "items.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    harness = (
+        """
+const storageMap = new Map();
+let fakeEpoch = 1700000000000;
+let fakePerf = 1000;
+
+globalThis.Date = class extends Date {
+  static now() { return fakeEpoch; }
+  constructor(...args) { super(...(args.length ? args : [fakeEpoch])); }
+};
+globalThis.performance = { now: () => fakePerf };
+globalThis.localStorage = {
+  getItem: (k) => storageMap.has(k) ? storageMap.get(k) : null,
+  setItem: (k, v) => storageMap.set(k, String(v)),
+  removeItem: (k) => storageMap.delete(k),
+};
+
+const mkMockEl = (id) => ({
+  id,
+  style: {},
+  disabled: false,
+  textContent: "",
+  innerHTML: "",
+  value: "",
+  className: "",
+  onclick: null,
+  oninput: null,
+  onchange: null,
+  classList: { add: () => {}, toggle: () => {} },
+  appendChild: () => {},
+  setAttribute: () => {},
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  click: () => {},
+});
+const domEls = new Map([
+  ["stage", mkMockEl("stage")],
+  ["progress-summary", mkMockEl("progress-summary")],
+  ["btn-export", mkMockEl("btn-export")],
+  ["inp-import", mkMockEl("inp-import")],
+  ["tab-lock-banner", mkMockEl("tab-lock-banner")],
+  ["gap-notice-banner", mkMockEl("gap-notice-banner")],
+  ["import-error-banner", mkMockEl("import-error-banner")],
+  ["mid-pair-warning", mkMockEl("mid-pair-warning")],
+  ["export-status", mkMockEl("export-status")],
+  ["storage-status", mkMockEl("storage-status")],
+]);
+
+globalThis.document = {
+  getElementById: (id) => domEls.get(id) || null,
+  addEventListener: () => {},
+  createTextNode: (t) => ({ nodeValue: t }),
+  createElement: (tag) => mkMockEl(tag),
+};
+globalThis.window = { scrollTo: () => {}, addEventListener: () => {} };
+globalThis.Blob = class { constructor(parts) { this.parts = parts; } };
+globalThis.URL = { createObjectURL: () => "blob:mock" };
+"""
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+
+// N8: confirmNoPrice must return null when status !== 'confirming_no_price'
+const sN8 = eng.createInitialState();
+if (eng.confirmNoPrice(sN8, "idle") !== null) throw new Error("N8: rejected in idle");
+eng.startCurrentItem(sN8);
+if (eng.confirmNoPrice(sN8, "running") !== null) throw new Error("N8: rejected in running");
+eng.pauseCurrentItem(sN8);
+if (eng.confirmNoPrice(sN8, "paused") !== null) throw new Error("N8: rejected in paused");
+eng.beginDonePrompt(sN8);
+if (eng.confirmNoPrice(sN8, "confirming_prices") !== null) {
+  throw new Error("N8: rejected in confirming_prices");
+}
+if (sN8.completed.length !== 0 || sN8.currentIndex !== 0) {
+  throw new Error("N8: guard calls must not finalize or advance");
+}
+
+// Prepare a valid 1-item export for N4 tests
+storageMap.clear();
+const sBuild = eng.createInitialState();
+eng.startCurrentItem(sBuild);
+fakePerf += 2000; fakeEpoch += 2000;
+eng.beginDonePrompt(sBuild);
+eng.confirmDone(sBuild, 3, "");
+const validExportJson = JSON.stringify(eng.buildExportPayload(sBuild));
+storageMap.clear();
+
+// N4: Refuse import when current item is in progress
+const sN4 = eng.createInitialState();
+eng.startCurrentItem(sN4);
+fakePerf += 1500; fakeEpoch += 1500;
+const storageBefore = storageMap.get(STORAGE_KEY);
+const msgN4 = "conclua ou desfaça o item em andamento antes de restaurar";
+const resRunning = eng.importExportPayload(sN4, validExportJson);
+if (resRunning.ok || !resRunning.error || !resRunning.error.includes(msgN4)) {
+  throw new Error("N4 running refusal mismatch: " + JSON.stringify(resRunning));
+}
+if (
+  sN4.completed.length !== 0 ||
+  sN4.current.events.length !== 1 ||
+  storageMap.get(STORAGE_KEY) !== storageBefore
+) {
+  throw new Error("N4 running altered state/storage on refusal!");
+}
+
+eng.pauseCurrentItem(sN4);
+const resPaused = eng.importExportPayload(sN4, validExportJson);
+if (resPaused.ok || !resPaused.error.includes(msgN4)) {
+  throw new Error("N4 paused refusal mismatch: " + JSON.stringify(resPaused));
+}
+
+eng.beginDonePrompt(sN4);
+const resDonePending = eng.importExportPayload(sN4, validExportJson);
+if (resDonePending.ok || !resDonePending.error.includes(msgN4)) {
+  throw new Error("N4 confirming_prices refusal mismatch: " + JSON.stringify(resDonePending));
+}
+eng.undoLastEvent(sN4);
+
+eng.beginNoPricePrompt(sN4);
+const resNoPricePending = eng.importExportPayload(sN4, validExportJson);
+if (resNoPricePending.ok || !resNoPricePending.error.includes(msgN4)) {
+  throw new Error("N4 confirming_no_price refusal mismatch: " + JSON.stringify(resNoPricePending));
+}
+
+// N6: Disable #btn-export when tab is locked and ignore clicks
+const mockExpBtn = domEls.get("btn-export");
+if (mockExpBtn.disabled !== false) throw new Error("Expected #btn-export initially enabled");
+appState.tabLocked = true;
+appState.lockReason = "Esta sessão foi alterada em outra aba; recarregue";
+render();
+if (mockExpBtn.disabled !== true) {
+  throw new Error("N6: Expected #btn-export.disabled === true on locked tab");
+}
+const exportBefore = appState.lastExport;
+if (typeof mockExpBtn.onclick === "function") {
+  mockExpBtn.onclick();
+}
+if (appState.lastExport !== exportBefore) {
+  throw new Error("N6: Clicked locked export button still mutated lastExport");
+}
+"""
+    )
+    # Note: stop any heartbeat interval if created during render() before exiting
+    proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"N4/N6/N8 failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
