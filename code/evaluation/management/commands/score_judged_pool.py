@@ -4,8 +4,8 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from evaluation.battery.judgment_pool import _atomic_write_json
 from evaluation.battery.judgment_score import score_judged_pool
+from evaluation.files import atomic_write_json
 
 
 class Command(BaseCommand):
@@ -131,7 +131,7 @@ class Command(BaseCommand):
                 else "scored_judgments.json"
             )
             output_path = key_path.parent / default_name
-            _atomic_write_json(output_path, result)
+            atomic_write_json(output_path, result)
 
         fin = result["finalist"]
         dec = result["decisive"]

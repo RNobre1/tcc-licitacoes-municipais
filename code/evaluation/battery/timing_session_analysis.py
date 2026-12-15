@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from evaluation.battery.timing_session_page import (
-    _atomic_write_json,
     compute_plan_sha256,
     validate_repo_output_privacy,
 )
+from evaluation.files import atomic_write_json
 
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 VALID_OUTCOMES: frozenset[str] = frozenset({"done", "no_price"})
@@ -659,6 +659,6 @@ def analyze_timing_session(
     }
 
     if output_path is not None:
-        _atomic_write_json(Path(output_path), result)
+        atomic_write_json(Path(output_path), result)
 
     return result
