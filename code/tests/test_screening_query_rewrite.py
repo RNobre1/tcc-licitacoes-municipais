@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from ingestion.models import PublicItem
 from pricing import views
-from pricing.models import ScreeningQuery
+from pricing.models import ScreeningDecision, ScreeningQuery
 from procurement.models import Procurement, RequestedItem
 from semantic_index.search import ScoredPublicItem
 
@@ -194,7 +194,7 @@ def test_decide_carries_rewritten_query_and_records_no_extra_search_row(client, 
     assert decide_resp.status_code == 200
     swap_html = decide_resp.content.decode()
     assert '<input type="hidden" name="query" value="papel reciclado a4">' in swap_html
-    assert client.session["screening_decisions"][f"{item.id}:{pi.id}"] == "accept"
+    assert ScreeningDecision.objects.get(item=item, candidate_id=pi.id).decision == "accept"
     assert decide_resp.context["current_query"] == "papel reciclado a4"
     assert ScreeningQuery.objects.filter(item=item).count() == 1
 

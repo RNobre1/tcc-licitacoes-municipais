@@ -10,6 +10,7 @@ from django.test import Client
 from django.urls import reverse
 
 from pricing import demo_data, views
+from pricing.models import ScreeningDecision
 from pricing.ranking import rank_candidates
 from pricing.views import build_estimate_panel
 from procurement.repository import get_item, get_procurement_for_item, list_procurements
@@ -63,7 +64,7 @@ def test_pricing_decide_route_matches_contract():
     assert reverse("pricing:decide", args=[1]) == "/candidates/1/decision/"
 
 
-def test_pricing_decide_accept_updates_session_and_renders_partial_fragment(client):
+def test_pricing_decide_accept_persists_decision_and_renders_partial_fragment(client):
     candidate = demo_data.get_candidate(1)
     assert candidate is not None
 
@@ -80,10 +81,13 @@ def test_pricing_decide_accept_updates_session_and_renders_partial_fragment(clie
     assert "<tr" not in html
     assert "<!DOCTYPE" not in html
 
-    assert client.session["screening_decisions"][f"{candidate.item_id}:{candidate.id}"] == "accept"
+    assert (
+        ScreeningDecision.objects.get(item_id=candidate.item_id, candidate_id=candidate.id).decision
+        == "accept"
+    )
 
 
-def test_pricing_decide_reject_updates_session_and_renders_partial_fragment(client):
+def test_pricing_decide_reject_persists_decision_and_renders_partial_fragment(client):
     candidate = demo_data.get_candidate(2)
     assert candidate is not None
 
@@ -93,7 +97,10 @@ def test_pricing_decide_reject_updates_session_and_renders_partial_fragment(clie
     assert response.status_code == 200
     html = response.content.decode()
     assert "Descartado" in html
-    assert client.session["screening_decisions"][f"{candidate.item_id}:{candidate.id}"] == "reject"
+    assert (
+        ScreeningDecision.objects.get(item_id=candidate.item_id, candidate_id=candidate.id).decision
+        == "reject"
+    )
 
 
 def test_pricing_decide_returns_404_for_unknown_candidate(client):
@@ -112,7 +119,9 @@ def test_decide_stores_every_decision_and_the_last_one_for_a_candidate_wins(clie
     _decide(client, 2, "reject")
     _decide(client, 1, "reject")
 
-    assert client.session["screening_decisions"] == {"1:1": "reject", "1:2": "reject"}
+    assert dict(
+        ScreeningDecision.objects.filter(item_id=1).values_list("candidate_id", "decision")
+    ) == {1: "reject", 2: "reject"}
 
 
 def test_decide_returns_the_row_of_the_candidate_that_was_asked_for(client):
@@ -140,6 +149,7 @@ def test_decide_rejects_anything_but_accept_or_reject_and_stores_nothing(client,
 
     assert response.status_code == 400
     assert response.content == b"Invalid decision"
+    assert ScreeningDecision.objects.count() == 0
     assert "screening_decisions" not in client.session
 
 
@@ -148,6 +158,7 @@ def test_decide_is_post_only_and_a_wrong_method_changes_nothing(client, method):
     response = getattr(client, method)(reverse("pricing:decide", args=[1]))
 
     assert response.status_code == 405
+    assert ScreeningDecision.objects.count() == 0
     assert "screening_decisions" not in client.session
 
 
@@ -277,10 +288,12 @@ def test_pricing_screening_ignores_invalid_or_non_positive_expected_price(client
     assert response.context["expected_price"] is None
 
 
-def test_pricing_screening_adapts_string_session_decisions_to_integer_keys(client):
+def test_pricing_screening_loads_persisted_decisions_with_integer_keys(client):
     _decide(client, 1, "accept")
     _decide(client, 2, "reject")
-    assert client.session["screening_decisions"] == {"1:1": "accept", "1:2": "reject"}
+    assert dict(
+        ScreeningDecision.objects.filter(item_id=1).values_list("candidate_id", "decision")
+    ) == {1: "accept", 2: "reject"}
 
     url = reverse("pricing:screening", args=[1])
     response = client.get(url)
@@ -1036,9 +1049,10 @@ def test_screening_estimate_panel_ignores_estimated_prices(client, monkeypatch):
 
     monkeypatch.setattr(views, "search_function", _fake_search)
 
-    session = client.session
-    session["screening_decisions"] = {"1:2001": "accept", "1:2002": "accept"}
-    session.save()
+    item = get_item(1)
+    assert item is not None
+    ScreeningDecision.record(item=item, candidate_id=2001, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=2002, decision="accept")
 
     response = client.get(reverse("pricing:screening", args=[1]))
     estimate = response.context["estimate"]
@@ -1258,6 +1272,14 @@ def test_screening_ignores_legacy_unscoped_decisions(client, monkeypatch):
     session = client.session
     session["screening_decisions"] = {"1": "accept"}
     session.save()
+    ScreeningDecision.objects.create(
+        item=None,
+        recorded_item_id=2,
+        item_short_description="Orphaned item",
+        item_description="Orphaned decision",
+        candidate_id=1,
+        decision="accept",
+    )
 
     response = client.get(reverse("pricing:screening", args=[2]))
 
@@ -1290,6 +1312,7 @@ def test_decide_rejects_real_candidate_without_requested_item_id(client):
     )
 
     assert response.status_code == 400
+    assert ScreeningDecision.objects.count() == 0
     assert "screening_decisions" not in client.session
 
 
@@ -1619,9 +1642,9 @@ def test_screening_does_not_label_a_nonsecret_item_without_price_as_secret(clien
         "corpus_info_function",
         lambda: views.CorpusInfo(0, None, None, is_partial=False),
     )
-    session = client.session
-    session["screening_decisions"] = {"1:99001": "accept"}
-    session.save()
+    item = get_item(1)
+    assert item is not None
+    ScreeningDecision.record(item=item, candidate_id=99001, decision="accept")
 
     response = client.get(reverse("pricing:screening", args=[1]))
     row = _row(response.content.decode(), candidate.id)
@@ -2049,6 +2072,7 @@ def test_decide_rejects_malformed_or_nonexistent_item_id_with_404_and_writes_no_
     )
 
     assert response.status_code == 404
+    assert ScreeningDecision.objects.count() == 0
     assert "screening_decisions" not in client.session
 
 
