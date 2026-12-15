@@ -138,8 +138,12 @@ def test_add_item_accepts_optional_blanks_and_comma_decimal_and_preserves_screen
     assert item.requesting_department == ""
 
     page_html = client.get(detail_url).content.decode()
-    assert escape(item.description) in page_html
-    assert "PACOTE" in page_html
+    tbody_match = re.search(r"<tbody>(.*?)</tbody>", page_html, re.S)
+    assert tbody_match is not None
+    tbody_html = tbody_match.group(1)
+    assert escape(item.description) in tbody_html
+    assert "<td>PACOTE</td>" in tbody_html
+    assert "CAT:PCT" not in tbody_html
     assert reverse("pricing:screening", args=[item.id]) in page_html
     assert reverse("procurement:item_edit", args=[item.id]) in page_html
     assert reverse("procurement:item_delete", args=[item.id]) in page_html

@@ -162,6 +162,13 @@ def test_screening_renders_item_fields():
     assert "Secretaria Municipal de Educação" in rendered
 
 
+def test_screening_renders_unit_display_label_for_canonical_unit_key():
+    item = _make_item(unit="CAT:PCT")
+    rendered = _render_screening(item, candidates=[])
+    assert '<p class="item-meta"><strong>Unidade:</strong> PACOTE</p>' in rendered
+    assert "<strong>Unidade:</strong> CAT:PCT" not in rendered
+
+
 def test_screening_renders_candidates_in_given_order():
     item = _make_item()
     c4 = _make_candidate(id=4, description="Candidato quatro")
@@ -953,6 +960,6 @@ def test_screening_renders_expected_css_class_for_each_outcome_level(outcome):
     )
 
     assert re.search(
-        rf'<p class="[^"]*\b{re.escape(expected_class)}\b[^"]*">(?:<small>)?{re.escape(message)}',
+        rf'<p class="[^\"]*\b{re.escape(expected_class)}\b[^\"]*">(?:<small>)?{re.escape(message)}',
         rendered,
     )
