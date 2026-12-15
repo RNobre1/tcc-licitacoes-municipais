@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "Hospedagem para uso remoto: onde o sistema roda para a servidora usá-lo pelo navegador (A8)"
-status: proposta; a decisão é do autor, pela ferramenta de perguntas; depende da A7 (forma compacta do índice); requisitos recalculados com a medição da A7 no complemento 3 de 15/12
+status: proposta; a decisão é do autor; requisitos recalculados com a A7 no complemento 3 de 15/12; caminhos gratuitos no complemento 4 de 15/12, que recomenda o Mac com Tailscale Funnel para janeiro
 criado: 2026-12-14
 autor: Rafael Nobre de Souza
 relacionado:
@@ -394,6 +394,139 @@ Conversão apenas para comparar: fechamento PTAX de 14/12/2026 (13h02), cotaçã
 - **Suposições minhas que movem o resultado:** 10 GiB de sistema e imagens; 1,5 GiB de PostgreSQL em RAM; snapshot do mesmo tamanho do regime; 50 Mbit/s de subida; 40,2 mil itens por dia; fração de descrições distintas dos itens novos igual à da base; mês de 730 horas.
 - As contas do disco e da RAM foram feitas por programa e conferidas à mão; os preços foram transcritos das leituras, e as conversões, calculadas com a cotação de \[19].
 
+## Complemento 4 de 15/12/2026: caminhos gratuitos
+
+> **Como ler.** Mesmas convenções: \[n] é o que a fonte diz, \[Inf.] é conta ou inferência minha. As fontes novas são \[21] a \[35], na seção 8, **lidas em 15/12/2026**, num navegador, nas páginas oficiais e nos arquivos de preço que elas carregam. Onde a fonte é um fórum, e não documentação oficial, eu digo. A conversão em reais usa o fechamento PTAX de 14/12/2026 \[19] (US$ 1 = R$ 5,7686); é indicativa e não inclui IOF, spread de cartão nem imposto que a página não traga. Esta seção pesquisa e recomenda. **Não criei conta, não me inscrevi em nada, não digitei dado meu em formulário algum e não contratei nada.** Nenhum servidor foi medido.
+
+### O que mudou
+
+Em 15/12 decidi a A2 (o Arctic, com o `transformers` 4.57.1) e a A7 (um ponto por item, FP32 em disco com HNSW, `ef` = 200). A coluna "por item" do complemento 3 vira o alvo: **16 GB de RAM** (o Qdrant pede de 10,5 a 16,4 GiB para ficar no regime medido), **disco mínimo de 160 GiB** com restauração de snapshot (200 GB, na prática) e **2 a 4 vCPU**. E fixei o limite de custo: **a solução tem de ser gratuita ou quase**, e isso vale mesmo para um mês só de teste. As VMs pagas do complemento 3, todas acima de R$ 300 por mês, saem da lista. A pergunta passa a ser qual caminho gratuito, ou quase, serve ao teste de campo de janeiro de 2027 (5 a 10 cotações reais, a servidora pelo navegador do computador da prefeitura, de 4 a 6 semanas) e, se der, ao TCC II até julho ou agosto. A sessão do R3 é na minha casa, roda no Mac e não entra aqui.
+
+### 1. Créditos de conta nova
+
+**O que cada programa diz** (leitura de 15/12/2026):
+
+| | Google Cloud, teste gratuito \[29] | AWS, plano gratuito \[31] | Azure for Students \[32] | Oracle, teste gratuito \[27] |
+|---|---|---|---|---|
+| Crédito | US$ 300 | US$ 100 ao abrir a conta, mais até US$ 100 por atividades (**não li quais**) | US$ 100 | US$ 300 |
+| Validade | 90 dias, contados da inscrição | 6 meses, ou até o crédito acabar | 12 meses | **30 dias** |
+| Cartão | **Exige** cartão ou outra forma de pagamento; retenção temporária de US$ 0,00 a 1,00, liberada em dias ou até um mês; em alguns países, verificação de conta bancária | "A maioria dos novos clientes" não precisa; "em alguns casos" a AWS pede forma de pagamento para verificar a identidade | **Não exige** | **Exige**: "a maioria dos usuários" precisa de celular e cartão; "não será cobrado a menos que faça upgrade" |
+| Cobra sozinho ao acabar | **Não**: a conta de teste é encerrada, os recursos são interrompidos, há 30 dias de carência e depois exclusão. Só cobra se eu fizer upgrade | **Não**: o plano gratuito "não incorre cobrança"; ao expirar, a conta fecha, os dados ficam 90 dias; o upgrade para o plano pago reabre | **Não**: sem upgrade, a assinatura e os produtos são desativados | **Não**, a menos que eu faça upgrade; os recursos pagos criados com o crédito são recuperados pela Oracle |
+| Quem pode | Quem nunca pagou ao Google Cloud, ao Maps ou ao Firebase e nunca fez o teste; um por cliente | Só quem nunca teve conta na AWS | Estudante em tempo integral (asterisco sem texto localizado; **não li se a UFOPA entra**); um por pessoa; uso para ensino e pesquisa não comercial ou desenvolvimento e teste de aplicações para esses fins | "Disponível em países selecionados" (**lista não lida**) |
+| Máquina de 16 GiB permitida | Sim, sem GPU, sem Windows Server, sem Marketplace e **sem poder pedir aumento de cota** \[29]. O número da cota de vCPU do teste **não li** | **Não confirmado.** Os tipos "Free tier eligible" do EC2 são t3.micro, t3.small, t4g.micro, t4g.small, t8i.micro, t8i.small, t9g.micro, t9g.small, c7i-flex.large e m7i-flex.large; r6i, m6i e t3.xlarge **não estão na lista**. O plano é restrito a serviços que "consumiriam imediatamente todo o saldo", mas não achei frase que proíba um tipo fora da lista | **Provavelmente não** (ver abaixo): regiões e tamanhos restritos por assinatura | Sim: a página diz "todos os serviços da OCI" |
+| Região no Brasil | A tabela de preços tem São Paulo (`southamerica-east1`) \[30]; que o teste crie recursos nela, **não testei** (não achei restrição de região na página) | Créditos valem em todas as regiões comerciais \[31]; `sa-east-1` não aparece como excluída | **Brazil South só se estiver na lista da assinatura**, e a lista só se vê depois de criar a conta | `sa-saopaulo-1` e `sa-vinhedo-1` existem \[9]; que a conta nova possa escolhê-las: **não confirmado** (a página diz que as regiões do Free Tier "podem diferir durante a inscrição") |
+
+**Quantas semanas o crédito cobre a máquina de 16 GiB com 200 GB de disco, 24 horas por dia** \[Inf.]. Preços lidos em 15/12/2026; mês de 730 horas; semana de 168 horas.
+
+| Máquina | Preço lido | Por mês | Por semana | O crédito cobre |
+|---|---|---|---|---|
+| **Google, e2-standard-4** (4 vCPU, 16 GiB), São Paulo, disco balanceado de 200 GiB, IPv4 | VM US$ 0,2127408 por hora (155,30); disco US$ 0,000205479 por GiB-hora, ou US$ 0,15 por GiB-mês (30,00); IPv4 em uso US$ 0,005 por hora (3,65) \[30] | US$ 188,95 (R$ 1.090) | US$ 43,60 (R$ 252) | **6,9 semanas (48 dias)** de US$ 300 |
+| Google, e2-highmem-2 (2 vCPU, 16 GiB), mesmos disco e IP | VM US$ 0,1434924 por hora (104,75) \[30] | US$ 138,40 (R$ 798) | US$ 31,94 (R$ 184) | **9,4 semanas (66 dias)** |
+| AWS, r6i.large (2 vCPU, 16 GiB) + gp3 de 200 GB + IPv4, `sa-east-1` | Do complemento 3 \[15] | US$ 180,78 (R$ 1.043) | US$ 41,72 (R$ 241) | **2,4 semanas** (US$ 100) a **4,8** (US$ 200) |
+| AWS, m6i.xlarge (4 vCPU, 16 GiB) + gp3 + IPv4 | Do complemento 3 \[15] | US$ 257,43 (R$ 1.485) | US$ 59,41 (R$ 343) | 1,7 a 3,4 semanas |
+| **Azure, B4as_v2** (4 vCPU, 16 GiB \[33]), Brazil South + Standard SSD E15 + IPv4 estático padrão | VM US$ 0,242 por hora (176,66); disco US$ 35,84 por mês (o E15 é de 256 GiB, \[Inf.]); IPv4 US$ 0,005 por hora (3,65) \[33] | US$ 216,15 (R$ 1.247) | US$ 49,88 (R$ 288) | **2,0 semanas** (US$ 100) |
+| Azure, E2as_v5 (2 vCPU, 16 GiB), mesmos disco e IP | VM US$ 0,181 por hora (132,13) \[33] | US$ 171,62 (R$ 990) | US$ 39,60 (R$ 228) | 2,5 semanas |
+| **Oracle, VM.Standard.E4.Flex** com 2 OCPU e 16 GB + Block Volume de 200 GB | OCPU US$ 0,025 por hora, memória US$ 0,0015 por GB-hora (54,02); volume US$ 0,0255 por GB-mês (5,10) mais desempenho de 10 unidades por GB, US$ 0,0017 por unidade-GB-mês (3,40, **10 unidades é suposição minha**) \[28]. IP público: **não lido** | US$ 62,52 (R$ 361) | US$ 14,43 (R$ 83) | O crédito de US$ 300 cobriria 20,8 semanas, **mas expira em 30 dias (4,3 semanas)**; no período gasto cerca de US$ 61,7 (R$ 356) |
+
+Leitura:
+
+- **Google Cloud é o único crédito que cobre a máquina de 16 GiB e 4 vCPU pelo tempo do teste** (6,9 semanas, contra 4 a 6 de uso), com cartão e sem cobrança sozinha. A folga é de cerca de uma semana; o ensaio e o plano de restauração do snapshot (53,5 GiB, a 50 Mbit/s suposto, 2,6 h) gastam parte dela. O crédito é em dólar e passa de R$ 1.700; **depois dele o mesmo servidor custa cerca de R$ 1.090 por mês, três vezes a Magalu do complemento 3** (R$ 358). Os 90 dias correm desde a inscrição, então a conta só se abre no dia em que o servidor for necessário. A regra de cobrança de uma VM parada **não li** (\[Inf.]: o disco continua, a VM não); desligar a VM entre as sessões poderia esticar o crédito. A latência no disco balanceado **não foi lida nem medida**; o Qdrant recomenda SSD com pelo menos 50 mil IOPS \[3] e os 20 a 45 ms da A7 foram no SSD do Mac.
+- **AWS não serve.** O plano gratuito não lista uma máquina de 16 GiB; para usá-la eu teria de migrar ao plano pago, com cartão, e o crédito de US$ 100 a 200 cobriria de 1,7 a 4,8 semanas. Cobrança além do crédito passaria a ser possível.
+- **Azure for Students não serve a este desenho.** Os 12 meses de validade e a ausência de cartão são bons, mas as fontes que li sobre a restrição **são fóruns, não documentação oficial** \[34]: a assinatura de estudante é limitada por política a uns 3 a 5 locais, **diferentes para cada pessoa** (exemplos postados: `switzerlandnorth`, `germanywestcentral`, `polandcentral`, `swedencentral`, `francecentral`; e `northcentralus`, `denmarkeast`, `belgiumcentral`, `mexicocentral`, `norwayeast`; nenhum é `brazilsouth`); há cota regional de 4 vCPU e muitos tamanhos aparecem como indisponíveis; os tamanhos recomendados aos estudantes são B2ats_v2, B2ts_v2 e B2als_v2 (de 1 a 4 GiB), e aumento de cota não é aceito. Isso é **relato de usuários**; só criando a conta se veria a lista da minha assinatura, e isso eu não fiz.
+- **Oracle, teste gratuito**, cobriria **30 dias** de uma VM de 16 GB a cerca de US$ 62 por mês de lista. É a mais barata das VMs pagas lidas (R$ 361 por mês, na lista), mas o crédito acaba em 30 dias, e o teste de janeiro dura de 4 a 6 semanas. Depois dos 30 dias o recurso pago é recolhido, a menos que eu migre para o plano pago, e então pagaria o preço de lista. Crédito de US$ 300 no Brasil, região brasileira na conta nova e o preço regional de São Paulo **não confirmei**: a API de preços lida é a lista global, sem região \[28].
+
+### 2. GitHub Student Developer Pack \[35]
+
+Lida em 15/12/2026, sem data na página. **Não há crédito de DigitalOcean, Google Cloud, AWS, Oracle nem Hetzner na lista de ofertas de hoje.** O que aparece de nuvem:
+
+- **Microsoft Azure:** "acesso gratuito a mais de 25 serviços mais US$ 100 de crédito, sem cartão, para estudantes de 18 anos ou mais". É a mesma oferta do Azure for Students da seção 1 \[Inf.]; não somam, e valem as mesmas restrições de região e tamanho.
+- Microsoft Visual Studio Dev Essentials: "1 ano de serviços Azure com US$ 200 de crédito no primeiro mês". Condições **não lidas**; fica fora da conta.
+- Heroku: crédito de US$ 13 por mês por 24 meses. É plataforma de aplicações; não li limites de memória nem de disco, e não vejo como hospedar o Qdrant de 16 GiB ali \[Inf.].
+- MongoDB Atlas, US$ 50 de crédito: é outro banco, não serve ao Qdrant.
+- A regra de verificação do estudante (documento da UFOPA) **não li**.
+
+Conclusão: o Pack hoje não traz crédito de nuvem utilizável além do Azure.
+
+### 3. Oracle Always Free: 12 GB cabem no desenho por item?
+
+**Condições lidas** (\[18] e \[27], ambas de 2026; a primeira atualizada em 12/06, a segunda em 29/06):
+
+- Os recursos Always Free ficam na **região principal** da conta e só nela; fora dela, o volume de bloco é cobrado, e a instância Always Free só se cria na região principal \[18]. A página do Free Tier avisa: "na inscrição, escolha a região principal com cuidado" \[27]. Que **São Paulo ou Vinhedo** possam ser a região principal de uma conta Free: **não confirmei**; a página oficial do Free Tier diz que as regiões "podem diferir durante a inscrição" \[27], e a página de regiões de dados da Oracle abriu em outra coisa.
+- **Cartão e celular**: exigidos para "a maioria dos usuários"; o cartão "não será cobrado a menos que você faça upgrade" \[27].
+- Ampere A1 (ARM): **2 OCPUs e 12 GB** no total da conta; 200 GB de volume de bloco contando o disco de inicialização; se a conta tiver mais A1 do que o limite, as instâncias são desativadas e apagadas em 30 dias \[27]. Pode faltar capacidade na região ("out of host capacity") \[18].
+- **Ociosidade** \[18]: a instância "pode ser reclamada" se, **em 7 dias, as três condições valerem ao mesmo tempo**: percentil 95 de CPU abaixo de 20%, rede abaixo de 20% e (só nas A1) memória abaixo de 20%. \[Inf.] Como as três precisam valer juntas, um Qdrant que mantenha mais de 20% da memória (2,4 de 12 GiB) em uso provavelmente a livra do critério; não li se o cache de páginas conta como memória utilizada.
+
+**Cabe?** Com as contas do complemento 3: sobram 12 − 4,3 = **7,7 GiB** para o Qdrant. Para o desenho por item, a RAM anônima do Qdrant (4,7 GiB com folga de 20%) cabe, mas o intervalo em que a A7 mediu 19 a 44 ms é de **10,5 a 16,4 GiB**; 7,7 GiB é 73% do piso medido. **Não cabe no regime medido**, e a leitura do complemento 3 se confirma. Roda fora do medido, com mais disco e menos cache; a latência **não foi medida** e, pela direção do que a A7 mediu, é pior; quanto, só medindo na própria máquina. O disco (200 GB, pico de 159,6 GiB por item) cabe com pouca folga. A máquina é ARM: que o Qdrant, o `transformers` 4.57.1 e o Arctic rodem nela é \[Inf.], **não conferi**. Para o desenho por descrição, os 7,7 GiB ficam **dentro** do intervalo medido (6,4 a 9,9 GiB), como o complemento 3 já dizia; mas a A7 decidiu hoje o desenho por item.
+
+### 4. O Mac como servidor
+
+Condições já registradas no complemento 3 (seção 3) continuam valendo, com uma atualizada: a coleção por item pedia apagar os vetores dos modelos não finalistas (pico de 88,3 GiB contra 72 GiB livres), e isso foi feito em 15/12 (C30), com o disco livre passando a 164 GiB. A RAM da coleção inteira (9,0 GiB sem cache) disputa o macOS, e uma queda durante a sessão invalida aquele processo do teste alternado. Vantagem: **o disco é o SSD do Mac, o mesmo em que a A7 mediu**, então a latência não depende de um volume de nuvem desconhecido.
+
+#### (a) Cloudflare Tunnel nomeado e Cloudflare Access \[23] a \[26]
+
+- **Preço.** Tunnel: "disponível em todos os planos" \[24]. Plano Zero Trust Free: **US$ 0 para sempre**, até 50 usuários; log padrão de até 24 horas; **sem SLA** \[23]. Plano Free de sites e DNS: US$ 0 por mês \[23]. O código de uso único por e-mail é uma opção do Access: "o Access envia um PIN a endereços aprovados"; o PIN vale por 10 minutos e é de uso único \[25]. Limites do Access na página de limites: 500 aplicações, 1.000 e-mails por regra \[25]. **R$ 0**, mais o domínio que já tenho.
+- **Cartão.** O guia diz que, para criar a organização Zero Trust, é preciso "selecionar um plano e informar os dados de pagamento; se escolher o Free, esta etapa ainda é necessária, mas não há cobrança" \[25]. **O Access exige cartão mesmo no plano gratuito.** Que o túnel em si dispense a organização Zero Trust, **não li**. Risco de cobrança sozinha: não li regra de mudança automática; o plano pago por usuário só entra se eu o escolher (US$ 7 por usuário por mês, acima de 50 usuários) \[23].
+- **Domínio e DNS.** Publicar a aplicação exige "um site adicionado à Cloudflare" \[24], e o Access exige "um domínio ativo na Cloudflare" \[25]. No plano Free só existe a configuração **completa**: os servidores de nome do domínio passam a ser os da Cloudflare \[26]. A configuração por CNAME, que manteria o DNS onde está, é **só dos planos Business e Enterprise** (US$ 200 por mês no Business \[23]) \[26]. **Não sei se o DNS do meu domínio já está na Cloudflare**; se não estiver, a mudança leva todos os registros do domínio (inclusive e-mail) e pede copiá-los antes. Subdomínio de mais de um nível pede certificado avançado, pago \[24]: usar um nível só (por exemplo, `cotacao.dominio`).
+- **URL fixa.** Sim: o nome público fica no meu domínio \[24]. O Quick Tunnel, não \[20].
+- **Onde o TLS termina: na borda da Cloudflare.** A página de modos de criptografia descreve duas conexões: visitante a Cloudflare e Cloudflare à origem \[26]. Pelo Tunnel, a Cloudflare leva o tráfego até o `cloudflared` no Mac por uma conexão de saída cifrada \[24]. Portanto a Cloudflare **abre o tráfego** do navegador da servidora (login, valores do orçamento) \[Inf., a partir de \[24] e \[26]; não li o termo de uso nem o aditivo de dados]. O e-mail dela também passa pela Cloudflare no código. É empresa estrangeira; a pergunta do art. 33 da LGPD é a mesma.
+- **Alertas.** (i) Publicar a aplicação **sem criar a regra do Access deixa o site aberto a qualquer pessoa na internet** \[24]. (ii) O PIN já vem "usado" quando um filtro de e-mail da rede escaneia a mensagem e segue o link, e o remetente `noreply@notify.cloudflare.com` pode ser bloqueado \[25]: **o ensaio na rede da servidora precisa incluir receber o código**. (iii) O Access sozinho não substitui o login do Django; é uma camada a mais.
+
+#### (b) Tailscale Funnel \[21] \[22]
+
+- **Preço.** Plano Personal: **US$ 0, "grátis para sempre"**, até 6 usuários, dispositivos ilimitados \[22]. O Funnel está "disponível em todos os planos" e **em beta** \[21]. Cartão e a exigência de conta de identidade na inscrição: **não li**. **R$ 0.**
+- **Limites** \[21]: só nomes do domínio `nome-da-rede.ts.net`; só as portas 443, 8443 e 10000; só TLS; "limites de banda não configuráveis" (**o número não está na página**); o tráfego é público, "para qualquer um acessar". Sobre o macOS a página diz duas coisas que não se encaixam bem: que é preciso uma das variantes de código aberto do aplicativo, e que encaminhar uma porta só funciona com a versão da loja ou a autônoma com extensão de sistema. **Conferir qual variante está instalada antes do ensaio.** **Não há camada de autenticação**: o único controle é o login do Django.
+- **URL fixa.** Sim, enquanto o nome da máquina e da rede não mudarem (`maquina.rede.ts.net`); não é um endereço no meu domínio e não pede domínio nem DNS \[21].
+- **Onde o TLS termina: no Mac.** A página diz que o Funnel cria "um túnel cifrado" por proxy TCP, que o relé "**não pode decifrar** os dados" e que só funciona com conexões cifradas por TLS \[21]. Os certificados HTTPS são criados pelo Tailscale para o nome da máquina \[21]. \[Inf.] O relé vê só tráfego cifrado e metadados; o conteúdo é aberto no Mac. **Não li** de onde vem a chave privada do certificado nem se o nome da máquina fica visível em registros públicos de certificados.
+- **Alertas.** Beta, sem SLA e sem portão por e-mail; é a opção com menos exposição a terceiro e a com menos controle de acesso.
+
+### 5. Opções, em ordem
+
+| # | Opção | R$ em dinheiro | Cobre | Cartão e cobrança automática | Região e jurisdição | TLS termina | Cabe no desenho por item | Depois de janeiro |
+|---|---|---|---|---|---|---|---|---|
+| 1 | **Mac + Tailscale Funnel** | 0 | Sem relógio; enquanto o Mac estiver ligado e na rede (beta, sem SLA) | Cartão **não li**; plano Personal US$ 0 \[22] | Dados no Mac, no Brasil; relé Tailscale estrangeiro vê só tráfego cifrado | **No Mac** | Sim, no disco medido, liberado pela C30; RAM do Mac disputada | Só enquanto eu mantiver o Mac ligado (não razoável por meses) |
+| 2 | **Mac + Cloudflare Tunnel + Access** | 0 (domínio já meu) | Idem, e com URL no meu domínio | **Cartão exigido** no Access, mesmo no Free, sem cobrança no Free | Dados no Mac; Cloudflare estrangeira | **Na Cloudflare** | Idem | Idem; DNS do domínio vai para a Cloudflare |
+| 3 | Mac + Quick Tunnel com `--allowed-mail` \[20] | 0 | Ensaio | Sem conta, sem domínio, sem cartão | Cloudflare estrangeira | Na Cloudflare | Idem | Endereço muda a cada execução; não serve à servidora |
+| 4 | **Google Cloud, teste** (e2-standard-4, São Paulo) | 0 durante o crédito; depois, R$ 1.090 por mês | **6,9 semanas** de 24 horas; 90 dias no máximo | **Cartão exigido**; não cobra sozinho \[29] | São Paulo; empresa estrangeira | Na própria VM (se eu pôr o proxy), \[Inf.] | **Sim** (4 vCPU, 16 GiB); latência do disco **não medida** | Não: até 90 dias da inscrição |
+| 5 | Oracle, teste (E4.Flex, 16 GB) | 0 por 30 dias; depois ~R$ 361 por mês | **4,3 semanas** (30 dias) | Cartão e celular; não cobra sem upgrade | Região brasileira **não confirmada**; estrangeira | Na própria VM, \[Inf.] | Sim | Não: recolhida aos 30 dias |
+| 6 | Oracle Always Free (A1, 12 GB) | 0 | Sem prazo; risco de recolhimento por ociosidade \[18] | Cartão e celular | Região brasileira **não confirmada** | Na própria VM, \[Inf.] | **Não, no regime medido** (7,7 de 10,5 a 16,4 GiB); só o desenho por descrição | Cobre o tempo, não a RAM |
+| 7 | AWS, plano gratuito | 0 enquanto crédito | 1,7 a 4,8 semanas, só migrando ao plano pago | Sem cartão no plano gratuito, mas 16 GiB exige o plano pago | `sa-east-1`; estrangeira | Na VM | Só no plano pago | 6 meses de validade |
+| 8 | Azure for Students | 0 | ~2 semanas, se a região e o tamanho existirem | Sem cartão | Lista de regiões por assinatura, **provavelmente sem Brasil** (fóruns) | Na VM | **Provavelmente não** | 12 meses, mas o crédito é de US$ 100 |
+| 9 | GitHub Student Developer Pack | 0 | Só o Azure da linha 8 | Verificação de estudante **não lida** | — | — | Não | — |
+
+### 6. Recomendação, em ordem
+
+1. **Janeiro: Mac e Tailscale Funnel (opção 1), a R$ 0**, com o ensaio de um dia feito da rede da servidora, o Mac na tomada e sem suspensão, e o login do Django como única barreira (senha forte, `DEBUG` desligado, `ALLOWED_HOSTS`, portas do Qdrant e do PostgreSQL fechadas). **Por quê:** é a única opção que custa R$ 0, não pede domínio nem DNS, não li exigência de cartão, usa o SSD em que a A7 mediu e **termina o TLS no Mac**, o que é o ponto mais sensível da política de dados. **Custo:** sem portão por e-mail, beta, banda limitada sem número publicado, e a URL termina em `.ts.net`.
+2. **Alternativa à 1, se eu quiser o portão com código por e-mail e a URL no meu domínio: Mac e Cloudflare Tunnel com Access (opção 2).** Custa R$ 0, **exige cartão** no cadastro do Zero Trust (sem cobrança no Free), **exige mover o DNS do domínio para a Cloudflare** (e copiar os registros antes), e **o TLS termina na Cloudflare**, que abre o tráfego. É o caso em que o ganho de segurança de acesso se paga com a decisão de dados.
+3. **Plano B, se o ensaio falhar ou o Mac não servir: Google Cloud, teste gratuito (opção 4), aberto só no dia da necessidade.** R$ 0 por 6,9 semanas com 4 vCPU e 16 GiB; cartão exigido, sem cobrança sozinha; o snapshot de 53,5 GiB vai por envio. Depois dos 48 dias de uso contínuo, ou dos 90 dias da inscrição, o servidor deixa de existir; a conta mensal depois disso é de cerca de R$ 1.090, acima do limite de custo.
+4. **Plano B2: Oracle, teste de 30 dias (opção 5)**, só se a região brasileira e o crédito no Brasil forem confirmados; cobre 4,3 semanas, menos que o teste de 6.
+5. **Oracle Always Free só se a A7 voltar ao desenho por descrição e depois de medir a latência na própria máquina** (opção 6).
+6. **Fora:** AWS (16 GiB não é elegível no plano gratuito, 1,7 a 4,8 semanas se migrar), Azure for Students (regiões e tamanhos restritos, 2 semanas) e GitHub Pack (sem crédito de nuvem utilizável).
+
+**O que cada uma cobre além de janeiro (TCC II, até julho ou agosto).** **Nenhuma opção gratuita sustenta um servidor de 16 GiB ligado de fevereiro a agosto.** O Mac não tem relógio, mas depende de mim; o Oracle Always Free cobre o prazo e não a RAM; o Google cobre 48 dias; o resto, menos. Para o TCC II, reavaliar em fevereiro com o que o teste de janeiro mostrar: janelas de uso agendadas no Mac, um índice só do recorte do teste (por exemplo, as UFs e os anos necessários, o que **é decisão de escopo** e eu **não medi**) ou, só então, uma VM paga.
+
+**O que mudaria a recomendação.**
+
+- O ensaio da rede da servidora falhar (bloqueio do domínio `ts.net`, ou o PIN da Cloudflare não chegar): passo à 2, depois à 3.
+- O DNS do meu domínio já estar na Cloudflare: a opção 2 perde o custo de mudança e fica mais barata de adotar; continua exigindo cartão.
+- O teste de janeiro usar só valores públicos ou sintéticos: a pergunta de jurisdição some, e a opção 2 deixa de ser problema de dados.
+- A política de dados exigir empresa e região brasileiras: **nenhuma opção gratuita que li atende**; entram as pagas do complemento 3 (Magalu R$ 358, Locaweb R$ 355), acima do limite de custo.
+- Preço, cota ou lista de regiões diferirem no cadastro real: reler no dia; nenhum valor aqui foi confirmado numa conta.
+
+**Para o autor decidir (as de política de dados vão pelo fluxo de decisão relevante).**
+
+- **A.** Aceito que o orçamento sigiloso real passe por provedor estrangeiro (Cloudflare, Tailscale como relé, ou Google na VM)? Ou o teste de janeiro usa valores públicos ou sintéticos? É a mesma pergunta B do complemento 3, agora com o preço da opção gratuita.
+- **B.** O DNS do meu domínio está na Cloudflare? Aceito movê-lo?
+- **C.** Aceito pôr um cartão (de limite baixo) no Google ou na Cloudflare, sem cobrança prevista? O Google e a Cloudflare dizem que não cobram; eu não consegui verificar isso numa conta.
+- **D.** O Mac fica ligado, na tomada e sem suspensão durante as janelas de uso?
+
+### Verificação e limites do complemento 4
+
+- **Lido, não medido:** todo preço e toda condição, em 15/12/2026. **Nada foi confirmado numa conta**: cotas de vCPU, regiões da conta nova, tamanhos permitidos e condições de cartão só aparecem depois do cadastro, que eu não fiz.
+- **Não lido:** número de cota de vCPU do teste do Google; regra de cobrança de VM parada; atividades que dão os US$ 100 extras da AWS; lista de países do crédito da Oracle; região principal brasileira na conta Free; condições de cartão e de identidade do Tailscale; se criar o Tunnel da Cloudflare dispensa a organização Zero Trust; termo de uso e aditivo de dados da Cloudflare e da Tailscale; de onde vem a chave do certificado do Funnel; número do limite de banda do Funnel; texto do asterisco de elegibilidade e lista de países do Azure for Students; regra de verificação do GitHub Pack; IOPS dos discos do Google, do Azure e da Oracle; se o preço do IPv4 do Google em São Paulo é o da tabela de Iowa; preço regional da Oracle em São Paulo (a API é global); IP público da Oracle.
+- **Fontes que não são oficiais:** os fóruns da Microsoft sobre o Azure for Students \[34].
+- **Suposições minhas que movem o resultado:** mês de 730 horas e semana de 168; máquina ligada 24 horas por dia; disco balanceado de 200 GiB no Google, Standard SSD E15 de 256 GiB no Azure, 10 unidades de desempenho por GB na Oracle; o crédito da Oracle cobrir a VM de lista; a cotação PTAX de 14/12.
+- As contas de custo foram feitas por programa e conferidas à mão; os preços foram transcritos das leituras e as conversões, calculadas com a cotação de \[19].
+
 ## 6. Perguntas abertas
 
 1. **Ao autor:** a hospedagem na UE é aceitável, ou deve ser no Brasil? Muda o provedor e o custo.
@@ -438,6 +571,24 @@ As fontes 14 a 20 foram lidas em 15/12/2026 num navegador, diretamente no texto 
 18. Oracle, *Always Free Resources*, https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm. Lida em 15/12/2026; a página diz "Updated 2026-06-12". Trechos sobre a forma A1, o volume de bloco, o tráfego de saída e a ociosidade.
 19. Banco Central do Brasil, PTAX, serviço Olinda: `https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaDia`, parâmetros `moeda` (USD, EUR) e `dataCotacao`. Lido em 15/12/2026. Boletim "Fechamento PTAX" de 14/12/2026 (13h02): USD compra 5,7680 e venda 5,7686; EUR compra 6,1943 e venda 6,1961. Para 15/12/2026 não havia boletim.
 20. Cloudflare, *Quick Tunnels*, https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/. Lida em 15/12/2026; a página diz "Last updated Dec 3, 2026". Lida inteira. A página da Tailscale sobre o Funnel (https://tailscale.com/kb/1223/funnel) foi aberta, mas só o menu foi lido; não é fonte.
+
+As fontes 21 a 35 foram lidas em 15/12/2026 num navegador, diretamente no texto das páginas e nos arquivos de preço que elas carregam. Nenhuma conta foi criada e nenhum dado meu foi digitado.
+
+21. Tailscale, *Tailscale Funnel*, https://tailscale.com/docs/features/tailscale-funnel. Lida inteira; a página diz "Last validated: Jan 20, 2026" e que o Funnel está em beta.
+22. Tailscale, *Pricing*, https://tailscale.com/pricing. Lida; sem data. Plano Personal: US$ 0, "free forever", até 6 usuários.
+23. Cloudflare, *Plans*, https://www.cloudflare.com/plans/, e *Zero Trust & SASE Plans*, https://www.cloudflare.com/plans/zero-trust-services/. Lidas; sem data na página.
+24. Cloudflare, *Cloudflare Tunnel*, https://developers.cloudflare.com/tunnel/ ("Last updated Nov 18, 2026"; "Available on all plans"); *Cloudflare Tunnel* (Cloudflare One), https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/ (Nov 18, 2026); *Create a tunnel (dashboard)*, https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/ (Jun 23, 2026). Lidas.
+25. Cloudflare, *Get started* (Cloudflare One), https://developers.cloudflare.com/cloudflare-one/setup/ (Oct 12, 2026); *Publish a self-hosted application to the Internet*, https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/ (Dec 9, 2026); *One-time PIN login*, https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/ (Dec 7, 2026); *Account limits*, https://developers.cloudflare.com/cloudflare-one/account-limits/ (Dec 9, 2026). Lidas.
+26. Cloudflare, *DNS setups*, https://developers.cloudflare.com/dns/zone-setups/ (Aug 25, 2026); *Primary setup (Full)*, .../full-setup/ (Aug 14, 2026); *CNAME setup (Partial)*, .../partial-setup/ (Oct 15, 2026); *Encryption modes*, https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/ (Dec 15, 2026). Lidas.
+27. Oracle, *Oracle Cloud Infrastructure Free Tier*, https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm ("Updated 2026-06-29"), e *Oracle Cloud Free Tier*, https://www.oracle.com/cloud/free/ (sem data). A página de perguntas frequentes da documentação (`freetier_topic-Frequently_Asked_Questions.htm`) respondeu "page not available"; a página de regiões de dados (https://www.oracle.com/cloud/data-regions.html) abriu em outra página e não foi lida. A página *Always Free Resources* foi relida e é a mesma de \[18].
+28. Oracle, lista de preços pública usada pelo estimador de custos, https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD, campo `lastUpdated` "2026-12-10T17:15:23Z". Peças B93113 (Compute - Standard - E4 - OCPU), B93114 (memória), B91961 (Block Volume, armazenamento) e B91962 (Block Volume, unidades de desempenho). A lista não traz região.
+29. Google Cloud, *Recursos gratuitos do Google Cloud e opção de teste*, https://docs.cloud.google.com/free/docs/free-cloud-features, e *Cotas de alocação*, https://docs.cloud.google.com/compute/resource-usage. Lidas na versão em português do site, que traz aviso de tradução automática; sem data de atualização na página.
+30. Google Cloud, preços: *Preços de VMs de uso geral*, https://cloud.google.com/products/compute/pricing/general-purpose (tabelas E2, com a região "Sao Paulo (southamerica-east1)" escolhida no seletor da própria página); *Preços de disco e imagem*, https://cloud.google.com/compute/disks-image-pricing (mesmo seletor, São Paulo); *Preço de rede*, https://cloud.google.com/vpc/network-pricing (endereço IP externo; **tabela exibida para Iowa, não conferida para São Paulo**). Lidas; sem data na página.
+31. AWS, *Choosing a plan*, https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html; *Free Tier usage for Amazon EC2*, https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html; *Nível gratuito da AWS*, https://aws.amazon.com/pt/free/; *Perguntas frequentes sobre o nível gratuito*, https://aws.amazon.com/pt/free/free-tier-faqs/ (respostas recolhidas, lidas pelo texto da página). Lidas; sem data nas páginas.
+32. Microsoft, *Azure for Students*, https://azure.microsoft.com/en-us/free/students/. Lida, incluindo as respostas recolhidas; sem data. O asterisco de "full-time university students*" não tem texto localizado.
+33. Microsoft, API pública de preços de varejo do Azure, https://prices.azure.com/api/retail/prices, com filtros `armRegionName` = `brazilsouth`, Linux, `Consumption`, em dólar; *Basv2 size series*, https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/basv2-series, e *Easv5 size series*, https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/memory-optimized/easv5-series (vCPU e memória). Lidos.
+34. **Fóruns, não documentação oficial.** Microsoft Tech Community, *SKU, quota and policy restrictions on Azure for Students and Free Subscriptions*, https://techcommunity.microsoft.com/discussions/microsoft-learn-for-educators/sku-quota-and-policy-restrictions-on-azure-for-students-and-free-subscriptions/4525160 (03/06/2026), e Microsoft Q&A, *Is it possible to request access for certain regions on my Azure for Students subscription?*, https://learn.microsoft.com/en-us/answers/questions/6020145/is-it-possible-to-request-access-for-certain-regio (29/09/2026), mais o resultado da busca da própria Microsoft Learn sobre o tema. Respostas de educadores e de um moderador voluntário; a Microsoft **não publica** o mecanismo exato.
+35. GitHub, *GitHub Student Developer Pack*, https://education.github.com/pack. Lida; sem data na página.
 
 ## 9. Encontradas e não lidas, sem uso no argumento
 
