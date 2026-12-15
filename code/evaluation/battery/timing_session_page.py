@@ -482,7 +482,7 @@ function replayCurrentEvents(current, nowPerf, nowEpoch) {
       continue;
     }
 
-    if (ev.type === "closed_gap" || ev.type === "suspended_gap") {
+    if (ev.type === "closed_gap") {
       if (status === "running" && prevPerf !== null) {
         let preGapActive = 0;
         const fromEpoch = Number(ev.gap_from_epoch_ms);
@@ -502,6 +502,24 @@ function replayCurrentEvents(current, nowPerf, nowEpoch) {
       const gapDelta = Number.isFinite(Number(ev.gap_ms))
         ? Math.max(0, Number(ev.gap_ms))
         : Math.max(0, evEpoch - (prevEpoch !== null ? prevEpoch : evEpoch));
+      pausedMs += gapDelta;
+      pausesCount += 1;
+      status = "running";
+      prevBootId = ev.boot_id || prevBootId;
+      prevPerf = evPerf;
+      prevEpoch = evEpoch;
+      continue;
+    }
+
+    if (ev.type === "suspended_gap") {
+      const gapDelta = Number.isFinite(Number(ev.gap_ms)) ? Math.max(0, Number(ev.gap_ms)) : 0;
+      if (status === "running" && prevPerf !== null) {
+        if (sameBoot && evPerf >= prevPerf) {
+          activeMs += (evPerf - prevPerf);
+        } else {
+          activeMs += Math.max(0, (evEpoch - prevEpoch) - gapDelta);
+        }
+      }
       pausedMs += gapDelta;
       pausesCount += 1;
       status = "running";
@@ -793,12 +811,16 @@ function recordHeartbeat(state, nowPerfArg, nowEpochArg) {
   if (
     summary.status === "running" &&
     state.lastAliveEpochMs !== null &&
-    Number.isFinite(Number(state.lastAliveEpochMs))
+    Number.isFinite(Number(state.lastAliveEpochMs)) &&
+    state.lastAliveBootId === BOOT_ID &&
+    state.lastAlivePerfMs !== null &&
+    Number.isFinite(Number(state.lastAlivePerfMs))
   ) {
-    const prevAliveEpoch = Number(state.lastAliveEpochMs);
-    const prevAlivePerf = Number(state.lastAlivePerfMs);
-    const prevAliveBoot = state.lastAliveBootId || BOOT_ID;
-    const gapMs = Math.max(0, nowEpoch - prevAliveEpoch);
+    const prevEpoch = Number(state.lastAliveEpochMs);
+    const prevPerf = Number(state.lastAlivePerfMs);
+    const deltaEpoch = Math.max(0, nowEpoch - prevEpoch);
+    const deltaPerf = Math.max(0, nowPerf - prevPerf);
+    const gapMs = deltaEpoch - deltaPerf;
     if (gapMs > CLOSED_GAP_THRESHOLD_MS) {
       const snap = _snapshotForRollback(state);
       state.current.events.push({
@@ -807,13 +829,15 @@ function recordHeartbeat(state, nowPerfArg, nowEpochArg) {
         perf_ms: nowPerf,
         boot_id: BOOT_ID,
         gap_ms: gapMs,
-        gap_from_epoch_ms: prevAliveEpoch,
-        gap_from_perf_ms: Number.isFinite(prevAlivePerf) ? prevAlivePerf : nowPerf,
-        gap_from_boot_id: prevAliveBoot,
+        delta_epoch_ms: deltaEpoch,
+        delta_perf_ms: deltaPerf,
+        gap_from_epoch_ms: prevEpoch,
+        gap_from_perf_ms: prevPerf,
+        gap_from_boot_id: BOOT_ID,
         system_locked: true
       });
       state.gapNotice =
-        `Aviso: suspensão ou inatividade de ${formatGapReadable(gapMs)} (acima de 60 s); ` +
+        `Aviso: suspensão de ${formatGapReadable(gapMs)} (acima de 60 s); ` +
         "esse intervalo foi registrado como pausa.";
       state.current.gapNotice = state.gapNotice;
       state.lastAliveEpochMs = nowEpoch;
