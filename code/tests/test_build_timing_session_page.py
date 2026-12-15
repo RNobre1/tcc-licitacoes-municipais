@@ -1087,8 +1087,10 @@ if (Math.abs(rec.paused_seconds - 72000.0) > 1e-3) {
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
-def test_suspended_gap_two_hour_clock_jump_between_heartbeats_in_node(tmp_path: Path):
-    """Suspension without reload: 2h jump between heartbeats recorded as suspended_gap."""
+def test_throttled_background_tab_3min_heartbeats_counts_full_active_without_suspended_gap(
+    tmp_path: Path,
+):
+    """Throttled background tab: epoch and perf advance 3 min together -> NO suspended_gap."""
     from evaluation.battery.timing_session_page import build_timing_session_page
 
     items = [
@@ -1105,13 +1107,70 @@ def test_suspended_gap_two_hour_clock_jump_between_heartbeats_in_node(tmp_path: 
     )
     js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
 
-    # Case A: performance.now() ALSO jumps +2h with Date.now() during sleep
-    # Case B: performance.now() barely moves (+500ms) while Date.now() jumps +2h during sleep
-    for perf_jump_ms, label in [(7200000, "perf_jumped"), (500, "perf_frozen")]:
-        harness = (
-            _node_preamble()
-            + js_body
-            + f"""
+    harness = (
+        _node_preamble()
+        + js_body
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+const s = eng.createInitialState();
+eng.startCurrentItem(s);
+
+// Clerk works in another window; Chrome throttles background timers to 3 min per heartbeat.
+// Both Date.now() and performance.now() advance 180000ms (3 min) on each heartbeat.
+for (let k = 0; k < 3; k++) {
+  fakeEpoch += 180000;
+  fakePerf += 180000;
+  const beatRes = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
+  if (beatRes && beatRes.gapDetected) {
+    throw new Error("Throttled 3-min heartbeat must NOT trigger suspended_gap (beat " + k + ")");
+  }
+}
+if (s.gapNotice) {
+  throw new Error("Throttled tab must NOT produce gapNotice: " + s.gapNotice);
+}
+if (s.current.events.some(ev => ev.type === "suspended_gap")) {
+  throw new Error("Throttled tab must NOT emit suspended_gap");
+}
+
+eng.beginDonePrompt(s);
+const rec = eng.confirmDone(s, 3, "");
+if (Math.abs(rec.active_seconds - 540.0) > 1e-4) {
+  throw new Error("Expected full 540.0s active (3x3min), got " + rec.active_seconds);
+}
+if (rec.paused_seconds !== 0 || rec.pauses_count !== 0) {
+  throw new Error("Expected zero pauses for throttled tab, got " + JSON.stringify(rec));
+}
+"""
+    )
+    proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, (
+        f"throttled tab failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_suspended_gap_clock_divergence_2h_epoch_vs_5s_perf_in_node(tmp_path: Path):
+    """Sleeping machine: Date.now() jumps 2h while performance.now() advances 5s -> suspended_gap."""
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    items = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)
+    ]
+    in_path = tmp_path / "items.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    harness = (
+        _node_preamble()
+        + js_body
+        + """
 const eng = globalThis.__TIMING_ENGINE__;
 const s = eng.createInitialState();
 eng.startCurrentItem(s);
@@ -1119,45 +1178,52 @@ eng.startCurrentItem(s);
 fakePerf += 5000; fakeEpoch += 5000;
 eng.recordHeartbeat(s, fakePerf, fakeEpoch);
 
-// Simulate 2h (7200000ms) clock jump without reload
+// Simulate machine sleep: Date.now() advances 2h (7200000ms), performance.now() advances 5s (5000ms)
 fakeEpoch += 7200000;
-fakePerf += {perf_jump_ms};
+fakePerf += 5000;
 const beatRes = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
-if (!beatRes || !beatRes.gapDetected) {{
-  throw new Error("{label}: expected gapDetected on 2h jump");
-}}
-if (!s.gapNotice || !s.gapNotice.includes("pausa")) {{
-  throw new Error("{label}: expected visible pause gapNotice, got " + s.gapNotice);
-}}
+if (!beatRes || !beatRes.gapDetected) {
+  throw new Error("Expected gapDetected when deltaEpoch - deltaPerf > 60s");
+}
+const expectedGapMs = 7200000 - 5000;
+if (Math.abs(beatRes.gapMs - expectedGapMs) > 1e-3) {
+  throw new Error("Expected gapMs=" + expectedGapMs + ", got " + beatRes.gapMs);
+}
+if (!s.gapNotice || !s.gapNotice.includes("pausa")) {
+  throw new Error("Expected visible pause gapNotice, got " + s.gapNotice);
+}
 const susp = s.current.events.find(ev => ev.type === "suspended_gap");
-if (!susp) throw new Error("{label}: expected suspended_gap event");
-if (eng.undoLastEvent(s)) {{
-  throw new Error("{label}: undo must not remove suspended_gap");
-}}
+if (!susp || Math.abs(susp.gap_ms - expectedGapMs) > 1e-3) {
+  throw new Error("Expected suspended_gap with gap_ms=deltaEpoch-deltaPerf: " + JSON.stringify(susp));
+}
+if (eng.undoLastEvent(s)) {
+  throw new Error("Undo must not remove suspended_gap");
+}
 
 // 3s more active work after waking up
 fakePerf += 3000; fakeEpoch += 3000;
 const live = eng.replayCurrentEvents(s.current, fakePerf, fakeEpoch);
-if (Math.abs(live.activeMs - 8000) > 1e-3) {{
-  throw new Error("{label}: live activeMs leaked sleep jump: " + live.activeMs);
-}}
+// Active time comes from performance.now(): 5s before sleep + 5s monotonic + 3s after = 13s (excludes 7195s sleep!)
+if (Math.abs(live.activeMs - 13000) > 1e-3) {
+  throw new Error("Expected live activeMs=13000ms (from performance.now()), got " + live.activeMs);
+}
 eng.beginDonePrompt(s);
 const rec = eng.confirmDone(s, 3, "");
-if (Math.abs(rec.active_seconds - 8.0) > 1e-4) {{
-  throw new Error("{label}: active_seconds leaked sleep jump: " + rec.active_seconds);
-}}
-if (Math.abs(rec.paused_seconds - 7200.0) > 1e-3) {{
-  throw new Error("{label}: expected 7200s paused_seconds, got " + rec.paused_seconds);
-}}
-if (rec.pauses_count !== 1) {{
-  throw new Error("{label}: expected pauses_count=1, got " + rec.pauses_count);
-}}
+if (Math.abs(rec.active_seconds - 13.0) > 1e-4) {
+  throw new Error("Expected active_seconds=13.0, got " + rec.active_seconds);
+}
+if (Math.abs(rec.paused_seconds - 7195.0) > 1e-3) {
+  throw new Error("Expected paused_seconds=7195.0 (2h - 5s), got " + rec.paused_seconds);
+}
+if (rec.pauses_count !== 1) {
+  throw new Error("Expected pauses_count=1, got " + rec.pauses_count);
+}
 """
-        )
-        proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
-        assert proc.returncode == 0, (
-            f"suspended_gap ({label}) failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
-        )
+    )
+    proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, (
+        f"suspended_gap failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+    )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
