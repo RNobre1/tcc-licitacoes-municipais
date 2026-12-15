@@ -350,6 +350,20 @@ class TestSemanticIndexCollectionUnit:
                     encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
                 )
             ),
+            models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                    memory=models.Memory.PINNED,
+                    always_ram=True,
+                )
+            ),
+            models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                    memory=models.Memory.PINNED,
+                    query_encoding=models.BinaryQuantizationQueryEncoding.SCALAR8BITS,
+                )
+            ),
         ],
     )
     def test_guard_rejects_conflicting_collection_level_quantization(self, collection_quant: Any):
@@ -364,6 +378,51 @@ class TestSemanticIndexCollectionUnit:
             datatype=models.Datatype.FLOAT32,
         )
         client.collection_quantization_configs[system_collection] = collection_quant
+        with pytest.raises(CollectionConfigurationMismatchError, match="storage"):
+            _assert_matching_configuration(client, system_collection, 768, Distance.COSINE)
+
+    def test_guard_accepts_adopted_vector_quantization_over_int8_collection(self):
+        from semantic_index import _assert_matching_configuration
+
+        system_collection = collection_name_for_model(SYSTEM_EMBEDDING_MODEL)
+        client = FakeQdrantClient()
+        client.collections[system_collection] = VectorParams(
+            size=768,
+            distance=Distance.COSINE,
+            memory=models.Memory.COLD,
+            datatype=models.Datatype.FLOAT32,
+            quantization_config=models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                    memory=models.Memory.PINNED,
+                )
+            ),
+        )
+        client.collection_quantization_configs[system_collection] = models.ScalarQuantization(
+            scalar=models.ScalarQuantizationConfig(type=models.ScalarType.INT8)
+        )
+        _assert_matching_configuration(client, system_collection, 768, Distance.COSINE)
+
+    def test_guard_rejects_int8_vector_quantization_over_adopted_collection(self):
+        from semantic_index import _assert_matching_configuration
+
+        system_collection = collection_name_for_model(SYSTEM_EMBEDDING_MODEL)
+        client = FakeQdrantClient()
+        client.collections[system_collection] = VectorParams(
+            size=768,
+            distance=Distance.COSINE,
+            memory=models.Memory.COLD,
+            datatype=models.Datatype.FLOAT32,
+            quantization_config=models.ScalarQuantization(
+                scalar=models.ScalarQuantizationConfig(type=models.ScalarType.INT8)
+            ),
+        )
+        client.collection_quantization_configs[system_collection] = models.BinaryQuantization(
+            binary=models.BinaryQuantizationConfig(
+                encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                memory=models.Memory.PINNED,
+            )
+        )
         with pytest.raises(CollectionConfigurationMismatchError, match="storage"):
             _assert_matching_configuration(client, system_collection, 768, Distance.COSINE)
 
