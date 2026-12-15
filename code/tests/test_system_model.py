@@ -219,11 +219,23 @@ def test_system_collection_storage_single_source_of_truth_and_reasons():
 
     from semantic_index.system_model import SYSTEM_COLLECTION_STORAGE
 
+    expected_quant = models.BinaryQuantization(
+        binary=models.BinaryQuantizationConfig(
+            encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+            memory=models.Memory.PINNED,
+        )
+    )
     assert SYSTEM_COLLECTION_STORAGE.memory == models.Memory.COLD
     assert SYSTEM_COLLECTION_STORAGE.datatype == models.Datatype.FLOAT32
     assert SYSTEM_COLLECTION_STORAGE.hnsw_config is None
-    assert SYSTEM_COLLECTION_STORAGE.quantization_config is None
+    assert SYSTEM_COLLECTION_STORAGE.quantization_config == expected_quant
+    assert SYSTEM_COLLECTION_STORAGE.quantization_config.binary.always_ram is None
+    assert SYSTEM_COLLECTION_STORAGE.quantization_config.model_dump(exclude_none=True) == {
+        "binary": {"encoding": "one_and_half_bits", "memory": "pinned"}
+    }
     assert SYSTEM_COLLECTION_STORAGE.hnsw_ef == 200
+    assert SYSTEM_COLLECTION_STORAGE.rescore is True
+    assert SYSTEM_COLLECTION_STORAGE.oversampling == 3.0
 
     required_fields = (
         "memory",
@@ -231,14 +243,30 @@ def test_system_collection_storage_single_source_of_truth_and_reasons():
         "hnsw_config",
         "quantization_config",
         "hnsw_ef",
+        "rescore",
+        "oversampling",
     )
     assert set(SYSTEM_COLLECTION_STORAGE.reasons.keys()) == set(required_fields)
     for field_name in required_fields:
         reason = SYSTEM_COLLECTION_STORAGE.reasons[field_name]
         assert isinstance(reason, str) and reason.strip()
 
+    quant_reason = SYSTEM_COLLECTION_STORAGE.reasons["quantization_config"]
+    assert "15/12" in quant_reason
+    assert "0.9957" in quant_reason
+    assert "43 ms" in quant_reason
+    assert "3.2 s" in quant_reason
+    assert "0.8 GiB" in quant_reason
+    assert "swap" in quant_reason
+
     assert isinstance(hash(SYSTEM_COLLECTION_STORAGE), int)
     assert replace(SYSTEM_COLLECTION_STORAGE) == SYSTEM_COLLECTION_STORAGE
+    assert hash(replace(SYSTEM_COLLECTION_STORAGE, rescore=False)) != hash(
+        SYSTEM_COLLECTION_STORAGE
+    )
+    assert hash(replace(SYSTEM_COLLECTION_STORAGE, oversampling=5.0)) != hash(
+        SYSTEM_COLLECTION_STORAGE
+    )
 
     vp = SYSTEM_COLLECTION_STORAGE.vector_params(size=768, distance=models.Distance.COSINE)
     assert vp.size == 768
@@ -246,7 +274,7 @@ def test_system_collection_storage_single_source_of_truth_and_reasons():
     assert vp.memory == models.Memory.COLD
     assert vp.datatype == models.Datatype.FLOAT32
     assert vp.hnsw_config is None
-    assert vp.quantization_config is None
+    assert vp.quantization_config == expected_quant
 
     assert SYSTEM_COLLECTION_STORAGE.search_params() == models.SearchParams(hnsw_ef=200)
     assert SYSTEM_COLLECTION_STORAGE.search_params(exact=True) == models.SearchParams(exact=True)

@@ -138,7 +138,12 @@ class TestSemanticIndexCollectionUnit:
         assert sent.memory == models.Memory.COLD
         assert sent.datatype == models.Datatype.FLOAT32
         assert sent.hnsw_config is None
-        assert sent.quantization_config is None
+        assert sent.quantization_config == models.BinaryQuantization(
+            binary=models.BinaryQuantizationConfig(
+                encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                memory=models.Memory.PINNED,
+            )
+        )
 
     @pytest.mark.parametrize(
         "conflicting_vectors",

@@ -67,6 +67,8 @@ class SystemCollectionStorageSpec:
     quantization_config: models.QuantizationConfig | None
     hnsw_ef: int
     reasons: MappingProxyType[str, str] = field(repr=False)
+    rescore: bool = True
+    oversampling: float = 3.0
 
     def __hash__(self) -> int:
         return hash(
@@ -78,6 +80,8 @@ class SystemCollectionStorageSpec:
                     self.quantization_config.model_dump() if self.quantization_config else None
                 ),
                 self.hnsw_ef,
+                self.rescore,
+                self.oversampling,
                 _freeze_for_hash(self.reasons),
             )
         )
@@ -145,8 +149,15 @@ SYSTEM_COLLECTION_STORAGE = SystemCollectionStorageSpec(
     memory=models.Memory.COLD,
     datatype=models.Datatype.FLOAT32,
     hnsw_config=None,
-    quantization_config=None,
+    quantization_config=models.BinaryQuantization(
+        binary=models.BinaryQuantizationConfig(
+            encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+            memory=models.Memory.PINNED,
+        )
+    ),
     hnsw_ef=200,
+    rescore=True,
+    oversampling=3.0,
     reasons=MappingProxyType(
         {
             "memory": (
@@ -161,11 +172,23 @@ SYSTEM_COLLECTION_STORAGE = SystemCollectionStorageSpec(
                 "extra build cost."
             ),
             "quantization_config": (
-                "No quantization avoids recall degradation on 768-dim Arctic vectors (A7)."
+                "15/12 measurement on the national collection adopted 1.5-bit binary quantization "
+                "(memory=pinned): Recall@10 0.9957 matched FP32 and fresh-query median latency "
+                "dropped from 3.2 s to 43 ms; 2-bit quantization lost with the same latency for "
+                "0.8 GiB more memory in a VM that already swaps (A7)."
             ),
             "hnsw_ef": (
                 "Query-time hnsw_ef=200 met the A7 recall and latency targets under 12-month "
                 "filters."
+            ),
+            "rescore": (
+                "Rescoring top candidates against the on-disk FP32 vectors recovers FP32 Recall@10 "
+                "(0.9957 vs 0.9944 without rescore on 15/12) and cuts p95 latency (70 ms vs 213 "
+                "ms) (A7)."
+            ),
+            "oversampling": (
+                "Oversampling factor 3.0 pre-selects 3x quantized candidates for FP32 rescoring; "
+                "raising it to 5.0 did not improve recall on 15/12 (A7)."
             ),
         }
     ),
