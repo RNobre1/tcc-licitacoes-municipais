@@ -1,4 +1,17 @@
-"""Single-source closed vocabulary manifest derived from Compras.gov.br catalogs."""
+"""Single-source closed vocabulary manifest derived from Compras.gov.br catalogs.
+
+Governing rule for PNCP / audit-court vocabulary expansion (audit court unit list
+received 2026-12-08):
+  (a) A spelling maps to a canonical unit key when the spelling itself unambiguously names
+      that unit, even when product descriptions look mislabeled.
+  (b) A short form or symbol with a measured collision (any material share of a competing
+      meaning in PNCP items) goes into AMBIGUOUS_SHORT_FORMS with its measured shares.
+  (c) Existing catalog and hand-added mappings never change (for example kl->CAT:KG,
+      c->CAT:C, mg->CAT:MG, f->CAT:F).
+  (d) Every unit from the audit court unit list received 2026-12-08 receives a canonical
+      key using its full written name; symbols are added only when standard and
+      collision-free.
+"""
 
 from __future__ import annotations
 
@@ -228,6 +241,429 @@ PROJECT_UNITS: dict[str, CanonicalUnitSpec] = {
             "kept separate from CAT:D (DIA) pending expert review."
         ),
     ),
+    "PROJ:PORCENTAGEM": CanonicalUnitSpec(
+        key="PROJ:PORCENTAGEM",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="%",
+        display_name="PORCENTAGEM",
+        abbreviations=("%", "PORCENTAGEM"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Generic percentage unit (audit court unit list received 2026-12-08); absent as a "
+            "generic unit in Compras.gov.br and kept separate from CAT:DESC (PERC DESCONTO) "
+            "because administration fees and rates are not always discounts."
+        ),
+    ),
+    "PROJ:PESSOA": CanonicalUnitSpec(
+        key="PROJ:PESSOA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="PESSOA",
+        display_name="PESSOA",
+        abbreviations=("PESSOA",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Person/participant supply unit (audit court unit list received 2026-12-08); absent "
+            "from Compras.gov.br catalog. Short form 'pes' is excluded as ambiguous."
+        ),
+    ),
+    "PROJ:KM2": CanonicalUnitSpec(
+        key="PROJ:KM2",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="KM2",
+        display_name="QUILÔMETRO QUADRADO",
+        abbreviations=("KM2", "KM²", "QUILOMETRO QUADRADO"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Square kilometer area unit (audit court unit list received 2026-12-08); absent "
+            "from Compras.gov.br catalog."
+        ),
+    ),
+    "PROJ:HORA_MAQUINA": CanonicalUnitSpec(
+        key="PROJ:HORA_MAQUINA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="HORA-MAQUINA",
+        display_name="HORA-MÁQUINA",
+        abbreviations=("HORA-MAQUINA", "HORA MAQUINA", "HORA/MAQUINA", "H/M"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Machine-hour unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog and kept separate from CAT:H (HORA). Bare 'hm' stays "
+            "excluded as ambiguous."
+        ),
+    ),
+    "PROJ:HECTARE": CanonicalUnitSpec(
+        key="PROJ:HECTARE",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="HECTARE",
+        display_name="HECTARE",
+        abbreviations=("HECTARE",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Hectare area unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Bare 'ha' stays excluded due to measured collision."
+        ),
+    ),
+    "PROJ:SEMANA": CanonicalUnitSpec(
+        key="PROJ:SEMANA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="SEMANA",
+        display_name="SEMANA",
+        abbreviations=("SEMANA",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Week duration unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog and kept separate from CAT:D and PROJ:DIARIA. Bare 'sem' "
+            "stays excluded as ambiguous."
+        ),
+    ),
+    "PROJ:KWH": CanonicalUnitSpec(
+        key="PROJ:KWH",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="KWH",
+        display_name="QUILOWATT-HORA",
+        abbreviations=("KWH", "QUILOWATT-HORA", "QUILOWATT HORA"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Kilowatt-hour energy unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog and distinct from CAT:W/H."
+        ),
+    ),
+    "PROJ:DECILITRO": CanonicalUnitSpec(
+        key="PROJ:DECILITRO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="DECILITRO",
+        display_name="DECILITRO",
+        abbreviations=("DECILITRO",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Deciliter volume unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Bare 'dl' stays excluded due to measured collision."
+        ),
+    ),
+    "PROJ:CUBA": CanonicalUnitSpec(
+        key="PROJ:CUBA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="CUBA",
+        display_name="CUBA",
+        abbreviations=("CUBA",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Vat/tub unit (audit court unit list received 2026-12-08); absent from Compras.gov.br "
+            "catalog. Bare 'cub' stays excluded as cubic-meter shorthand."
+        ),
+    ),
+    "PROJ:DIA_HOMEM": CanonicalUnitSpec(
+        key="PROJ:DIA_HOMEM",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="DIA-HOMEM",
+        display_name="DIA-HOMEM",
+        abbreviations=("DIA-HOMEM", "DIA HOMEM", "DIA/HOMEM", "HOMEM/DIA"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Person-day labor unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Short forms 'dh' and 'h/d' stay excluded as ambiguous."
+        ),
+    ),
+    "PROJ:KILOLITRO": CanonicalUnitSpec(
+        key="PROJ:KILOLITRO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="KILOLITRO",
+        display_name="KILOLITRO",
+        abbreviations=("KILOLITRO", "QUILOLITRO"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Kiloliter volume unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Bare 'kl' remains mapped to CAT:KG per rule (c)."
+        ),
+    ),
+    "PROJ:CALORIA": CanonicalUnitSpec(
+        key="PROJ:CALORIA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="CALORIA",
+        display_name="CALORIA",
+        abbreviations=("CALORIA",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Calorie energy unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog and kept separate from CAT:KCAL."
+        ),
+    ),
+    "PROJ:SEGUNDO": CanonicalUnitSpec(
+        key="PROJ:SEGUNDO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="SEGUNDO",
+        display_name="SEGUNDO",
+        abbreviations=("SEGUNDO",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Second time unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Bare 's' stays excluded due to leaked service flags and "
+            "'seg' remains unmapped."
+        ),
+    ),
+    "PROJ:DECIGRAMA": CanonicalUnitSpec(
+        key="PROJ:DECIGRAMA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="DECIGRAMA",
+        display_name="DECIGRAMA",
+        abbreviations=("DECIGRAMA",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Decigram mass unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Short form 'dg' is skipped."
+        ),
+    ),
+    "PROJ:DECIBEL": CanonicalUnitSpec(
+        key="PROJ:DECIBEL",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="DECIBEL",
+        display_name="DECIBEL",
+        abbreviations=("DECIBEL",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Decibel acoustic unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Short form 'db' is skipped."
+        ),
+    ),
+    "PROJ:GRAU_FAHRENHEIT": CanonicalUnitSpec(
+        key="PROJ:GRAU_FAHRENHEIT",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="GRAU FAHRENHEIT",
+        display_name="GRAU FAHRENHEIT",
+        abbreviations=("GRAU FAHRENHEIT", "FAHRENHEIT"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Degree Fahrenheit temperature unit (audit court unit list received 2026-12-08); "
+            "absent from Compras.gov.br catalog. Bare 'f' remains CAT:F per rule (c)."
+        ),
+    ),
+    "PROJ:HORA_TRATOR": CanonicalUnitSpec(
+        key="PROJ:HORA_TRATOR",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="HORA-TRATOR",
+        display_name="HORA-TRATOR",
+        abbreviations=("HORA-TRATOR", "HORA TRATOR"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Tractor-hour unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Short forms 'ht' and 'h/t' are skipped."
+        ),
+    ),
+    "PROJ:CENTIGRAMA": CanonicalUnitSpec(
+        key="PROJ:CENTIGRAMA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="CENTIGRAMA",
+        display_name="CENTIGRAMA",
+        abbreviations=("CENTIGRAMA",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Centigram mass unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Symbol 'cg' is skipped."
+        ),
+    ),
+    "PROJ:DECIMETRO": CanonicalUnitSpec(
+        key="PROJ:DECIMETRO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="DECIMETRO",
+        display_name="DECÍMETRO",
+        abbreviations=("DECIMETRO",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Decimeter length unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Symbol 'dm' is skipped due to collision risk."
+        ),
+    ),
+    "PROJ:HECTOMETRO": CanonicalUnitSpec(
+        key="PROJ:HECTOMETRO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="HECTOMETRO",
+        display_name="HECTÔMETRO",
+        abbreviations=("HECTOMETRO",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Hectometer length unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Bare 'hm' stays excluded as ambiguous."
+        ),
+    ),
+    "PROJ:COULOMB": CanonicalUnitSpec(
+        key="PROJ:COULOMB",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="COULOMB",
+        display_name="COULOMB",
+        abbreviations=("COULOMB",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Coulomb electric charge unit (audit court unit list received 2026-12-08); absent "
+            "from Compras.gov.br catalog. Bare 'c' remains CAT:C per rule (c)."
+        ),
+    ),
+    "PROJ:GRAU_CELSIUS": CanonicalUnitSpec(
+        key="PROJ:GRAU_CELSIUS",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="GRAU CELSIUS",
+        display_name="GRAU CELSIUS",
+        abbreviations=("GRAU CELSIUS",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Degree Celsius temperature unit (audit court unit list received 2026-12-08); "
+            "absent from Compras.gov.br catalog."
+        ),
+    ),
+    "PROJ:MEGAGRAMA": CanonicalUnitSpec(
+        key="PROJ:MEGAGRAMA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="MEGAGRAMA",
+        display_name="MEGAGRAMA",
+        abbreviations=("MEGAGRAMA",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Megagram mass unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog and kept separate from CAT:T. Bare 'mg' remains CAT:MG "
+            "per rule (c)."
+        ),
+    ),
+    "PROJ:GIGAWATT_HORA": CanonicalUnitSpec(
+        key="PROJ:GIGAWATT_HORA",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="GWH",
+        display_name="GIGAWATT-HORA",
+        abbreviations=("GWH", "GIGAWATT-HORA", "GIGAWATT HORA"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Gigawatt-hour energy unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Standard collision-free symbol 'gwh' included per rule (d)."
+        ),
+    ),
+    "PROJ:HECTOLITRO": CanonicalUnitSpec(
+        key="PROJ:HECTOLITRO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="HECTOLITRO",
+        display_name="HECTOLITRO",
+        abbreviations=("HECTOLITRO",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Hectoliter volume unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Symbol 'hl' is skipped."
+        ),
+    ),
+    "PROJ:HERTZ": CanonicalUnitSpec(
+        key="PROJ:HERTZ",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="HZ",
+        display_name="HERTZ",
+        abbreviations=("HZ", "HERTZ"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Hertz frequency unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Standard collision-free symbol 'hz' included per rule (d)."
+        ),
+    ),
+    "PROJ:MEGA_HERTZ": CanonicalUnitSpec(
+        key="PROJ:MEGA_HERTZ",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="MHZ",
+        display_name="MEGA-HERTZ",
+        abbreviations=("MHZ", "MEGA-HERTZ", "MEGAHERTZ", "MEGA HERTZ"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Megahertz frequency unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Standard collision-free symbol 'mhz' included per rule (d)."
+        ),
+    ),
+    "PROJ:PARTE_POR_MILHAO": CanonicalUnitSpec(
+        key="PROJ:PARTE_POR_MILHAO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="PPM",
+        display_name="PARTE POR MILHÃO",
+        abbreviations=("PPM", "PARTE POR MILHAO"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Parts-per-million concentration unit (audit court unit list received 2026-12-08); "
+            "absent from Compras.gov.br catalog. Standard collision-free symbol 'ppm' included "
+            "per rule (d)."
+        ),
+    ),
+    "PROJ:QUILO_HERTZ": CanonicalUnitSpec(
+        key="PROJ:QUILO_HERTZ",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="KHZ",
+        display_name="QUILO-HERTZ",
+        abbreviations=("KHZ", "QUILO-HERTZ", "QUILOHERTZ", "QUILO HERTZ"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Kilohertz frequency unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog. Standard collision-free symbol 'khz' included per rule (d)."
+        ),
+    ),
+    "PROJ:QUILOWATT": CanonicalUnitSpec(
+        key="PROJ:QUILOWATT",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="QUILOWATT",
+        display_name="QUILOWATT",
+        abbreviations=("QUILOWATT",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Kilowatt power unit (audit court unit list received 2026-12-08); absent from "
+            "Compras.gov.br catalog and distinct from CAT:W."
+        ),
+    ),
+    "PROJ:ROTACAO_POR_MINUTO": CanonicalUnitSpec(
+        key="PROJ:ROTACAO_POR_MINUTO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="RPM",
+        display_name="ROTAÇÃO POR MINUTO",
+        abbreviations=("RPM", "ROTACAO POR MINUTO"),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Revolutions-per-minute rotational speed unit (audit court unit list received "
+            "2026-12-08); absent from Compras.gov.br catalog. Standard collision-free symbol "
+            "'rpm' included per rule (d)."
+        ),
+    ),
+    "PROJ:ROTACAO_POR_SEGUNDO": CanonicalUnitSpec(
+        key="PROJ:ROTACAO_POR_SEGUNDO",
+        source=PROJECT_KEY_SOURCE,
+        primary_abbr="ROTACAO POR SEGUNDO",
+        display_name="ROTAÇÃO POR SEGUNDO",
+        abbreviations=("ROTACAO POR SEGUNDO",),
+        catalog_names=(),
+        catalog_origins=(),
+        reason=(
+            "Revolutions-per-second rotational speed unit (audit court unit list received "
+            "2026-12-08); absent from Compras.gov.br catalog. Short form 'rps' is skipped."
+        ),
+    ),
 }
 
 UNIT_MANIFEST: dict[str, CanonicalUnitSpec] = {**CATALOG_UNITS, **PROJECT_UNITS}
@@ -254,6 +690,57 @@ AMBIGUOUS_SHORT_FORMS: tuple[AmbiguousSpelling, ...] = (
         "pte",
         "Ambiguous short form in PNCP items (31.7% pote vs 13.5% pacote); removed from "
         "HAND_ADDED_SPELLINGS so bare 'pte' is unrecognized.",
+    ),
+    AmbiguousSpelling(
+        "ha",
+        "Ambiguous short form in PNCP items (80.9% land/forestry hectare vs 19.1% non-land "
+        "across 131 items, including 5.5% non-land in unaccented lowercase sampling and "
+        "hora/aula or vehicle rental noise); keep PROJ:HECTARE for unambiguous spellings "
+        "such as 'hectare (ha)'.",
+    ),
+    AmbiguousSpelling(
+        "sem",
+        "Ambiguous short form in PNCP items (2 of 24 items, 8.3%, are unrelated noise such as "
+        "instruments/straps alongside 91.7% weekly rentals, and 'sem' is the common Portuguese "
+        "word 'without'); keep PROJ:SEMANA for explicit spellings.",
+    ),
+    AmbiguousSpelling(
+        "hm",
+        "Ambiguous short form in PNCP items (5 of 6 items, 83.3%, are heavy machinery hours vs "
+        "1 of 6, 16.7%, advisory consulting, plus symbol collision with hectômetro); keep "
+        "PROJ:HORA_MAQUINA for 'hora maquina (hm)' and PROJ:HECTOMETRO for 'hectômetro'.",
+    ),
+    AmbiguousSpelling(
+        "pes",
+        "Ambiguous short form in PNCP items across 179 folded items (78.2% plants/leafy greens "
+        "CAT:PE vs 20.7% person/staff/meal PROJ:PESSOA vs 1.1% unrelated); among bare unaccented "
+        "'pes' (107 items), 63.6% are CAT:PE vs 35.5% PROJ:PESSOA.",
+    ),
+    AmbiguousSpelling(
+        "dl",
+        "Ambiguous short form in PNCP items across 6 items (33.3% motor oil decilitro vs 66.7% "
+        "diária de locação event rentals); keep PROJ:DECILITRO for 'decilitro (dl)'.",
+    ),
+    AmbiguousSpelling(
+        "cub",
+        "Ambiguous short form in PNCP items (3 of 3 items, 100%, are metro cúbico CAT:M3 for "
+        "washed sand/gravel rather than PROJ:CUBA); bare 'cub' stays unrecognized per rule (b).",
+    ),
+    AmbiguousSpelling(
+        "dh",
+        "Ambiguous short form in PNCP items (2 of 2 items are generator/microbus rentals "
+        "without explicit day-person context); bare 'dh' stays unrecognized per rule (b).",
+    ),
+    AmbiguousSpelling(
+        "h/d",
+        "Ambiguous short form in PNCP items (1 of 1 item is logistics support, ambiguous "
+        "between hora/dia and dia-homem); bare 'h/d' stays unrecognized per rule (b).",
+    ),
+    AmbiguousSpelling(
+        "s",
+        "Ambiguous short form in PNCP items across 9,850 items (97.7% service records from the "
+        "leaked materialOuServico='S' flag and 2.3% product records, not PROJ:SEGUNDO); "
+        "bare 's' stays unrecognized per rule (b).",
     ),
 )
 
@@ -387,12 +874,295 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling("kilometro", "CAT:KM", "K-spelling variant of QUILÔMETRO."),
     HandAddedSpelling("unidade servico tecnico", "CAT:UST", "Expanded spelling for UST."),
     HandAddedSpelling("unidade de servico tecnico", "CAT:UST", "Expanded spelling for UST."),
+    HandAddedSpelling(
+        "hora-homem",
+        "CAT:HOMEM/H",
+        "Hyphenated full name for CAT:HOMEM/H (audit court unit list received 2026-12-08) "
+        "per rule (a)/(d).",
+    ),
+    HandAddedSpelling(
+        "hora homem",
+        "CAT:HOMEM/H",
+        "Space-separated variant of hora-homem for CAT:HOMEM/H per rule (a).",
+    ),
+    HandAddedSpelling(
+        "homem-hora",
+        "CAT:HOMEM/H",
+        "Reversed hyphenated variant matching Compras.gov.br HOMEM/HORA per rule (a).",
+    ),
+    HandAddedSpelling(
+        "homem hora",
+        "CAT:HOMEM/H",
+        "Reversed space-separated variant matching Compras.gov.br HOMEM/HORA per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hora/homem",
+        "CAT:HOMEM/H",
+        "Slash variant of hora-homem observed in PNCP items per rule (a).",
+    ),
+    HandAddedSpelling(
+        "h/homem",
+        "CAT:HOMEM/H",
+        "Standard PNCP abbreviation for hora-homem per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hr/homem",
+        "CAT:HOMEM/H",
+        "Standard PNCP abbreviation for hora-homem per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas/homem",
+        "CAT:HOMEM/H",
+        "Plural slash variant of hora-homem observed in PNCP items per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas-homem",
+        "CAT:HOMEM/H",
+        "Plural hyphenated variant of hora-homem observed in PNCP items per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas homem",
+        "CAT:HOMEM/H",
+        "Plural space-separated variant of hora-homem observed in PNCP items per rule (a).",
+    ),
+    HandAddedSpelling(
+        "h/h",
+        "CAT:HOMEM/H",
+        "Slash abbreviation for hora-homem (audit court unit list received 2026-12-08) "
+        "per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hh",
+        "CAT:HOMEM/H",
+        "Compact abbreviation for hora-homem observed in PNCP items per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hht",
+        "CAT:HOMEM/H",
+        "Standard labor-hour abbreviation (horas-homem trabalhadas) mapped to CAT:HOMEM/H "
+        "per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas homens trabalhadas (hht)",
+        "CAT:HOMEM/H",
+        "Explicit parenthetical label for horas-homem trabalhadas mapped to CAT:HOMEM/H "
+        "per rule (a).",
+    ),
     # PROJECT KEYS (outside Compras.gov.br catalog)
     HandAddedSpelling("svc", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("svs", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("sev", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("servi", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
     HandAddedSpelling("servico (ser)", "PROJ:SERVICO", PROJECT_UNITS["PROJ:SERVICO"].reason),
+    HandAddedSpelling("%", "PROJ:PORCENTAGEM", PROJECT_UNITS["PROJ:PORCENTAGEM"].reason),
+    HandAddedSpelling(
+        "percentual",
+        "PROJ:PORCENTAGEM",
+        "Unambiguous Portuguese spelling of generic percentage (PROJ:PORCENTAGEM) per rule (a).",
+    ),
+    HandAddedSpelling(
+        "porcentage",
+        "PROJ:PORCENTAGEM",
+        "Truncated PNCP spelling of porcentagem mapped to PROJ:PORCENTAGEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "perc",
+        "PROJ:PORCENTAGEM",
+        "Short PNCP spelling of percentual/porcentagem mapped to PROJ:PORCENTAGEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "por cento",
+        "PROJ:PORCENTAGEM",
+        "Standard Portuguese phrase for percent mapped to PROJ:PORCENTAGEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "porcento",
+        "PROJ:PORCENTAGEM",
+        "Solid PNCP spelling of por cento mapped to PROJ:PORCENTAGEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "percentagem",
+        "PROJ:PORCENTAGEM",
+        "Unambiguous Portuguese synonym of porcentagem mapped to PROJ:PORCENTAGEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "percent",
+        "PROJ:PORCENTAGEM",
+        "Truncated/loanword spelling of percent mapped to PROJ:PORCENTAGEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "pess",
+        "PROJ:PESSOA",
+        "Unambiguous 4-letter PNCP truncation of pessoa (bare 'pes' stays excluded) per rule (a).",
+    ),
+    HandAddedSpelling(
+        "quilometros quadrados",
+        "PROJ:KM2",
+        "Multi-word plural spelling of quilômetro quadrado mapped to PROJ:KM2 per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kilometro quadrado",
+        "PROJ:KM2",
+        "K-spelling variant of quilômetro quadrado mapped to PROJ:KM2 per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kilometros quadrados",
+        "PROJ:KM2",
+        "Multi-word K-spelling plural of quilômetro quadrado mapped to PROJ:KM2 per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas maquina",
+        "PROJ:HORA_MAQUINA",
+        "Multi-word plural spelling of hora-máquina mapped to PROJ:HORA_MAQUINA per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas-maquina",
+        "PROJ:HORA_MAQUINA",
+        "Hyphenated plural spelling of hora-máquina mapped to PROJ:HORA_MAQUINA per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas/maquina",
+        "PROJ:HORA_MAQUINA",
+        "Slash plural spelling of hora-máquina mapped to PROJ:HORA_MAQUINA per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horas/maquinas",
+        "PROJ:HORA_MAQUINA",
+        "Double-plural slash spelling of hora-máquina mapped to PROJ:HORA_MAQUINA per rule (a).",
+    ),
+    HandAddedSpelling(
+        "horamaquina",
+        "PROJ:HORA_MAQUINA",
+        "No-space spelling of hora-máquina observed in PNCP mapped to PROJ:HORA_MAQUINA "
+        "per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hora maquina (hm)",
+        "PROJ:HORA_MAQUINA",
+        "Unambiguous paired label ('hora maquina (hm)'); bare 'hm' remains excluded.",
+    ),
+    HandAddedSpelling(
+        "hectar",
+        "PROJ:HECTARE",
+        "Unambiguous PNCP truncation of hectare mapped to PROJ:HECTARE per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hect",
+        "PROJ:HECTARE",
+        "Unambiguous PNCP truncation of hectare mapped to PROJ:HECTARE per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hec",
+        "PROJ:HECTARE",
+        "Unambiguous PNCP truncation of hectare mapped to PROJ:HECTARE per rule (a).",
+    ),
+    HandAddedSpelling(
+        "hectare (ha)",
+        "PROJ:HECTARE",
+        "Unambiguous paired label ('hectare (ha)'); bare 'ha' remains excluded.",
+    ),
+    HandAddedSpelling(
+        "semanal",
+        "PROJ:SEMANA",
+        "Weekly billing unit verified on 41/41 (100%) PNCP items (95.1% week-based equipment/"
+        "vehicle/chemical-toilet rentals, 4.9% weekly site supervision, 0% competing unit).",
+    ),
+    HandAddedSpelling(
+        "seman",
+        "PROJ:SEMANA",
+        "Unambiguous truncation of semana/semanal verified on 5/5 PNCP items (80.0% explicit "
+        "weekly container/toilet rentals, 20.0% generic services, 0% competing unit).",
+    ),
+    HandAddedSpelling(
+        "kilowatt-hora",
+        "PROJ:KWH",
+        "Hyphenated K-spelling variant of quilowatt-hora mapped to PROJ:KWH per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kilowatt hora",
+        "PROJ:KWH",
+        "Space-separated K-spelling variant of quilowatt-hora mapped to PROJ:KWH per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kilowatts hora",
+        "PROJ:KWH",
+        "Multi-word plural K-spelling variant of quilowatt-hora mapped to PROJ:KWH per rule (a).",
+    ),
+    HandAddedSpelling(
+        "quilowatts hora",
+        "PROJ:KWH",
+        "Multi-word plural variant of quilowatt-hora mapped to PROJ:KWH per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kw/h",
+        "PROJ:KWH",
+        "Common PNCP slash variant of kwh mapped to PROJ:KWH per rule (a).",
+    ),
+    HandAddedSpelling(
+        "decilitro (dl)",
+        "PROJ:DECILITRO",
+        "Unambiguous paired label ('decilitro (dl)'); bare 'dl' remains excluded.",
+    ),
+    HandAddedSpelling(
+        "homem-dia",
+        "PROJ:DIA_HOMEM",
+        "Reversed hyphenated variant of dia-homem mapped to PROJ:DIA_HOMEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "homem dia",
+        "PROJ:DIA_HOMEM",
+        "Reversed space-separated variant of dia-homem mapped to PROJ:DIA_HOMEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "dia/homem",
+        "PROJ:DIA_HOMEM",
+        "Normalized slash form of homem/dia mapped to PROJ:DIA_HOMEM per rule (a).",
+    ),
+    HandAddedSpelling(
+        "graus celsius",
+        "PROJ:GRAU_CELSIUS",
+        "Multi-word plural spelling of grau Celsius mapped to PROJ:GRAU_CELSIUS per rule (a).",
+    ),
+    HandAddedSpelling(
+        "graus fahrenheit",
+        "PROJ:GRAU_FAHRENHEIT",
+        "Multi-word plural spelling of grau Fahrenheit mapped to PROJ:GRAU_FAHRENHEIT "
+        "per rule (a).",
+    ),
+    HandAddedSpelling(
+        "partes por milhao",
+        "PROJ:PARTE_POR_MILHAO",
+        "Multi-word plural spelling of parte por milhão mapped to PROJ:PARTE_POR_MILHAO "
+        "per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kilo-hertz",
+        "PROJ:QUILO_HERTZ",
+        "Hyphenated K-spelling variant of quilo-hertz mapped to PROJ:QUILO_HERTZ per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kilohertz",
+        "PROJ:QUILO_HERTZ",
+        "Solid K-spelling variant of quilo-hertz mapped to PROJ:QUILO_HERTZ per rule (a).",
+    ),
+    HandAddedSpelling(
+        "kilo hertz",
+        "PROJ:QUILO_HERTZ",
+        "Space-separated K-spelling variant of quilo-hertz mapped to PROJ:QUILO_HERTZ "
+        "per rule (a).",
+    ),
+    HandAddedSpelling(
+        "rotacoes por minuto",
+        "PROJ:ROTACAO_POR_MINUTO",
+        "Multi-word plural spelling of rotação por minuto mapped to PROJ:ROTACAO_POR_MINUTO "
+        "per rule (a).",
+    ),
+    HandAddedSpelling(
+        "rotacoes por segundo",
+        "PROJ:ROTACAO_POR_SEGUNDO",
+        "Multi-word plural spelling of rotação por segundo mapped to PROJ:ROTACAO_POR_SEGUNDO "
+        "per rule (a).",
+    ),
 )
 
 PACKAGING_KEYS: frozenset[str] = frozenset(
