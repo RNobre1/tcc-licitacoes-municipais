@@ -8,6 +8,7 @@ import random
 from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import pytest
 from django.core.management import CommandError, call_command
 
@@ -670,6 +671,39 @@ def test_run_price_guess_draw_default_sample_size_and_quotation_reports_manifest
             }
         )
     assert manifest["input_files"]["quotation_reports"] == expected_reports
+    assert manifest["numpy_version"] == np.__version__
+    assert manifest["rng_bit_generator"] == type(np.random.default_rng().bit_generator).__name__
+    assert manifest["rng_calls"] == [
+        {
+            "step": "stratum_choice",
+            "report_id": "Demo_Cotacao_A",
+            "method": "choice",
+            "population_size": 12,
+            "size": 8,
+            "replace": False,
+        },
+        {
+            "step": "stratum_choice",
+            "report_id": "Demo_Cotacao_B",
+            "method": "choice",
+            "population_size": 16,
+            "size": 11,
+            "replace": False,
+        },
+        {
+            "step": "stratum_choice",
+            "report_id": "Demo_Cotacao_C",
+            "method": "choice",
+            "population_size": 2,
+            "size": 1,
+            "replace": False,
+        },
+        {
+            "step": "sheet_order",
+            "method": "permutation",
+            "size": 20,
+        },
+    ]
 
 
 def test_run_price_guess_draw_additional_error_branches(tmp_path: Path):

@@ -170,6 +170,8 @@ def draw_price_guess_items(
     allocations = apportion_hamilton(eligible_counts_by_stratum, sample_size)
 
     rng = np.random.default_rng(seed)
+    rng_bit_generator = type(rng.bit_generator).__name__
+    rng_calls: list[dict[str, Any]] = []
     drawn_items: list[PriceGuessItem] = []
     for report_id in sorted(allocations):
         quota = allocations[report_id]
@@ -177,10 +179,27 @@ def draw_price_guess_items(
             continue
         stratum_pool = eligible_by_stratum[report_id]
         picked_indices = rng.choice(len(stratum_pool), size=quota, replace=False)
+        rng_calls.append(
+            {
+                "step": "stratum_choice",
+                "report_id": report_id,
+                "method": "choice",
+                "population_size": len(stratum_pool),
+                "size": quota,
+                "replace": False,
+            }
+        )
         for idx in picked_indices:
             drawn_items.append(stratum_pool[int(idx)])
 
     order_perm = rng.permutation(len(drawn_items))
+    rng_calls.append(
+        {
+            "step": "sheet_order",
+            "method": "permutation",
+            "size": len(drawn_items),
+        }
+    )
     ordered_drawn = [drawn_items[int(idx)] for idx in order_perm]
 
     session_sheet = [
@@ -204,6 +223,8 @@ def draw_price_guess_items(
 
     return {
         "seed": seed,
+        "rng_bit_generator": rng_bit_generator,
+        "rng_calls": rng_calls,
         "sample_size": sample_size,
         "hamilton_tie_break_rule": HAMILTON_TIE_BREAK_RULE,
         "universe_count": len(items_by_id),
@@ -534,6 +555,9 @@ def run_price_guess_draw(
     manifest = {
         "seed": draw_result["seed"],
         "rng": "numpy.random.default_rng",
+        "numpy_version": np.__version__,
+        "rng_bit_generator": draw_result["rng_bit_generator"],
+        "rng_calls": draw_result["rng_calls"],
         "sample_size": draw_result["sample_size"],
         "expected_exclusion_count": expected_exclusion_count,
         "hamilton_tie_break_rule": draw_result["hamilton_tie_break_rule"],
