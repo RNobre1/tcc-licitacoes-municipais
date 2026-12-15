@@ -858,6 +858,7 @@ def test_get_screening_candidates_calls_search_and_ranks():
 
     mock_item = MagicMock()
     mock_item.id = 1
+    mock_item.short_description = ""
     mock_item.description = "Papel sulfite A4"
     mock_item.unit = "pacote"
 
@@ -2825,6 +2826,7 @@ def test_run_screening_search_collapses_repeated_internal_whitespace():
 
     item = SimpleNamespace(
         id=1,
+        short_description="",
         description="  Papel   sulfite\t\nA4   branco  ",
         unit="pacote",
     )

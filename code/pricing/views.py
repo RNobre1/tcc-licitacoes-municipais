@@ -14,7 +14,6 @@ from django.views.decorators.http import require_POST
 
 from ingestion.units import pricing_units_match
 from pricing.models import ScreeningQuery
-from procurement.models import RequestedItem
 from procurement.repository import get_item, get_procurement_for_item
 from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -302,11 +301,7 @@ corpus_info_function = get_corpus_info
 
 
 def compose_item_query(item) -> str:
-    raw_short = getattr(item, "short_description", "")
-    short_description = raw_short if isinstance(raw_short, str) else ""
-    raw_description = getattr(item, "description", "")
-    description = raw_description if isinstance(raw_description, str) else ""
-    return " ".join(compose_query_text(short_description, description).split())
+    return " ".join(compose_query_text(item.short_description, item.description).split())
 
 
 def resolve_screening_query(item, raw_query: str | None) -> tuple[str, bool, bool]:
@@ -329,8 +324,6 @@ def resolve_screening_query(item, raw_query: str | None) -> tuple[str, bool, boo
 def record_screening_query(item, query_text: str, *, is_item_text: bool) -> None:
     """Record executed screening query when it differs from the item last recorded query."""
     if not query_text:
-        return
-    if not isinstance(item, RequestedItem) or item._state.adding:
         return
     last_query = (
         ScreeningQuery.objects.filter(item=item)

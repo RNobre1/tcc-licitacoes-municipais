@@ -50,6 +50,7 @@ from pricing.search_outcome import (
     format_pncp_failure_notice,
 )
 from procurement.demo_data import get_item
+from procurement.models import RequestedItem as ModelRequestedItem
 from tests.fake_embedding_model import FakeEmbeddingModel
 
 DB_ITEMS_COUNT = 10
@@ -158,7 +159,15 @@ class Env:
         self.postgres: dict[int, PublicItem] = {}
         self.postgres_error: Exception | None = None
         self.model_loader_error: Exception | None = None
-        self.item = get_item(1)
+        demo_item = get_item(1)
+        self.item = ModelRequestedItem(
+            id=demo_item.id,
+            short_description="",
+            description=demo_item.description,
+            quantity=demo_item.quantity,
+            unit=demo_item.unit,
+            requesting_department=demo_item.requesting_department,
+        )
 
     def warm_corpus_cache(self) -> None:
         """A healthy page view a moment ago: the 5-minute corpus cache is full."""
@@ -187,6 +196,7 @@ class Env:
         self.monkeypatch.setattr(views, "corpus_info_function", views.get_corpus_info)
         self.monkeypatch.setattr(views, "get_item", lambda item_id: self.item)
         self.monkeypatch.setattr(views, "get_procurement_for_item", lambda item_id: None)
+        self.monkeypatch.setattr(views, "record_screening_query", lambda *a, **k: None)
         if self.model_loader_error is None:
             self.monkeypatch.setattr(views, "_EMBEDDING_MODEL", self.model)
         else:
@@ -273,7 +283,15 @@ def _ghost_points(env: Env) -> None:
 
 
 def _blank_description(env: Env) -> None:
-    env.item = dataclasses.replace(get_item(1), description="   ")
+    demo_item = get_item(1)
+    env.item = ModelRequestedItem(
+        id=demo_item.id,
+        short_description="",
+        description="   ",
+        quantity=demo_item.quantity,
+        unit=demo_item.unit,
+        requesting_department=demo_item.requesting_department,
+    )
     # A healthy, populated index: if the blank text is searched anyway, it finds neighbours.
     env.serve(1001, 1002, 1003)
 

@@ -69,7 +69,7 @@ def test_create_procurement_get_and_post_redirect_get(client):
     bad_resp = client.post(create_url, {"title": "   "})
     assert bad_resp.status_code == 200
     assert Procurement.objects.count() == 0
-    assert "Obrigat" in bad_resp.content.decode() or "Informe" in bad_resp.content.decode()
+    assert "Informe o objeto do processo." in bad_resp.content.decode()
 
     post_resp = client.post(
         create_url,

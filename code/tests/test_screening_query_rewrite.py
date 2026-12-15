@@ -159,11 +159,11 @@ def test_overlong_query_is_capped_with_portuguese_message(client, monkeypatch):
     overlong = "papel " * 100  # 600 chars
     resp = client.get(url, {"query": overlong})
     assert resp.status_code == 200
-    assert len(captured) == 1
-    assert captured[0].startswith("papel")
-    assert len(captured[0]) == 499 or len(captured[0]) == 500
+    expected_capped = ("papel " * 83) + "pa"
+    assert len(expected_capped) == 500
+    assert captured == [expected_capped]
     assert "500 caracteres" in resp.content.decode()
-    assert len(ScreeningQuery.objects.get(item=item).query_text) <= 500
+    assert ScreeningQuery.objects.get(item=item).query_text == expected_capped
 
 
 def test_decide_carries_rewritten_query_and_records_no_extra_search_row(client, monkeypatch):
