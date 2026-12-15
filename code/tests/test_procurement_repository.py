@@ -127,3 +127,32 @@ def test_load_demo_procurements_aborts_without_writing_if_real_row_occupies_demo
     assert real_proc.is_demo is False
     assert real_proc.title == "Processo municipal real no mesmo ID"
     assert list(RequestedItem.objects.values_list("id", flat=True)) == [real_item.id]
+
+
+def test_load_demo_procurements_aborts_without_writing_if_real_item_only_occupies_demo_id():
+    demo_proc_ids = {p.id for p in demo_data.list_procurements()}
+    demo_item_ids = sorted(it.id for p in demo_data.list_procurements() for it in p.items)
+    target_item_id = next(item_id for item_id in demo_item_ids if 4 <= item_id <= 11)
+    non_demo_proc_id = max(demo_proc_ids) + 97
+
+    real_proc = Procurement.objects.create(
+        id=non_demo_proc_id,
+        title="Processo municipal real fora dos IDs de demonstração",
+        is_demo=False,
+    )
+    real_item = RequestedItem.objects.create(
+        id=target_item_id,
+        procurement=real_proc,
+        description="Item real preservado em ID de demonstração",
+        quantity=Decimal("3.0000"),
+        unit="CAT:UN",
+    )
+
+    with pytest.raises(CommandError):
+        call_command("load_demo_procurements")
+
+    assert list(Procurement.objects.values_list("id", flat=True)) == [non_demo_proc_id]
+    assert list(RequestedItem.objects.values_list("id", flat=True)) == [target_item_id]
+    real_item.refresh_from_db()
+    assert real_item.procurement_id == non_demo_proc_id
+    assert real_item.description == "Item real preservado em ID de demonstração"
