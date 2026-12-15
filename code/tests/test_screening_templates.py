@@ -229,7 +229,7 @@ def test_candidate_fragment_renders_decide_form_with_htmx_attributes_and_csrf():
 def test_screening_pre_fills_expected_price_field_when_given():
     item = _make_item()
     rendered = _render_screening(item, candidates=[], expected_price=Decimal("12.50"))
-    assert 'value="12.50"' in rendered
+    assert 'value="12,50"' in rendered
 
 
 def test_screening_renders_empty_expected_price_field_when_missing():
@@ -375,7 +375,7 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
     )
     assert '<form method="get" action="/items/3/screening/">' in flat
     assert '<label for="expected_price">Preço esperado</label>' in flat
-    assert '<input type="text" id="expected_price" name="expected_price" value="12.50">' in flat
+    assert '<input type="text" id="expected_price" name="expected_price" value="12,50">' in flat
     form_match = re.search(r'<form method="get" action="/items/3/screening/">.*?</form>', flat)
     assert form_match is not None
     form_html = form_match.group(0)
@@ -388,7 +388,7 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
 def test_candidate_fragment_renders_hidden_expected_price_field():
     candidate = _make_candidate(id=1)
     rendered = _render_candidate_fragment(candidate, expected_price=Decimal("12.50"))
-    assert '<input type="hidden" name="expected_price" value="12.50">' in rendered
+    assert '<input type="hidden" name="expected_price" value="12,50">' in rendered
 
 
 def test_candidate_fragment_renders_empty_hidden_expected_price_when_none():
@@ -401,7 +401,7 @@ def test_screening_passes_expected_price_to_candidate_fragments():
     item = _make_item()
     candidate = _make_candidate(id=1)
     rendered = _render_screening(item, candidates=[candidate], expected_price=Decimal("12.50"))
-    assert '<input type="hidden" name="expected_price" value="12.50">' in rendered
+    assert '<input type="hidden" name="expected_price" value="12,50">' in rendered
 
 
 def test_screening_renders_ignored_expected_price_notice_when_input_was_unusable():
@@ -416,9 +416,12 @@ def test_screening_renders_ignored_expected_price_notice_when_input_was_unusable
             "expected_price": None,
             "expected_price_ignored": True,
         },
-        request=RequestFactory().get("/items/1/screening/?expected_price=1.234,50"),
+        request=RequestFactory().get("/items/1/screening/?expected_price=27.00"),
     )
-    assert "Preço esperado ignorado" in rendered_notice
+    assert (
+        "Preço esperado ignorado: "
+        "use vírgula para os centavos e ponto só para milhar, como em 1.234,50." in rendered_notice
+    )
 
     rendered_clean = render_to_string(
         "pricing/screening.html",
@@ -884,7 +887,7 @@ def test_candidate_decision_keeps_action_form_inside_swapped_cell():
     )
     assert rendered.count("<td") == 1
     assert '<form method="post" action="/candidates/7/decision/"' in rendered
-    assert '<input type="hidden" name="expected_price" value="25.00">' in rendered
+    assert '<input type="hidden" name="expected_price" value="25">' in rendered
     assert '<input type="hidden" name="item_id" value="1">' in rendered
     assert (
         '<button type="submit" id="candidate-7-accept" '

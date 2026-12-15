@@ -145,7 +145,24 @@ def test_add_item_accepts_optional_blanks_and_comma_decimal_and_preserves_screen
     assert reverse("procurement:item_delete", args=[item.id]) in page_html
 
 
-@pytest.mark.parametrize("bad_quantity", ["0", "0,00", "-1", "-2,5", "abc", "1.234,50", ""])
+@pytest.mark.parametrize(
+    "bad_quantity",
+    [
+        "0",
+        "0,00",
+        "-1",
+        "-2,5",
+        "1.5",
+        "27.00",
+        "1.50",
+        "1.2345",
+        "1,2,3",
+        ",5",
+        "1.234.5",
+        "abc",
+        "",
+    ],
+)
 def test_add_item_rejects_invalid_or_non_positive_quantity_in_portuguese(client, bad_quantity):
     proc = Procurement.objects.create(title="Processo de suprimentos")
     detail_url = reverse("procurement:detail", args=[proc.id])
@@ -167,7 +184,7 @@ def test_add_item_rejects_invalid_or_non_positive_quantity_in_portuguese(client,
         msg in html
         for msg in (
             "Informe a quantidade",
-            "Informe uma quantidade numérica válida",
+            "use vírgula para os centavos e ponto só para milhar, como em 1.234,50",
             "A quantidade deve ser maior que zero",
         )
     )
@@ -319,3 +336,27 @@ def test_registration_post_endpoints_enforce_csrf():
         == 403
     )
     assert csrf_client.post(reverse("procurement:item_delete", args=[item.id])).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "raw_qty,expected",
+    [
+        ("1.500", Decimal("1500.0000")),
+        ("10.000", Decimal("10000.0000")),
+        ("1.234,50", Decimal("1234.5000")),
+        ("1234,50", Decimal("1234.5000")),
+    ],
+)
+def test_add_item_accepts_brazilian_thousand_and_decimal_quantities(client, raw_qty, expected):
+    proc = Procurement.objects.create(title="Processo D12")
+    response = client.post(
+        reverse("procurement:detail", args=[proc.id]),
+        {
+            "description": "Papel A4",
+            "quantity": raw_qty,
+            "unit": "CAT:PCT",
+        },
+    )
+    assert response.status_code == 302
+    item = RequestedItem.objects.get(procurement=proc)
+    assert item.quantity == expected

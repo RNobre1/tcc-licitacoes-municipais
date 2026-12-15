@@ -6,9 +6,10 @@ prior to empirical measurement.
 """
 
 import math
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from config.numbers import parse_brazilian_decimal
 from ingestion.units import pricing_units_match
 
 if TYPE_CHECKING:
@@ -89,17 +90,9 @@ def rank_candidates(candidates, expected_price=None, item_unit=None) -> list[Pri
 
 
 def parse_expected_price(raw: str | None) -> Decimal | None:
-    if raw is None or raw == "":
+    val = parse_brazilian_decimal(raw)
+    if val is None:
         return None
-
-    cleaned = raw.strip().replace(",", ".")
-
-    try:
-        val = Decimal(cleaned)
-        if not val.is_finite():
-            return None
-        if val < EXPECTED_PRICE_MIN or val > EXPECTED_PRICE_MAX:
-            return None
-        return val
-    except InvalidOperation, TypeError:
+    if val < EXPECTED_PRICE_MIN or val > EXPECTED_PRICE_MAX:
         return None
+    return val

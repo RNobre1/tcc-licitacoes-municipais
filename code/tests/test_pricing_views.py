@@ -234,7 +234,7 @@ def test_pricing_screening_context_with_expected_price_ranks_and_calculates_prox
     item = get_item(1)
     assert item is not None
 
-    url = reverse("pricing:screening", args=[1]) + "?expected_price=28.00"
+    url = reverse("pricing:screening", args=[1]) + "?expected_price=28,00"
     response = client.get(url)
 
     assert response.status_code == 200
@@ -256,7 +256,7 @@ def test_pricing_screening_context_with_expected_price_ranks_and_calculates_prox
     "raw_query,expected_val",
     [
         ("28,00", Decimal("28.00")),
-        ("12.50", Decimal("12.50")),
+        ("1.234,50", Decimal("1234.50")),
         ("  15,75  ", Decimal("15.75")),
     ],
 )
@@ -268,7 +268,7 @@ def test_pricing_screening_accepts_comma_and_dot_expected_price(client, raw_quer
     assert response.context["expected_price"] == expected_val
 
 
-@pytest.mark.parametrize("invalid_raw", ["", "banana", "-5.00", "0", "0,00"])
+@pytest.mark.parametrize("invalid_raw", ["", "banana", "-5,00", "0", "0,00"])
 def test_pricing_screening_ignores_invalid_or_non_positive_expected_price(client, invalid_raw):
     url = reverse("pricing:screening", args=[1]) + f"?expected_price={invalid_raw}"
     response = client.get(url)
@@ -298,12 +298,12 @@ def test_pricing_screening_adapts_string_session_decisions_to_integer_keys(clien
 
 
 def test_decide_preserves_proximity_when_expected_price_is_posted(client):
-    screening_url = reverse("pricing:screening", args=[1]) + "?expected_price=28.00"
+    screening_url = reverse("pricing:screening", args=[1]) + "?expected_price=28,00"
     page_before = client.get(screening_url).content.decode()
     assert "1,06× abaixo" in _row(page_before, 1)
 
     url = reverse("pricing:decide", args=[1])
-    response = client.post(url, {"decision": "accept", "expected_price": "28.00"})
+    response = client.post(url, {"decision": "accept", "expected_price": "28,00"})
 
     assert response.status_code == 200
     html = response.content.decode()
@@ -319,11 +319,11 @@ def test_decide_preserves_proximity_when_expected_price_is_posted(client):
 
 
 def test_decide_preserves_unit_mismatch_proximity_when_expected_price_is_posted(client):
-    screening_url = reverse("pricing:screening", args=[1]) + "?expected_price=28.00"
+    screening_url = reverse("pricing:screening", args=[1]) + "?expected_price=28,00"
     assert "unidade diferente" in _row(client.get(screening_url).content.decode(), 4)
 
     url = reverse("pricing:decide", args=[4])
-    response = client.post(url, {"decision": "reject", "expected_price": "28.00"})
+    response = client.post(url, {"decision": "reject", "expected_price": "28,00"})
 
     assert response.status_code == 200
     html = response.content.decode()
@@ -338,12 +338,12 @@ def test_decide_preserves_unit_mismatch_proximity_when_expected_price_is_posted(
 
 def test_decide_preserves_expected_price_in_hidden_input(client):
     page_html = client.get(
-        reverse("pricing:screening", args=[1]) + "?expected_price=28.00"
+        reverse("pricing:screening", args=[1]) + "?expected_price=28,00"
     ).content.decode()
-    assert '<input type="hidden" name="expected_price" value="28.00">' in _row(page_html, 1)
+    assert '<input type="hidden" name="expected_price" value="28">' in _row(page_html, 1)
 
     url = reverse("pricing:decide", args=[1])
-    response = client.post(url, {"decision": "accept", "expected_price": "28.00"})
+    response = client.post(url, {"decision": "accept", "expected_price": "28,00"})
 
     assert response.status_code == 200
     assert response.context["expected_price"] == Decimal("28.00")
@@ -358,7 +358,7 @@ def test_decide_accepts_comma_in_posted_expected_price(client):
     ).content.decode()
     row_html = _row(page_html, 1)
     assert "1,06× abaixo" in row_html
-    assert '<input type="hidden" name="expected_price" value="28.00">' in row_html
+    assert '<input type="hidden" name="expected_price" value="28">' in row_html
 
     url = reverse("pricing:decide", args=[1])
     response = client.post(url, {"decision": "accept", "expected_price": "28,00"})
@@ -426,7 +426,7 @@ def test_a_swapped_row_shows_the_same_proximity_as_the_screening_page(client):
 def test_decide_uses_the_unit_of_the_candidates_own_item(client):
     # candidate 5 belongs to item 2 (unit "unidade"), whereas item 1 is sold by "pacote"
     response = client.post(
-        reverse("pricing:decide", args=[5]), {"decision": "accept", "expected_price": "1.50"}
+        reverse("pricing:decide", args=[5]), {"decision": "accept", "expected_price": "1,50"}
     )
     assert response.status_code == 200
     html = response.content.decode()
@@ -438,7 +438,7 @@ def test_decide_uses_the_unit_of_the_candidates_own_item(client):
 
 
 def test_screening_view_announces_ignored_expected_price_when_unusable_query_param_given(client):
-    url = reverse("pricing:screening", args=[1]) + "?expected_price=1.234,50"
+    url = reverse("pricing:screening", args=[1]) + "?expected_price=27.00"
     response = client.get(url)
     assert response.status_code == 200
     assert response.context["expected_price"] is None
@@ -455,7 +455,23 @@ def test_screening_view_does_not_announce_ignored_expected_price_when_empty_quer
     assert "Preço esperado ignorado" not in response.content.decode()
 
 
-@pytest.mark.parametrize("raw", ["1.234,50", "1,234.50", "banana", "0", "-5", "Infinity", "1e999"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "1.5",
+        "27.00",
+        "1.50",
+        "1.2345",
+        "1,2,3",
+        ",5",
+        "1.234.5",
+        "banana",
+        "0",
+        "-5",
+        "Infinity",
+        "1e999",
+    ],
+)
 def test_screening_announces_every_unusable_expected_price(client, raw):
     response = client.get(reverse("pricing:screening", args=[1]), {"expected_price": raw})
 
@@ -464,7 +480,7 @@ def test_screening_announces_every_unusable_expected_price(client, raw):
     assert "Preço esperado ignorado" in response.content.decode()
 
 
-@pytest.mark.parametrize("raw", ["12,50", "12.50", "  12,50  ", "28"])
+@pytest.mark.parametrize("raw", ["12,50", "1.500", "1.234,50", "  12,50  ", "28"])
 def test_screening_does_not_announce_a_usable_expected_price(client, raw):
     response = client.get(reverse("pricing:screening", args=[1]), {"expected_price": raw})
 
@@ -481,7 +497,7 @@ def test_screening_does_not_announce_a_blank_expected_price(client):
 
 def test_the_ignored_expected_price_notice_sits_in_the_form_of_the_field(client):
     html = client.get(
-        reverse("pricing:screening", args=[1]), {"expected_price": "1.234,50"}
+        reverse("pricing:screening", args=[1]), {"expected_price": "27.00"}
     ).content.decode()
 
     form = re.search(r'<form method="get".*?</form>', html, re.S).group(0)
@@ -493,7 +509,7 @@ def test_an_ignored_expected_price_leaves_the_order_without_a_price(client):
     url = reverse("pricing:screening", args=[1])
     plain = [c.id for c in client.get(url).context["candidates"]]
     priced = [c.id for c in client.get(url, {"expected_price": "28"}).context["candidates"]]
-    ignored = [c.id for c in client.get(url, {"expected_price": "1.234,50"}).context["candidates"]]
+    ignored = [c.id for c in client.get(url, {"expected_price": "27.00"}).context["candidates"]]
 
     assert priced != plain  # the price does reorder this item, so the comparison means something
     assert ignored == plain

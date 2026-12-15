@@ -187,7 +187,7 @@ def test_decide_carries_rewritten_query_and_records_no_extra_search_row(client, 
         {
             "decision": "accept",
             "item_id": item.id,
-            "expected_price": "27.00",
+            "expected_price": "27,00",
             "query": "papel reciclado a4",
         },
     )
@@ -207,8 +207,8 @@ def test_expected_price_sentinel_is_never_recorded_in_screening_query(client, mo
     field_names = {f.name for f in ScreeningQuery._meta.get_fields()}
     assert "expected_price" not in field_names
 
-    client.get(url, {"expected_price": "7331.42"})
-    client.get(url, {"query": "papel especial a4", "expected_price": "7331.42"})
+    client.get(url, {"expected_price": "7331,42"})
+    client.get(url, {"query": "papel especial a4", "expected_price": "7331,42"})
 
     rows = list(ScreeningQuery.objects.filter(item=item))
     assert len(rows) == 2
@@ -229,10 +229,10 @@ def test_reset_link_restores_item_text_and_preserves_expected_price(client, monk
 
     resp = client.get(url, {"query": "resma reciclada", "expected_price": "28,50"})
     html = resp.content.decode()
-    assert f'href="{url}?expected_price=28.50"' in html
+    assert f'href="{url}?expected_price=28,50"' in html
     assert "Voltar ao texto do item" in html
 
-    reset_resp = client.get(f"{url}?expected_price=28.50")
+    reset_resp = client.get(f"{url}?expected_price=28,50")
     assert reset_resp.status_code == 200
     expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
     assert captured[-1] == expected_query

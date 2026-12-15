@@ -1,8 +1,9 @@
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from django import forms
 from django.core.exceptions import ValidationError
 
+from config.numbers import BRAZILIAN_NUMBER_HINT, parse_brazilian_decimal
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import unit_label_sort_key
 from pricing.formatting import format_decimal
@@ -34,27 +35,14 @@ class PtBrQuantityField(forms.Field):
     def to_python(self, value) -> Decimal | None:
         if value in self.empty_values:
             return None
-        raw = str(value).strip()
-        if not raw:
+        if not str(value).strip():
             return None
-        if "," in raw and "." in raw:
+        decimal_value = parse_brazilian_decimal(value)
+        if decimal_value is None:
             raise ValidationError(
-                "Informe uma quantidade numérica válida, sem separador de milhar.",
+                f"Informe uma quantidade válida: {BRAZILIAN_NUMBER_HINT}.",
                 code="invalid",
             )
-        if raw.count(",") > 1 or raw.count(".") > 1:
-            raise ValidationError("Informe uma quantidade numérica válida.", code="invalid")
-
-        normalized = raw.replace(",", ".")
-        try:
-            decimal_value = Decimal(normalized)
-        except InvalidOperation as exc:
-            raise ValidationError(
-                "Informe uma quantidade numérica válida.", code="invalid"
-            ) from exc
-
-        if not decimal_value.is_finite():
-            raise ValidationError("Informe uma quantidade numérica válida.", code="invalid")
         if decimal_value <= 0:
             raise ValidationError("A quantidade deve ser maior que zero.", code="min_value")
 

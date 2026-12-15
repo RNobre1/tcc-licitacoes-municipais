@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% load l10n %}{% load pricing_extras %}
+{% load pricing_extras %}
 
 {% block title %}Triagem — {{ block.super }}{% endblock %}
 
@@ -39,7 +39,7 @@
                     <button type="submit">Buscar</button>
                 </div>
                 <p class="query-reset-link">
-                    <a href="{% url 'pricing:screening' item.id %}{% if expected_price is not None %}?expected_price={{ expected_price|unlocalize }}{% endif %}">Voltar ao texto do item</a>
+                    <a href="{% url 'pricing:screening' item.id %}{% if expected_price is not None %}?expected_price={{ expected_price|format_decimal }}{% endif %}">Voltar ao texto do item</a>
                 </p>
                 {% if query_truncated %}
                     <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
@@ -47,10 +47,10 @@
 
                 <label for="expected_price">Preço esperado</label>
                 <div class="input-row">
-                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|unlocalize }}{% endif %}">
+                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}">
                 </div>
                 {% if expected_price_ignored %}
-                    <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula ou ponto só para os centavos, sem separador de milhar.</small></p>
+                    <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>
                 {% endif %}
             </form>
         </section>
