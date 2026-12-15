@@ -91,6 +91,11 @@ def _assert_matching_configuration(
             f"conflicting with requested ({vector_size}, {distance})"
         )
 
+    # Enforce A7 storage-mode invariants only on the system model's collection so legacy
+    # non-system collections (e.g. E5 created without memory="cold") keep working.
+    if collection_name != collection_name_for_model(SYSTEM_EMBEDDING_MODEL):
+        return
+
     expected = SYSTEM_COLLECTION_STORAGE
     existing_memory = _effective_vector_memory(existing_vectors)
     existing_datatype = getattr(existing_vectors, "datatype", None) or models.Datatype.FLOAT32

@@ -10,8 +10,10 @@ from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.models import Distance, VectorParams
 
 from semantic_index import (
+    SYSTEM_EMBEDDING_MODEL,
     CollectionConfigurationMismatchError,
     check_health,
+    collection_name_for_model,
     create_collection,
     get_qdrant_client,
 )
@@ -168,15 +170,39 @@ class TestSemanticIndexCollectionUnit:
     def test_existing_collection_with_different_storage_mode_raises(
         self, conflicting_vectors: VectorParams
     ):
+        system_collection = collection_name_for_model(SYSTEM_EMBEDDING_MODEL)
         client = FakeQdrantClient()
-        client.collections["items"] = conflicting_vectors
+        client.collections[system_collection] = conflicting_vectors
         with pytest.raises(CollectionConfigurationMismatchError, match="storage"):
             create_collection(
                 client=client,
-                collection_name="items",
+                collection_name=system_collection,
                 vector_size=768,
                 distance=Distance.COSINE,
             )
+
+    def test_create_collection_allows_legacy_collection_without_memory_for_non_system_model(self):
+        legacy_e5_collection = collection_name_for_model(
+            SimpleNamespace(
+                name="intfloat/multilingual-e5-base",
+                revision="d13f1b27baf31030b7fd040960d60d909913633f",
+            )
+        )
+        client = FakeQdrantClient()
+        # Legacy collection created before A7: only size and distance set, no memory/datatype.
+        client.collections[legacy_e5_collection] = VectorParams(
+            size=768,
+            distance=Distance.COSINE,
+        )
+        assert (
+            create_collection(
+                client=client,
+                collection_name=legacy_e5_collection,
+                vector_size=768,
+                distance=Distance.COSINE,
+            )
+            is True
+        )
 
     @pytest.mark.parametrize(
         ("size", "distance"),
