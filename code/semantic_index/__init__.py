@@ -52,10 +52,10 @@ class CollectionConfigurationMismatchError(ValueError):
     """Raised when an existing collection has a different vector or storage configuration."""
 
 
-def get_qdrant_client(url: str | None = None) -> QdrantClient:
+def get_qdrant_client(url: str | None = None, timeout: int | None = None) -> QdrantClient:
     """Return a configured QdrantClient instance resolving URL from argument or environment."""
     target_url = url or os.getenv("QDRANT_URL", "http://127.0.0.1:6333")
-    return QdrantClient(url=target_url, check_compatibility=False)
+    return QdrantClient(url=target_url, timeout=timeout, check_compatibility=False)
 
 
 def check_health(client: Any) -> bool:
