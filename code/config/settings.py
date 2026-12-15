@@ -135,12 +135,42 @@ STATICFILES_DIRS = [
 ]
 
 
-# Email
+# Email and logging
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
+
+ADMINS = []
 
 MAILERS = {
     "default": {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
+    },
+}
+
+# Console-only WARNING+ logging (also when DEBUG=False) with no AdminEmailHandler,
+# which would include repr(request) and its query string.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+        },
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": [],
+            "level": "WARNING",
+            "propagate": True,
+        },
+        "django.security": {
+            "handlers": [],
+            "level": "WARNING",
+            "propagate": True,
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "WARNING",
     },
 }
 
