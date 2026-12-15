@@ -53,6 +53,10 @@ que o R1 mediu, e o que vem depois é o uso dela.
   depende da servidora.
 - **A implementação entra no mesmo trabalho da tela de cadastro (RF42)**, porque
   os dois mexem na mesma função de busca.
+- **Remover um item não apaga as consultas dele.** Decidido pelo autor em
+  15/12, depois que a revisão do cadastro mostrou que a remoção apagava o
+  histórico junto. O item sai da lista, e as consultas ficam guardadas com uma
+  cópia do texto do item, para que o dado do R3 não suma.
 - **A consulta reescrita vai no endereço da página**, como o preço esperado.
   Ela não é sigilosa, mas segue o mesmo caminho fechado a log e a cache.
 

@@ -1,7 +1,7 @@
 ---
 tipo: decisão
 data: 2026-12-15
-status: aceita pelo autor
+status: aceita pelo autor, revista em 15/12 com quantização binária de 1,5 bit
 tags: [decisão-relevante, arquitetura, a7, qdrant, armazenamento, banco-de-dados]
 ---
 
@@ -87,6 +87,67 @@ Drive, conferidas por MD5 (C30). O disco livre passou de 79 para 164 GiB.
   pontos, em disco ou em memória.
 - A hospedagem só ter máquina de 8 GB: o desenho por descrição volta à mesa, e
   então com o recall sob filtro medido antes.
+
+## Revisão de 15/12: quantização binária de 1,5 bit com rescore
+
+**O que disparou.** Na coleção real, construída em 15/12, a consulta inédita
+levou 1,5 s de mediana no servidor, limitada pelo disco. O primeiro critério de
+revisão, 100 ms, disparou. O remédio que ele previa, o binário de 2 bits, podia
+não caber na VM de 8 GiB, que também roda o PostgreSQL. O autor autorizou medir
+o binário de 1,5 e o de 2 bits na própria coleção, de forma reversível, com uma
+regra fixada antes: adota-se só se couber na VM e o recall der pelo menos 0,99
+contra a busca exata.
+
+**Como foi medido.** As 231 consultas da bateria, janela de 12 meses, limite de
+20, `hnsw_ef` = 200. O recall é contra a busca exata em numpy sobre os vetores
+FP32, com empates de escore contados como acerto. A latência é a do servidor,
+num grupo de 33 consultas inéditas. A quantização foi ligada e trocada por
+`PATCH` na coleção existente, sem recarregar vetor.
+
+| Configuração | Recall\@10 | Recall\@20 | Latência inédita: mediana, p95 |
+|---|---|---|---|
+| FP32, como decidido | 0,9957 | 0,9978 | 3.154 ms, 4.082 ms |
+| 1,5 bit, sem rescore | 0,9944 | 0,9965 | 42 ms, 213 ms |
+| 1,5 bit, rescore, sobreamostragem 3 | 0,9957 | 0,9978 | 43 ms, 70 ms |
+| 2 bits, rescore, sobreamostragem 3 | 0,9970 | 0,9991 | 43 ms, 78 ms |
+
+Depois do último `PATCH`, já com 1,5 bit, a verificação deu Recall\@10 de
+0,9965 e Recall\@20 de 0,9970. As 33 inéditas, medidas depois de cerca de 2,5 h
+de ociosidade, tiveram mediana de 71 ms; as cinco primeiras, que trouxeram a
+memória de volta do swap, 184 ms. As 198 consultas restantes tiveram mediana de
+29 ms.
+
+**Memória.** O `memory: pinned` do Qdrant não fixa a memória: nenhuma página
+ficou travada, e parte dos vetores quantizados vai para o swap da VM. Com 1,5
+bit, o processo ocupa cerca de 6,0 GiB somando memória e swap; com 2 bits, 6,8
+GiB. O pior momento foi a reconstrução, com 1,98 GiB disponíveis no de 1,5 bit e
+1,84 GiB no de 2 bits. Nenhuma das guardas da medição disparou. O disco passou de
+54,4 para 57,1 GiB.
+
+**Escolhida pelo autor em 15/12:** binário de 1,5 bit, `memory: pinned`, com
+rescore e sobreamostragem 3 na consulta. O recall ficou igual ao do FP32, acima
+do limiar de 0,99, e a mediana caiu de 3,2 s para 43 ms, abaixo dos 100 ms do
+critério.
+
+**Por que não o de 2 bits.** O recall é um pouco maior, mas ocupa 0,8 GiB a mais
+numa VM que já trabalha com swap, e a latência é a mesma.
+
+**Consequências da revisão.**
+
+- A busca exata da avaliação não muda: ela é em numpy, fora do Qdrant. Muda o
+  índice do sistema, que passa a ser aproximado em duas etapas, a quantizada e o
+  rescore com os vetores FP32.
+- O código de criação da coleção ainda diz "sem quantização". Até o ticket que o
+  atualiza sair, o código e a coleção divergem. O ticket precisa provar que
+  criar a coleção com a quantização no vetor dá a mesma configuração que o
+  `PATCH` aplicado nela.
+- A primeira busca depois de horas sem uso pode levar algumas centenas de
+  milissegundos, enquanto a memória volta do swap.
+
+**Novo critério de revisão.** Se a VM começar a matar processos por falta de
+memória, ou se a mediana das consultas inéditas voltar a passar de 100 ms, a
+quantização é desligada e a coleção volta ao FP32 em disco, que continua
+guardado e serve de volta atrás.
 
 ## Backlinks
 

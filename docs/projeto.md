@@ -121,7 +121,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 | Modelo do sistema (A2) | Arctic-embed-M v2.0, o finalista da bateria, com o `transformers` fixado em 4.57.1: é a pilha que calculou os vetores avaliados |
-| Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação |
+| Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação. Revista em 15/12: quantização binária de 1,5 bit com rescore, medida na coleção real com Recall\@10 de 0,9957 e 43 ms de mediana na consulta inédita |
 | Hospedagem do teste de campo (A8) | O Mac do autor, exposto pelo Tailscale Funnel, a R$ 0: o TLS termina no Mac, e o orçamento sigiloso não sai dele |
 
 ## Política de dados
@@ -238,12 +238,12 @@ O caminho crítico em 15/12/2026, só para orientar a leitura:
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro e o sorteio dos palpites (C33) estão prontos; faltam o sorteio
    dos itens cronometrados, que espera a lista pedida à servidora (C34), e a
-   tela de cadastro dos itens (RF42).
+   tela de cadastro dos itens (RF42), com a reescrita da busca (RF43).
 2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): implementar o
    endurecimento decidido em 15/12, a começar pelo login, e ensaiar da rede da
    servidora.
-3. Medir a quantização da coleção nacional (A7), de forma reversível: a busca
-   inédita leva 1,8 s, e o critério de revisão da decisão era 100 ms.
+3. Levar ao código a quantização da coleção nacional (A7), adotada em 15/12:
+   a coleção já está quantizada, e o código de criação ainda não.
 
 O modelo do sistema passou a ser o Arctic (A2), e o índice definitivo, com um
 ponto por item (A7), foi construído em 15/12: são 16,4 milhões de pontos, e a

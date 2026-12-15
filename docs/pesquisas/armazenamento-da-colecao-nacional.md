@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "Como guardar a coleção nacional no Qdrant: FP32 em disco, int8 ou binário (A7)"
-status: decidida pelo autor em 15/12, com um ponto por item, e não por descrição como recomendado aqui — ver TCC/decisões/2026-12-15-armazenamento-da-colecao-nacional.md. Critério de revisão disparado na coleção real, em 15/12 (seção 11), e aguarda o autor
+status: decidida pelo autor em 15/12, com um ponto por item, e não por descrição como recomendado aqui — ver TCC/decisões/2026-12-15-armazenamento-da-colecao-nacional.md. Critério de revisão disparado na coleção real em 15/12 (seção 11); quantização binária de 1,5 bit com rescore medida e adotada pelo autor na mesma data (seção 12)
 criado: 2026-12-15
 autor: Rafael Nobre de Souza
 relacionado:
@@ -389,3 +389,75 @@ Os motivos são três:
 - Se C couber, com recall de pelo menos 0,99 contra o exato, adota-se C.
 - Se a hospedagem do teste de campo (A8) for para uma máquina com 16 GiB livres, B volta.
 - Se a servidora fizer muitas buscas por item na sessão, a espera passa a pesar no tempo medido.
+
+## 12. Complemento de 15/12: a quantização binária medida na coleção real
+
+O autor autorizou medir as opções B e C da seção 11 na própria coleção, de forma reversível. A regra
+foi fixada antes da medição: adota-se só se couber na VM e o Recall\@10 der pelo menos 0,99 contra a
+busca exata.
+
+**Como.**
+
+- A quantização foi ligada por `PATCH` na coleção existente, sem recarregar vetor, e trocada da mesma
+  forma entre as variantes. A cada troca, o otimizador reconstruiu os 26 segmentos. A última
+  reconstrução levou 27 min.
+- As consultas são as 231 da bateria, com a janela de 12 meses, o limite de 20 e `hnsw_ef` = 200.
+- O recall é contra a busca exata em numpy sobre os vetores FP32, dentro da mesma janela, que cobre de
+  87,3% a 88,8% dos pontos. Um empate de escore conta como acerto: o candidato acerta se o seu escore
+  exato for pelo menos o k-ésimo escore exato, menos 10⁻⁶.
+- A latência é a do servidor, num grupo de 33 consultas inéditas por variante.
+- Uma guarda acompanhou a memória da VM a cada 5 s, pronta para desligar a quantização se a memória
+  disponível ou o swap livre caíssem abaixo de 1 GiB. Ela não disparou.
+
+**Resultados.**
+
+| Configuração | Recall\@10 | Recall\@20 | Mediana | p95 | Máximo |
+| --- | --- | --- | --- | --- | --- |
+| FP32 em disco | 0,9957 | 0,9978 | 3.154 ms | 4.082 ms | 5.542 ms |
+| 1,5 bit, sem rescore | 0,9944 | 0,9965 | 42 ms | 213 ms | 756 ms |
+| 1,5 bit, rescore, sobreamostragem 3 | 0,9957 | 0,9978 | 43 ms | 70 ms | 87 ms |
+| 1,5 bit, rescore, sobreamostragem 5 | 0,9957 | 0,9978 | 47 ms | 69 ms | 104 ms |
+| 2 bits, sem rescore | 0,9970 | 0,9987 | 60 ms | 225 ms | 602 ms |
+| 2 bits, rescore, sobreamostragem 3 | 0,9970 | 0,9991 | 43 ms | 78 ms | 83 ms |
+| 2 bits, rescore, sobreamostragem 5 | 0,9970 | 0,9991 | 52 ms | 74 ms | 113 ms |
+
+Depois do último `PATCH`, com 1,5 bit, rescore e sobreamostragem 3, a verificação deu Recall\@10 de
+0,9965 e Recall\@20 de 0,9970. Quatro consultas ficaram abaixo de 1 no top-10, a pior com 0,5. A
+latência das 33 inéditas, medida depois de cerca de 2,5 h sem uso, foi de 71 ms de mediana e 245 ms
+de p95. As cinco primeiras tiveram mediana de 184 ms, e as outras 28, de 63 ms. As 198 consultas
+restantes tiveram mediana de 29 ms.
+
+**Memória.**
+
+| Momento | Memória disponível na VM | Memória e swap do Qdrant |
+| --- | --- | --- |
+| FP32, em repouso | 5,8 GiB | cerca de 3,8 GiB \[Inf.] |
+| 1,5 bit, sob consulta | 2,6 GiB | 5,9 GiB |
+| 2 bits, sob consulta | 2,5 a 2,8 GiB | 6,6 GiB |
+| 1,5 bit final, sob consulta | 3,1 GiB | 5,9 GiB |
+
+- O `memory: pinned` do Qdrant não trava a memória: em todas as leituras, nenhuma página estava
+  travada, e de 2,7 a 4,9 GiB do processo ficaram no swap da VM, que tem 8,8 GiB.
+- O pior momento é a reconstrução dos segmentos, e não a consulta. A memória disponível caiu a 1,98 GiB
+  na reconstrução de 1,5 bit e a 1,84 GiB na de 2 bits.
+- O disco passou de 54,4 para 57,1 GiB.
+
+**Leitura.** As duas variantes com rescore passam na regra: o recall fica igual ou acima do FP32, e a
+latência da consulta inédita cai de 3,2 s para 43 ms, abaixo do critério de 100 ms. Sem rescore, a
+cauda da latência piora, e o recall do 1,5 bit cai um pouco. Subir a sobreamostragem de 3 para 5 não
+muda o recall. O 2 bits ganha 0,0013 de Recall\@10 e custa 0,8 GiB a mais, numa VM que já trabalha com
+swap.
+
+**Decisão.** O autor adotou em 15/12 a variante C: 1,5 bit, `memory: pinned`, com rescore e
+sobreamostragem 3. Ver a revisão em `TCC/decisões/2026-12-15-armazenamento-da-colecao-nacional.md`.
+
+**Limites.**
+
+- A primeira consulta depois de horas sem uso traz memória de volta do swap e pode levar algumas
+  centenas de milissegundos.
+- A guarda de memória foi um processo externo, durante a medição. Em uso, quem protege a VM é o próprio
+  kernel, e uma falta de memória mataria um processo do Qdrant ou do PostgreSQL.
+- A quantização foi aplicada na configuração da coleção, e o código de criação a aplica na configuração
+  do vetor. A equivalência das duas formas ainda precisa de teste.
+
+Os resultados brutos, só métricas e sem dado de processo, ficam fora do repositório.
