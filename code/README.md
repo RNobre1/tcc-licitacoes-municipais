@@ -66,10 +66,20 @@ Price proximity comparison (`RF23`) and screening estimate panels compare supply
 
 ## Semantic Index
 
-The system semantic embedding model is declared once in [`semantic_index/system_model.py`](semantic_index/system_model.py) and shared by screening search (`pricing/views.py`), `index_public_items`, and `prune_index`:
+The system semantic embedding model and Qdrant storage configuration are declared once in [`semantic_index/system_model.py`](semantic_index/system_model.py) and shared by screening search (`pricing/views.py`), `index_public_items`, `load_battery_vectors`, and `prune_index`:
 
 - **Model & revision:** `Snowflake/snowflake-arctic-embed-m-v2.0` at pinned revision `95c2741480856aa9666782eb4afe11959938017f` (`query_prefix="query: "`, empty `passage_prefix`, `trust_remote_code=True`, `config_kwargs={"use_memory_efficient_attention": False, "unpad_inputs": False}`, `max_seq_length=8192`).
+- **Collection storage & search (`SYSTEM_COLLECTION_STORAGE`):** On-disk FP32 vectors (`memory=Memory.COLD`, `datatype=Datatype.FLOAT32`), default HNSW (`m=16`, `ef_construct=100`, `on_disk=False`), no quantization, and `hnsw_ef=200` on approximate queries (`exact=True` overrides). `create_collection` refuses existing collections whose storage mode conflicts.
 - **Overriding the model via CLI (e.g., E5):** Passing `--model` different from the system default requires passing `--revision` explicitly too (`index_public_items` and `prune_index` refuse to combine another model with Arctic's default revision). For `intfloat/multilingual-e5-base`, pass both `--model intfloat/multilingual-e5-base` and `--revision d13f1b27baf31030b7fd040960d60d909913633f`.
+
+Load the precomputed per-item Arctic battery (plus fresh embeddings for non-battery modalities `9` and `12`) over Qdrant REST:
+
+```bash
+uv run --env-file .env python manage.py load_battery_vectors --dry-run
+uv run --env-file .env python manage.py load_battery_vectors --resume-after-pk <pk>
+```
+
+- `load_battery_vectors` verifies manifests against `SYSTEM_EMBEDDING_MODEL`, SHA-256 hash chains and chunk shapes, PostgreSQL consistency (`modality IN (6, 7, 8)` against `items.npz`, empty descriptions against index `-1`, 1,000 sampled descriptions), and a 20-item model cosine (`>= 0.9999`) spot check before writing to Qdrant; shares `build_public_item_payload` with `index_public_items`; supports `--dry-run`, `--collection`, `--limit`, `--resume-after-pk`, and `--battery-dir`; and runs post-load `green/ok` count and 50-point retrieve checks.
 
 Remove orphan points from a Qdrant collection whose `PublicItem` rows no longer exist in PostgreSQL (pass `--dry-run` first to inspect counts without deleting):
 
