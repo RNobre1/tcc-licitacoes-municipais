@@ -33,6 +33,8 @@ def test_caches_explicitly_configured_for_locmem():
     assert settings.CACHES["default"]["BACKEND"] == (
         "django.core.cache.backends.locmem.LocMemCache"
     )
+    assert settings.CACHES["default"]["OPTIONS"]["MAX_ENTRIES"] == 10000
+    assert cache._max_entries == 10000
 
 
 def test_five_free_failures_then_429_without_password_check_or_sleep(
