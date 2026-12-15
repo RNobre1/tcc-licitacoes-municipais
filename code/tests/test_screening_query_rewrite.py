@@ -1,0 +1,245 @@
+import datetime
+import re
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+
+from ingestion.models import PublicItem
+from pricing import views
+from pricing.models import ScreeningQuery
+from procurement.models import Procurement, RequestedItem
+from semantic_index.search import ScoredPublicItem
+
+pytestmark = pytest.mark.django_db
+
+
+def _make_item(*, short_description="Papel sulfite", description="A4 branco, resma com 500 folhas"):
+    proc = Procurement.objects.create(title="Processo de aquisição sintética")
+    return RequestedItem.objects.create(
+        procurement=proc,
+        short_description=short_description,
+        description=description,
+        quantity=Decimal("10"),
+        unit="CAT:PCT",
+    )
+
+
+def _make_public_item(pk: int = 5001) -> PublicItem:
+    return PublicItem.objects.create(
+        id=pk,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=10,
+        item_number=pk - 5000,
+        description="Papel sulfite A4 75g branco",
+        unit="PACOTE",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("30.00"),
+        awarded_unit_price=Decimal("26.50"),
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Prefeitura Fictícia",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+
+def test_first_load_searches_item_text_prefills_form_and_records_one_row(client, monkeypatch):
+    item = _make_item()
+    captured: list[str] = []
+    pi = _make_public_item()
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return [ScoredPublicItem(item=pi, score=0.92)]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+
+    url = reverse("pricing:screening", args=[item.id])
+    response = client.get(url)
+    assert response.status_code == 200
+    html = response.content.decode()
+
+    expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
+    assert captured == [expected_query]
+
+    rows = list(ScreeningQuery.objects.filter(item=item))
+    assert len(rows) == 1
+    assert rows[0].query_text == expected_query
+    assert rows[0].is_item_text is True
+    assert rows[0].created_at is not None
+
+    form = re.search(r'<form method="get".*?</form>', html, re.S).group(0)
+    assert 'name="expected_price"' in form
+    assert "<label" in form and "Consulta da busca" in form
+    assert 'name="query"' in form
+    assert f'value="{expected_query}"' in form
+    assert ">Buscar</button>" in form
+    assert "Voltar ao texto do item" in form
+
+
+def test_submitted_query_replaces_search_and_deduplicates_consecutive_identical_queries(
+    client, monkeypatch
+):
+    item = _make_item()
+    captured: list[str] = []
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    # First load -> 1 row
+    client.get(url)
+    # Reload with same default -> still 1 row
+    client.get(url)
+    assert ScreeningQuery.objects.filter(item=item).count() == 1
+
+    # Rewritten query -> reaches search and records 2nd row
+    resp_rewritten = client.get(url, {"query": "resma papel a4 75g"})
+    assert resp_rewritten.status_code == 200
+    html = resp_rewritten.content.decode()
+    assert 'value="resma papel a4 75g"' in html
+
+    rows = list(ScreeningQuery.objects.filter(item=item).order_by("id"))
+    assert len(rows) == 2
+    assert rows[1].query_text == "resma papel a4 75g"
+    assert rows[1].is_item_text is False
+
+    # Same rewritten query again (even with expected_price changed) -> no new row
+    client.get(url, {"query": "resma papel a4 75g", "expected_price": "28,00"})
+    assert ScreeningQuery.objects.filter(item=item).count() == 2
+    assert captured == [
+        "Papel sulfite A4 branco, resma com 500 folhas",
+        "Papel sulfite A4 branco, resma com 500 folhas",
+        "resma papel a4 75g",
+        "resma papel a4 75g",
+    ]
+
+
+def test_blank_query_falls_back_to_item_text(client, monkeypatch):
+    item = _make_item()
+    captured: list[str] = []
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    resp = client.get(url, {"query": "   "})
+    assert resp.status_code == 200
+    expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
+    assert captured == [expected_query]
+    assert f'value="{expected_query}"' in resp.content.decode()
+
+    row = ScreeningQuery.objects.get(item=item)
+    assert row.query_text == expected_query
+    assert row.is_item_text is True
+
+
+def test_overlong_query_is_capped_with_portuguese_message(client, monkeypatch):
+    item = _make_item()
+    captured: list[str] = []
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    overlong = "papel " * 100  # 600 chars
+    resp = client.get(url, {"query": overlong})
+    assert resp.status_code == 200
+    assert len(captured) == 1
+    assert captured[0].startswith("papel")
+    assert len(captured[0]) == 499 or len(captured[0]) == 500
+    assert "500 caracteres" in resp.content.decode()
+    assert len(ScreeningQuery.objects.get(item=item).query_text) <= 500
+
+
+def test_decide_carries_rewritten_query_and_records_no_extra_search_row(client, monkeypatch):
+    item = _make_item()
+    pi = _make_public_item(pk=5002)
+
+    def fake_search(query, date_window, limit=20):
+        return [ScoredPublicItem(item=pi, score=0.90)]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    page = client.get(url, {"query": "papel reciclado a4", "expected_price": "27,00"})
+    assert page.status_code == 200
+    page_html = page.content.decode()
+    assert '<input type="hidden" name="query" value="papel reciclado a4">' in page_html
+    assert ScreeningQuery.objects.filter(item=item).count() == 1
+
+    decide_resp = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {
+            "decision": "accept",
+            "item_id": item.id,
+            "expected_price": "27.00",
+            "query": "papel reciclado a4",
+        },
+    )
+    assert decide_resp.status_code == 200
+    swap_html = decide_resp.content.decode()
+    assert '<input type="hidden" name="query" value="papel reciclado a4">' in swap_html
+    assert client.session["screening_decisions"][f"{item.id}:{pi.id}"] == "accept"
+    assert decide_resp.context["current_query"] == "papel reciclado a4"
+    assert ScreeningQuery.objects.filter(item=item).count() == 1
+
+
+def test_expected_price_sentinel_is_never_recorded_in_screening_query(client, monkeypatch):
+    item = _make_item()
+    monkeypatch.setattr(views, "search_function", lambda query, date_window, limit=20: [])
+    url = reverse("pricing:screening", args=[item.id])
+
+    field_names = {f.name for f in ScreeningQuery._meta.get_fields()}
+    assert "expected_price" not in field_names
+
+    client.get(url, {"expected_price": "7331.42"})
+    client.get(url, {"query": "papel especial a4", "expected_price": "7331.42"})
+
+    rows = list(ScreeningQuery.objects.filter(item=item))
+    assert len(rows) == 2
+    for row in rows:
+        assert "7331" not in row.query_text
+
+
+def test_reset_link_restores_item_text_and_preserves_expected_price(client, monkeypatch):
+    item = _make_item()
+    captured: list[str] = []
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    resp = client.get(url, {"query": "resma reciclada", "expected_price": "28,50"})
+    html = resp.content.decode()
+    assert f'href="{url}?expected_price=28.50"' in html
+    assert "Voltar ao texto do item" in html
+
+    reset_resp = client.get(f"{url}?expected_price=28.50")
+    assert reset_resp.status_code == 200
+    expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
+    assert captured[-1] == expected_query
+    assert f'value="{expected_query}"' in reset_resp.content.decode()
+
+    rows = list(ScreeningQuery.objects.filter(item=item).order_by("id"))
+    assert [(r.query_text, r.is_item_text) for r in rows] == [
+        ("resma reciclada", False),
+        (expected_query, True),
+    ]

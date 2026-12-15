@@ -13,6 +13,8 @@ from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
 from ingestion.units import units_equal
+from pricing.models import ScreeningQuery
+from procurement.models import RequestedItem
 from procurement.repository import get_item, get_procurement_for_item
 from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -50,6 +52,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
 DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 MAX_SCREENING_CANDIDATES = 20
+MAX_SCREENING_QUERY_LENGTH = 500
 ON_DEMAND_FETCH_TIMEOUT_SECONDS = 2.0
 PAGE_FETCH_BUDGET_SECONDS = 3.0
 
@@ -298,20 +301,62 @@ def get_corpus_info(
 corpus_info_function = get_corpus_info
 
 
+def compose_item_query(item) -> str:
+    raw_short = getattr(item, "short_description", "")
+    short_description = raw_short if isinstance(raw_short, str) else ""
+    raw_description = getattr(item, "description", "")
+    description = raw_description if isinstance(raw_description, str) else ""
+    return compose_query_text(short_description, description)
+
+
+def resolve_screening_query(item, raw_query: str | None) -> tuple[str, bool, bool]:
+    """Resolve submitted query or fall back to composed item text; cap length."""
+    item_query = compose_item_query(item)
+    if raw_query is None or not str(raw_query).strip():
+        return (item_query, True, False)
+
+    cleaned = str(raw_query).strip()
+    query_truncated = len(cleaned) > MAX_SCREENING_QUERY_LENGTH
+    effective = cleaned[:MAX_SCREENING_QUERY_LENGTH].strip() if query_truncated else cleaned
+    if not effective:
+        return (item_query, True, False)
+    return (effective, effective == item_query, query_truncated)
+
+
+def record_screening_query(item, query_text: str, *, is_item_text: bool) -> None:
+    """Record executed screening query when it differs from the item last recorded query."""
+    if not query_text:
+        return
+    if not isinstance(item, RequestedItem) or item._state.adding:
+        return
+    last_query = (
+        ScreeningQuery.objects.filter(item=item)
+        .order_by("-id")
+        .values_list("query_text", flat=True)
+        .first()
+    )
+    if last_query != query_text:
+        ScreeningQuery.objects.create(
+            item=item,
+            query_text=query_text,
+            is_item_text=is_item_text,
+        )
+
+
 def run_screening_search(
     item,
     expected_price: Decimal | None = None,
     search_fn: Any = None,
     limit: int = MAX_SCREENING_CANDIDATES,
+    query_override: str | None = None,
 ) -> ScreeningSearchResult:
     """Run screening semantic search, fetch pending PNCP prices, and classify the outcome."""
     from ingestion.models import PublicItem
 
-    raw_short = getattr(item, "short_description", "")
-    short_description = raw_short if isinstance(raw_short, str) else ""
-    raw_description = getattr(item, "description", "")
-    description = raw_description if isinstance(raw_description, str) else ""
-    query = compose_query_text(short_description, description)
+    if query_override is None:
+        query = compose_item_query(item)
+    else:
+        query, _, _ = resolve_screening_query(item, query_override)
     if not query:
         return ScreeningSearchResult(
             candidates=[],
@@ -697,6 +742,7 @@ def decide(request, candidate_id):
     request.session["screening_decisions"] = decisions
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
+    current_query, _, _ = resolve_screening_query(item, request.POST.get("query"))
     cand_price = getattr(candidate, "price", None)
     prox = (
         compute_proximity(cand_price, expected_price, candidate.unit, item_unit)
@@ -716,6 +762,7 @@ def decide(request, candidate_id):
             "decision": decision,
             "proximity": proximity,
             "expected_price": expected_price,
+            "current_query": current_query,
             "item_unit": item_unit,
             "item_id": item.id,
             "estimate": estimate,
@@ -738,6 +785,10 @@ def screening(request, item_id):
         raw_expected_price and raw_expected_price.strip() and expected_price is None
     )
 
+    current_query, is_item_text, query_truncated = resolve_screening_query(
+        item, request.GET.get("query")
+    )
+
     date_window = get_screening_date_window()
     searched_period = format_searched_period(*date_window)
 
@@ -746,7 +797,9 @@ def screening(request, item_id):
         expected_price=expected_price,
         search_fn=search_function,
         limit=MAX_SCREENING_CANDIDATES,
+        query_override=current_query,
     )
+    record_screening_query(item, current_query, is_item_text=is_item_text)
     candidates = search_result.candidates
 
     raw_decisions = request.session.get("screening_decisions", {})
@@ -809,6 +862,9 @@ def screening(request, item_id):
             "proximities": proximities,
             "expected_price": expected_price,
             "expected_price_ignored": expected_price_ignored,
+            "current_query": current_query,
+            "is_item_text": is_item_text,
+            "query_truncated": query_truncated,
             "estimate": estimate,
             "out_of_list_accepted_count": out_of_list_accepted_count,
             "corpus_info": corpus_info,
