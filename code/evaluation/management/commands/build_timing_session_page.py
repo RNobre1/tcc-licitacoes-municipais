@@ -1,0 +1,82 @@
+"""Management command to generate the R3 timing session plan and offline HTML page."""
+
+from pathlib import Path
+
+from django.core.management.base import BaseCommand, CommandError
+
+from evaluation.battery.timing_session_page import build_timing_session_page
+
+
+class Command(BaseCommand):
+    help = "Generate a seeded R3 timing session plan JSON and standalone offline HTML page."
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "input_file",
+            nargs="?",
+            type=str,
+            default=None,
+            help="Path to input items JSON file (can also be passed via --input).",
+        )
+        parser.add_argument(
+            "--input",
+            type=str,
+            default=None,
+            help="Path to input items JSON file.",
+        )
+        parser.add_argument(
+            "--seed",
+            type=int,
+            default=42,
+            help="RNG seed for condition assignment, pairing, and pair order (default: 42).",
+        )
+        parser.add_argument(
+            "--plan-output",
+            type=str,
+            default=None,
+            help="Output path for the plan JSON file.",
+        )
+        parser.add_argument(
+            "--output",
+            type=str,
+            default=None,
+            help="Output path for the offline HTML page.",
+        )
+        parser.add_argument(
+            "--rehearsal",
+            action="store_true",
+            default=False,
+            help="Build a rehearsal page with ENSAIO banner and rehearsal=true in exports.",
+        )
+
+    def handle(self, *args, **options):
+        pos_file = options.get("input_file")
+        flag_file = options.get("input")
+        if pos_file and flag_file and Path(pos_file) != Path(flag_file):
+            raise CommandError("Positional input_file and --input refer to different paths.")
+        raw_input = flag_file or pos_file
+        if not raw_input:
+            raise CommandError(
+                "Path to input items JSON is required (via positional argument or --input)."
+            )
+
+        try:
+            summary = build_timing_session_page(
+                input_path=Path(raw_input),
+                plan_output_path=Path(options["plan_output"])
+                if options.get("plan_output")
+                else None,
+                output_path=Path(options["output"]) if options.get("output") else None,
+                seed=int(options["seed"]),
+                rehearsal=bool(options.get("rehearsal")),
+            )
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+
+        self.stdout.write(
+            f"Built R3 timing session plan at {summary['plan_output_path']} and page at "
+            f"{summary['output_path']} ({summary['items_count']} items, "
+            f"{summary['blocks_count']} blocks, {summary['pairs_count']} pairs, "
+            f"seed={summary['seed']}, rehearsal={summary['rehearsal']}, "
+            f"plan_sha256={summary['plan_sha256']})."
+        )

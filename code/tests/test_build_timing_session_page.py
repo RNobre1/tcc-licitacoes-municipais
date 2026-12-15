@@ -45,7 +45,9 @@ def test_plan_seeded_determinism_and_uniqueness():
     assert plan_a["input_sha256"] == plan_c["input_sha256"]
 
     # Every input item appears exactly once
-    plan_keys = [(entry["process"], entry["item"], entry["description"]) for entry in plan_a["items"]]
+    plan_keys = [
+        (entry["process"], entry["item"], entry["description"]) for entry in plan_a["items"]
+    ]
     input_keys = [(entry["process"], entry["item"], entry["description"]) for entry in items]
     assert len(plan_keys) == len(input_keys)
     assert set(plan_keys) == set(input_keys)
@@ -55,12 +57,8 @@ def test_plan_half_split_per_process_including_odd_n():
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
     items = [
-        {"process": "EVEN-6", "item": f"E{i}", "description": f"Even item {i}"}
-        for i in range(1, 7)
-    ] + [
-        {"process": "ODD-5", "item": f"O{i}", "description": f"Odd item {i}"}
-        for i in range(1, 6)
-    ]
+        {"process": "EVEN-6", "item": f"E{i}", "description": f"Even item {i}"} for i in range(1, 7)
+    ] + [{"process": "ODD-5", "item": f"O{i}", "description": f"Odd item {i}"} for i in range(1, 6)]
 
     plan = create_timing_session_plan(items, seed=7)
     counts: dict[str, Counter[str]] = {}
@@ -113,13 +111,11 @@ def test_pairing_including_unpartnered_block_and_breaks_every_two_pairs():
     # Process A has 11 items -> split 6 and 5 -> 2 blocks (3+3) vs 1 block (5)
     #   -> 1 partnered pair + 1 unpartnered pair
     # Process B has 8 items -> split 4 and 4 -> 1 block vs 1 block -> 1 partnered pair
-    # Process C has 12 items -> split 6 and 6 -> 2 blocks (3+3) vs 2 blocks (3+3) -> 2 partnered pairs
+    # Process C has 12 items -> split 6 and 6 -> 2 blocks (3+3) vs 2 blocks (3+3)
+    #   -> 2 partnered pairs
     # Total pairs = 5 -> breaks after pairs 2 and 4.
     items = (
-        [
-            {"process": "PROC-A", "item": f"A{i:02d}", "description": f"Item A{i}"}
-            for i in range(11)
-        ]
+        [{"process": "PROC-A", "item": f"A{i:02d}", "description": f"Item A{i}"} for i in range(11)]
         + [
             {"process": "PROC-B", "item": f"B{i:02d}", "description": f"Item B{i}"}
             for i in range(8)
