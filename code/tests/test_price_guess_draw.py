@@ -12,7 +12,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 
-def _synthetic_items():
+def _demo_items():
     from evaluation.battery.price_guess_draw import PriceGuessItem
 
     items: list[PriceGuessItem] = []
@@ -22,7 +22,7 @@ def _synthetic_items():
             PriceGuessItem(
                 item_id=f"REP_A_{i:02d}",
                 report_id="REP_A",
-                description=f"Synthetic cleaning item A-{i:02d}",
+                description=f"Demo cleaning item A-{i:02d}",
                 unit="UN",
                 quantity=str(10 + i),
                 chosen_prices=(Decimal("10.00") + i, Decimal("20.00") + i),
@@ -34,7 +34,7 @@ def _synthetic_items():
             PriceGuessItem(
                 item_id=f"REP_B_{i:02d}",
                 report_id="REP_B",
-                description=f"Synthetic office item B-{i:02d}",
+                description=f"Demo office item B-{i:02d}",
                 unit="CX",
                 quantity=str(5 + i),
                 chosen_prices=(Decimal("5.00") + i, Decimal("15.00") + i, Decimal("25.00") + i),
@@ -46,7 +46,7 @@ def _synthetic_items():
             PriceGuessItem(
                 item_id=f"REP_C_{i:02d}",
                 report_id="REP_C",
-                description=f"Synthetic miscellaneous item C-{i:02d}",
+                description=f"Demo miscellaneous item C-{i:02d}",
                 unit="KG",
                 quantity=str(2 * i),
                 chosen_prices=(Decimal("100.00") * i,),
@@ -55,18 +55,16 @@ def _synthetic_items():
     return items
 
 
-def _build_synthetic_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) -> Path:
-    from evaluation.benchmark import _compute_split_hash
-
+def _build_demo_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) -> Path:
     eval_dir = base_dir / "eval"
     julgamento_dir = eval_dir / "julgamento"
     julgamento_dir.mkdir(parents=True, exist_ok=True)
 
-    # Synthetic universe: 37 items across 3 quotation reports
+    # Demo universe: 37 items across 3 quotation reports
     reports_spec = [
-        ("105588_Cotacao_SYNTH_A", 14, "Cleaning", "UN", Decimal("10.00")),
-        ("105588_Cotacao_SYNTH_B", 21, "Office", "CX", Decimal("5.00")),
-        ("105588_Cotacao_SYNTH_C", 2, "Misc", "KG", Decimal("50.00")),
+        ("Demo_Cotacao_A", 14, "Cleaning", "UN", Decimal("10.00")),
+        ("Demo_Cotacao_B", 21, "Office", "CX", Decimal("5.00")),
+        ("Demo_Cotacao_C", 2, "Misc", "KG", Decimal("50.00")),
     ]
 
     all_item_ids: list[str] = []
@@ -79,7 +77,7 @@ def _build_synthetic_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) 
             item_id = f"{rep_id}_{idx}"
             all_item_ids.append(item_id)
             short_desc = f"Item {label} {idx:02d}"
-            spec_desc = f"Synthetic specification {idx:02d}"
+            spec_desc = f"Demo specification {idx:02d}"
             report_items.append(
                 {
                     "item_number": idx,
@@ -109,7 +107,6 @@ def _build_synthetic_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) 
             random.Random(123).shuffle(report_items)
         report_payload = {
             "report_id": rep_id,
-            "survey_end": "01/07/2026",
             "items": report_items,
         }
         (eval_dir / f"{rep_id}.json").write_text(
@@ -119,7 +116,12 @@ def _build_synthetic_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) 
 
     tuning_items = sorted(all_item_ids[:15])
     measurement_items = sorted(all_item_ids[15:])
-    split_hash = _compute_split_hash(tuning_items, measurement_items)
+    split_hash = hashlib.sha256(
+        json.dumps(
+            {"tuning_items": tuning_items, "measurement_items": measurement_items},
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
     split_payload = {
         "total_eligible_items": len(all_item_ids),
         "tuning_count": len(tuning_items),
@@ -265,7 +267,7 @@ def test_draw_price_guess_items_exclusion_determinism_and_order_independence():
     from evaluation.battery.price_guess_draw import PRICE_GUESS_SEED, draw_price_guess_items
     from evaluation.benchmark import compute_geometric_mean_anchor
 
-    items = _synthetic_items()
+    items = _demo_items()
     items_by_id = {it.item_id: it for it in items}
     excluded = [
         "REP_A_02",
@@ -358,7 +360,7 @@ def test_draw_price_guess_items_exclusion_determinism_and_order_independence():
 def test_draw_price_guess_items_errors_on_bad_exclusion_or_missing_stratum():
     from evaluation.battery.price_guess_draw import PriceGuessItem, draw_price_guess_items
 
-    items = _synthetic_items()
+    items = _demo_items()
     valid_excluded = [
         "REP_A_02",
         "REP_A_10",
@@ -419,8 +421,8 @@ def test_draw_price_guess_items_errors_on_bad_exclusion_or_missing_stratum():
 
 
 def test_run_price_guess_draw_command_writes_artifacts_and_manifest(tmp_path: Path, capsys):
-    eval_a = _build_synthetic_eval_dir(tmp_path / "run_a", shuffle_reports=False)
-    eval_b = _build_synthetic_eval_dir(tmp_path / "run_b", shuffle_reports=True)
+    eval_a = _build_demo_eval_dir(tmp_path / "run_a", shuffle_reports=False)
+    eval_b = _build_demo_eval_dir(tmp_path / "run_b", shuffle_reports=True)
     out_a = eval_a / "palpites"
     out_b = eval_b / "palpites"
 
@@ -431,8 +433,8 @@ def test_run_price_guess_draw_command_writes_artifacts_and_manifest(tmp_path: Pa
         sample_size=10,
     )
     stdout_text = capsys.readouterr().out
-    assert "Synthetic specification" not in stdout_text
-    assert "105588_Cotacao_SYNTH_A_" not in stdout_text
+    assert "Demo specification" not in stdout_text
+    assert "Demo_Cotacao_A_" not in stdout_text
 
     call_command(
         "draw_price_guess_items",
@@ -458,6 +460,19 @@ def test_run_price_guess_draw_command_writes_artifacts_and_manifest(tmp_path: Pa
     assert sum(manifest_a["drawn_counts_by_stratum"].values()) == 10
     assert len(manifest_a["excluded_item_ids"]) == 7
     assert manifest_a["code_version"]["git_commit"]
+    assert "key" not in manifest_a["input_files"]
+
+    from evaluation.battery.price_guess_draw import DEFAULT_REPORT_PATTERN, run_price_guess_draw
+    from evaluation.management.commands.draw_price_guess_items import Command as DrawCommand
+
+    assert DEFAULT_REPORT_PATTERN == "*Cotacao*.json"
+    assert "key_path" not in run_price_guess_draw.__kwdefaults__
+    option_strings = {
+        opt
+        for action in DrawCommand().create_parser("manage.py", "draw_price_guess_items")._actions
+        for opt in action.option_strings
+    }
+    assert "--key" not in option_strings
 
     # Verify SHA-256 digests recorded in manifest match actual files
     expected_sheet_sha = hashlib.sha256((out_a / "folha-sessao.json").read_bytes()).hexdigest()
@@ -484,7 +499,7 @@ def test_run_price_guess_draw_refuses_bad_split_missing_stratum_bad_exclusion_an
     from evaluation.battery.price_guess_draw import run_price_guess_draw
 
     # 1. Refuses output inside git repository outside dados-dominio/
-    eval_dir = _build_synthetic_eval_dir(tmp_path / "base")
+    eval_dir = _build_demo_eval_dir(tmp_path / "base")
     fake_repo = tmp_path / "repo"
     (fake_repo / ".git").mkdir(parents=True)
     with pytest.raises(CommandError, match="git repository|dados-dominio"):
@@ -506,10 +521,10 @@ def test_run_price_guess_draw_refuses_bad_split_missing_stratum_bad_exclusion_an
     assert (allowed_out / "folha-sessao.json").is_file()
 
     # 2. Missing stratum in ground_truth_resolved.json
-    bad_gt_dir = _build_synthetic_eval_dir(tmp_path / "bad_gt")
+    bad_gt_dir = _build_demo_eval_dir(tmp_path / "bad_gt")
     gt_path = bad_gt_dir / "ground_truth_resolved.json"
     gt_data = json.loads(gt_path.read_text(encoding="utf-8"))
-    gt_data["resolved_items"].pop("105588_Cotacao_SYNTH_C_it1_p1")
+    gt_data["resolved_items"].pop("Demo_Cotacao_C_it1_p1")
     gt_path.write_text(json.dumps(gt_data), encoding="utf-8")
     with pytest.raises(ValueError, match="missing.*ground truth|stratum"):
         run_price_guess_draw(
@@ -517,7 +532,7 @@ def test_run_price_guess_draw_refuses_bad_split_missing_stratum_bad_exclusion_an
         )
 
     # 3. Sample pairs resolving to != 7 distinct items
-    bad_exc_dir = _build_synthetic_eval_dir(tmp_path / "bad_exc")
+    bad_exc_dir = _build_demo_eval_dir(tmp_path / "bad_exc")
     pa_path = bad_exc_dir / "julgamento" / "pares-amostra.json"
     pa_data = json.loads(pa_path.read_text(encoding="utf-8"))
     pa_data = [row for row in pa_data if row["item"] != "I001"]
@@ -528,7 +543,7 @@ def test_run_price_guess_draw_refuses_bad_split_missing_stratum_bad_exclusion_an
         )
 
     # 4. Tampered split hash
-    bad_split_dir = _build_synthetic_eval_dir(tmp_path / "bad_split")
+    bad_split_dir = _build_demo_eval_dir(tmp_path / "bad_split")
     split_path = bad_split_dir / "dataset_split.json"
     split_data = json.loads(split_path.read_text(encoding="utf-8"))
     split_data["sha256_hash"] = "0" * 64

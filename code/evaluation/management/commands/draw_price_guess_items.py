@@ -50,8 +50,7 @@ class Command(BaseCommand):
             type=str,
             default=None,
             help=(
-                "Path to pares-amostra.json "
-                "(default: <eval-dir>/julgamento/pares-amostra.json)."
+                "Path to pares-amostra.json (default: <eval-dir>/julgamento/pares-amostra.json)."
             ),
         )
         parser.add_argument(
@@ -62,12 +61,6 @@ class Command(BaseCommand):
                 "Glob pattern for quotation report JSONs inside --eval-dir "
                 f"(default: {DEFAULT_REPORT_PATTERN})."
             ),
-        )
-        parser.add_argument(
-            "--key",
-            type=str,
-            default=None,
-            help="Optional path to chave-nao-abrir.json to cross-check sample exclusions.",
         )
         parser.add_argument(
             "--output-dir",
@@ -109,7 +102,6 @@ class Command(BaseCommand):
                     Path(options["sample_pairs"]) if options.get("sample_pairs") else None
                 ),
                 report_pattern=str(options["pattern"]),
-                key_path=Path(options["key"]) if options.get("key") else None,
                 output_dir=Path(options["output_dir"]) if options.get("output_dir") else None,
                 seed=int(options["seed"]),
                 sample_size=int(options["sample_size"]),

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -12,19 +14,18 @@ from typing import Any
 
 import numpy as np
 
-from evaluation.battery.timing_session_page import _atomic_write_json, validate_repo_output_privacy
+from evaluation.battery.timing_session_page import validate_repo_output_privacy
 from evaluation.benchmark import (
     compose_query_text,
     compute_geometric_mean_anchor,
     verify_split_hash,
 )
-from evaluation.real_data import _file_sha256
 
 PRICE_GUESS_SEED = 263795206
 PRICE_GUESS_SAMPLE_SIZE = 20
 PRICE_GUESS_EXPECTED_EXCLUSION_COUNT = 7
 HAMILTON_TIE_BREAK_RULE = "ascending_report_id"
-DEFAULT_REPORT_PATTERN = "105588_Cotacao_*.json"
+DEFAULT_REPORT_PATTERN = "*Cotacao*.json"
 SESSION_SHEET_FILENAME = "folha-sessao.json"
 SCORING_ANCHOR_FILENAME = "ancora-pontuacao.json"
 MANIFEST_FILENAME = "manifesto.json"
@@ -217,6 +218,21 @@ def draw_price_guess_items(
     }
 
 
+def _file_sha256(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(1024 * 1024):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = Path(f"{path}.tmp")
+    tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, path)
+
+
 def _load_json_file(path: Path, *, label: str) -> Any:
     if not path.is_file():
         raise ValueError(f"{label} does not exist: {path}")
@@ -255,7 +271,6 @@ def _resolve_sample_exclusions(
     *,
     sample_pairs_path: Path,
     universe_items_by_id: Mapping[str, PriceGuessItem],
-    key_path: Path | None,
     expected_exclusion_count: int,
 ) -> set[str]:
     raw_pairs = _load_json_file(sample_pairs_path, label="Sample pairs file")
@@ -277,51 +292,15 @@ def _resolve_sample_exclusions(
             raise ValueError(f"Sample item code {code!r} has inconsistent 'consulta' values")
         query_by_code[code] = query
 
-    key_code_to_id: dict[str, str] | None = None
-    if key_path is not None:
-        key_data = _load_json_file(key_path, label="Judgment key file")
-        if not isinstance(key_data, Mapping) or not isinstance(key_data.get("pairs"), Mapping):
-            raise ValueError(f"Judgment key file missing 'pairs' mapping: {key_path}")
-        key_code_to_id = {}
-        for pair_entry in key_data["pairs"].values():
-            if not isinstance(pair_entry, Mapping):
-                continue
-            code = pair_entry.get("item_code")
-            iid = pair_entry.get("item_id")
-            if isinstance(code, str) and isinstance(iid, str):
-                prev_iid = key_code_to_id.get(code)
-                if prev_iid is not None and prev_iid != iid:
-                    raise ValueError(
-                        f"Judgment key maps item code {code!r} to multiple item_ids"
-                    )
-                key_code_to_id[code] = iid
-
     ids_by_query: dict[str, list[str]] = {}
     for item_id, item in sorted(universe_items_by_id.items()):
         ids_by_query.setdefault(item.description, []).append(item_id)
 
     excluded_ids: set[str] = set()
     for code, query in sorted(query_by_code.items()):
-        if key_code_to_id is not None:
-            if code not in key_code_to_id:
-                raise ValueError(f"Sample item code {code!r} not found in judgment key")
-            resolved_id = key_code_to_id[code]
-            if resolved_id not in universe_items_by_id:
-                raise ValueError(
-                    f"Judgment key item_id {resolved_id!r} for {code!r} is not in universe"
-                )
-            if universe_items_by_id[resolved_id].description != query:
-                raise ValueError(
-                    f"Sample item code {code!r} query mismatch against judgment key item"
-                )
-            excluded_ids.add(resolved_id)
-            continue
-
         matches = ids_by_query.get(query, [])
         if not matches:
-            raise ValueError(
-                f"Sample item code {code!r} could not be matched to any universe item"
-            )
+            raise ValueError(f"Sample item code {code!r} could not be matched to any universe item")
         if len(matches) > 1:
             raise ValueError(
                 f"Sample item code {code!r} matched {len(matches)} universe items ambiguously"
@@ -344,13 +323,12 @@ def run_price_guess_draw(
     ground_truth_path: Path | str | None = None,
     sample_pairs_path: Path | str | None = None,
     report_pattern: str = DEFAULT_REPORT_PATTERN,
-    key_path: Path | str | None = None,
     output_dir: Path | str | None = None,
     seed: int = PRICE_GUESS_SEED,
     sample_size: int = PRICE_GUESS_SAMPLE_SIZE,
     expected_exclusion_count: int = PRICE_GUESS_EXPECTED_EXCLUSION_COUNT,
 ) -> dict[str, Any]:
-    """Load real or synthetic evaluation inputs, draw 20 items, and write session outputs."""
+    """Load evaluation inputs, draw stratified items, and write session outputs."""
     resolved_eval_dir = Path(eval_dir).resolve()
     resolved_split_path = (
         Path(split_path).resolve() if split_path else (resolved_eval_dir / "dataset_split.json")
@@ -365,7 +343,6 @@ def run_price_guess_draw(
         if sample_pairs_path
         else (resolved_eval_dir / "julgamento" / "pares-amostra.json")
     )
-    resolved_key_path = Path(key_path).resolve() if key_path else None
     resolved_output_dir = (
         Path(output_dir).resolve() if output_dir else (resolved_eval_dir / "palpites")
     )
@@ -414,8 +391,7 @@ def run_price_guess_draw(
     missing_gt = [iid for iid in universe_ids if iid not in gt_strata_by_item]
     if missing_gt:
         raise ValueError(
-            f"{len(missing_gt)} universe item(s) missing stratum in ground truth: "
-            f"{missing_gt[0]!r}"
+            f"{len(missing_gt)} universe item(s) missing stratum in ground truth: {missing_gt[0]!r}"
         )
 
     item_stratum_coord: dict[str, tuple[str, int]] = {}
@@ -425,9 +401,7 @@ def run_price_guess_draw(
             raise ValueError(f"Ambiguous stratum in ground truth for item {iid!r}")
         item_stratum_coord[iid] = next(iter(coords))
 
-    report_files = sorted(
-        path for path in resolved_eval_dir.glob(report_pattern) if path.is_file()
-    )
+    report_files = sorted(path for path in resolved_eval_dir.glob(report_pattern) if path.is_file())
     if not report_files:
         raise ValueError(
             f"No quotation report files matched pattern {report_pattern!r} in {resolved_eval_dir}"
@@ -513,7 +487,6 @@ def run_price_guess_draw(
     excluded_ids = _resolve_sample_exclusions(
         sample_pairs_path=resolved_sample_pairs_path,
         universe_items_by_id=universe_items_by_id,
-        key_path=resolved_key_path,
         expected_exclusion_count=expected_exclusion_count,
     )
 
@@ -552,11 +525,6 @@ def run_price_guess_draw(
         },
         "quotation_reports": report_meta,
     }
-    if resolved_key_path is not None:
-        input_files_manifest["key"] = {
-            "file": resolved_key_path.name,
-            "sha256": _file_sha256(resolved_key_path),
-        }
 
     manifest = {
         "seed": draw_result["seed"],
