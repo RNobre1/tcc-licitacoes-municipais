@@ -2751,3 +2751,61 @@ def test_custom_pncp_fetch_counts_failure_in_every_branch(client, monkeypatch, m
     finally:
         release.set()
         cache.clear()
+
+
+@pytest.mark.parametrize(
+    "boundary,expected",
+    [
+        ("ends_on_window_start", "no_match"),
+        ("starts_on_window_end", "no_match"),
+        ("ends_before_window_start", "window_not_covered"),
+        ("starts_after_window_end", "window_not_covered"),
+    ],
+)
+def test_resolve_screening_outcome_window_exact_boundaries(boundary, expected):
+    from pricing.search_outcome import SearchOutcome
+
+    date_window = (datetime.date(2025, 11, 24), datetime.date(2026, 11, 24))
+    w_start, w_end = date_window
+    ranges = {
+        "ends_on_window_start": (w_start - datetime.timedelta(days=30), w_start),
+        "starts_on_window_end": (w_end, w_end + datetime.timedelta(days=30)),
+        "ends_before_window_start": (
+            w_start - datetime.timedelta(days=30),
+            w_start - datetime.timedelta(days=1),
+        ),
+        "starts_after_window_end": (
+            w_end + datetime.timedelta(days=1),
+            w_end + datetime.timedelta(days=30),
+        ),
+    }
+    i_start, i_end = ranges[boundary]
+    corpus_info = views.CorpusInfo(
+        indexed_items_count=10,
+        start_date=i_start,
+        end_date=i_end,
+        is_partial=True,
+        db_items_count=10,
+    )
+
+    outcome = views.resolve_screening_outcome(SearchOutcome.NO_MATCH, corpus_info, date_window)
+    assert outcome == SearchOutcome(expected)
+
+
+def test_run_screening_search_collapses_repeated_internal_whitespace():
+    from types import SimpleNamespace
+
+    captured_queries: list[str] = []
+
+    def spy_search(*, query, date_window, limit):
+        captured_queries.append(query)
+        return []
+
+    item = SimpleNamespace(
+        id=1,
+        description="  Papel   sulfite\t\nA4   branco  ",
+        unit="pacote",
+    )
+    views.run_screening_search(item, search_fn=spy_search)
+
+    assert captured_queries == ["Papel sulfite A4 branco"]
