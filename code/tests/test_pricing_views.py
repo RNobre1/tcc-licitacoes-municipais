@@ -2691,3 +2691,63 @@ def test_screening_context_omits_unused_outcome_notice_level(client):
     response = client.get(reverse("pricing:screening", args=[1]))
     assert response.status_code == 200
     assert "outcome_notice_level" not in response.context
+
+
+@pytest.mark.parametrize("mode", ["not_done", "exception_in_done", "cached_failure_in_done"])
+def test_custom_pncp_fetch_counts_failure_in_every_branch(client, monkeypatch, mode):
+    import threading
+    from types import SimpleNamespace
+
+    from django.core.cache import cache
+
+    from pricing.candidates import is_fetch_failure_cached, record_fetch_failure
+    from pricing.search_outcome import PNCP_FAILURE_SINGULAR
+    from semantic_index.search import ScoredPublicItem
+
+    cache.clear()
+    pi = SimpleNamespace(
+        pk=96001,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=1,
+        item_number=1,
+        description="Papel A4 custom fetch",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency_name="Órgão Fictício",
+        published_on=datetime.date.today(),
+        awarded_unit_price=None,
+        estimated_unit_price=Decimal("20.00"),
+        secret_budget=False,
+    )
+    release = threading.Event()
+
+    def custom_fetch(public_item, timeout=2.0):
+        if mode == "not_done":
+            release.wait(timeout=1.0)
+            return None
+        if mode == "exception_in_done":
+            raise OSError("custom fetch exploded")
+        record_fetch_failure(public_item)
+        return None
+
+    monkeypatch.setattr(views, "PAGE_FETCH_BUDGET_SECONDS", 0.05)
+    monkeypatch.setattr(views, "has_pending_result", lambda public_item: True)
+    monkeypatch.setattr(views, "fetch_awarded_price_on_demand", custom_fetch)
+    monkeypatch.setattr(
+        views, "search_function", lambda **kw: [ScoredPublicItem(item=pi, score=0.9)]
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(10, None, None, is_partial=False),
+    )
+
+    try:
+        response = client.get(reverse("pricing:screening", args=[1]))
+        assert response.status_code == 200
+        assert is_fetch_failure_cached(pi) is True
+        assert PNCP_FAILURE_SINGULAR in response.content.decode()
+    finally:
+        release.set()
+        cache.clear()
