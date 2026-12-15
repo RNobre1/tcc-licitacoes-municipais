@@ -12,7 +12,13 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 from pathlib import Path
 
-from config.environment import ALLOWED_HOSTS, DATABASE_CONFIG, DEBUG, SECRET_KEY  # noqa: F401
+from config.environment import (
+    ALLOWED_HOSTS,  # noqa: F401
+    DATABASE_CONFIG,
+    DEBUG,
+    SECRET_KEY,  # noqa: F401
+    load_security_environment,
+)
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -144,3 +150,16 @@ LOGOUT_REDIRECT_URL = "login"
 
 # Database-backed sessions (backlog D10).
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
+
+# Security settings for public exposure behind a TLS-terminating reverse proxy.
+_security_settings = load_security_environment(debug=DEBUG)
+SESSION_COOKIE_SECURE = _security_settings["SESSION_COOKIE_SECURE"]
+CSRF_COOKIE_SECURE = _security_settings["CSRF_COOKIE_SECURE"]
+SECURE_PROXY_SSL_HEADER = _security_settings["SECURE_PROXY_SSL_HEADER"]
+CSRF_TRUSTED_ORIGINS = _security_settings["CSRF_TRUSTED_ORIGINS"]
+SECURE_HSTS_SECONDS = _security_settings["SECURE_HSTS_SECONDS"]
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _security_settings["SECURE_HSTS_INCLUDE_SUBDOMAINS"]
+SECURE_HSTS_PRELOAD = _security_settings["SECURE_HSTS_PRELOAD"]
+# Tailscale Funnel is TLS-only; app receives HTTP from loopback and would loop if header vanished.
+SECURE_SSL_REDIRECT = _security_settings["SECURE_SSL_REDIRECT"]
+USE_X_FORWARDED_HOST = _security_settings["USE_X_FORWARDED_HOST"]
