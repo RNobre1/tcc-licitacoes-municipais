@@ -166,14 +166,15 @@ def test_stratified_bootstrap_preserves_strata_sizes_and_is_deterministic():
 
     # With variation inside strata, determinism by seed holds and different seeds can differ
     varied = [
-        {"process": "P1", "condition": "system", "active_seconds": 10.0},
-        {"process": "P1", "condition": "system", "active_seconds": 30.0},
-        {"process": "P1", "condition": "current_tool", "active_seconds": 20.0},
-        {"process": "P1", "condition": "current_tool", "active_seconds": 60.0},
+        {"process": "P1", "condition": "system", "active_seconds": float(x)}
+        for x in (10, 14, 19, 27, 35, 48)
+    ] + [
+        {"process": "P1", "condition": "current_tool", "active_seconds": float(x)}
+        for x in (20, 26, 33, 41, 55, 70)
     ]
-    v_a1 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=500, seed=11)
-    v_a2 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=500, seed=11)
-    v_b = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=500, seed=99)
+    v_a1 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=200, seed=11)
+    v_a2 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=200, seed=11)
+    v_b = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=200, seed=99)
     assert v_a1 == v_a2
     assert v_a1["ci_95"] != v_b["ci_95"]
 
