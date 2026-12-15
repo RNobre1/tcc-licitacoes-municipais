@@ -80,20 +80,56 @@ class Command(BaseCommand):
                 f"Warning: long_items with active_seconds > 1800s (plan indices): "
                 f"{result['long_items']}"
             )
+        if result.get("gap_items"):
+            self.stdout.write(
+                f"Warning: gap_items with closed_gap or suspended_gap (plan indices): "
+                f"{result['gap_items']}"
+            )
 
         dec = result["decisive"]
-        ci95 = dec["ci_95"]
-        ci90 = dec["ci_90"]
         sens = result["sensitivity"]["without_no_price"]
-        sens_ratio = f"{sens['ratio']:.4f}" if sens["ratio"] is not None else "n/a"
-        self.stdout.write(
-            f"R3 timing session analysis: done={result['done_items_count']}/"
-            f"{result['plan_items_count']} (missing={result['missing_items_count']}), "
-            f"geom_mean[system]={dec['geom_mean_seconds']['system']:.2f}s, "
-            f"geom_mean[current_tool]={dec['geom_mean_seconds']['current_tool']:.2f}s, "
-            f"ratio={dec['ratio']:.4f}, 95%CI=[{ci95[0]:.4f},{ci95[1]:.4f}], "
-            f"90%CI=[{ci90[0]:.4f},{ci90[1]:.4f}], outcome={dec['outcome']}, "
-            f"inconclusive_point_below_margin={dec['inconclusive_point_below_margin']}; "
-            f"sensitivity(without no_price) ratio={sens_ratio}. "
-            f"Written to {output_path}."
-        )
+        if result["complete"]:
+            ci95 = dec["ci_95"]
+            ci90 = dec["ci_90"]
+            sens_ratio = f"{sens['ratio']:.4f}" if sens["ratio"] is not None else "n/a"
+            self.stdout.write(
+                f"R3 timing session analysis: done={result['done_items_count']}/"
+                f"{result['plan_items_count']} (missing={result['missing_items_count']}), "
+                f"geom_mean[system]={dec['geom_mean_seconds']['system']:.2f}s, "
+                f"geom_mean[current_tool]={dec['geom_mean_seconds']['current_tool']:.2f}s, "
+                f"ratio={dec['ratio']:.4f}, 95%CI=[{ci95[0]:.4f},{ci95[1]:.4f}], "
+                f"90%CI=[{ci90[0]:.4f},{ci90[1]:.4f}], outcome={dec['outcome']}, "
+                f"inconclusive_point_below_margin={dec['inconclusive_point_below_margin']}; "
+                f"sensitivity(without no_price) ratio={sens_ratio}. "
+                f"Written to {output_path}."
+            )
+        else:
+            missing_n = result["missing_items_count"]
+            p_gm = dec.get("partial_geom_mean_seconds")
+            gm_sys = f"{p_gm['system']:.2f}s" if p_gm else "n/a"
+            gm_cur = f"{p_gm['current_tool']:.2f}s" if p_gm else "n/a"
+            p_ratio = (
+                f"{dec['partial_ratio']:.4f}" if dec.get("partial_ratio") is not None else "n/a"
+            )
+            p_ci95 = (
+                f"[{dec['partial_ci_95'][0]:.4f},{dec['partial_ci_95'][1]:.4f}]"
+                if dec.get("partial_ci_95") is not None
+                else "n/a"
+            )
+            p_ci90 = (
+                f"[{dec['partial_ci_90'][0]:.4f},{dec['partial_ci_90'][1]:.4f}]"
+                if dec.get("partial_ci_90") is not None
+                else "n/a"
+            )
+            sens_p_ratio = (
+                f"{sens['partial_ratio']:.4f}" if sens.get("partial_ratio") is not None else "n/a"
+            )
+            self.stdout.write(
+                f"R3 timing session analysis: incompleto: {missing_n} itens faltam "
+                f"(done={result['done_items_count']}/{result['plan_items_count']}); "
+                f"partial_geom_mean[system]={gm_sys}, "
+                f"partial_geom_mean[current_tool]={gm_cur}, "
+                f"partial_ratio={p_ratio}, partial_95%CI={p_ci95}, partial_90%CI={p_ci90}; "
+                f"sensitivity(without no_price) partial_ratio={sens_p_ratio}. "
+                f"Written to {output_path}."
+            )

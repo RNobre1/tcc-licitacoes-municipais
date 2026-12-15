@@ -9,10 +9,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from evaluation.battery.timing_session_page import _atomic_write_json, compute_plan_sha256
+from evaluation.battery.timing_session_page import (
+    _atomic_write_json,
+    compute_plan_sha256,
+    validate_repo_output_privacy,
+)
 
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 VALID_OUTCOMES: frozenset[str] = frozenset({"done", "no_price"})
+GAP_EVENT_TYPES: frozenset[str] = frozenset({"closed_gap", "suspended_gap"})
 R3_ACCEPTANCE_MARGIN = 0.80
 R3_TIE_LOWER = 0.80
 R3_TIE_UPPER = 1.25
@@ -20,25 +25,8 @@ R3_LOSS_THRESHOLD = 1.00
 LONG_ITEM_SECONDS_THRESHOLD = 1800.0
 
 
-def _find_git_repo_root(path: Path) -> Path | None:
-    resolved = path.resolve()
-    for candidate in (resolved, *resolved.parents):
-        if (candidate / ".git").exists():
-            return candidate
-    return None
-
-
 def _validate_output_privacy(output_path: Path) -> None:
-    resolved = output_path.resolve()
-    repo_root = _find_git_repo_root(resolved)
-    if repo_root is None:
-        return
-    allowed_dir = (repo_root / "dados-dominio").resolve()
-    if not resolved.is_relative_to(allowed_dir):
-        raise ValueError(
-            f"Refusing to write timing session analysis inside git repository ({resolved}); "
-            "write outside the repository or under dados-dominio/."
-        )
+    validate_repo_output_privacy(output_path, label="timing session analysis")
 
 
 def evaluate_r3_acceptance(
@@ -388,6 +376,10 @@ def _load_and_merge_exports(
             reached_three = (
                 bool(reached_raw) if isinstance(reached_raw, bool) else (prices_raw >= 3)
             )
+            events_raw = row.get("events", [])
+            has_gap = isinstance(events_raw, list) and any(
+                isinstance(ev, Mapping) and ev.get("type") in GAP_EVENT_TYPES for ev in events_raw
+            )
 
             record = {
                 "plan_index": int(plan_entry["index"]),
@@ -401,6 +393,7 @@ def _load_and_merge_exports(
                 "outcome": outcome,
                 "prices_chosen": prices_raw,
                 "reached_three": reached_three,
+                "has_gap": has_gap,
             }
             fp = _row_fingerprint(record, row)
             if key in seen_items:
@@ -454,42 +447,77 @@ def analyze_timing_session(
     plan_items_count = len(plan_by_key)
     done_items_count = len(merged)
     missing_items_count = plan_items_count - done_items_count
+    is_complete = missing_items_count == 0
     long_items = sorted(
         int(rec["plan_index"])
         for rec in merged
         if float(rec["active_seconds"]) > LONG_ITEM_SECONDS_THRESHOLD
     )
-
-    boot = stratified_geometric_mean_ratio_bootstrap(
-        merged,
-        n_resamples=n_bootstrap_resamples,
-        seed=seed,
-    )
-    acceptance = evaluate_r3_acceptance(
-        boot["ratio"],
-        boot["ci_95"][0],
-        boot["ci_95"][1],
-        boot["ci_90"][0],
-        boot["ci_90"][1],
-    )
+    gap_items = sorted(int(rec["plan_index"]) for rec in merged if rec["has_gap"])
 
     by_cond_records: dict[str, list[dict[str, Any]]] = {"system": [], "current_tool": []}
     for rec in merged:
         by_cond_records[rec["condition"]].append(rec)
 
-    decisive_block = {
-        "items_count": done_items_count,
-        "items_by_condition": {c: len(by_cond_records[c]) for c in VALID_CONDITIONS},
-        "geom_mean_seconds": boot["geom_mean_seconds"],
-        "ratio": boot["ratio"],
-        "ci_95": boot["ci_95"],
-        "ci_90": boot["ci_90"],
-        "outcome": acceptance["outcome"],
-        "inconclusive_point_below_margin": acceptance["inconclusive_point_below_margin"],
-        "n_resamples": boot["n_resamples"],
-        "seed": boot["seed"],
-        "strata_sizes": boot["strata_sizes"],
-    }
+    if is_complete:
+        boot = stratified_geometric_mean_ratio_bootstrap(
+            merged,
+            n_resamples=n_bootstrap_resamples,
+            seed=seed,
+        )
+        acceptance = evaluate_r3_acceptance(
+            boot["ratio"],
+            boot["ci_95"][0],
+            boot["ci_95"][1],
+            boot["ci_90"][0],
+            boot["ci_90"][1],
+        )
+        decisive_block: dict[str, Any] = {
+            "items_count": done_items_count,
+            "items_by_condition": {c: len(by_cond_records[c]) for c in VALID_CONDITIONS},
+            "geom_mean_seconds": boot["geom_mean_seconds"],
+            "ratio": boot["ratio"],
+            "ci_95": boot["ci_95"],
+            "ci_90": boot["ci_90"],
+            "outcome": acceptance["outcome"],
+            "inconclusive_point_below_margin": acceptance["inconclusive_point_below_margin"],
+            "n_resamples": boot["n_resamples"],
+            "seed": boot["seed"],
+            "strata_sizes": boot["strata_sizes"],
+        }
+    elif by_cond_records["system"] and by_cond_records["current_tool"]:
+        boot = stratified_geometric_mean_ratio_bootstrap(
+            merged,
+            n_resamples=n_bootstrap_resamples,
+            seed=seed,
+        )
+        decisive_block = {
+            "items_count": done_items_count,
+            "items_by_condition": {c: len(by_cond_records[c]) for c in VALID_CONDITIONS},
+            "partial_geom_mean_seconds": boot["geom_mean_seconds"],
+            "partial_ratio": boot["ratio"],
+            "partial_ci_95": boot["ci_95"],
+            "partial_ci_90": boot["ci_90"],
+            "outcome": None,
+            "inconclusive_point_below_margin": None,
+            "n_resamples": boot["n_resamples"],
+            "seed": boot["seed"],
+            "strata_sizes": boot["strata_sizes"],
+        }
+    else:
+        decisive_block = {
+            "items_count": done_items_count,
+            "items_by_condition": {c: len(by_cond_records[c]) for c in VALID_CONDITIONS},
+            "partial_geom_mean_seconds": None,
+            "partial_ratio": None,
+            "partial_ci_95": None,
+            "partial_ci_90": None,
+            "outcome": None,
+            "inconclusive_point_below_margin": None,
+            "n_resamples": int(n_bootstrap_resamples),
+            "seed": int(seed),
+            "strata_sizes": {},
+        }
 
     # Sensitivity: no_price proportions + same estimator excluding no_price items
     no_price_proportion: dict[str, dict[str, Any]] = {}
@@ -513,26 +541,40 @@ def analyze_timing_session(
             n_resamples=n_bootstrap_resamples,
             seed=seed,
         )
-        sens_acc = evaluate_r3_acceptance(
-            sens_boot["ratio"],
-            sens_boot["ci_95"][0],
-            sens_boot["ci_95"][1],
-            sens_boot["ci_90"][0],
-            sens_boot["ci_90"][1],
-        )
-        without_no_price: dict[str, Any] = {
-            "items_count": len(done_only),
-            "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
-            "geom_mean_seconds": sens_boot["geom_mean_seconds"],
-            "ratio": sens_boot["ratio"],
-            "ci_95": sens_boot["ci_95"],
-            "ci_90": sens_boot["ci_90"],
-            "outcome": sens_acc["outcome"],
-            "inconclusive_point_below_margin": sens_acc["inconclusive_point_below_margin"],
-            "n_resamples": sens_boot["n_resamples"],
-            "seed": sens_boot["seed"],
-        }
-    else:
+        if is_complete:
+            sens_acc = evaluate_r3_acceptance(
+                sens_boot["ratio"],
+                sens_boot["ci_95"][0],
+                sens_boot["ci_95"][1],
+                sens_boot["ci_90"][0],
+                sens_boot["ci_90"][1],
+            )
+            without_no_price: dict[str, Any] = {
+                "items_count": len(done_only),
+                "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
+                "geom_mean_seconds": sens_boot["geom_mean_seconds"],
+                "ratio": sens_boot["ratio"],
+                "ci_95": sens_boot["ci_95"],
+                "ci_90": sens_boot["ci_90"],
+                "outcome": sens_acc["outcome"],
+                "inconclusive_point_below_margin": sens_acc["inconclusive_point_below_margin"],
+                "n_resamples": sens_boot["n_resamples"],
+                "seed": sens_boot["seed"],
+            }
+        else:
+            without_no_price = {
+                "items_count": len(done_only),
+                "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
+                "partial_geom_mean_seconds": sens_boot["geom_mean_seconds"],
+                "partial_ratio": sens_boot["ratio"],
+                "partial_ci_95": sens_boot["ci_95"],
+                "partial_ci_90": sens_boot["ci_90"],
+                "outcome": None,
+                "inconclusive_point_below_margin": None,
+                "n_resamples": sens_boot["n_resamples"],
+                "seed": sens_boot["seed"],
+            }
+    elif is_complete:
         without_no_price = {
             "items_count": len(done_only),
             "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
@@ -540,6 +582,19 @@ def analyze_timing_session(
             "ratio": None,
             "ci_95": None,
             "ci_90": None,
+            "outcome": None,
+            "inconclusive_point_below_margin": None,
+            "n_resamples": int(n_bootstrap_resamples),
+            "seed": int(seed),
+        }
+    else:
+        without_no_price = {
+            "items_count": len(done_only),
+            "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
+            "partial_geom_mean_seconds": None,
+            "partial_ratio": None,
+            "partial_ci_95": None,
+            "partial_ci_90": None,
             "outcome": None,
             "inconclusive_point_below_margin": None,
             "n_resamples": int(n_bootstrap_resamples),
@@ -575,10 +630,13 @@ def analyze_timing_session(
     ]
 
     result = {
+        "complete": is_complete,
+        "outcome": decisive_block["outcome"] if is_complete else None,
         "plan_items_count": plan_items_count,
         "done_items_count": done_items_count,
         "missing_items_count": missing_items_count,
         "long_items": long_items,
+        "gap_items": gap_items,
         "decisive": decisive_block,
         "sensitivity": {
             "label": "sensitivity_without_no_price",
