@@ -8,6 +8,7 @@ from django.urls import reverse
 from ingestion.models import PublicItem
 from pricing import views
 from pricing.models import ScreeningDecision, ScreeningQuery
+from pricing.search_outcome import SearchOutcome
 from procurement.models import Procurement, RequestedItem
 from semantic_index.search import ScoredPublicItem
 
@@ -324,3 +325,97 @@ def test_item_text_over_500_chars_is_not_truncated_on_first_search_resubmit_or_d
         f'<input type="hidden" name="query" value="{expected_query}">'
         in decide_resp.content.decode()
     )
+
+
+def test_nul_and_c0_control_chars_are_stripped_from_screening_search_and_decide(
+    client, monkeypatch
+):
+    item = _make_item()
+    pi = _make_public_item(pk=5010)
+    captured: list[str] = []
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return [ScoredPublicItem(item=pi, score=0.90)]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    response = client.get(url, {"query": "\x00abc"})
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert "\x00" not in html
+    assert 'value="abc"' in html
+    assert captured == ["abc"]
+
+    rows = list(ScreeningQuery.objects.filter(item=item))
+    assert len(rows) == 1
+    assert rows[0].query_text == "abc"
+    assert rows[0].is_item_text is False
+    for row in ScreeningQuery.objects.all():
+        assert "\x00" not in row.query_text
+
+    # Other C0 control characters are stripped while ordinary whitespace still collapses to spaces
+    resp_controls = client.get(url, {"query": "Papel\t\nsulfite\r \x01\x07\x0b\x0c\x1b\x1fa4"})
+    assert resp_controls.status_code == 200
+    assert captured[-1] == "Papel sulfite a4"
+
+    # Search path directly
+    views.run_screening_search(item, query_override="\x00\x02resma\x1f", search_fn=fake_search)
+    assert captured[-1] == "resma"
+
+    # Decide path echoes the sanitised query without NUL or C0 control chars
+    decide_resp = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": "accept", "item_id": item.id, "query": "\x00abc\x07"},
+    )
+    assert decide_resp.status_code == 200
+    decide_html = decide_resp.content.decode()
+    assert "\x00" not in decide_html
+    assert "\x07" not in decide_html
+    assert decide_resp.context["current_query"] == "abc"
+    assert '<input type="hidden" name="query" value="abc">' in decide_html
+
+
+def test_control_chars_only_query_behaves_like_empty_rewrite(client, monkeypatch):
+    item = _make_item()
+    pi = _make_public_item(pk=5011)
+    captured: list[str] = []
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return [ScoredPublicItem(item=pi, score=0.90)]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    controls_only = "\x00\x01\x02\x07\x08\x0b\x0c\x0e\x1b\x1f"
+    resp = client.get(url, {"query": controls_only})
+    assert resp.status_code == 200
+    expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
+    assert captured == [expected_query]
+    assert f'value="{expected_query}"' in resp.content.decode()
+
+    row = ScreeningQuery.objects.get(item=item)
+    assert row.query_text == expected_query
+    assert row.is_item_text is True
+
+    # Direct search path treats control-only query_override like blank query
+    called = False
+
+    def spy_search(**kwargs):
+        nonlocal called
+        called = True
+        return []
+
+    blank_res = views.run_screening_search(item, query_override=controls_only, search_fn=spy_search)
+    assert called is False
+    assert blank_res.outcome == SearchOutcome.BLANK_DESCRIPTION
+
+    # Decide path treats control-only query like empty rewrite
+    decide_resp = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": "accept", "item_id": item.id, "query": controls_only},
+    )
+    assert decide_resp.status_code == 200
+    assert decide_resp.context["current_query"] == expected_query
