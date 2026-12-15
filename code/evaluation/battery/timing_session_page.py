@@ -15,6 +15,29 @@ from typing import Any
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 
 
+def _find_git_repo_root(path: Path) -> Path | None:
+    resolved = path.resolve()
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return None
+
+
+def validate_repo_output_privacy(
+    output_path: Path, *, label: str = "timing session output"
+) -> None:
+    resolved = output_path.resolve()
+    repo_root = _find_git_repo_root(resolved)
+    if repo_root is None:
+        return
+    allowed_dir = (repo_root / "dados-dominio").resolve()
+    if not resolved.is_relative_to(allowed_dir):
+        raise ValueError(
+            f"Refusing to write {label} inside git repository ({resolved}); "
+            "write outside the repository or under dados-dominio/."
+        )
+
+
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = Path(f"{path}.tmp")
@@ -395,6 +418,9 @@ function createInitialState() {
     gapNotice: null,
     importError: null,
     lastExport: null,
+    lastAliveEpochMs: null,
+    lastAlivePerfMs: null,
+    lastAliveBootId: null,
     currentIndex: 0,
     completed: [],
     pendingBreakAfterPair: null,
@@ -456,7 +482,23 @@ function replayCurrentEvents(current, nowPerf, nowEpoch) {
       continue;
     }
 
-    if (ev.type === "closed_gap") {
+    if (ev.type === "closed_gap" || ev.type === "suspended_gap") {
+      if (status === "running" && prevPerf !== null) {
+        let preGapActive = 0;
+        const fromEpoch = Number(ev.gap_from_epoch_ms);
+        const fromPerf = Number(ev.gap_from_perf_ms);
+        const fromBoot = ev.gap_from_boot_id || null;
+        if (
+          Number.isFinite(fromPerf) &&
+          (prevBootId === null || fromBoot === prevBootId) &&
+          fromPerf >= prevPerf
+        ) {
+          preGapActive = fromPerf - prevPerf;
+        } else if (Number.isFinite(fromEpoch)) {
+          preGapActive = Math.max(0, fromEpoch - prevEpoch);
+        }
+        activeMs += preGapActive;
+      }
       const gapDelta = Number.isFinite(Number(ev.gap_ms))
         ? Math.max(0, Number(ev.gap_ms))
         : Math.max(0, evEpoch - (prevEpoch !== null ? prevEpoch : evEpoch));
@@ -623,6 +665,8 @@ function loadState(nowPerfArg, nowEpochArg) {
           gapNotice: savedGapNotice
         }
       : cloneEmptyCurrent(idx);
+    const rawAliveEpoch = Number(parsed.last_alive_epoch_ms);
+    const rawAlivePerf = Number(parsed.last_alive_perf_ms);
     const loaded = {
       plan_sha256: PLAN_SHA256,
       storageVersion: Number(parsed.version) || 0,
@@ -631,6 +675,10 @@ function loadState(nowPerfArg, nowEpochArg) {
       gapNotice: savedGapNotice,
       importError: null,
       lastExport: parsed.lastExport || null,
+      lastAliveEpochMs: Number.isFinite(rawAliveEpoch) ? rawAliveEpoch : null,
+      lastAlivePerfMs: Number.isFinite(rawAlivePerf) ? rawAlivePerf : null,
+      lastAliveBootId:
+        typeof parsed.last_alive_boot_id === "string" ? parsed.last_alive_boot_id : null,
       currentIndex: idx,
       completed: completed,
       pendingBreakAfterPair: parsed.pendingBreakAfterPair || null,
@@ -640,7 +688,18 @@ function loadState(nowPerfArg, nowEpochArg) {
     const preSummary = hydrateCurrentSummary(loaded);
     if (preSummary.status === "running" && loaded.current.events.length > 0) {
       const lastEv = loaded.current.events[loaded.current.events.length - 1];
-      const gapMs = Math.max(0, nowEpoch - Number(lastEv.epoch_ms));
+      const hasAliveBeat =
+        loaded.lastAliveEpochMs !== null && loaded.lastAliveEpochMs >= Number(lastEv.epoch_ms);
+      const gapFromEpoch = hasAliveBeat ? loaded.lastAliveEpochMs : Number(lastEv.epoch_ms);
+      const gapFromPerf =
+        (hasAliveBeat && loaded.lastAlivePerfMs !== null)
+          ? loaded.lastAlivePerfMs
+          : Number(lastEv.perf_ms);
+      const gapFromBootId =
+        (hasAliveBeat && loaded.lastAliveBootId)
+          ? loaded.lastAliveBootId
+          : (lastEv.boot_id || null);
+      const gapMs = Math.max(0, nowEpoch - gapFromEpoch);
       if (gapMs > CLOSED_GAP_THRESHOLD_MS) {
         loaded.current.events.push({
           type: "closed_gap",
@@ -648,19 +707,27 @@ function loadState(nowPerfArg, nowEpochArg) {
           perf_ms: nowPerf,
           boot_id: BOOT_ID,
           gap_ms: gapMs,
-          gap_from_epoch_ms: Number(lastEv.epoch_ms),
+          gap_from_epoch_ms: gapFromEpoch,
+          gap_from_perf_ms: gapFromPerf,
+          gap_from_boot_id: gapFromBootId,
           system_locked: true
         });
         loaded.gapNotice =
           `Aviso: página reaberta após ${formatGapReadable(gapMs)} (acima de 60 s); ` +
           "esse intervalo foi registrado como pausa.";
         loaded.current.gapNotice = loaded.gapNotice;
+        loaded.lastAliveEpochMs = nowEpoch;
+        loaded.lastAlivePerfMs = nowPerf;
+        loaded.lastAliveBootId = BOOT_ID;
         hydrateCurrentSummary(loaded);
         saveState(loaded);
         return loaded;
       }
     }
 
+    loaded.lastAliveEpochMs = nowEpoch;
+    loaded.lastAlivePerfMs = nowPerf;
+    loaded.lastAliveBootId = BOOT_ID;
     hydrateCurrentSummary(loaded);
     return loaded;
   } catch (e) {
@@ -686,11 +753,19 @@ function saveState(state) {
         return false;
       }
     }
+    if (!Number.isFinite(Number(state.lastAliveEpochMs))) {
+      state.lastAliveEpochMs = Date.now();
+      state.lastAlivePerfMs = performance.now();
+      state.lastAliveBootId = BOOT_ID;
+    }
     const nextVersion = (Number(state.storageVersion) || 0) + 1;
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       version: nextVersion,
       plan_sha256: state.plan_sha256,
       lastExport: state.lastExport || null,
+      last_alive_epoch_ms: state.lastAliveEpochMs,
+      last_alive_perf_ms: state.lastAlivePerfMs,
+      last_alive_boot_id: state.lastAliveBootId,
       currentIndex: state.currentIndex,
       completed: state.completed,
       pendingBreakAfterPair: state.pendingBreakAfterPair,
@@ -707,6 +782,76 @@ function saveState(state) {
   }
 }
 
+function recordHeartbeat(state, nowPerfArg, nowEpochArg) {
+  if (!state || state.tabLocked) {
+    return { ok: false, locked: true, gapDetected: false };
+  }
+  const nowPerf = nowPerfArg !== undefined ? Number(nowPerfArg) : performance.now();
+  const nowEpoch = nowEpochArg !== undefined ? Number(nowEpochArg) : Date.now();
+  const summary = hydrateCurrentSummary(state);
+
+  if (
+    summary.status === "running" &&
+    state.lastAliveEpochMs !== null &&
+    Number.isFinite(Number(state.lastAliveEpochMs))
+  ) {
+    const prevAliveEpoch = Number(state.lastAliveEpochMs);
+    const prevAlivePerf = Number(state.lastAlivePerfMs);
+    const prevAliveBoot = state.lastAliveBootId || BOOT_ID;
+    const gapMs = Math.max(0, nowEpoch - prevAliveEpoch);
+    if (gapMs > CLOSED_GAP_THRESHOLD_MS) {
+      const snap = _snapshotForRollback(state);
+      state.current.events.push({
+        type: "suspended_gap",
+        epoch_ms: nowEpoch,
+        perf_ms: nowPerf,
+        boot_id: BOOT_ID,
+        gap_ms: gapMs,
+        gap_from_epoch_ms: prevAliveEpoch,
+        gap_from_perf_ms: Number.isFinite(prevAlivePerf) ? prevAlivePerf : nowPerf,
+        gap_from_boot_id: prevAliveBoot,
+        system_locked: true
+      });
+      state.gapNotice =
+        `Aviso: suspensão ou inatividade de ${formatGapReadable(gapMs)} (acima de 60 s); ` +
+        "esse intervalo foi registrado como pausa.";
+      state.current.gapNotice = state.gapNotice;
+      state.lastAliveEpochMs = nowEpoch;
+      state.lastAlivePerfMs = nowPerf;
+      state.lastAliveBootId = BOOT_ID;
+      hydrateCurrentSummary(state);
+      if (!saveState(state)) {
+        _restoreRollback(state, snap);
+        return { ok: false, locked: Boolean(state.tabLocked), gapDetected: false };
+      }
+      return { ok: true, locked: false, gapDetected: true, gapMs: gapMs };
+    }
+  }
+
+  state.lastAliveEpochMs = nowEpoch;
+  state.lastAlivePerfMs = nowPerf;
+  state.lastAliveBootId = BOOT_ID;
+  try {
+    const existingRaw = localStorage.getItem(STORAGE_KEY);
+    if (existingRaw) {
+      const existing = JSON.parse(existingRaw);
+      const existingVer = Number(existing && existing.version) || 0;
+      if (existingVer !== (Number(state.storageVersion) || 0)) {
+        state.tabLocked = true;
+        state.lockReason = "Esta sessão foi alterada em outra aba; recarregue";
+        return { ok: false, locked: true, gapDetected: false };
+      }
+      existing.last_alive_epoch_ms = nowEpoch;
+      existing.last_alive_perf_ms = nowPerf;
+      existing.last_alive_boot_id = BOOT_ID;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+    }
+  } catch (e) {
+    // Ignore storage error during periodic heartbeat
+  }
+  return { ok: true, locked: false, gapDetected: false };
+}
+
 function _snapshotForRollback(state) {
   return JSON.stringify({
     currentIndex: state.currentIndex,
@@ -714,7 +859,10 @@ function _snapshotForRollback(state) {
     pendingBreakAfterPair: state.pendingBreakAfterPair,
     current: state.current,
     lastExport: state.lastExport,
-    gapNotice: state.gapNotice
+    gapNotice: state.gapNotice,
+    lastAliveEpochMs: state.lastAliveEpochMs,
+    lastAlivePerfMs: state.lastAlivePerfMs,
+    lastAliveBootId: state.lastAliveBootId
   });
 }
 
@@ -726,6 +874,9 @@ function _restoreRollback(state, snapRaw) {
   state.current = snap.current;
   state.lastExport = snap.lastExport;
   state.gapNotice = snap.gapNotice;
+  state.lastAliveEpochMs = snap.lastAliveEpochMs;
+  state.lastAlivePerfMs = snap.lastAlivePerfMs;
+  state.lastAliveBootId = snap.lastAliveBootId;
   hydrateCurrentSummary(state);
 }
 
@@ -748,8 +899,14 @@ function handleStorageEvent(state, ev) {
   return false;
 }
 
-function nowStamp() {
-  return { epoch_ms: Date.now(), perf_ms: performance.now(), boot_id: BOOT_ID };
+function nowStamp(state) {
+  const ts = { epoch_ms: Date.now(), perf_ms: performance.now(), boot_id: BOOT_ID };
+  if (state) {
+    state.lastAliveEpochMs = ts.epoch_ms;
+    state.lastAlivePerfMs = ts.perf_ms;
+    state.lastAliveBootId = ts.boot_id;
+  }
+  return ts;
 }
 
 function startCurrentItem(state) {
@@ -759,7 +916,7 @@ function startCurrentItem(state) {
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "idle") return false;
   const snap = _snapshotForRollback(state);
-  const ts = nowStamp();
+  const ts = nowStamp(state);
   state.current.events.push({
     type: "start",
     epoch_ms: ts.epoch_ms,
@@ -782,7 +939,7 @@ function addCandidate(state, delta) {
   if (summary.status !== "running") return false;
   if (delta < 0 && summary.candidates <= 0) return false;
   const snap = _snapshotForRollback(state);
-  const ts = nowStamp();
+  const ts = nowStamp(state);
   const nextCount = Math.max(0, summary.candidates + (delta >= 0 ? 1 : -1));
   state.current.events.push({
     type: delta >= 0 ? "candidate_add" : "candidate_sub",
@@ -804,7 +961,7 @@ function pauseCurrentItem(state) {
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "running") return false;
   const snap = _snapshotForRollback(state);
-  const ts = nowStamp();
+  const ts = nowStamp(state);
   state.current.events.push({
     type: "pause",
     epoch_ms: ts.epoch_ms,
@@ -824,7 +981,7 @@ function resumeCurrentItem(state) {
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "paused") return false;
   const snap = _snapshotForRollback(state);
-  const ts = nowStamp();
+  const ts = nowStamp(state);
   state.current.events.push({
     type: "resume",
     epoch_ms: ts.epoch_ms,
@@ -844,7 +1001,7 @@ function beginDonePrompt(state) {
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "running" && summary.status !== "paused") return false;
   const snap = _snapshotForRollback(state);
-  const ts = nowStamp();
+  const ts = nowStamp(state);
   state.current.events.push({
     type: "done_pending",
     epoch_ms: ts.epoch_ms,
@@ -864,7 +1021,7 @@ function beginNoPricePrompt(state) {
   const summary = hydrateCurrentSummary(state);
   if (summary.status !== "running" && summary.status !== "paused") return false;
   const snap = _snapshotForRollback(state);
-  const ts = nowStamp();
+  const ts = nowStamp(state);
   state.current.events.push({
     type: "no_price_pending",
     epoch_ms: ts.epoch_ms,
@@ -883,7 +1040,7 @@ function _finalizeCurrentItem(state, outcome, pricesChosen, observation) {
   if (state.tabLocked) return null;
   const planItem = PLAN.items[state.currentIndex];
   const obs = typeof observation === "string" ? observation : (state.current.observation || "");
-  const ts = nowStamp();
+  const ts = nowStamp(state);
 
   let refPerf = ts.perf_ms;
   let refEpoch = ts.epoch_ms;
@@ -900,6 +1057,7 @@ function _finalizeCurrentItem(state, outcome, pricesChosen, observation) {
   const eventsCopy = state.current.events.map(ev => {
     const clean = { ...ev };
     delete clean.boot_id;
+    delete clean.gap_from_boot_id;
     return clean;
   });
   eventsCopy.push({
@@ -985,10 +1143,11 @@ function undoLastEvent(state) {
     return false;
   }
   const top = state.current.events[state.current.events.length - 1];
-  if (top && (top.type === "closed_gap" || top.system_locked)) {
+  if (top && (top.type === "closed_gap" || top.type === "suspended_gap" || top.system_locked)) {
     return false;
   }
   const snap = _snapshotForRollback(state);
+  nowStamp(state);
   state.current.events.pop();
   hydrateCurrentSummary(state);
   if (!saveState(state)) {
@@ -1079,6 +1238,15 @@ function hasUnexportedItems(state) {
 function importExportPayload(state, rawText) {
   if (state.tabLocked) {
     return { ok: false, error: state.lockReason || "Aba bloqueada; recarregue." };
+  }
+  const curSummary = replayCurrentEvents(state.current);
+  const hasCurEvents = Boolean(
+    state.current && Array.isArray(state.current.events) && state.current.events.length > 0
+  );
+  if (curSummary.status !== "idle" || hasCurEvents) {
+    const err = "Erro ao restaurar: conclua ou desfaça o item em andamento antes de restaurar.";
+    state.importError = err;
+    return { ok: false, error: err };
   }
   let parsed;
   try {
@@ -1206,6 +1374,14 @@ globalThis.__TIMING_ENGINE__ = {
   continueAfterBreak,
   handleKeydown,
   handleStorageEvent,
+  recordHeartbeat,
+  stopTimers: () => {
+    if (typeof stopHeartbeatLoop === "function") stopHeartbeatLoop();
+    if (typeof tickHandle !== "undefined" && tickHandle !== null) {
+      clearInterval(tickHandle);
+      tickHandle = null;
+    }
+  },
   formatExportFilename,
   recordExport,
   hasUnexportedItems,
@@ -1224,6 +1400,22 @@ function formatDuration(ms) {
 
 let appState = loadState();
 let tickHandle = null;
+let heartbeatHandle = null;
+
+function stopHeartbeatLoop() {
+  if (heartbeatHandle !== null) {
+    clearInterval(heartbeatHandle);
+    heartbeatHandle = null;
+  }
+}
+
+function runHeartbeatAndSyncUI() {
+  const res = recordHeartbeat(appState);
+  if (res.locked || res.gapDetected) {
+    if (res.locked) stopHeartbeatLoop();
+    render();
+  }
+}
 
 function updateLiveTimers() {
   const timerEl = document.getElementById("live-timer");
@@ -1320,6 +1512,9 @@ function render() {
 
   const impInput = document.getElementById("inp-import");
   if (impInput) impInput.disabled = Boolean(appState.tabLocked);
+  const expBtnEl = document.getElementById("btn-export");
+  if (expBtnEl) expBtnEl.disabled = Boolean(appState.tabLocked);
+  if (appState.tabLocked) stopHeartbeatLoop();
 
   if (tickHandle !== null) {
     clearInterval(tickHandle);
@@ -1525,7 +1720,12 @@ function render() {
   const lastEv = (appState.current.events && appState.current.events.length > 0)
     ? appState.current.events[appState.current.events.length - 1]
     : null;
-  const canUndo = Boolean(lastEv && lastEv.type !== "closed_gap" && !lastEv.system_locked);
+  const canUndo = Boolean(
+    lastEv &&
+    lastEv.type !== "closed_gap" &&
+    lastEv.type !== "suspended_gap" &&
+    !lastEv.system_locked
+  );
   controls.appendChild(
     mkBtn("btn-undo", "Desfazer último evento", "", "", !canUndo, () => {
       undoLastEvent(appState);
@@ -1680,6 +1880,7 @@ window.addEventListener("storage", ev => {
 const expBtn = document.getElementById("btn-export");
 if (expBtn) {
   expBtn.onclick = () => {
+    if (appState.tabLocked) return;
     const now = new Date();
     const payload = recordExport(appState, now);
     updateBanners();
@@ -1711,6 +1912,16 @@ window.addEventListener("beforeunload", ev => {
     ev.returnValue = "";
   }
 });
+
+if (
+  typeof document !== "undefined" &&
+  document.getElementById("stage") &&
+  document.getElementById("progress-summary")
+) {
+  heartbeatHandle = setInterval(runHeartbeatAndSyncUI, 5000);
+  window.addEventListener("pagehide", runHeartbeatAndSyncUI);
+  document.addEventListener("visibilitychange", runHeartbeatAndSyncUI);
+}
 
 render();
 </script></body></html>
@@ -1757,6 +1968,9 @@ def build_timing_session_page(
         if plan_output_path is not None
         else (out_html.parent / ("plano-ensaio.json" if rehearsal else "plano.json"))
     )
+
+    validate_repo_output_privacy(out_html, label="timing session page")
+    validate_repo_output_privacy(out_plan, label="timing session plan")
 
     # Write the plan file before building the page.
     _atomic_write_json(out_plan, plan)
