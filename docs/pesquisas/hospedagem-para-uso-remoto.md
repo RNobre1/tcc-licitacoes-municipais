@@ -1,11 +1,12 @@
 ---
 tipo: pesquisa
 titulo: "Hospedagem para uso remoto: onde o sistema roda para a servidora usá-lo pelo navegador (A8)"
-status: proposta; a decisão é do autor, pela ferramenta de perguntas; depende da A7 (forma compacta do índice)
+status: proposta; a decisão é do autor, pela ferramenta de perguntas; depende da A7 (forma compacta do índice); requisitos recalculados com a medição da A7 no complemento 3 de 15/12
 criado: 2026-12-14
 autor: Rafael Nobre de Souza
 relacionado:
   - docs/tasks/backlog.md
+  - docs/pesquisas/armazenamento-da-colecao-nacional.md
   - docs/pesquisas/protocolo-do-teste-de-tempo.md
   - TCC/decisões/2026-12-08-protocolo-do-teste-de-tempo.md
 tags: [pesquisa, arquitetura, hospedagem, qdrant, custo, lgpd, a8]
@@ -212,14 +213,196 @@ Dimensão 768, uma réplica, preço médio aproximado em dólares, "VAT excluded
 
 Entre as máquinas virtuais no Brasil, a Magalu é a de menor preço lido, e o único preço com impostos já incluídos. O disco de 150 GB é justo para o cenário B (78 GB) mais o PostgreSQL. A restauração de um snapshot pede o dobro do espaço (seção 3.1), então um disco maior viria de volume extra, cujo preço não foi lido. Não converti dólares em reais, porque nenhuma fonte de câmbio foi consultada.
 
+## Complemento 3 de 15/12/2026: requisitos medidos pela A7
+
+> **Como ler.** Mesmas convenções: \[n] é o que a fonte diz, \[Inf.] é conta ou inferência minha. "Medido" quer dizer medido pela A7 (`docs/pesquisas/armazenamento-da-colecao-nacional.md`, abreviada aqui como "A7"), com a amostra de lá. Os preços foram **lidos em 15/12/2026**, nas páginas oficiais, por um navegador, e mudam; as fontes novas são \[14] a \[20], na seção 8. Esta seção pesquisa e recomenda; não contrata nada, não cria conta e não mede servidor nenhum.
+
+### O que mudou
+
+A medição da A7 derrubou as premissas do cenário B (seção 3.2): o int8 em RAM foi descartado (pede 15,8 GiB de RAM anônima com um ponto por item e 9,6 GiB com um por descrição, e não encolhe o disco, porque o vetor original fica para a reavaliação), e a recomendação da A7 é **FP32 em disco com HNSW**. Com isso, os 17,5 GB de RAM e os 78 GB de disco da seção 3.2, e o servidor de 64 GB (H2, AX42) ou de 128 GB (H4, AX102), **deixam de ser o dimensionamento de referência**. A medição ainda tem limites que passam para cá: amostra de até 2 milhões de pontos, payload com 2 dos 5 campos, filtros sintéticos e disco do Mac (SSD local), não de servidor.
+
+### 1. Requisitos recalculados
+
+**Entradas.** Pontos: 16.407.848 (um por item) ou 9.929.067 (um por descrição distinta). Disco em regime: 3.500 B por ponto, e RAM anônima do Qdrant: 255 B por ponto, ambos medidos em 2 milhões de pontos e extrapolados linearmente pela A7. PostgreSQL: **16 GB**, medido em 15/12 com `pg_database_size` (composição na seção 5). Modelo de consulta: pico de 1.290 MiB de RAM e mediana de 18,6 ms por consulta na CPU do Mac, medidos na A2 (`docs/pesquisas/modelo-do-sistema-arctic.md`, caminho 1). Crescimento: cerca de 3 mil compras por dia, a 13,4 itens por compra (medida de 26/11), dá cerca de **40,2 mil itens por dia** \[Inf.]. Restauração: o destino precisa do dobro do tamanho do snapshot \[4]. Folga de 20% em RAM e disco \[1]. Sistema operacional, imagens de contêiner e arquivos do modelo: **10 GiB, suposição minha**.
+
+**Disco (GiB), com a conta aberta.**
+
+| Parcela | Um ponto por item | Um ponto por descrição | Conta |
+|---|---|---|---|
+| Qdrant em regime | 53,5 | 32,4 | 3.500 B × N ÷ 2³⁰ (A7) |
+| PostgreSQL hoje | 16,0 | 16,0 | medido em 15/12; trato os 16 GB como 16 GiB, por segurança |
+| Sistema, imagens, modelo | 10,0 | 10,0 | suposição \[Inf.] |
+| **Dia 0** | **79,5** | **58,4** | soma |
+| Crescimento do Qdrant até 30/06/2027 (181 dias) | + 23,7 | + 14,3 (teto) | itens: 40,2 mil × 3.500 B = 0,131 GiB por dia; descrições: 0,605 × 40,2 mil × 3.500 B = 0,079 GiB por dia, supondo que as descrições novas sejam distintas na mesma proporção da base \[Inf.] |
+| Crescimento do PostgreSQL | + 6,6 | + 7,1 | 16 GB ÷ 16,4 mi de itens = 975 B por item (teto: supõe que o banco inteiro seja de itens) × 40,2 mil = 0,037 GiB por dia; na descrição, mais 0,5 GiB para a chave de descrição e o índice \[Inf.] |
+| **Junho de 2027** | **109,8** | **79,8** | soma |
+| Com 20% de folga | 131,8 | 95,8 | × 1,2 |
+| **Pico da restauração do snapshot** | **133,0** | **90,7** | 10 + 16 + 2 × regime do Qdrant |
+| Pico com 20% de folga | 159,6 | 108,9 | × 1,2 |
+
+**Disco recomendado: 160 GiB mínimos com um ponto por item (então, 200 GB), 110 GiB com um ponto por descrição (então, 150 GB).** A sua conta de 200 GB confere para o desenho por item e sobra para o por descrição. O que decide o tamanho **não é o crescimento** (cerca de 30 GiB até junho), e sim o **dobro da restauração**: 2 × 53,5 GiB. Se, em vez de restaurar o snapshot, a pasta de armazenamento do Qdrant for copiada com o contêiner parado e na mesma versão, o pico cai ao regime, e 150 GB bastam nos dois desenhos \[Inf.]; **não testei esse caminho**, e a documentação lida indica o snapshot \[4]. Duas observações: o snapshot de um ponto por item (cerca de 53,5 GiB, tamanho que **suponho** igual ao regime, sem medida) somado à coleção **não cabe nos 72 GiB livres do Mac** (107 GiB); o por descrição ocupa 64,7 GiB e cabe, com folga de 7 GiB \[Inf.]. E o envio: a 50 Mbit/s de subida (**suposição**, a banda real é desconhecida), são 2,6 h para o snapshot por item e 1,5 h para o por descrição.
+
+**RAM (GiB).**
+
+| Parcela | Um ponto por item | Um ponto por descrição | Origem |
+|---|---|---|---|
+| Sistema e serviços | 1,0 | 1,0 | suposição \[Inf.] |
+| Django com gunicorn | 0,5 | 0,5 | suposição \[Inf.] |
+| Modelo de consulta (Arctic) | 1,3 | 1,3 | pico medido na A2 (1.290 MiB) |
+| PostgreSQL (buffers e conexões) | 1,5 | 1,5 | suposição \[Inf.]: a busca por chave primária toca pouco do banco |
+| Qdrant, RAM anônima | 3,9 | 2,4 | 255 B × N ÷ 2³⁰ (A7) |
+| Qdrant com 20% de folga | 4,7 | 2,8 | × 1,2 |
+| **Soma sem cache de páginas** | **9,0** | **7,1** | |
+
+O que sobra da RAM vira cache de páginas, e é ele que o FP32 em disco usa. A A7 emulou isso limitando o contêiner a 1.280 MB e a 2 GB com 2 milhões de pontos (A7, seção 3.3), o que equivale, na coleção inteira, a **10,5 a 16,4 GiB** para o Qdrant (um ponto por item) e **6,4 a 9,9 GiB** (um por descrição). Nesse intervalo, a mediana do servidor foi de 19 a 27 ms com o `ef` padrão e de 35 a 44 ms com `ef` = 200. Numa máquina de **16 GB**, sobram 16 − 4,3 = **11,7 GiB** para o Qdrant: dentro do intervalo medido no desenho por item e acima dele no por descrição. Numa de **8 GB**, sobram 3,7 GiB: o desenho por item **não cabe** (pede 4,7 só de RAM anônima), e o por descrição cabe, mas com menos cache do que qualquer ponto medido, então a latência **não foi medida** e provavelmente é pior \[Inf.].
+
+**Conclusão sobre a sua conta: 16 GB de RAM é o número que fica dentro do que a A7 mediu; 8 GB é o piso do desenho por descrição, e só serve depois de medir.** Em CPU, **2 vCPU é o mínimo e 4 é o confortável** \[Inf.]: o codificador de consulta leva de 11 a 18 ms no Mac, e numa vCPU de nuvem deve levar algumas vezes mais, o que não importa para 5 a 10 cotações; a rotina noturna de cerca de 40 mil itens (ou menos descrições, no desenho por descrição) cabe em dezenas de minutos pela estimativa do backlog. **Disco:** o Qdrant recomenda SSD local com pelo menos 50 mil IOPS para vetores em disco \[3]; o simulador da Magalu oferece volumes de 1.000 a 20.000 IOPS \[14], a AWS cobra IOPS provisionado de gp3 à parte \[15], e a Locaweb e a Hetzner não informam IOPS nas páginas lidas. **A latência no disco do servidor é, portanto, a incógnita principal e só se resolve medindo** (a pergunta 6 da seção 6 continua valendo).
+
+### 2. Preços lidos hoje, nas páginas oficiais
+
+Conversão apenas para comparar: fechamento PTAX de 14/12/2026 (13h02), cotação de venda, US$ 1 = R$ 5,7686 e € 1 = R$ 6,1961 \[19]; a cotação de 15/12 ainda não tinha boletim. A conversão **não inclui** IOF, spread de cartão nem imposto que a página não traga; é indicativa. Mês de 730 horas onde a fonte só dá preço por hora \[Inf.].
+
+**Magalu Cloud** \[14] — simulador oficial, "com impostos inclusos", data de referência na página: 15/12/2026, 02h48. Classe BV (*Balanced Value*), Linux:
+
+| Máquina | vCPU | RAM | Disco | R$ por mês |
+|---|---|---|---|---|
+| BV2-8-100 | 2 | 8 GB | 100 GB | 189,99 |
+| BV4-8-100 | 4 | 8 GB | 100 GB | 219,99 |
+| BV4-8-150 | 4 | 8 GB | 150 GB | 259,99 |
+| **BV4-16-100** | 4 | 16 GB | 100 GB | **299,99** |
+| BV4-16-150 | 4 | 16 GB | 150 GB | 339,99 |
+
+- A classe BV não tem 16 GB com 2 vCPU, nem 32 GB com 4 vCPU ("Não disponível"), e o disco da BV vai só até 150 GB. A classe DP (*Dedicated Performance*) com disco de 300 GB: DP4-16-300 a R$ 854,40.
+- **Disco extra (Block Storage): R$ 0,58 por GiB por mês** (100 GiB = R$ 58,00; 200 = 116,00; 300 = 174,00; 500 = 290,00), igual nas cinco opções de IOPS. O disco do volume sai **mais barato que o embutido** na VM (R$ 0,80 por GB entre BV4-16-100 e BV4-16-150). O simulador mostra o volume também por hora (R$ 0,08 por hora para 100 GiB), o que sugere cobrança horária \[Inf.].
+- Tráfego de saída: R$ 0,00 até 2.000 GiB simulados. **IP público: o simulador não mostra preço; não lido.**
+
+**AWS, região de São Paulo (`sa-east-1`)** \[15] — arquivos de preço da própria página, publicados em 14/12/2026 às 21h59 UTC, sob demanda, Linux, **sem impostos**:
+
+| Instância | vCPU | RAM | US$ por hora | US$ por mês |
+|---|---|---|---|---|
+| t3.large | 2 | 8 GiB | 0,1344 | 98,11 |
+| m6i.large | 2 | 8 GiB | 0,1530 | 111,69 |
+| r6g.large (Graviton, ARM) | 2 | 16 GiB | 0,1608 | 117,38 |
+| **r6i.large** | 2 | 16 GiB | 0,2010 | **146,73** |
+| t3.xlarge | 4 | 16 GiB | 0,2688 | 196,22 |
+| m6i.xlarge | 4 | 16 GiB | 0,3060 | 223,38 |
+
+- **Disco extra (EBS gp3): US$ 0,152 por GB por mês** (200 GB = US$ 30,40); IOPS provisionado além do padrão: US$ 0,0095 por IOPS por mês. **IPv4 público em uso: US$ 0,005 por hora** (US$ 3,65 por mês), arquivo de 14/12/2026, 17h14 UTC. Tráfego de saída: **não lido**. As instâncias `t3` são de CPU com crédito (*burstable*) e as Graviton são ARM; o Qdrant e a pilha do sistema rodarem em ARM é \[Inf.], não conferido.
+
+**Locaweb Cloud** \[16] — página oficial, **sem data** e **sem dizer se os preços incluem impostos**:
+
+| Máquina | vCPU | RAM | Disco | R$ por mês |
+|---|---|---|---|---|
+| Large | 2 | 8 GB | 160 GB | 160,00 |
+| **xLarge** | 4 | 16 GB | 320 GB | **320,00** |
+| 2xLarge | 8 | 32 GB | 640 GB | 640,00 |
+
+- **Obrigatórios, por conta:** NAT Gateway R$ 30,00 por mês e IP público R$ 5,00 por mês. A xLarge sai, então, a **R$ 355,00**. **Disco extra (SSD): R$ 0,30 por GB por mês.** Transferência de dados: "Grátis" na tabela. A página não diz a cidade da região.
+
+**Hetzner (UE, referência)** \[17] — páginas oficiais, **sem IVA**, preço com IPv4 incluído, sem data na página. Nuremberg (NBG1) e Helsinque (HEL1):
+
+| Tipo | CPU | RAM | Disco | NBG1 | HEL1 |
+|---|---|---|---|---|---|
+| CPX32 | 4 vCPU compartilhados | 8 GB | 160 GB NVMe | € 35,99 | € 30,49 |
+| **CPX42** | 8 vCPU compartilhados | 16 GB | 320 GB NVMe | € 69,99 | **€ 59,49** |
+| CCX23 | 4 vCPU dedicados | 16 GB | 160 GB NVMe | € 86,49 | € 73,49 |
+
+- **Volume extra: € 0,0572 por GB por mês**, sem IVA, lido no texto da chamada da página. A linha de custo otimizado (CX e CAX) aparece como "not available" nas oito linhas; os CPX e os CCX não trazem esse rótulo, mas a disponibilidade real só aparece ao criar o servidor, o que não fiz.
+
+**Oracle Always Free** \[18] — página de documentação, atualizada em 12/06/2026 segundo a própria página. Instâncias Ampere A1 (ARM): **2 OCPUs e 12 GB** para tenancies Always Free; **200 GB de volume de bloco no total, contando o disco de inicialização** (mínimo de 47 GB por instância); 10 TB por mês de saída. Instância ociosa pode ser reclamada se, em 7 dias, o percentil 95 de CPU, a rede e a memória ficarem abaixo de 20%.
+- **Cabe?** Disco: os 200 GB já incluem o disco de inicialização, e os totais da seção 1 também incluem o sistema; o pico de 108,9 GiB (por descrição) cabe com folga e o de 159,6 GiB (por item) cabe com pouca folga. RAM: sobram 12 − 4,3 = 7,7 GiB para o Qdrant, **dentro** do intervalo medido do desenho por descrição (6,4 a 9,9 GiB) e **abaixo** do do desenho por item (10,5 a 16,4 GiB). Um servidor de uso eventual cai na condição de ociosidade \[Inf.]. Região (São Paulo ou Vinhedo) e condições de conta (cartão, destino dos recursos) **não foram confirmadas**, e criar conta está fora do que me foi autorizado. É candidata **só** ao desenho por descrição e **sem depender dela**; além de ser ARM.
+
+### 3. H1 reavaliada: rodar no Mac do autor, exposto por túnel
+
+**O que o Mac tem.** MacBook com Apple M4, 10 núcleos e 16 GiB (`docs/projeto.md`); a VM do contêiner está limitada a 10 CPUs e 8 GiB (A7, seção 2); SSD com **72 GiB livres** em 15/12 (A7). O PostgreSQL de 16 GB está carregado, com os 16,4 milhões de itens. **A coleção final do Qdrant ainda não existe**: a construção do índice definitivo espera as decisões A2 e A7, e a A7 só mediu amostras de até 2 milhões de pontos. Os vetores do Arctic, um por descrição distinta, já estão calculados nos arquivos da bateria, de onde a carga parte. Construí-la leva cerca de 1,9 h (um ponto por descrição) ou 3,1 h (por item), e o por item **não cabe no Mac na carga** (pico de 88,3 GiB contra 72) sem apagar os três modelos não finalistas (A7, seção 5.2).
+
+**O túnel.** Li a página dos *Quick Tunnels* da Cloudflare \[20]: criam uma URL temporária `trycloudflare.com` para um serviço local, **sem conta e sem domínio**; "são para teste e desenvolvimento"; **qualquer pessoa com a URL entra**, a menos que se use a opção `--allowed-mail`, que exige um código de uso único enviado por e-mail (pede `cloudflared` 2026.9.2 ou mais novo); não há garantia de disponibilidade; no máximo 200 requisições simultâneas, com 429 além disso; **sem eventos enviados pelo servidor (SSE)**; o endereço muda a cada execução; o acesso acaba quando o processo para. Para endereço fixo e produção, a página manda criar um Cloudflare Tunnel, **cujo preço e requisitos não li**. A Tailscale (Funnel) foi aberta, mas só o menu foi lido; **não uso**.
+
+**Riscos.**
+
+1. **Disponibilidade.** É um notebook numa rede doméstica, sem redundância: suspensão de energia, tampa fechada, bateria, atualização do sistema, queda de luz ou do provedor de internet. Uma queda **durante a sessão** invalida aquele processo no teste alternado por processo \[Inf.]. O endereço do túnel muda a cada reinício, e a servidora precisa receber o novo.
+2. **Concorrência com o resto do trabalho.** O desenho por item soma 9,0 GiB sem cache, mais que os 8 GiB da VM do contêiner; subir o limite é possível porque o Mac tem 16 GiB, mas disputa a memória com o macOS e com qualquer experimento aberto \[Inf.].
+3. **Confidencialidade e LGPD.** O orçamento estimado que a servidora digitar pode ser sigiloso (seção 3.4). Num Quick Tunnel, a conexão cifrada termina na Cloudflare, que é uma empresa estrangeira, e a Cloudflare vê o tráfego aberto \[Inf., não li o termo]; o e-mail da servidora também passa por ela, no código de uso único \[20]. É a mesma pergunta do art. 33 que a UE levantava, agora com um provedor de túnel. O disco do Mac passa a guardar dado real e a ficar exposto à internet pela rede doméstica: login obrigatório, `DEBUG` desligado, `ALLOWED_HOSTS`, portas do Qdrant e do PostgreSQL fechadas, disco cifrado \[Inf.].
+4. **Rede da servidora.** A rede de uma prefeitura pode bloquear o domínio do túnel \[Inf.]; só um ensaio da rede dela mostra.
+5. **Não cobre o TCC II.** Segurar o Mac ligado e exposto até meados de 2027 não é razoável.
+
+**Custo.** R$ 0 em dinheiro: o Quick Tunnel dispensa conta e domínio \[20] e a página não cita preço. Não medi a energia do Mac ligado nem a banda do plano residencial, e não li os termos de uso do serviço de túnel.
+
+**Mitigações que cabem.** Ensaio de um dia, feito da rede da servidora; Mac na tomada e sem suspensão \[Inf.]; `--allowed-mail` com o e-mail dela; **plano B pronto** (snapshot já enviado ao servidor e contrato horário aberto num dia de aviso) \[Inf.]; e, para o teste de janeiro, preferir valores de orçamento já públicos ou sintéticos, se o protocolo permitir. Essa última é decisão do autor (pergunta B abaixo).
+
+### 4. Comparação e recomendação
+
+**Para 16 GB de RAM e cerca de 200 GB de disco (desenho por item, o caso exigente):**
+
+| Opção | vCPU, RAM, disco | Preço de lista | Impostos | R$ por mês (indicativo) | Jurisdição |
+|---|---|---|---|---|---|
+| H1: Mac e túnel | 10 núcleos, 16 GiB, 72 GiB livres | R$ 0 | n.a. | 0 | Brasil (Mac); túnel estrangeiro |
+| **Magalu BV4-16-100 + volume de 100 GiB** | 4, 16 GB, 100 + 100 GB | R$ 299,99 + 58,00 | **inclusos** \[14] | **357,99** | empresa brasileira; região não lida \[Inf.] |
+| Locaweb xLarge | 4, 16 GB, 320 GB | R$ 320,00 + 30,00 (NAT) + 5,00 (IP) | não informado | **355,00** | empresa brasileira; a página não diz a cidade \[Inf.] |
+| AWS `sa-east-1`, r6i.large + gp3 de 200 GB + IPv4 | 2, 16 GiB, 200 GB | US$ 146,73 + 30,40 + 3,65 = US$ 180,78 | sem impostos | 1.042,85 | Brasil (provedor estrangeiro) |
+| AWS `sa-east-1`, m6i.xlarge + gp3 de 200 GB + IPv4 | 4, 16 GiB, 200 GB | US$ 257,43 | sem impostos | 1.485,01 | idem |
+| Hetzner CPX42, HEL1 | 8, 16 GB, 320 GB NVMe | € 59,49 | sem IVA | 368,61 | UE (Finlândia) |
+| Hetzner CPX42, NBG1 | 8, 16 GB, 320 GB NVMe | € 69,99 | sem IVA | 433,67 | UE (Alemanha) |
+| Hetzner CCX23, HEL1, + volume de 40 GB | 4 dedicados, 16 GB, 200 GB | € 73,49 + 2,29 = € 75,78 | sem IVA | 469,53 | UE |
+| Oracle Always Free | 2 (ARM), 12 GB, 200 GB com o boot | R$ 0 | n.a. | 0 | não confirmada |
+
+**Para 8 GB de RAM e cerca de 150 GB de disco (só o desenho por descrição, depois de medir):**
+
+| Opção | R$ por mês (indicativo) | Conta |
+|---|---|---|
+| Magalu BV4-8-100 + volume de 50 GiB | 248,99 | 219,99 + 29,00 |
+| Locaweb Large (160 GB incluídos) | 195,00 | 160,00 + 30,00 + 5,00 |
+| Hetzner CPX32, HEL1 (160 GB) | 188,92 | € 30,49 |
+| AWS t3.large + gp3 de 150 GB + IPv4 | 718,55 | US$ 98,11 + 22,80 + 3,65 = US$ 124,56 |
+
+**Recomendação.**
+
+1. **Janeiro (teste de campo): H1, a R$ 0, com ensaio e plano B, e só se as três condições valerem:** (a) o autor decide que o teste **não digita orçamento sigiloso real**, ou aceita que ele passe por um túnel estrangeiro; (b) o ensaio de um dia, da rede da servidora, passa; (c) a coleção final está construída no Mac. O desenho por descrição cabe no disco do Mac, o por item só apagando os modelos não finalistas.
+2. **Destino, e janeiro se uma condição falhar: Magalu BV4-16-100 com um volume de 100 GiB, R$ 357,99 por mês, impostos inclusos** (4 vCPU, 16 GB, 200 GB no total). Até junho de 2027 são **R$ 2.147,94** (6 × 357,99); cada mês contratado a menos poupa R$ 357,99. Se a restauração pedir mais espaço do que os 100 GiB do volume (o pico do Qdrant, por item, é de 107 GiB), um volume temporário extra custa R$ 0,58 por GiB por mês, proporcional às horas de uso \[Inf., cobrança horária inferida do simulador].
+3. **Por quê.** (i) A sessão com a servidora é o recurso escasso; R$ 358 por mês é pouco perto do custo de perder um processo do teste. (ii) É a única a informar "impostos inclusos" e, com a AWS, a dar data de referência; a Locaweb é R$ 3 mais barata e traz 320 GB, e é um **empate técnico**: troco por ela se o contrato confirmar impostos incluídos. (iii) Sendo empresa brasileira, o provedor evita, em princípio, a pergunta do art. 33 para a hospedagem, e o TLS pode terminar na própria VM \[Inf.; a região das VMs não foi lida]; a LGPD continua exigindo as medidas das seções 3.4 e 6. (iv) A AWS custa cerca de 3 vezes mais, sem motivo técnico que o justifique aqui. A Hetzner custa quase o mesmo (R$ 368,61), mas na UE, e só se justifica se a medição mostrar que o disco das VMs brasileiras é lento demais (se o NVMe dela for local, o que não li). (v) O Oracle gratuito só tem RAM dentro do medido para o desenho por descrição, pode ser reclamado por ociosidade, é ARM e tem região e conta não confirmadas.
+4. **A AX42 e a AX102 (H2 e H4) saem da lista.** Com 3,9 GiB de RAM anônima, 64 GB de servidor sobram.
+
+**O que mudaria a recomendação.**
+
+- A A7 adota o desenho por descrição **e** uma medição no servidor, com 8 GB, dá latência aceitável sob filtro: cai para o Magalu BV4-8-100 com 50 GiB (R$ 248,99) ou a Locaweb Large (R$ 195,00), economia de R$ 109 a R$ 163 por mês.
+- A latência medida no disco da VM for alta (por exemplo, mediana acima de 100 ms): Hetzner CPX42 (R$ 368,61), se o autor aceitar a UE, ou outra máquina com disco local.
+- O ensaio do Mac falhar, ou o teste exigir orçamento sigiloso real: a VM já em janeiro.
+- O TCC II não pedir uso remoto depois de janeiro: não contratar, e a conta fica em R$ 0 ou em um mês de VM.
+- Locaweb confirmar impostos incluídos: trocar pela xLarge (R$ 355,00 com 320 GB).
+- Os preços podem ter mudado até a contratação: reler no dia.
+
+### 5. Seção 6, item 2, e o que fica ao autor
+
+**Item 2 (tamanho do PostgreSQL e da carga útil do Qdrant), respondido onde dá.**
+
+- **PostgreSQL: 16 GB** em 15/12. Composição medida no mesmo dia: a tabela de itens ocupa 7,6 GB (5,0 de dados e 2,6 de índices); a tabela que liga cada item aos registros brutos, 4,4 GB (1,6 de dados e 2,8 de índices); os registros brutos da API, em `JSONB`, 4,0 GB (1,5 de dados e 2,5 de TOAST). **Falta:** o crescimento diário real; usei 975 B por item como teto.
+- **Carga útil do Qdrant:** a A7 mediu 253 B por ponto com **2 dos 5 campos** (índice de payload mais armazenamento, 483 MiB em 2 milhões de pontos), o que dá 3,9 GiB (itens) e 2,3 GiB (descrições). A seção 3.2 supunha 300 B por ponto em disco; o piso medido já chega perto, e a A7 estima que dobrar o payload some cerca de 7% ao disco \[Inf.]. **Falta:** medir com os 5 campos.
+
+**Perguntas que ficam ao autor** (as que mudam política de dados ou escopo vão pelo fluxo de decisão relevante):
+
+- **A.** A hospedagem na UE é aceitável, ou deve ser no Brasil? (A pergunta 1 continua aberta; a recomendação acima a evita para a VM, mas o túnel da H1 e a AWS têm provedor estrangeiro.)
+- **B.** O teste de janeiro digita **orçamento sigiloso real**, ou valores já públicos ou sintéticos? É a decisão que separa H1 de VM, e é de política de dados.
+- **C.** A7: um ponto por item ou por descrição? Muda o disco mínimo (160 contra 110 GiB), a RAM mínima (16 contra 8 GB), o preço (R$ 357,99 contra R$ 248,99) e se o Mac comporta a carga.
+- ~~**D.** A coleção final do Qdrant já existe no Mac?~~ Respondida em 15/12: não; o PostgreSQL e os vetores da bateria estão carregados, e a coleção espera a A2 e a A7 (seção 3).
+- **E.** Qual é a banda de subida real do Mac? Usei 50 Mbit/s como suposição.
+- **F.** O autor aceita cerca de R$ 358 por mês entre janeiro e junho (R$ 2,1 mil), ou o TCC II dispensa o uso remoto? Contratar exige conta e meio de pagamento em nome do autor, e isso eu não fiz.
+
+### Verificação e limites deste complemento
+
+- **Lido, não medido:** todo preço. **Medido:** só o que vem da A7. **Nenhum servidor foi medido** (latência, disco, restauração de snapshot, CPU do codificador); nenhum foi contratado nem aberto, e nenhuma conta foi criada.
+- **Não lido:** IP público da Magalu; região (cidade) das VMs da Magalu e da Locaweb; tráfego de saída da AWS; impostos da Locaweb; IOPS da Locaweb e da Hetzner; preço de um Cloudflare Tunnel e termos de uso do Quick Tunnel; região e conta do Oracle; IOF, spread e IVA nas contas em moeda estrangeira.
+- **Suposições minhas que movem o resultado:** 10 GiB de sistema e imagens; 1,5 GiB de PostgreSQL em RAM; snapshot do mesmo tamanho do regime; 50 Mbit/s de subida; 40,2 mil itens por dia; fração de descrições distintas dos itens novos igual à da base; mês de 730 horas.
+- As contas do disco e da RAM foram feitas por programa e conferidas à mão; os preços foram transcritos das leituras, e as conversões, calculadas com a cotação de \[19].
+
 ## 6. Perguntas abertas
 
 1. **Ao autor:** a hospedagem na UE é aceitável, ou deve ser no Brasil? Muda o provedor e o custo.
-2. **Ao autor:** qual é o tamanho real do PostgreSQL (JSONB) e da carga útil do Qdrant? São entradas das contas da seção 3.2.
+2. **Ao autor:** qual é o tamanho real do PostgreSQL (JSONB) e da carga útil do Qdrant? São entradas das contas da seção 3.2. **Respondida em parte em 15/12:** PostgreSQL de 16 GB e piso de 253 B por ponto no Qdrant; ver a seção 5 do complemento 3, que diz o que falta.
 3. **A7:** a medição do int8 com reavaliação contra o FP32 (recall e precisão no top-10). Não feita.
 4. ~~**Para conferir:** o preço pago do Qdrant Cloud na calculadora oficial, para o cenário B.~~ Lido em 14/12; ver o complemento 2. A calculadora estima menos RAM do que a seção 3.2, e a diferença fica para a medição da A7.
 5. **Ao autor:** o servidor guarda dado real de processo? Se sim, há que escrever a base legal e o registro de tratamento (LGPD, arts. 7º, 37 e 46) antes do teste de campo.
-6. **Sem resposta nas fontes:** o desempenho (latência) do cenário B em disco NVMe do AX42, com filtro estruturado. Medir.
+6. **Sem resposta nas fontes:** o desempenho (latência) do cenário B em disco NVMe do AX42, com filtro estruturado. Medir. **Em 15/12:** o cenário B e o AX42 saíram da lista; a medição que falta é a do FP32 em disco no servidor escolhido (complemento 3, seção 1).
+7. **Ao autor:** as perguntas A a F da seção 5 do complemento 3 (política de dados do teste de janeiro, desenho por item ou por descrição, estado da coleção no Mac, banda de subida, orçamento mensal).
 
 ## 7. Verificação feita
 
@@ -229,6 +412,8 @@ Entre as máquinas virtuais no Brasil, a Magalu é a de menor preço lido, e o �
 ## 8. Fontes lidas, e o quanto de cada uma
 
 Lidas pela ferramenta de leitura de páginas, em 14/12/2026. **As páginas foram lidas por um leitor de páginas e não diretamente por mim; duas têm trechos só resumidos.** Os metadados e os preços podem mudar.
+
+As fontes 14 a 20 foram lidas em 15/12/2026 num navegador, diretamente no texto das páginas e nos arquivos de preço que elas carregam, sem resumo intermediário.
 
 1. Qdrant, *Capacity planning*, https://qdrant.tech/documentation/capacity-planning/. Lida inteira.
 2. Qdrant, *Quantization*, https://qdrant.tech/documentation/guides/quantization/. Textual até o caractere 79.874 de 107.959; o resto, só resumo (não usado).
@@ -245,6 +430,14 @@ Lidas pela ferramenta de leitura de páginas, em 14/12/2026. **As páginas foram
 11. Magalu Cloud, *Preços* (simulador), https://magalu.cloud/precos/#simulador. Lido em 14/12/2026, com data de referência de 14/12/2026, às 21h18, na própria página.
 12. AWS, arquivos de preço carregados pela página https://aws.amazon.com/ec2/pricing/on-demand/: `ec2-ondemand-without-sec-sel`, região South America (Sao Paulo), Linux, e `ebs.json`, ambos em `b0.p.awsstatic.com`, com data de publicação de 14/12/2026, às 21h59 UTC. Lidos em 14/12/2026.
 13. Qdrant Cloud, *Capacity & Pricing Preview*, https://cloud.qdrant.io/calculator, com `provider=aws` e `region=sa-east-1`. Lida em 14/12/2026.
+
+14. Magalu Cloud, *Preços* (simulador), https://magalu.cloud/precos/. Lido em 15/12/2026; a página informa "impostos inclusos" e "data de referência em 15/12/2026 às 02:48". O componente usa *shadow DOM*; foram lidas 48 combinações de vCPU (2, 4, 8), RAM (8, 16, 32, 64), disco (100, 150, 300, 500) e as duas classes, o Block Storage com 100, 200, 300 e 500 GiB nas cinco opções de IOPS, e o tráfego de saída de 150 a 2.000 GiB. O simulador arredonda a combinação pedida para a máquina existente mais próxima (por exemplo, 2 vCPU com 32 GB virou BV2-16-100).
+15. AWS, arquivos de preço carregados pela página https://aws.amazon.com/ec2/pricing/on-demand/, em `b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/`: `ec2/USD/current/ec2-ondemand-without-sec-sel/South America (Sao Paulo)/Linux/index.json` (publicação 14/12/2026, 21h59 UTC; 771 entradas na região, filtradas por Linux, sem software pré-instalado, sem licença, de 2 a 8 vCPU e de 8 a 32 GiB), `ec2/USD/current/ebs.json` (mesma data; gp3 em São Paulo) e `vpc/USD/current/vpc.json` (publicação 14/12/2026, 17h14 UTC; IPv4 público em uso). Lidos com `fetch` dentro da página, em 15/12/2026. Os arquivos não trazem imposto.
+16. Locaweb, *Tabela de preços Locaweb Cloud 2026*, https://www.locaweb.com.br/locaweb-cloud/precos/. Lida em 15/12/2026; sem data na página. Tabela de máquinas Linux, recursos de rede e armazenamento adicional. A nota de rodapé sobre o mês de 672 horas está na linha das máquinas Windows.
+17. Hetzner, páginas de nuvem https://www.hetzner.com/cloud/regular-performance/, `/general-purpose/`, `/cost-optimized/` e `/block-storage/`. Lidas em 15/12/2026; sem data de atualização na página. Os preços ficam em elementos de texto ocultos ("excl. VAT"), por localização; usei NBG1 e HEL1. O preço do volume vem do texto da chamada da página de armazenamento em bloco.
+18. Oracle, *Always Free Resources*, https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm. Lida em 15/12/2026; a página diz "Updated 2026-06-12". Trechos sobre a forma A1, o volume de bloco, o tráfego de saída e a ociosidade.
+19. Banco Central do Brasil, PTAX, serviço Olinda: `https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaDia`, parâmetros `moeda` (USD, EUR) e `dataCotacao`. Lido em 15/12/2026. Boletim "Fechamento PTAX" de 14/12/2026 (13h02): USD compra 5,7680 e venda 5,7686; EUR compra 6,1943 e venda 6,1961. Para 15/12/2026 não havia boletim.
+20. Cloudflare, *Quick Tunnels*, https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/. Lida em 15/12/2026; a página diz "Last updated Dec 3, 2026". Lida inteira. A página da Tailscale sobre o Funnel (https://tailscale.com/kb/1223/funnel) foi aberta, mas só o menu foi lido; não é fonte.
 
 ## 9. Encontradas e não lidas, sem uso no argumento
 
