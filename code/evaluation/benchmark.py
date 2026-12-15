@@ -736,7 +736,7 @@ def evaluate_item_r2(
         is_easy, precomputed_po_means = precomputed_po
     else:
         assert price_only_group_provider is not None
-        geo_anchor = math.exp(sum(math.log(float(p)) for p in valid_prices) / len(valid_prices))
+        geo_anchor = compute_geometric_mean_anchor(valid_prices)
         geo_groups = price_only_group_provider(geo_anchor)
         is_easy = compute_expected_success_at_k_from_groups(geo_groups, total_relevant, k=10) > 0.0
         precomputed_po_means = {}
@@ -983,6 +983,24 @@ def derive_item_seed(base_seed: int, item_id: str | int) -> int:
     return int(h[:8], 16)
 
 
+def _mean_log_chosen_price(chosen_prices: Sequence[Decimal | float]) -> float:
+    valid_prices: list[float] = []
+    for raw_price in chosen_prices:
+        if raw_price is None:
+            continue
+        price = float(raw_price)
+        if math.isfinite(price) and price > 0:
+            valid_prices.append(price)
+    if not valid_prices:
+        raise ValueError("At least one positive price required")
+    return sum(math.log(p) for p in valid_prices) / len(valid_prices)
+
+
+def compute_geometric_mean_anchor(chosen_prices: Sequence[Decimal | float]) -> float:
+    """Compute the R2 geometric-mean anchor exp(mean(ln(p))) from positive chosen prices."""
+    return math.exp(_mean_log_chosen_price(chosen_prices))
+
+
 def generate_anchor_prices(
     chosen_prices: Sequence[Decimal | float],
     sigmas: Sequence[float],
@@ -996,11 +1014,7 @@ def generate_anchor_prices(
     Reuses the same Z across levels for each draw.
     sigma = 0 is labeled 'upper bound (oracle)'.
     """
-    valid_prices = [float(p) for p in chosen_prices if float(p) > 0]
-    if not valid_prices:
-        raise ValueError("At least one positive price required")
-
-    mean_ln = sum(math.log(p) for p in valid_prices) / len(valid_prices)
+    mean_ln = _mean_log_chosen_price(chosen_prices)
 
     effective_seed = derive_item_seed(seed, item_id) if item_id is not None else seed
     rng = random.Random(effective_seed)
