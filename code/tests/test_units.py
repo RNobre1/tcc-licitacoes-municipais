@@ -459,6 +459,37 @@ def test_manifest_unifies_catalog_synonyms_and_handles_inactive_and_colliding_en
     assert canonicalize_unit("TB").canonical_key is None
 
 
+# Catalog abbreviations blocked by measured PNCP ambiguity before this expansion
+# (AMBIGUOUS_SHORT_FORMS held 'ser' and 'lt' already). Rule (c) keeps them unrecognized;
+# every other non-colliding catalog abbreviation and name must resolve to its catalog key.
+_PRE_EXPANSION_BLOCKED_CATALOG_ABBREVIATIONS = frozenset({"ser", "lt"})
+
+
+def test_golden_catalog_abbreviations_and_names_resolve_to_their_catalog_key():
+    from ingestion.units import canonicalize_unit
+
+    snapshot = unit_manifest.load_catalog_snapshot(unit_manifest.DEFAULT_SNAPSHOT_PATH)
+    specs, colliding = unit_manifest.derive_catalog_keys(snapshot)
+
+    checked_abbreviations = 0
+    checked_names = 0
+    for key, spec in specs.items():
+        for abbr in spec.abbreviations:
+            folded = unit_manifest._fold_catalog_text(abbr)
+            if folded in colliding or folded in _PRE_EXPANSION_BLOCKED_CATALOG_ABBREVIATIONS:
+                continue
+            assert canonicalize_unit(abbr).canonical_key == key, abbr
+            checked_abbreviations += 1
+        for name in spec.catalog_names:
+            assert canonicalize_unit(name).canonical_key == key, name
+            checked_names += 1
+
+    assert checked_abbreviations > 0
+    assert checked_names > 0
+    for spelling in _PRE_EXPANSION_BLOCKED_CATALOG_ABBREVIATIONS:
+        assert canonicalize_unit(spelling).canonical_key is None, spelling
+
+
 def test_manifest_hand_added_spellings_and_project_keys_have_reasons_and_isolation():
     from ingestion.unit_manifest import (
         CATALOG_KEY_SOURCE,
