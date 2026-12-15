@@ -51,6 +51,7 @@ FONTES = (
     ("texto/tcc1", "main*.tex"),
     ("texto/tcc1/figuras", "*.pdf"),
     ("texto/comum", "*.sty"),
+    ("texto/comum", "*.tex"),
     ("texto/comum", "*.bib"),
     ("texto/comum/sbc", "*"),
 )

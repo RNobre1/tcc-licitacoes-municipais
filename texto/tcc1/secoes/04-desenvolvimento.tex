@@ -267,13 +267,17 @@ implementação.
 \subsubsection{Requisitos funcionais e não funcionais}
 \label{subsec:requisitos}
 
-A especificação completa reúne vinte e duas regras de negócio, trinta e nove
-requisitos funcionais e onze não funcionais, com critérios de aceitação, método
+% As contagens vêm da especificação: scripts/gerar_contagem_requisitos.py.
+\input{requisitos-contagem}
+
+A especificação completa reúne \TotalRegrasDeNegocio{} regras de negócio,
+\TotalRequisitosFuncionais{} requisitos funcionais e
+\TotalRequisitosNaoFuncionais{} não funcionais, com critérios de aceitação, método
 de verificação e matriz de rastreabilidade ligando cada requisito à evidência que
 o originou. Reproduzi-la aqui ocuparia o artigo inteiro, e por isso esta
 subseção descreve o que o sistema faz e tabula apenas os requisitos
-classificados como essenciais — vinte e quatro funcionais e oito não
-funcionais.
+classificados como essenciais --- \EssenciaisFuncionais{} funcionais e
+\EssenciaisNaoFuncionais{} não funcionais.
 
 O sistema tem um único perfil de usuário: o servidor do setor de licitações, que
 conduz a fase preparatória e responde pela cotação. Ele domina o processo
@@ -321,16 +325,26 @@ em formato editável.
     RF02 & Validar a descrição de cada item, conferindo a unidade contra
       vocabulário fechado, detectando item composto e sinalizando descrição
       insuficiente para cotação \\
+    RF10 & Verificar a coerência entre a unidade requisitante, o órgão da
+      dotação orçamentária e o objeto da contratação, apontando divergência \\
     RF03 & Consolidar demandas de mesmo objeto vindas de secretarias distintas,
       somando quantitativos e preservando a quantidade de cada uma \\
+    RF35 & Consolidar as justificativas dos documentos de demanda numa
+      justificativa única, preservando o que é próprio de cada secretaria \\
     RF36 & Identificar itens equivalentes com descrições divergentes, propor
       descrição de consenso e submetê-la à decisão do operador \\
     RF38 & Preservar a restrição de entrega mais estrita entre as secretarias
       participantes, ou sinalizar quando ela for descartada \\
     \midrule
     \multicolumn{2}{@{}l}{\textit{Pesquisa de preços}} \\
+    RF15 & Importar a lista de itens por planilha, com descrição resumida,
+      descrição completa, quantidade e unidade \\
+    RF42 & Cadastrar pela tela um processo e seus itens, com a unidade de
+      fornecimento escolhida no vocabulário fechado \\
     RF16 & Recuperar candidatos a preço de referência por proximidade de
       significado da descrição, e não por coincidência de palavras \\
+    RF43 & Fazer a primeira busca de cada item com o texto do item, permitir
+      que o operador reescreva a consulta e registrar cada consulta usada \\
     RF17 & Filtrar e ordenar candidatos por compatibilidade de unidade, ordem de
       grandeza da quantidade, recorte geográfico e janela temporal \\
     RF18 & Distinguir produto de serviço e excluir candidatos cuja natureza não
@@ -414,6 +428,8 @@ especificação completa, disponível no repositório público do trabalho.
       da informação & Usabilidade \\
     RNF06 & Processar contratação de até mil e quinhentos itens sem degradação
       que inviabilize o uso & Desempenho \\
+    RNF07 & Recuperar candidatos com rapidez suficiente para a triagem
+      interativa, item a item & Desempenho \\
     RNF08 & Manter trilha de auditoria imutável e consultável, permitindo
       reproduzir o estado de uma pesquisa passada & Confiabilidade \\
     RNF10 & Exigir autenticação individual, com toda ação da trilha de auditoria

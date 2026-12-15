@@ -15,8 +15,8 @@ sabe que ele está velho.
 O que se verifica:
 
 1. **Todo requisito essencial está coberto** por algum caso de uso. Os
-   essenciais vêm da especificação, que é a fonte deles, e não do texto: a
-   Tabela 5 do texto é uma seleção dela.
+   essenciais vêm da especificação, que é a fonte deles, e não do texto; a
+   tabela do texto é conferida contra ela em ``test_contagem_requisitos.py``.
 2. **Nenhum caso de uso cita requisito que não existe.** É o erro de digitação
    que passaria despercebido no item 1.
 3. **O diagrama e a lista têm exatamente os mesmos casos.**
@@ -31,6 +31,8 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET  # noqa: S405 — arquivo versionado neste repositório
 from pathlib import Path
+
+from scripts import gerar_contagem_requisitos as gc
 
 RAIZ = Path(__file__).resolve().parent.parent
 REQUISITOS = RAIZ / "docs" / "requisitos" / "README.md"
@@ -49,26 +51,22 @@ RF = re.compile(r"\bRF\d{2}\b")
 UC = re.compile(r"\bUC\d{2}\b")
 
 
-PRIORIDADES = ("Essencial", "Importante", "Desejável")
-
-
 def _requisitos() -> dict[str, str]:
     """Código de cada requisito funcional e sua prioridade, lidos da especificação.
 
-    A linha do requisito é reconhecida pela **coluna de prioridade**, e não pelo
-    começo do enunciado. A primeira versão desta leitura exigia "O sistema deve"
-    e perdia os requisitos escritos do ponto de vista do usuário — "O usuário
-    pode editar..." —, que então pareciam não existir. Outras tabelas da
-    especificação também começam por um código de requisito, mas terminam em
-    texto livre; por isso a prioridade precisa ser uma das três conhecidas.
+    A leitura é a mesma que deriva as contagens do texto, em
+    ``scripts/gerar_contagem_requisitos.py``: a linha do requisito é reconhecida
+    pela coluna de prioridade, e não pelo começo do enunciado. A primeira versão
+    desta leitura exigia "O sistema deve" e perdia os requisitos escritos do
+    ponto de vista do usuário — "O usuário pode editar..." —, que então pareciam
+    não existir.
     """
-    padrao = re.compile(r"^\|\s*(RF\d{2})\s*\|.*\|\s*(" + "|".join(PRIORIDADES) + r")\s*\|\s*$")
-    prioridades: dict[str, str] = {}
-    for linha in REQUISITOS.read_text(encoding="utf-8").splitlines():
-        achado = padrao.match(linha)
-        if achado:
-            prioridades[achado.group(1)] = achado.group(2)
-    return prioridades
+    lidos = gc.requisitos(REQUISITOS.read_text(encoding="utf-8"))
+    return {
+        codigo: prioridade
+        for codigo, prioridade in lidos.items()
+        if RF.fullmatch(codigo) and prioridade in gc.PRIORIDADES
+    }
 
 
 def _casos() -> dict[str, set[str]]:

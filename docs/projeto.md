@@ -185,6 +185,7 @@ python scripts/gerar_normas.py     # regera .sty e docs/normas/README.md
 
 # requisitos
 python scripts/gerar_requisitos.py # regera .docx e .pdf a partir do README.md
+python scripts/gerar_contagem_requisitos.py # regera as contagens citadas no texto
 
 pytest -m "not lento"              # manifesto e guardas de frescor
 pytest                             # inclui conformidade do PDF compilado

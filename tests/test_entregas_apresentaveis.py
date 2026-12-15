@@ -124,3 +124,21 @@ def test_a_impressao_cobre_o_que_afeta_o_pdf():
         )
     finally:
         secao.write_bytes(original)
+
+
+def test_a_impressao_cobre_o_tex_gerado_em_comum():
+    """O texto lê de ``texto/comum`` também ``.tex`` gerado, como as contagens.
+
+    Sem esta cobertura, uma contagem nova na especificação mudaria o PDF e a
+    guarda de frescor das entregas continuaria verde.
+    """
+    gerado = RAIZ / "texto" / "comum" / "requisitos-contagem.tex"
+    original = gerado.read_bytes()
+    antes = impressao_das_fontes()
+    try:
+        gerado.write_bytes(original + b"\n% toque temporario\n")
+        assert impressao_das_fontes() != antes, (
+            "a impressão digital ignora os .tex de texto/comum, que entram no PDF."
+        )
+    finally:
+        gerado.write_bytes(original)
