@@ -152,6 +152,10 @@ the code, not about interface text.
 | tempo ativo | `active_seconds` | Active seconds spent on a timed item from `Iniciar` to completion or giving up, excluding paused intervals and post-prompt confirmation |
 | preços escolhidos | `prices_chosen` | Non-negative integer count of prices selected by the clerk for an item (`0` when `no_price`) |
 | atingiu três preços | `reached_three` | Boolean indicator (`prices_chosen >= 3`) recording whether the regulatory three-price target was reached |
+| intervalo com página fechada | `closed_gap` | System-recorded pause event when a running item is reopened more than 60 s after the last alive heartbeat (`last_alive_epoch_ms`) |
+| intervalo de suspensão | `suspended_gap` | System-recorded pause event when `Date.now()` jumps by more than 60 s between heartbeats while the item is running without reload |
+| itens longos | `long_items` | Sorted list of plan indices whose `active_seconds` exceeds 1,800 s, surfaced as an analysis warning without altering calculations |
+| itens com intervalo automático | `gap_items` | Sorted list of plan indices whose recorded events contain `closed_gap` or `suspended_gap`, surfaced as an analysis warning without altering calculations |
 
 ## Names to avoid
 
