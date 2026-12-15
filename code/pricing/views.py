@@ -744,8 +744,10 @@ def decide(request, candidate_id):
     ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=decision)
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
+    item_query = compose_item_query(item)
     cleaned_query = sanitize_screening_query(request.POST.get("query"))
-    current_query = cleaned_query or compose_item_query(item)
+    is_item_text = not cleaned_query or cleaned_query == item_query
+    current_query = item_query if is_item_text else cleaned_query
     cand_price = getattr(candidate, "price", None)
     prox = (
         compute_proximity(cand_price, expected_price, candidate.unit, item_unit)
@@ -765,6 +767,7 @@ def decide(request, candidate_id):
             "proximity": proximity,
             "expected_price": expected_price,
             "current_query": current_query,
+            "is_item_text": is_item_text,
             "item_unit": item_unit,
             "item_id": item.id,
             "estimate": estimate,

@@ -89,7 +89,7 @@
                 </thead>
                 <tbody hx-sync="this:queue all">
                     {% for candidate in candidates %}
-                        {% include "pricing/_candidate.html" with candidate=candidate decision=decisions|lookup:candidate.id proximity=proximities|lookup:candidate.id expected_price=expected_price current_query=current_query item_unit=item.unit estimate=estimate item_id=item.id %}
+                        {% include "pricing/_candidate.html" with candidate=candidate decision=decisions|lookup:candidate.id proximity=proximities|lookup:candidate.id expected_price=expected_price current_query=current_query is_item_text=is_item_text item_unit=item.unit estimate=estimate item_id=item.id %}
                     {% endfor %}
                 </tbody>
             </table>

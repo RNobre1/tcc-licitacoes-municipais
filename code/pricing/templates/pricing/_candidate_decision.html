@@ -47,7 +47,9 @@
         {% csrf_token %}
         <input type="hidden" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}">
         <input type="hidden" name="item_id" value="{% if item_id %}{{ item_id }}{% elif item %}{{ item.id }}{% elif candidate.item_id %}{{ candidate.item_id }}{% endif %}">
-        <input type="hidden" name="query" value="{{ current_query|default:'' }}">
+        {% if not is_item_text and current_query %}
+        <input type="hidden" name="query" value="{{ current_query }}">
+        {% endif %}
         <button type="submit" id="candidate-{{ candidate.id }}-accept" name="decision" value="accept">Aceitar</button>
         <button type="submit" id="candidate-{{ candidate.id }}-reject" name="decision" value="reject">Descartar</button>
     </form>

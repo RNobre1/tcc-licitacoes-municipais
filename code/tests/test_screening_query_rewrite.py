@@ -314,17 +314,14 @@ def test_item_text_over_500_chars_is_not_truncated_on_first_search_resubmit_or_d
     assert captured == [expected_query, expected_query]
     assert ScreeningQuery.objects.filter(item=item).count() == 1
 
-    # decide() carries the >500-char query without cutting it
+    # decide() resolves the >500-char item query uncut and omits hidden input for item text
     decide_resp = client.post(
         reverse("pricing:decide", args=[pi.id]),
         {"decision": "accept", "item_id": item.id, "query": expected_query},
     )
     assert decide_resp.status_code == 200
     assert decide_resp.context["current_query"] == expected_query
-    assert (
-        f'<input type="hidden" name="query" value="{expected_query}">'
-        in decide_resp.content.decode()
-    )
+    assert '<input type="hidden" name="query"' not in decide_resp.content.decode()
 
 
 def test_nul_and_c0_control_chars_are_stripped_from_screening_search_and_decide(
@@ -419,3 +416,70 @@ def test_control_chars_only_query_behaves_like_empty_rewrite(client, monkeypatch
     )
     assert decide_resp.status_code == 200
     assert decide_resp.context["current_query"] == expected_query
+
+
+def test_screening_renders_hidden_query_input_only_when_rewritten(client, monkeypatch):
+    item = _make_item()
+    pi1 = _make_public_item(pk=5020)
+    pi2 = _make_public_item(pk=5021)
+    pi3 = _make_public_item(pk=5022)
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [
+            ScoredPublicItem(item=pi1, score=0.95),
+            ScoredPublicItem(item=pi2, score=0.90),
+            ScoredPublicItem(item=pi3, score=0.85),
+        ],
+    )
+    url = reverse("pricing:screening", args=[item.id])
+
+    default_resp = client.get(url)
+    assert default_resp.status_code == 200
+    assert '<input type="hidden" name="query"' not in default_resp.content.decode()
+
+    item_text_resp = client.get(url, {"query": "Papel sulfite A4 branco, resma com 500 folhas"})
+    assert item_text_resp.status_code == 200
+    assert '<input type="hidden" name="query"' not in item_text_resp.content.decode()
+
+    rewritten_resp = client.get(url, {"query": "resma reciclada"})
+    assert rewritten_resp.status_code == 200
+    rewritten_html = rewritten_resp.content.decode()
+    assert rewritten_html.count('<input type="hidden" name="query" value="resma reciclada">') == 3
+
+
+def test_decide_without_query_renders_same_fragment_as_decide_with_item_text(client):
+    item = _make_item()
+    pi = _make_public_item(pk=5023)
+    item_query = "Papel sulfite A4 branco, resma com 500 folhas"
+    decide_url = reverse("pricing:decide", args=[pi.id])
+
+    resp_without_query = client.post(
+        decide_url,
+        {"decision": "accept", "item_id": item.id, "expected_price": "27,00"},
+    )
+    resp_with_item_text = client.post(
+        decide_url,
+        {
+            "decision": "accept",
+            "item_id": item.id,
+            "expected_price": "27,00",
+            "query": item_query,
+        },
+    )
+
+    assert resp_without_query.status_code == 200
+    assert resp_with_item_text.status_code == 200
+
+    html_without = resp_without_query.content.decode()
+    html_with = resp_with_item_text.content.decode()
+    assert '<input type="hidden" name="query"' not in html_without
+    assert '<input type="hidden" name="query"' not in html_with
+    assert resp_without_query.context["current_query"] == item_query
+    assert resp_with_item_text.context["current_query"] == item_query
+
+    token_re = re.compile(r'name="csrfmiddlewaretoken" value="[^"]+"')
+    assert token_re.sub('name="csrfmiddlewaretoken" value="TOKEN"', html_without) == token_re.sub(
+        'name="csrfmiddlewaretoken" value="TOKEN"', html_with
+    )
