@@ -571,6 +571,7 @@ def load_real_benchmark_items(
     default_tuning_filename: str = "benchmark_tuning_results.json",
     thresholds_guard_fn: Callable[..., str] = check_thresholds_note_guard,
     collect_all_queries: bool = False,
+    require_thresholds_and_finalist: bool = True,
 ) -> RealBenchmarkDataset:
     """Verify guards/split/ground-truth and load active real benchmark items from DB + reports."""
     if not allow_real_data:
@@ -598,30 +599,31 @@ def load_real_benchmark_items(
     if not verify_split_hash(tuning_items, measurement_items, split_hash):
         raise ValueError("Dataset split file failed SHA-256 verification!")
 
-    default_thresholds_note = (
-        base_dir.parent / "TCC" / "decisões" / "2026-11-24-limiares-de-aceitacao-r1-r2.md"
-    )
-    note_path = Path(thresholds_note) if thresholds_note else default_thresholds_note
-    thresholds_guard_fn(note_path, split_hash=split_hash)
-
     resolved_finalist = finalist
     tuning_output_path: Path | None = None
     tuning_output_data: dict[str, Any] | None = None
-    if split_name == "measurement":
-        verified_tuning = _resolve_measurement_tuning(
-            eval_dir=eval_dir,
-            tuning_output=tuning_output,
-            split_hash=split_hash,
-            cli_finalist=finalist,
-            expected_synthetic=False,
-            expected_items_count=len(tuning_items),
-            thresholds_note=note_path,
-            default_tuning_filename=default_tuning_filename,
-            thresholds_guard_fn=thresholds_guard_fn,
+    if require_thresholds_and_finalist:
+        default_thresholds_note = (
+            base_dir.parent / "TCC" / "decisões" / "2026-11-24-limiares-de-aceitacao-r1-r2.md"
         )
-        resolved_finalist = verified_tuning.finalist
-        tuning_output_path = verified_tuning.path
-        tuning_output_data = verified_tuning.data
+        note_path = Path(thresholds_note) if thresholds_note else default_thresholds_note
+        thresholds_guard_fn(note_path, split_hash=split_hash)
+
+        if split_name == "measurement":
+            verified_tuning = _resolve_measurement_tuning(
+                eval_dir=eval_dir,
+                tuning_output=tuning_output,
+                split_hash=split_hash,
+                cli_finalist=finalist,
+                expected_synthetic=False,
+                expected_items_count=len(tuning_items),
+                thresholds_note=note_path,
+                default_tuning_filename=default_tuning_filename,
+                thresholds_guard_fn=thresholds_guard_fn,
+            )
+            resolved_finalist = verified_tuning.finalist
+            tuning_output_path = verified_tuning.path
+            tuning_output_data = verified_tuning.data
 
     ground_truth_path = eval_dir / "ground_truth_resolved.json"
     if not ground_truth_path.is_file():
@@ -748,11 +750,15 @@ def load_real_benchmark_items(
         if not [p for p in chosen_prices if p > 0]:
             missing_chosen_price_count += 1
             continue
+        raw_short_description = report_item.get("short_description")
         benchmark_items.append(
             {
                 "item_id": item_id,
+                "short_description": ""
+                if raw_short_description is None
+                else str(raw_short_description).strip(),
                 "description": compose_query_text(
-                    report_item.get("short_description"),
+                    raw_short_description,
                     report_item.get("description"),
                 ),
                 "unit": str(report_item.get("unit", "UNIDADE")),
