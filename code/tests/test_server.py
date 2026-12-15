@@ -153,6 +153,26 @@ def test_waitress_forwards_real_client_ip_and_scheme_from_trusted_loopback_proxy
 
         assert data["remote_addr"] == "203.0.113.7"
         assert data["url_scheme"] == "https"
+
+        # (a) Multi-element X-Forwarded-For uses the rightmost element (trusted_proxy_count=1).
+        multi_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/",
+            headers={
+                "X-Forwarded-For": "198.51.100.99, 203.0.113.7",
+                "X-Forwarded-Proto": "https",
+            },
+        )
+        with urllib.request.urlopen(multi_req, timeout=2) as resp:
+            assert resp.status == 200
+            multi_data = json.loads(resp.read().decode("utf-8"))
+        assert multi_data["remote_addr"] == "203.0.113.7"
+
+        # (b) Request without X-Forwarded-For keeps REMOTE_ADDR 127.0.0.1.
+        direct_req = urllib.request.Request(f"http://127.0.0.1:{port}/")
+        with urllib.request.urlopen(direct_req, timeout=2) as resp:
+            assert resp.status == 200
+            direct_data = json.loads(resp.read().decode("utf-8"))
+        assert direct_data["remote_addr"] == "127.0.0.1"
     finally:
 
         def _stop_server():
