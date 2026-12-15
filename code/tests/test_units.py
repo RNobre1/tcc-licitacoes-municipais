@@ -130,11 +130,66 @@ _EXPECTED_HAND_ADDED_SPELLINGS: tuple[tuple[str, str], ...] = (
     ("kilometro", "CAT:KM"),
     ("unidade servico tecnico", "CAT:UST"),
     ("unidade de servico tecnico", "CAT:UST"),
+    ("hora-homem", "CAT:HOMEM/H"),
+    ("hora homem", "CAT:HOMEM/H"),
+    ("homem-hora", "CAT:HOMEM/H"),
+    ("homem hora", "CAT:HOMEM/H"),
+    ("hora/homem", "CAT:HOMEM/H"),
+    ("h/homem", "CAT:HOMEM/H"),
+    ("hr/homem", "CAT:HOMEM/H"),
+    ("horas/homem", "CAT:HOMEM/H"),
+    ("horas-homem", "CAT:HOMEM/H"),
+    ("horas homem", "CAT:HOMEM/H"),
+    ("h/h", "CAT:HOMEM/H"),
+    ("hh", "CAT:HOMEM/H"),
+    ("hht", "CAT:HOMEM/H"),
+    ("horas homens trabalhadas (hht)", "CAT:HOMEM/H"),
     ("svc", "PROJ:SERVICO"),
     ("svs", "PROJ:SERVICO"),
     ("sev", "PROJ:SERVICO"),
     ("servi", "PROJ:SERVICO"),
     ("servico (ser)", "PROJ:SERVICO"),
+    ("%", "PROJ:PORCENTAGEM"),
+    ("percentual", "PROJ:PORCENTAGEM"),
+    ("porcentage", "PROJ:PORCENTAGEM"),
+    ("perc", "PROJ:PORCENTAGEM"),
+    ("por cento", "PROJ:PORCENTAGEM"),
+    ("porcento", "PROJ:PORCENTAGEM"),
+    ("percentagem", "PROJ:PORCENTAGEM"),
+    ("percent", "PROJ:PORCENTAGEM"),
+    ("pess", "PROJ:PESSOA"),
+    ("quilometros quadrados", "PROJ:KM2"),
+    ("kilometro quadrado", "PROJ:KM2"),
+    ("kilometros quadrados", "PROJ:KM2"),
+    ("horas maquina", "PROJ:HORA_MAQUINA"),
+    ("horas-maquina", "PROJ:HORA_MAQUINA"),
+    ("horas/maquina", "PROJ:HORA_MAQUINA"),
+    ("horas/maquinas", "PROJ:HORA_MAQUINA"),
+    ("horamaquina", "PROJ:HORA_MAQUINA"),
+    ("hora maquina (hm)", "PROJ:HORA_MAQUINA"),
+    ("hectar", "PROJ:HECTARE"),
+    ("hect", "PROJ:HECTARE"),
+    ("hec", "PROJ:HECTARE"),
+    ("hectare (ha)", "PROJ:HECTARE"),
+    ("semanal", "PROJ:SEMANA"),
+    ("seman", "PROJ:SEMANA"),
+    ("kilowatt-hora", "PROJ:KWH"),
+    ("kilowatt hora", "PROJ:KWH"),
+    ("kilowatts hora", "PROJ:KWH"),
+    ("quilowatts hora", "PROJ:KWH"),
+    ("kw/h", "PROJ:KWH"),
+    ("decilitro (dl)", "PROJ:DECILITRO"),
+    ("homem-dia", "PROJ:DIA_HOMEM"),
+    ("homem dia", "PROJ:DIA_HOMEM"),
+    ("dia/homem", "PROJ:DIA_HOMEM"),
+    ("graus celsius", "PROJ:GRAU_CELSIUS"),
+    ("graus fahrenheit", "PROJ:GRAU_FAHRENHEIT"),
+    ("partes por milhao", "PROJ:PARTE_POR_MILHAO"),
+    ("kilo-hertz", "PROJ:QUILO_HERTZ"),
+    ("kilohertz", "PROJ:QUILO_HERTZ"),
+    ("kilo hertz", "PROJ:QUILO_HERTZ"),
+    ("rotacoes por minuto", "PROJ:ROTACAO_POR_MINUTO"),
+    ("rotacoes por segundo", "PROJ:ROTACAO_POR_SEGUNDO"),
 )
 
 
@@ -439,6 +494,14 @@ def test_manifest_hand_added_spellings_and_project_keys_have_reasons_and_isolati
     assert not units_equal("serviço", "outras unidades")
     assert not units_equal("kit", "conjunto")
     assert not units_equal("diária", "dia")
+    assert not units_equal("%", "perc desconto")
+    assert not units_equal("caloria", "kcal")
+    assert not units_equal("semana", "diária")
+    assert not units_equal("semana", "dia")
+    assert not units_equal("hora-máquina", "hora")
+    assert not units_equal("kilolitro", "quilograma")
+    assert not units_equal("quilowatt", "watt")
+    assert not units_equal("quilowatt-hora", "watt por hora")
     assert units_equal("serviço", "sv")
     assert units_equal("kit", "kt")
     assert units_equal("diária", "diaria")
@@ -466,7 +529,21 @@ def test_ambiguous_short_forms_declaration_includes_required_entries():
     declared = getattr(unit_manifest, "AMBIGUOUS_SHORT_FORMS", ())
     assert declared, "AMBIGUOUS_SHORT_FORMS must be declared in ingestion.unit_manifest"
     spellings = {entry.spelling for entry in declared}
-    assert {"tb", "ser", "lt", "pte"} <= spellings
+    assert {
+        "tb",
+        "ser",
+        "lt",
+        "pte",
+        "ha",
+        "sem",
+        "hm",
+        "pes",
+        "dl",
+        "cub",
+        "dh",
+        "h/d",
+        "s",
+    } <= spellings
     for entry in declared:
         assert entry.reason.strip()
 
@@ -493,6 +570,219 @@ def test_every_declared_ambiguous_short_form_is_unrecognized(entry):
         assert res.key_source is None
 
 
+@pytest.mark.parametrize(
+    ("raw_spelling", "expected_key"),
+    [
+        # Catalog HOMEM/HORA expansions
+        ("hora-homem", "CAT:HOMEM/H"),
+        ("HORA HOMEM", "CAT:HOMEM/H"),
+        ("homem-hora", "CAT:HOMEM/H"),
+        ("homem hora", "CAT:HOMEM/H"),
+        ("hora/homem", "CAT:HOMEM/H"),
+        ("h/homem", "CAT:HOMEM/H"),
+        ("hr/homem", "CAT:HOMEM/H"),
+        ("(hr/homem)", "CAT:HOMEM/H"),
+        ("hora/homem (hr/homem)", "CAT:HOMEM/H"),
+        ("horas/homem", "CAT:HOMEM/H"),
+        ("H/H", "CAT:HOMEM/H"),
+        ("hh", "CAT:HOMEM/H"),
+        ("1 HH", "CAT:HOMEM/H"),
+        ("hora/homem (h/h)", "CAT:HOMEM/H"),
+        ("HHT", "CAT:HOMEM/H"),
+        ("HORAS HOMENS TRABALHADAS (HHT)", "CAT:HOMEM/H"),
+        # Porcentagem
+        ("%", "PROJ:PORCENTAGEM"),
+        ("(%)", "PROJ:PORCENTAGEM"),
+        ("Percentual", "PROJ:PORCENTAGEM"),
+        ("porcentagem", "PROJ:PORCENTAGEM"),
+        ("porcentagens", "PROJ:PORCENTAGEM"),
+        ("porcentage", "PROJ:PORCENTAGEM"),
+        ("perc", "PROJ:PORCENTAGEM"),
+        ("por cento", "PROJ:PORCENTAGEM"),
+        ("porcento", "PROJ:PORCENTAGEM"),
+        ("percentagem", "PROJ:PORCENTAGEM"),
+        ("percent", "PROJ:PORCENTAGEM"),
+        # Pessoa
+        ("pessoa", "PROJ:PESSOA"),
+        ("pessoas", "PROJ:PESSOA"),
+        ("pess", "PROJ:PESSOA"),
+        # Quilômetro quadrado
+        ("quilômetro quadrado", "PROJ:KM2"),
+        ("quilometros quadrados", "PROJ:KM2"),
+        ("kilometro quadrado", "PROJ:KM2"),
+        ("km²", "PROJ:KM2"),
+        ("km2", "PROJ:KM2"),
+        ("KM² (KM²)", "PROJ:KM2"),
+        ("QUILÔMETRO QUADRADO (KM2)", "PROJ:KM2"),
+        # Hora-máquina
+        ("hora-máquina", "PROJ:HORA_MAQUINA"),
+        ("hora máquina", "PROJ:HORA_MAQUINA"),
+        ("horas maquina", "PROJ:HORA_MAQUINA"),
+        ("hora/máquina", "PROJ:HORA_MAQUINA"),
+        ("horas/máquina", "PROJ:HORA_MAQUINA"),
+        ("horas/maquinas", "PROJ:HORA_MAQUINA"),
+        ("horamaquina", "PROJ:HORA_MAQUINA"),
+        ("h/m", "PROJ:HORA_MAQUINA"),
+        ("HORA MÁQUINA (HM)", "PROJ:HORA_MAQUINA"),
+        # Hectare
+        ("hectare", "PROJ:HECTARE"),
+        ("hectares", "PROJ:HECTARE"),
+        ("hectar", "PROJ:HECTARE"),
+        ("hect", "PROJ:HECTARE"),
+        ("hec", "PROJ:HECTARE"),
+        ("hectare (ha)", "PROJ:HECTARE"),
+        ("hectare (há)", "PROJ:HECTARE"),
+        ("hectares (hect)", "PROJ:HECTARE"),
+        # Semana
+        ("semana", "PROJ:SEMANA"),
+        ("semanas", "PROJ:SEMANA"),
+        ("semana (semana)", "PROJ:SEMANA"),
+        ("SEMANAL", "PROJ:SEMANA"),
+        ("SEMAN", "PROJ:SEMANA"),
+        # Quilowatt-hora
+        ("quilowatt-hora", "PROJ:KWH"),
+        ("quilowatt hora", "PROJ:KWH"),
+        ("kilowatt-hora", "PROJ:KWH"),
+        ("kilowatts hora", "PROJ:KWH"),
+        ("kwh", "PROJ:KWH"),
+        ("kw/h", "PROJ:KWH"),
+        # Decilitro, cuba, dia-homem
+        ("decilitro", "PROJ:DECILITRO"),
+        ("decilitros", "PROJ:DECILITRO"),
+        ("DECILITRO (DL)", "PROJ:DECILITRO"),
+        ("cuba", "PROJ:CUBA"),
+        ("cubas", "PROJ:CUBA"),
+        ("dia-homem", "PROJ:DIA_HOMEM"),
+        ("homem/dia", "PROJ:DIA_HOMEM"),
+        ("homem-dia", "PROJ:DIA_HOMEM"),
+        # Low-count units added by explicit spelling rule
+        ("kilolitro", "PROJ:KILOLITRO"),
+        ("quilolitro", "PROJ:KILOLITRO"),
+        ("caloria", "PROJ:CALORIA"),
+        ("calorias", "PROJ:CALORIA"),
+        ("segundo", "PROJ:SEGUNDO"),
+        ("segundos", "PROJ:SEGUNDO"),
+        ("decigrama", "PROJ:DECIGRAMA"),
+        ("decigramas", "PROJ:DECIGRAMA"),
+        ("decibel", "PROJ:DECIBEL"),
+        ("decibéis", "PROJ:DECIBEL"),
+        ("grau Fahrenheit", "PROJ:GRAU_FAHRENHEIT"),
+        ("graus fahrenheit", "PROJ:GRAU_FAHRENHEIT"),
+        ("fahrenheit", "PROJ:GRAU_FAHRENHEIT"),
+        # Zero-count and collision-only units
+        ("hora-trator", "PROJ:HORA_TRATOR"),
+        ("centigrama", "PROJ:CENTIGRAMA"),
+        ("centigramas", "PROJ:CENTIGRAMA"),
+        ("decímetro", "PROJ:DECIMETRO"),
+        ("decimetros", "PROJ:DECIMETRO"),
+        ("hectômetro", "PROJ:HECTOMETRO"),
+        ("hectometros", "PROJ:HECTOMETRO"),
+        ("coulomb", "PROJ:COULOMB"),
+        ("coulombs", "PROJ:COULOMB"),
+        ("grau Celsius", "PROJ:GRAU_CELSIUS"),
+        ("graus celsius", "PROJ:GRAU_CELSIUS"),
+        ("megagrama", "PROJ:MEGAGRAMA"),
+        ("megagramas", "PROJ:MEGAGRAMA"),
+        ("gigawatt-hora", "PROJ:GIGAWATT_HORA"),
+        ("gwh", "PROJ:GIGAWATT_HORA"),
+        ("hectolitro", "PROJ:HECTOLITRO"),
+        ("hectolitros", "PROJ:HECTOLITRO"),
+        ("hertz", "PROJ:HERTZ"),
+        ("hz", "PROJ:HERTZ"),
+        ("mega-hertz", "PROJ:MEGA_HERTZ"),
+        ("megahertz", "PROJ:MEGA_HERTZ"),
+        ("mhz", "PROJ:MEGA_HERTZ"),
+        ("parte por milhão", "PROJ:PARTE_POR_MILHAO"),
+        ("partes por milhão", "PROJ:PARTE_POR_MILHAO"),
+        ("ppm", "PROJ:PARTE_POR_MILHAO"),
+        ("quilo-hertz", "PROJ:QUILO_HERTZ"),
+        ("quilohertz", "PROJ:QUILO_HERTZ"),
+        ("kilohertz", "PROJ:QUILO_HERTZ"),
+        ("khz", "PROJ:QUILO_HERTZ"),
+        ("quilowatt", "PROJ:QUILOWATT"),
+        ("quilowatts", "PROJ:QUILOWATT"),
+        ("rotação por minuto", "PROJ:ROTACAO_POR_MINUTO"),
+        ("rotações por minuto", "PROJ:ROTACAO_POR_MINUTO"),
+        ("rpm", "PROJ:ROTACAO_POR_MINUTO"),
+        ("rotação por segundo", "PROJ:ROTACAO_POR_SEGUNDO"),
+        ("rotações por segundo", "PROJ:ROTACAO_POR_SEGUNDO"),
+    ],
+)
+def test_expanded_unit_vocabulary_spellings_resolve_to_intended_key(raw_spelling, expected_key):
+    from ingestion.units import canonicalize_unit
+
+    res = canonicalize_unit(raw_spelling)
+    assert res.canonical_key == expected_key
+    assert res.classification == expected_key
+
+
+def test_expanded_vocabulary_preserves_collisions_and_skips_ambiguous_forms():
+    from ingestion.units import canonicalize_unit, units_equal
+
+    # Existing catalog mappings remain unchanged
+    assert canonicalize_unit("kl").canonical_key == "CAT:KG"
+    assert canonicalize_unit("c").canonical_key == "CAT:C"
+    assert canonicalize_unit("mg").canonical_key == "CAT:MG"
+    assert canonicalize_unit("f").canonical_key == "CAT:F"
+
+    # Unmapped / excluded short forms and colliding abbreviations stay unrecognized
+    for unmapped in (
+        "ha",
+        "sem",
+        "hm",
+        "hm (hm)",
+        "pes",
+        "pés",
+        "dl",
+        "cub",
+        "dh",
+        "h/d",
+        "s",
+        "s.",
+        "seg",
+        "h/horas",
+        "ht",
+        "h/t",
+        "cg",
+        "dm",
+        "dg",
+        "db",
+        "hl",
+        "kwp",
+        "rps",
+        "cal",
+    ):
+        assert canonicalize_unit(unmapped).canonical_key is None, unmapped
+
+    # Equivalence within expanded units and non-equivalence across boundaries
+    assert units_equal("hora-homem", "homem/hora")
+    assert units_equal("h/h", "hh")
+    assert units_equal("hht", "homem/h")
+    assert units_equal("%", "percentual")
+    assert units_equal("porcentagem", "por cento")
+    assert units_equal("km²", "quilômetro quadrado")
+    assert units_equal("semana", "semanal")
+    assert units_equal("seman", "semana")
+    assert units_equal("hora-máquina", "hora máquina (hm)")
+    assert units_equal("hectare", "hectare (ha)")
+    assert units_equal("rpm", "rotação por minuto")
+    assert units_equal("hz", "hertz")
+
+    assert not units_equal("pes", "pé")
+    assert not units_equal("pes", "pessoa")
+    assert not units_equal("ha", "hectare")
+    assert not units_equal("sem", "semana")
+    assert not units_equal("hm", "hora-máquina")
+    assert not units_equal("hm", "hectômetro")
+    assert not units_equal("dl", "decilitro")
+    assert not units_equal("cub", "cuba")
+    assert not units_equal("cub", "m³")
+    assert not units_equal("dh", "dia-homem")
+    assert not units_equal("h/d", "dia-homem")
+    assert not units_equal("s", "segundo")
+    assert not units_equal("kl", "kilolitro")
+
+
 def test_packaging_keys_audit_and_manifest_integrity_validation(monkeypatch):
     from ingestion.unit_manifest import (
         CATALOG_UNITS,
@@ -503,7 +793,15 @@ def test_packaging_keys_audit_and_manifest_integrity_validation(monkeypatch):
 
     # Every packaging key must be a derived catalog key
     assert set(PACKAGING_KEYS) <= set(CATALOG_UNITS)
-    for non_packaging in ("CAT:LOTE", "PROJ:KIT", "CAT:FL", "CAT:CH", "CAT:CT", "CAT:COL"):
+    for non_packaging in (
+        "CAT:LOTE",
+        "PROJ:KIT",
+        "PROJ:CUBA",
+        "CAT:FL",
+        "CAT:CH",
+        "CAT:CT",
+        "CAT:COL",
+    ):
         assert non_packaging not in PACKAGING_KEYS
 
     # Lot identifiers are not packaging content
@@ -553,7 +851,9 @@ def test_canonicalize_result_is_immutable_and_explicit_on_unrecognized():
     with pytest.raises(FrozenInstanceError):
         res.canonical_key = "CAT:UN"  # type: ignore[misc]
 
-    for raw in [None, "", "   ", "-", "%", "sem unidade de fornecimento", "desconhecida xyz"]:
+    assert canonicalize_unit("%").canonical_key == "PROJ:PORCENTAGEM"
+
+    for raw in [None, "", "   ", "-", "sem unidade de fornecimento", "desconhecida xyz"]:
         unrec = canonicalize_unit(raw)
         assert unrec.canonical_key is None
         assert unrec.classification == UNRECOGNIZED_UNIT
