@@ -1,6 +1,7 @@
 """Semantic index client, collection management, and embedding models for Qdrant."""
 
 import os
+from enum import Enum
 from typing import Any
 
 from qdrant_client import QdrantClient, models
@@ -76,6 +77,28 @@ def _effective_vector_memory(vectors: Any) -> models.Memory:
     return models.Memory.CACHED
 
 
+def _normalized_quantization_config(config: Any) -> Any:
+    if config is None:
+        return None
+    if hasattr(config, "model_dump"):
+        return config.model_dump(mode="json", exclude_none=True)
+    if isinstance(config, Enum):
+        return config.value
+    if isinstance(config, dict):
+        return {
+            key: _normalized_quantization_config(value)
+            for key, value in config.items()
+            if value is not None
+        }
+    if hasattr(config, "__dict__"):
+        return {
+            key: _normalized_quantization_config(value)
+            for key, value in vars(config).items()
+            if value is not None
+        }
+    return config
+
+
 def _assert_matching_configuration(
     client: Any,
     collection_name: str,
@@ -112,10 +135,14 @@ def _assert_matching_configuration(
             getattr(info_hnsw, "on_disk", False),
         ) != (16, 100, False)
 
+    quant_mismatch = _normalized_quantization_config(
+        existing_quant
+    ) != _normalized_quantization_config(expected.quantization_config)
+
     if (
         existing_memory != expected.memory
         or existing_datatype != expected.datatype
-        or existing_quant != expected.quantization_config
+        or quant_mismatch
         or hnsw_mismatch
     ):
         raise CollectionConfigurationMismatchError(
