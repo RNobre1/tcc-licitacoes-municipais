@@ -30,6 +30,8 @@ class FakeQdrantClient:
     def __init__(self, healthy: bool = True):
         self.healthy = healthy
         self.collections: dict[str, VectorParams] = {}
+        self.collection_quantization_configs: dict[str, Any] = {}
+        self.collection_hnsw_configs: dict[str, Any] = {}
 
     def get_collections(self) -> Any:
         if not self.healthy:
@@ -64,7 +66,9 @@ class FakeQdrantClient:
             config=SimpleNamespace(
                 params=SimpleNamespace(
                     vectors=vector_params,
-                )
+                ),
+                quantization_config=self.collection_quantization_configs.get(collection_name),
+                hnsw_config=self.collection_hnsw_configs.get(collection_name),
             )
         )
 
@@ -154,6 +158,13 @@ class TestSemanticIndexCollectionUnit:
                 size=768,
                 distance=Distance.COSINE,
                 memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                quantization_config=None,
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
                 datatype=models.Datatype.FLOAT16,
             ),
             VectorParams(
@@ -162,6 +173,65 @@ class TestSemanticIndexCollectionUnit:
                 memory=models.Memory.COLD,
                 quantization_config=models.ScalarQuantization(
                     scalar=models.ScalarQuantizationConfig(type=models.ScalarType.INT8)
+                ),
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                quantization_config=models.BinaryQuantization(
+                    binary=models.BinaryQuantizationConfig(
+                        encoding=models.BinaryQuantizationEncoding.TWO_BITS,
+                        memory=models.Memory.PINNED,
+                    )
+                ),
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                quantization_config=models.BinaryQuantization(
+                    binary=models.BinaryQuantizationConfig(
+                        encoding=models.BinaryQuantizationEncoding.ONE_BIT,
+                        memory=models.Memory.PINNED,
+                    )
+                ),
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                quantization_config=models.BinaryQuantization(
+                    binary=models.BinaryQuantizationConfig(
+                        encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                        memory=models.Memory.COLD,
+                    )
+                ),
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                quantization_config=models.BinaryQuantization(
+                    binary=models.BinaryQuantizationConfig(
+                        encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                        memory=models.Memory.CACHED,
+                    )
+                ),
+            ),
+            VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                quantization_config=models.BinaryQuantization(
+                    binary=models.BinaryQuantizationConfig(
+                        encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                    )
                 ),
             ),
             VectorParams(
@@ -185,6 +255,117 @@ class TestSemanticIndexCollectionUnit:
                 vector_size=768,
                 distance=Distance.COSINE,
             )
+
+    @pytest.mark.parametrize("placement", ["collection", "vector", "collection_namespace"])
+    def test_guard_accepts_adopted_quantization_readback_shapes(self, placement: str):
+        from semantic_index import _assert_matching_configuration
+
+        system_collection = collection_name_for_model(SYSTEM_EMBEDDING_MODEL)
+        readback_quant = models.BinaryQuantization(
+            binary=models.BinaryQuantizationConfig(
+                always_ram=None,
+                memory=models.Memory.PINNED,
+                encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                query_encoding=None,
+            )
+        )
+        client = FakeQdrantClient()
+        client.collection_hnsw_configs[system_collection] = models.HnswConfig(
+            m=16,
+            ef_construct=100,
+            full_scan_threshold=10000,
+            max_indexing_threads=0,
+            on_disk=False,
+        )
+        if placement == "vector":
+            client.collections[system_collection] = VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                hnsw_config=None,
+                quantization_config=readback_quant,
+                on_disk=None,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                multivector_config=None,
+            )
+        else:
+            client.collections[system_collection] = VectorParams(
+                size=768,
+                distance=Distance.COSINE,
+                hnsw_config=None,
+                quantization_config=None,
+                on_disk=None,
+                memory=models.Memory.COLD,
+                datatype=models.Datatype.FLOAT32,
+                multivector_config=None,
+            )
+            client.collection_quantization_configs[system_collection] = (
+                SimpleNamespace(
+                    binary=SimpleNamespace(
+                        always_ram=None,
+                        memory=models.Memory.PINNED,
+                        encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                        query_encoding=None,
+                    )
+                )
+                if placement == "collection_namespace"
+                else readback_quant
+            )
+
+        _assert_matching_configuration(client, system_collection, 768, Distance.COSINE)
+
+    @pytest.mark.parametrize(
+        "collection_quant",
+        [
+            None,
+            models.ScalarQuantization(
+                scalar=models.ScalarQuantizationConfig(type=models.ScalarType.INT8)
+            ),
+            models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.TWO_BITS,
+                    memory=models.Memory.PINNED,
+                )
+            ),
+            models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.ONE_BIT,
+                    memory=models.Memory.PINNED,
+                )
+            ),
+            models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                    memory=models.Memory.COLD,
+                )
+            ),
+            models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                    memory=models.Memory.CACHED,
+                )
+            ),
+            models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(
+                    encoding=models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS,
+                )
+            ),
+        ],
+    )
+    def test_guard_rejects_conflicting_collection_level_quantization(self, collection_quant: Any):
+        from semantic_index import _assert_matching_configuration
+
+        system_collection = collection_name_for_model(SYSTEM_EMBEDDING_MODEL)
+        client = FakeQdrantClient()
+        client.collections[system_collection] = VectorParams(
+            size=768,
+            distance=Distance.COSINE,
+            memory=models.Memory.COLD,
+            datatype=models.Datatype.FLOAT32,
+        )
+        client.collection_quantization_configs[system_collection] = collection_quant
+        with pytest.raises(CollectionConfigurationMismatchError, match="storage"):
+            _assert_matching_configuration(client, system_collection, 768, Distance.COSINE)
 
     def test_create_collection_allows_legacy_collection_without_memory_for_non_system_model(self):
         legacy_e5_collection = collection_name_for_model(
