@@ -722,9 +722,7 @@ def test_screening_renders_empty_index_notice_when_indexed_is_zero_and_no_error(
         candidates=[],
         corpus_info=corpus_info,
         search_outcome=SearchOutcome.INDEX_EMPTY,
-        outcome_message=format_outcome_message(
-            SearchOutcome.INDEX_EMPTY, indexed=0, db_count=5111
-        ),
+        outcome_message=format_outcome_message(SearchOutcome.INDEX_EMPTY, indexed=0, db_count=5111),
     )
     assert "Índice de busca semântica vazio" in rendered
 
