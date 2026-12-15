@@ -17,6 +17,28 @@ R3_ACCEPTANCE_MARGIN = 0.80
 R3_TIE_LOWER = 0.80
 R3_TIE_UPPER = 1.25
 R3_LOSS_THRESHOLD = 1.00
+LONG_ITEM_SECONDS_THRESHOLD = 1800.0
+
+
+def _find_git_repo_root(path: Path) -> Path | None:
+    resolved = path.resolve()
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return None
+
+
+def _validate_output_privacy(output_path: Path) -> None:
+    resolved = output_path.resolve()
+    repo_root = _find_git_repo_root(resolved)
+    if repo_root is None:
+        return
+    allowed_dir = (repo_root / "dados-dominio").resolve()
+    if not resolved.is_relative_to(allowed_dir):
+        raise ValueError(
+            f"Refusing to write timing session analysis inside git repository ({resolved}); "
+            "write outside the repository or under dados-dominio/."
+        )
 
 
 def evaluate_r3_acceptance(
@@ -27,11 +49,17 @@ def evaluate_r3_acceptance(
     ci_90_upper: float,
 ) -> dict[str, Any]:
     """Evaluate the pre-registered R3 decision rule and inconclusive-below-margin flag."""
-    if ci_95_upper < R3_ACCEPTANCE_MARGIN:
+    r_cmp = round(float(ratio), 12)
+    c95_l = round(float(ci_95_lower), 12)
+    c95_u = round(float(ci_95_upper), 12)
+    c90_l = round(float(ci_90_lower), 12)
+    c90_u = round(float(ci_90_upper), 12)
+
+    if c95_u < R3_ACCEPTANCE_MARGIN:
         outcome = "accepted"
-    elif ci_90_lower >= R3_TIE_LOWER and ci_90_upper <= R3_TIE_UPPER:
+    elif c90_l >= R3_TIE_LOWER and c90_u <= R3_TIE_UPPER:
         outcome = "refuted_tie"
-    elif ci_95_lower > R3_LOSS_THRESHOLD:
+    elif c95_l > R3_LOSS_THRESHOLD:
         outcome = "refuted_loss"
     else:
         outcome = "inconclusive"
@@ -39,7 +67,7 @@ def evaluate_r3_acceptance(
     return {
         "outcome": outcome,
         "inconclusive_point_below_margin": (
-            outcome == "inconclusive" and ratio < R3_ACCEPTANCE_MARGIN
+            outcome == "inconclusive" and r_cmp < R3_ACCEPTANCE_MARGIN
         ),
         "ratio": ratio,
         "ci_95": [ci_95_lower, ci_95_upper],
@@ -62,7 +90,7 @@ def stratified_geometric_mean_ratio_bootstrap(
 ) -> dict[str, Any]:
     """Compute geometric-mean time ratio and stratified percentile bootstrap CIs.
 
-    Resamples items with replacement within each (process, condition) stratum,
+    Resamples items with replacement within each (procurement, condition) stratum,
     preserving every stratum's exact size.
     """
     if n_resamples <= 0:
@@ -72,7 +100,7 @@ def stratified_geometric_mean_ratio_bootstrap(
     logs_by_condition: dict[str, list[float]] = {"system": [], "current_tool": []}
 
     for rec in records:
-        proc = str(rec["process"])
+        proc = str(rec["procurement"])
         cond = str(rec["condition"])
         if cond not in logs_by_condition:
             raise ValueError(f"Unknown condition {cond!r}")
@@ -223,7 +251,7 @@ def _load_and_validate_plan(
     for entry in plan["items"]:
         if not isinstance(entry, dict):
             raise ValueError("Invalid entry in plan['items']")
-        proc = entry.get("process")
+        proc = entry.get("procurement")
         item_id = entry.get("item")
         cond = entry.get("condition")
         if (
@@ -234,10 +262,27 @@ def _load_and_validate_plan(
             raise ValueError(f"Malformed item entry in plan: {entry!r}")
         key = (proc, item_id)
         if key in by_key:
-            raise ValueError(f"Duplicate (process, item) in plan: {key!r}")
+            raise ValueError(f"Duplicate (procurement, item) in plan: {key!r}")
         by_key[key] = entry
 
     return plan, by_key
+
+
+def _row_fingerprint(record: Mapping[str, Any], raw_row: Mapping[str, Any]) -> str:
+    paused_raw = raw_row.get("paused_seconds", 0.0)
+    paused_norm = (
+        float(paused_raw)
+        if not isinstance(paused_raw, bool) and isinstance(paused_raw, int | float)
+        else paused_raw
+    )
+    canonical = {
+        **record,
+        "paused_seconds": paused_norm,
+        "pauses_count": raw_row.get("pauses_count", 0),
+        "observation": raw_row.get("observation", ""),
+        "events": raw_row.get("events", []),
+    }
+    return json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _load_and_merge_exports(
@@ -249,7 +294,7 @@ def _load_and_merge_exports(
     if not export_paths:
         raise ValueError("At least one export JSON file is required")
 
-    seen_items: dict[tuple[str, str], str] = {}
+    seen_items: dict[tuple[str, str], tuple[str, str]] = {}
     merged_records: list[dict[str, Any]] = []
     export_provenance: list[dict[str, Any]] = []
 
@@ -287,23 +332,17 @@ def _load_and_merge_exports(
         for idx, row in enumerate(items_raw):
             if not isinstance(row, dict):
                 raise ValueError(f"Export {exp_path.name!r} item {idx} must be an object")
-            proc = row.get("process")
+            proc = row.get("procurement")
             item_id = row.get("item")
             if not isinstance(proc, str) or not isinstance(item_id, str):
                 raise ValueError(
-                    f"Export {exp_path.name!r} item {idx} missing string 'process' or 'item'"
+                    f"Export {exp_path.name!r} item {idx} missing string 'procurement' or 'item'"
                 )
             key = (proc, item_id)
             if key not in plan_by_key:
                 raise ValueError(
                     f"Refusing export {exp_path.name!r}: item {key!r} is outside the plan"
                 )
-            if key in seen_items:
-                raise ValueError(
-                    f"Refusing export {exp_path.name!r}: item {key!r} was done twice "
-                    f"(already seen in {seen_items[key]!r})"
-                )
-            seen_items[key] = exp_path.name
 
             plan_entry = plan_by_key[key]
             cond = row.get("condition")
@@ -350,21 +389,30 @@ def _load_and_merge_exports(
                 bool(reached_raw) if isinstance(reached_raw, bool) else (prices_raw >= 3)
             )
 
-            merged_records.append(
-                {
-                    "plan_index": int(plan_entry["index"]),
-                    "process": proc,
-                    "item": item_id,
-                    "condition": cond,
-                    "block": int(plan_entry["block"]),
-                    "pair": int(plan_entry["pair"]),
-                    "active_seconds": active_seconds,
-                    "examined_candidates": cand_raw,
-                    "outcome": outcome,
-                    "prices_chosen": prices_raw,
-                    "reached_three": reached_three,
-                }
-            )
+            record = {
+                "plan_index": int(plan_entry["index"]),
+                "procurement": proc,
+                "item": item_id,
+                "condition": cond,
+                "block": int(plan_entry["block"]),
+                "pair": int(plan_entry["pair"]),
+                "active_seconds": active_seconds,
+                "examined_candidates": cand_raw,
+                "outcome": outcome,
+                "prices_chosen": prices_raw,
+                "reached_three": reached_three,
+            }
+            fp = _row_fingerprint(record, row)
+            if key in seen_items:
+                prev_file, prev_fp = seen_items[key]
+                if fp == prev_fp:
+                    continue
+                raise ValueError(
+                    f"Refusing export {exp_path.name!r}: conflicting duplicate for item {key!r} "
+                    f"(differs from record in {prev_file!r})"
+                )
+            seen_items[key] = (exp_path.name, fp)
+            merged_records.append(record)
 
         export_provenance.append(
             {
@@ -390,6 +438,9 @@ def analyze_timing_session(
     if n_bootstrap_resamples <= 0:
         raise ValueError(f"n_bootstrap_resamples must be positive, got {n_bootstrap_resamples}")
 
+    if output_path is not None:
+        _validate_output_privacy(Path(output_path))
+
     p_path = Path(plan_path)
     plan, plan_by_key = _load_and_validate_plan(p_path)
     plan_sha256 = str(plan["plan_sha256"])
@@ -403,6 +454,11 @@ def analyze_timing_session(
     plan_items_count = len(plan_by_key)
     done_items_count = len(merged)
     missing_items_count = plan_items_count - done_items_count
+    long_items = sorted(
+        int(rec["plan_index"])
+        for rec in merged
+        if float(rec["active_seconds"]) > LONG_ITEM_SECONDS_THRESHOLD
+    )
 
     boot = stratified_geometric_mean_ratio_bootstrap(
         merged,
@@ -504,7 +560,7 @@ def analyze_timing_session(
     }
     per_item_points = [
         {
-            "process": r["process"],
+            "procurement": r["procurement"],
             "item": r["item"],
             "condition": r["condition"],
             "t": r["active_seconds"],
@@ -522,6 +578,7 @@ def analyze_timing_session(
         "plan_items_count": plan_items_count,
         "done_items_count": done_items_count,
         "missing_items_count": missing_items_count,
+        "long_items": long_items,
         "decisive": decisive_block,
         "sensitivity": {
             "label": "sensitivity_without_no_price",

@@ -75,6 +75,12 @@ class Command(BaseCommand):
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
 
+        if result.get("long_items"):
+            self.stdout.write(
+                f"Warning: long_items with active_seconds > 1800s (plan indices): "
+                f"{result['long_items']}"
+            )
+
         dec = result["decisive"]
         ci95 = dec["ci_95"]
         ci90 = dec["ci_90"]
