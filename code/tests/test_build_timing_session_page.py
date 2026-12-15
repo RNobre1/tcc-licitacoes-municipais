@@ -1150,7 +1150,7 @@ if (rec.paused_seconds !== 0 || rec.pauses_count !== 0) {
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
 def test_suspended_gap_clock_divergence_2h_epoch_vs_5s_perf_in_node(tmp_path: Path):
-    """Sleeping machine: Date.now() jumps 2h while performance.now() advances 5s -> suspended_gap."""
+    """Sleeping machine: Date.now() jumps 2h while perf advances 5s -> suspended_gap."""
     from evaluation.battery.timing_session_page import build_timing_session_page
 
     items = [
@@ -1178,7 +1178,7 @@ eng.startCurrentItem(s);
 fakePerf += 5000; fakeEpoch += 5000;
 eng.recordHeartbeat(s, fakePerf, fakeEpoch);
 
-// Simulate machine sleep: Date.now() advances 2h (7200000ms), performance.now() advances 5s (5000ms)
+// Simulate machine sleep: Date.now() +2h (7200000ms), performance.now() +5s (5000ms)
 fakeEpoch += 7200000;
 fakePerf += 5000;
 const beatRes = eng.recordHeartbeat(s, fakePerf, fakeEpoch);
@@ -1194,7 +1194,7 @@ if (!s.gapNotice || !s.gapNotice.includes("pausa")) {
 }
 const susp = s.current.events.find(ev => ev.type === "suspended_gap");
 if (!susp || Math.abs(susp.gap_ms - expectedGapMs) > 1e-3) {
-  throw new Error("Expected suspended_gap with gap_ms=deltaEpoch-deltaPerf: " + JSON.stringify(susp));
+  throw new Error("Bad suspended_gap gap_ms: " + JSON.stringify(susp));
 }
 if (eng.undoLastEvent(s)) {
   throw new Error("Undo must not remove suspended_gap");
@@ -1203,7 +1203,7 @@ if (eng.undoLastEvent(s)) {
 // 3s more active work after waking up
 fakePerf += 3000; fakeEpoch += 3000;
 const live = eng.replayCurrentEvents(s.current, fakePerf, fakeEpoch);
-// Active time comes from performance.now(): 5s before sleep + 5s monotonic + 3s after = 13s (excludes 7195s sleep!)
+// Active time from performance.now(): 5s + 5s + 3s = 13s (excludes 7195s sleep)
 if (Math.abs(live.activeMs - 13000) > 1e-3) {
   throw new Error("Expected live activeMs=13000ms (from performance.now()), got " + live.activeMs);
 }
