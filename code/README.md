@@ -66,6 +66,10 @@ Price proximity comparison (`RF23`) and screening estimate panels compare supply
 
 ## Semantic Index
 
+The system semantic embedding model is declared once in [`semantic_index/system_model.py`](semantic_index/system_model.py) and shared by screening search (`pricing/views.py`), `index_public_items`, and `prune_index`:
+
+- **Model & revision:** `Snowflake/snowflake-arctic-embed-m-v2.0` at pinned revision `95c2741480856aa9666782eb4afe11959938017f` (`query_prefix="query: "`, empty `passage_prefix`, `trust_remote_code=True`, `config_kwargs={"use_memory_efficient_attention": False, "unpad_inputs": False}`, `max_seq_length=8192`).
+
 Remove orphan points from a Qdrant collection whose `PublicItem` rows no longer exist in PostgreSQL (pass `--dry-run` first to inspect counts without deleting):
 
 ```bash
