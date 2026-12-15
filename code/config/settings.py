@@ -182,8 +182,11 @@ LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "procurement:home"
 LOGOUT_REDIRECT_URL = "login"
 
-# Database-backed sessions (backlog D10).
+# Database-backed sessions (backlog D10) with 4-hour sliding idle timeout (D4).
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_AGE = 4 * 60 * 60
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 
 # Security settings for public exposure behind a TLS-terminating reverse proxy.
 _security_settings = load_security_environment(debug=DEBUG)
