@@ -10,12 +10,15 @@ from django.core.management.base import BaseCommand, CommandError
 import semantic_index
 from semantic_index.battery_loader import (
     DEFAULT_BATTERY_DIR,
+    DEFAULT_POST_LOAD_TIMEOUT_SECONDS,
+    DEFAULT_UPDATE_QUEUE_LIMIT,
     SPOT_CHECK_SAMPLE_SIZE,
     BatteryValidationError,
     run_battery_load,
     verify_and_prepare_battery,
+    verify_collection_post_load,
 )
-from semantic_index.embedding import SentenceTransformerEmbeddingModel
+from semantic_index.embedding import SentenceTransformerEmbeddingModel, collection_name_for_model
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 
@@ -41,6 +44,14 @@ class Command(BaseCommand):
             help=(
                 "Run all preflight, hash-chain, DB consistency, and "
                 f"{SPOT_CHECK_SAMPLE_SIZE}-item spot checks without connecting to Qdrant."
+            ),
+        )
+        parser.add_argument(
+            "--verify-only",
+            action="store_true",
+            help=(
+                "Skip loading; wait for collection green, verify exact count against DB total "
+                "(or --limit), and check 50 DB-sampled points."
             ),
         )
         parser.add_argument(
@@ -71,7 +82,25 @@ class Command(BaseCommand):
             "--progress-every",
             type=int,
             default=10_000,
-            help="Emit rate and ETA every N loaded points (default: 10000).",
+            help="Emit rate, last_pk, and ETA every N loaded points (default: 10000).",
+        )
+        parser.add_argument(
+            "--post-load-timeout",
+            type=float,
+            default=float(DEFAULT_POST_LOAD_TIMEOUT_SECONDS),
+            help=(
+                "Maximum seconds to wait for post-load Qdrant indexing to reach green "
+                f"(default: {DEFAULT_POST_LOAD_TIMEOUT_SECONDS} = 6h)."
+            ),
+        )
+        parser.add_argument(
+            "--update-queue-limit",
+            type=int,
+            default=DEFAULT_UPDATE_QUEUE_LIMIT,
+            help=(
+                "Pause loading in a wait loop when Qdrant update_queue.length exceeds this limit "
+                f"(default: {DEFAULT_UPDATE_QUEUE_LIMIT})."
+            ),
         )
 
     def _log(self, msg: str) -> None:
@@ -87,12 +116,19 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         battery_dir = Path(options["battery_dir"])
         dry_run: bool = bool(options["dry_run"])
+        verify_only: bool = bool(options["verify_only"])
         collection: str | None = options.get("collection")
         limit: int | None = options.get("limit")
         resume_after_pk: int | None = options.get("resume_after_pk")
         batch_size: int = int(options["batch_size"])
         progress_every: int = int(options["progress_every"])
+        post_load_timeout: float = float(options["post_load_timeout"])
+        update_queue_limit: int = int(options["update_queue_limit"])
 
+        if dry_run and verify_only:
+            raise CommandError("--dry-run and --verify-only cannot be used together.")
+        if verify_only and resume_after_pk is not None:
+            raise CommandError("--verify-only cannot be combined with --resume-after-pk.")
         if limit is not None and limit <= 0:
             raise CommandError("--limit must be a positive integer.")
         if resume_after_pk is not None and resume_after_pk < 0:
@@ -101,6 +137,10 @@ class Command(BaseCommand):
             raise CommandError("--batch-size must be a positive integer.")
         if progress_every < 0:
             raise CommandError("--progress-every must be non-negative.")
+        if post_load_timeout <= 0:
+            raise CommandError("--post-load-timeout must be positive.")
+        if update_queue_limit < 0:
+            raise CommandError("--update-queue-limit must be non-negative.")
 
         def _load_model() -> SentenceTransformerEmbeddingModel:
             return SentenceTransformerEmbeddingModel(
@@ -131,6 +171,23 @@ class Command(BaseCommand):
 
         client = semantic_index.get_qdrant_client(timeout=60)
         try:
+            if verify_only:
+                target_collection = collection or collection_name_for_model(model)
+                self._log(
+                    f"Verify-only: collection={target_collection} | "
+                    f"items.npz sha256={verified.items_npz_sha256}"
+                )
+                verify_collection_post_load(
+                    verified=verified,
+                    model=model,
+                    client=client,
+                    collection_name=target_collection,
+                    limit=limit,
+                    post_load_timeout_seconds=post_load_timeout,
+                    log=self._log,
+                )
+                return
+
             run_battery_load(
                 verified=verified,
                 model=model,
@@ -140,6 +197,8 @@ class Command(BaseCommand):
                 limit=limit,
                 resume_after_pk=resume_after_pk,
                 progress_every=progress_every,
+                update_queue_limit=update_queue_limit,
+                post_load_timeout_seconds=post_load_timeout,
                 log=self._log,
             )
         except (BatteryValidationError, ValueError) as exc:

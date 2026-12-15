@@ -19,7 +19,11 @@ from qdrant_client import models
 
 from ingestion.models import PublicItem
 from ingestion.units import normalize_unit
-from semantic_index.battery_loader import BatteryValidationError, verify_and_prepare_battery
+from semantic_index.battery_loader import (
+    BatteryValidationError,
+    run_battery_load,
+    verify_and_prepare_battery,
+)
 from semantic_index.embedding import collection_name_for_model
 from semantic_index.indexing import build_public_item_payload
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -58,7 +62,7 @@ class DeterministicArcticFakeModel:
 
 
 class FakeBatteryQdrantClient:
-    """In-memory fake QdrantClient supporting REST-style collection, upsert, and retrieve."""
+    """In-memory fake QdrantClient supporting REST-style collection, upsert, count, and retrieve."""
 
     def __init__(self) -> None:
         self.collections: dict[str, models.VectorParams] = {}
@@ -88,6 +92,7 @@ class FakeBatteryQdrantClient:
             optimizer_status=models.OptimizersStatusOneOf.OK,
             points_count=len(pts),
             indexed_vectors_count=len(pts),
+            update_queue=SimpleNamespace(length=0, deferred_points=None),
             segments_count=1,
             config=SimpleNamespace(
                 params=SimpleNamespace(vectors=self.collections[collection_name]),
@@ -95,6 +100,9 @@ class FakeBatteryQdrantClient:
                 quantization_config=None,
             ),
         )
+
+    def count(self, collection_name: str, exact: bool = True, **kwargs: Any) -> Any:
+        return SimpleNamespace(count=len(self.points[collection_name]))
 
     def upsert(
         self, collection_name: str, points: list[models.PointStruct], wait: bool = True
@@ -397,8 +405,16 @@ def test_load_battery_vectors_command_flags_and_defaults():
         "--limit",
         "--resume-after-pk",
         "--battery-dir",
+        "--post-load-timeout",
+        "--verify-only",
+        "--update-queue-limit",
     ):
         assert flag in help_text
+
+    parsed = parser.parse_args([])
+    assert parsed.post_load_timeout == 21600
+    assert parsed.verify_only is False
+    assert parsed.update_queue_limit == 1_000_000
 
 
 @pytest.mark.django_db
@@ -828,8 +844,13 @@ def test_load_battery_vectors_loads_battery_empty_and_fresh_items_with_progress_
             np.testing.assert_allclose(pt.vector, expected_fresh, atol=1e-6)
 
     # Non-battery items (modalities 9 and 12) were embedded via embed_passages
-    fresh_embedded_texts = [t for batch in fake_model.passage_calls[1:] for t in batch]
-    assert fresh_embedded_texts == [
+    # Non-battery items were embedded once during load and re-embedded in DB-driven post-load verify
+    load_fresh_texts = [t for batch in fake_model.passage_calls[1:-1] for t in batch]
+    assert load_fresh_texts == [
+        "Serviço de limpeza predial",
+        "Serviço de manutenção elétrica",
+    ]
+    assert fake_model.passage_calls[-1] == [
         "Serviço de limpeza predial",
         "Serviço de manutenção elétrica",
     ]
@@ -837,6 +858,9 @@ def test_load_battery_vectors_loads_battery_empty_and_fresh_items_with_progress_
     output = out.getvalue()
     assert "pts/s" in output
     assert "ETA" in output or "eta" in output.lower()
+    progress_lines = [line for line in output.splitlines() if line.startswith("Progress:")]
+    assert len(progress_lines) >= 2
+    assert all("last_pk=" in line for line in progress_lines)
     # Final report counts: 6 from battery, 1 from empty, 2 from fresh (= 9 - 7)
     assert "battery: 6" in output.lower() or "from battery: 6" in output.lower()
     assert "empty: 1" in output.lower()
@@ -919,3 +943,277 @@ def test_load_battery_vectors_detects_post_load_retrieve_mismatch(tmp_path: Path
         pytest.raises(CommandError, match="Post-load"),
     ):
         call_command("load_battery_vectors", battery_dir=str(tmp_path), stdout=io.StringIO())
+
+
+@pytest.mark.django_db
+def test_run_battery_load_health_check_logs_raises_on_red_and_pauses_on_queue_backlog(
+    tmp_path: Path,
+):
+    _build_tiny_battery(tmp_path, dim=16, chunk_rows=3)
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+    verified, model = verify_and_prepare_battery(
+        battery_dir=tmp_path,
+        model_loader=lambda: fake_model,
+    )
+
+    # 1. Backpressure pause loop drains queue before continuing
+    class BackpressureClient(FakeBatteryQdrantClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self._health_calls = 0
+
+        def get_collection(self, collection_name: str) -> Any:
+            info = super().get_collection(collection_name)
+            self._health_calls += 1
+            if self._health_calls == 1:
+                info.update_queue = SimpleNamespace(length=50, deferred_points=None)
+            elif self._health_calls == 2:
+                info.update_queue = SimpleNamespace(length=10, deferred_points=None)
+            return info
+
+    bp_logs: list[str] = []
+    bp_client = BackpressureClient()
+    run_battery_load(
+        verified=verified,
+        model=model,
+        client=bp_client,
+        collection_name="bp_coll",
+        batch_size=4,
+        progress_every=4,
+        health_check_every=4,
+        update_queue_limit=20,
+        post_load_poll_interval=0.001,
+        post_load_timeout_seconds=5.0,
+        log=bp_logs.append,
+    )
+    assert any("Health check:" in m and "update_queue=50" in m for m in bp_logs)
+    assert any("pausing" in m.lower() for m in bp_logs)
+    assert any("update_queue=10" in m for m in bp_logs)
+
+    # 2. Red status raises immediately during load
+    class RedHealthClient(FakeBatteryQdrantClient):
+        def get_collection(self, collection_name: str) -> Any:
+            info = super().get_collection(collection_name)
+            info.status = models.CollectionStatus.RED
+            return info
+
+    with pytest.raises(BatteryValidationError, match="red"):
+        run_battery_load(
+            verified=verified,
+            model=model,
+            client=RedHealthClient(),
+            collection_name="red_coll",
+            batch_size=4,
+            health_check_every=4,
+            post_load_poll_interval=0.001,
+            post_load_timeout_seconds=5.0,
+        )
+
+
+@pytest.mark.django_db
+def test_post_load_wait_logs_progress_and_respects_timeout(tmp_path: Path):
+    _build_tiny_battery(tmp_path, dim=16, chunk_rows=3)
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+    verified, model = verify_and_prepare_battery(
+        battery_dir=tmp_path,
+        model_loader=lambda: fake_model,
+    )
+
+    class IndexingProgressClient(FakeBatteryQdrantClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self._polls = 0
+
+        def get_collection(self, collection_name: str) -> Any:
+            info = super().get_collection(collection_name)
+            self._polls += 1
+            if self._polls <= 2:
+                info.status = models.CollectionStatus.YELLOW
+                info.optimizer_status = models.OptimizersStatusOneOf.OK
+                info.indexed_vectors_count = 3
+                info.update_queue = SimpleNamespace(length=4, deferred_points=None)
+            return info
+
+    wait_logs: list[str] = []
+    client = IndexingProgressClient()
+    run_battery_load(
+        verified=verified,
+        model=model,
+        client=client,
+        collection_name="wait_coll",
+        batch_size=9,
+        post_load_poll_interval=0.001,
+        post_load_timeout_seconds=5.0,
+        log=wait_logs.append,
+    )
+    waiting_lines = [line for line in wait_logs if line.startswith("Post-load waiting:")]
+    assert len(waiting_lines) >= 1
+    assert "status=yellow" in waiting_lines[0]
+    assert "indexed_vectors_count=3" in waiting_lines[0]
+    assert "points_count=9" in waiting_lines[0]
+    assert "update_queue=4" in waiting_lines[0]
+
+    class StuckYellowClient(FakeBatteryQdrantClient):
+        def get_collection(self, collection_name: str) -> Any:
+            info = super().get_collection(collection_name)
+            info.status = models.CollectionStatus.YELLOW
+            return info
+
+    from semantic_index.battery_loader import verify_collection_post_load
+
+    stuck_client = StuckYellowClient()
+    stuck_client.create_collection(
+        "stuck_coll", models.VectorParams(size=16, distance=models.Distance.COSINE)
+    )
+    with pytest.raises(BatteryValidationError, match="timed out"):
+        verify_collection_post_load(
+            verified=verified,
+            model=model,
+            client=stuck_client,
+            collection_name="stuck_coll",
+            expected_points_count=verified.db_total_count,
+            post_load_poll_interval=0.005,
+            post_load_timeout_seconds=0.02,
+        )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad_exact_count", [8, 10])
+def test_load_battery_vectors_refuses_exact_count_mismatch_even_when_approx_matches(
+    tmp_path: Path, bad_exact_count: int
+):
+    _build_tiny_battery(tmp_path, dim=16, chunk_rows=3)
+
+    class WrongExactCountClient(FakeBatteryQdrantClient):
+        def count(self, collection_name: str, exact: bool = True, **kwargs: Any) -> Any:
+            assert exact is True
+            return SimpleNamespace(count=bad_exact_count)
+
+    client = WrongExactCountClient()
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+        pytest.raises(CommandError, match="exact count mismatch"),
+    ):
+        call_command("load_battery_vectors", battery_dir=str(tmp_path), stdout=io.StringIO())
+
+
+@pytest.mark.django_db
+def test_run_battery_load_refuses_fresh_count_mismatch_and_missing_battery_pk(tmp_path: Path):
+    _build_tiny_battery(tmp_path, dim=16, chunk_rows=3)
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+    verified, model = verify_and_prepare_battery(
+        battery_dir=tmp_path,
+        model_loader=lambda: fake_model,
+    )
+
+    # Extra non-battery item causes fresh_points != db_total - battery_rows
+    extra_fresh = _create_item(seq=98, description="Serviço extra", modality=9, item_kind="service")
+    with pytest.raises(BatteryValidationError, match="Fresh embedding count mismatch"):
+        run_battery_load(
+            verified=verified,
+            model=model,
+            client=FakeBatteryQdrantClient(),
+            collection_name="fresh_mismatch",
+            batch_size=20,
+            post_load_poll_interval=0.001,
+        )
+    extra_fresh.delete()
+
+    # Battery modality (6/7/8) item missing from items.npz triggers load-loop guard
+    extra_bat = _create_item(seq=99, description="Item 6 fora da bateria", modality=6)
+    with pytest.raises(BatteryValidationError, match="missing from items.npz"):
+        run_battery_load(
+            verified=verified,
+            model=model,
+            client=FakeBatteryQdrantClient(),
+            collection_name="missing_bat",
+            batch_size=20,
+            post_load_poll_interval=0.001,
+        )
+    extra_bat.delete()
+
+
+@pytest.mark.django_db
+def test_load_battery_vectors_never_skips_post_load_check_and_supports_verify_only(tmp_path: Path):
+    data = _build_tiny_battery(tmp_path, dim=16, chunk_rows=3)
+    items: list[PublicItem] = sorted(data["items"], key=lambda it: it.pk)
+    client = FakeBatteryQdrantClient()
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+    ):
+        call_command(
+            "load_battery_vectors",
+            battery_dir=str(tmp_path),
+            collection="verify_coll",
+            stdout=io.StringIO(),
+        )
+
+    # 1. --verify-only performs zero upserts and passes on valid collection
+    client.upsert_batches.clear()
+    out_verify = io.StringIO()
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+    ):
+        call_command(
+            "load_battery_vectors",
+            battery_dir=str(tmp_path),
+            collection="verify_coll",
+            verify_only=True,
+            stdout=out_verify,
+        )
+    assert client.upsert_batches == []
+    assert "Post-load verification passed (9/9 points" in out_verify.getvalue()
+
+    # 2. Tampering fails both --verify-only and --resume-after-pk past max pk (even when 0 loaded)
+    target_pk = items[0].pk
+    client.points["verify_coll"][target_pk].payload = {
+        **client.points["verify_coll"][target_pk].payload,
+        "state": "XX",
+    }
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+        pytest.raises(CommandError, match="Post-load payload mismatch"),
+    ):
+        call_command(
+            "load_battery_vectors",
+            battery_dir=str(tmp_path),
+            collection="verify_coll",
+            verify_only=True,
+            stdout=io.StringIO(),
+        )
+
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+        pytest.raises(CommandError, match="Post-load payload mismatch"),
+    ):
+        call_command(
+            "load_battery_vectors",
+            battery_dir=str(tmp_path),
+            collection="verify_coll",
+            resume_after_pk=items[-1].pk,
+            stdout=io.StringIO(),
+        )

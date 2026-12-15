@@ -9,6 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from qdrant_client import models
 
 from semantic_index import get_qdrant_client
@@ -76,6 +77,46 @@ def test_load_battery_vectors_end_to_end_on_live_qdrant(tmp_path: Path):
             else:
                 expected = _deterministic_embed([item.description], dim=16)[0]
             np.testing.assert_allclose(rec.vector, expected, atol=1e-6)
+
+        # Standalone --verify-only must succeed on live Qdrant without loading anything
+        verify_out = io.StringIO()
+        with (
+            patch(
+                "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+                return_value=fake_model,
+            ),
+            patch("semantic_index.get_qdrant_client", return_value=client),
+        ):
+            call_command(
+                "load_battery_vectors",
+                battery_dir=str(tmp_path),
+                collection=collection_name,
+                verify_only=True,
+                stdout=verify_out,
+            )
+        assert "Post-load verification passed (9/9 points" in verify_out.getvalue()
+
+        # Deleting 1 point must fail --verify-only exact count check
+        client.delete(
+            collection_name=collection_name,
+            points_selector=models.PointIdsList(points=[items[0].pk]),
+            wait=True,
+        )
+        with (
+            patch(
+                "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+                return_value=fake_model,
+            ),
+            patch("semantic_index.get_qdrant_client", return_value=client),
+            pytest.raises(CommandError, match="exact count mismatch"),
+        ):
+            call_command(
+                "load_battery_vectors",
+                battery_dir=str(tmp_path),
+                collection=collection_name,
+                verify_only=True,
+                stdout=io.StringIO(),
+            )
     finally:
         with contextlib.suppress(Exception):
             if client.collection_exists(collection_name):

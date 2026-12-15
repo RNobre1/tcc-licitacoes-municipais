@@ -34,6 +34,10 @@ SPOT_CHECK_MIN_COSINE = 0.9999
 POST_LOAD_MIN_COSINE = 0.999999
 SAMPLE_SEED = 42
 EXPECTED_BATTERY_MODALITIES = (6, 7, 8)
+DEFAULT_POST_LOAD_TIMEOUT_SECONDS = 6 * 3600
+DEFAULT_HEALTH_CHECK_EVERY = 100_000
+DEFAULT_UPDATE_QUEUE_LIMIT = 1_000_000
+DEFAULT_WAIT_PROGRESS_INTERVAL_SECONDS = 30.0
 
 
 class BatteryValidationError(ValueError):
@@ -632,36 +636,112 @@ def _status_value(val: Any) -> str:
     return str(val).lower()
 
 
+def _update_queue_length(info: Any) -> int:
+    uq = getattr(info, "update_queue", None)
+    if uq is None:
+        return 0
+    return int(getattr(uq, "length", 0) or 0)
+
+
+def _check_collection_health_and_backpressure(
+    *,
+    client: Any,
+    collection_name: str,
+    update_queue_limit: int,
+    poll_interval: float,
+    timeout_seconds: float,
+    emit: Callable[[str], None],
+) -> None:
+    info = client.get_collection(collection_name)
+    status_str = _status_value(getattr(info, "status", ""))
+    points_count = int(getattr(info, "points_count", 0) or 0)
+    queue_len = _update_queue_length(info)
+    emit(
+        f"Health check: status={status_str} | points_count={points_count} | "
+        f"update_queue={queue_len}"
+    )
+    if status_str == "red":
+        raise BatteryValidationError(
+            f"Collection '{collection_name}' health check failed: status=red "
+            f"(points_count={points_count}, update_queue={queue_len})"
+        )
+    if queue_len > update_queue_limit:
+        emit(
+            f"Backpressure: update_queue={queue_len} exceeds limit={update_queue_limit}; "
+            "pausing load until queue drains..."
+        )
+        deadline = time.monotonic() + timeout_seconds
+        while queue_len > update_queue_limit:
+            if time.monotonic() >= deadline:
+                raise BatteryValidationError(
+                    f"Update queue backpressure timed out for '{collection_name}': "
+                    f"update_queue={queue_len} > limit={update_queue_limit}"
+                )
+            time.sleep(poll_interval)
+            info = client.get_collection(collection_name)
+            status_str = _status_value(getattr(info, "status", ""))
+            points_count = int(getattr(info, "points_count", 0) or 0)
+            queue_len = _update_queue_length(info)
+            emit(
+                f"Health check (paused): status={status_str} | "
+                f"points_count={points_count} | update_queue={queue_len}"
+            )
+            if status_str == "red":
+                raise BatteryValidationError(
+                    f"Collection '{collection_name}' health check failed while paused: "
+                    f"status=red (points_count={points_count}, update_queue={queue_len})"
+                )
+
+
 def _wait_for_post_load_collection(
     client: Any,
     collection_name: str,
     *,
-    expected_points_count: int,
-    exact_count_expected: bool,
     poll_interval: float = 1.0,
-    timeout_seconds: float = 600.0,
+    timeout_seconds: float = DEFAULT_POST_LOAD_TIMEOUT_SECONDS,
+    wait_progress_interval: float = DEFAULT_WAIT_PROGRESS_INTERVAL_SECONDS,
+    log: Callable[[str], None] | None = None,
 ) -> Any:
-    deadline = time.monotonic() + timeout_seconds
-    last_info = None
+    emit = log or (lambda _msg: None)
+    start = time.monotonic()
+    deadline = start + timeout_seconds
+    last_log_time = float("-inf")
+    last_state: tuple[str, str] | None = None
+
     while True:
         info = client.get_collection(collection_name)
-        last_info = info
         status_str = _status_value(getattr(info, "status", ""))
         opt_str = _status_value(getattr(info, "optimizer_status", ""))
         points_count = int(getattr(info, "points_count", 0) or 0)
-        count_ready = (
-            points_count == expected_points_count
-            if exact_count_expected
-            else points_count >= expected_points_count
-        )
-        if status_str == "green" and opt_str == "ok" and count_ready:
-            return info
-        if time.monotonic() >= deadline:
+        indexed_count = getattr(info, "indexed_vectors_count", None)
+        queue_len = _update_queue_length(info)
+
+        if status_str == "red":
             raise BatteryValidationError(
-                f"Post-load indexing/count check timed out for '{collection_name}': "
+                f"Post-load indexing failed for '{collection_name}': status=red "
+                f"(points_count={points_count}, indexed_vectors_count={indexed_count}, "
+                f"update_queue={queue_len})"
+            )
+        if status_str == "green" and opt_str == "ok" and queue_len == 0:
+            return info
+
+        now = time.monotonic()
+        state_key = (status_str, opt_str)
+        if state_key != last_state or now - last_log_time >= wait_progress_interval:
+            emit(
+                f"Post-load waiting: status={status_str} | optimizer_status={opt_str} | "
+                f"indexed_vectors_count={indexed_count} | points_count={points_count} | "
+                f"update_queue={queue_len} | elapsed {_format_duration(now - start)}"
+            )
+            last_log_time = now
+            last_state = state_key
+
+        if now >= deadline:
+            raise BatteryValidationError(
+                f"Post-load indexing check timed out for '{collection_name}': "
                 f"status={status_str}, optimizer_status={opt_str}, "
-                f"points_count={points_count}, expected={expected_points_count} "
-                f"(last_info={last_info!r})"
+                f"points_count={points_count}, indexed_vectors_count={indexed_count}, "
+                f"update_queue={queue_len}"
             )
         time.sleep(poll_interval)
 
@@ -671,11 +751,169 @@ def _supports_wait_kwarg(client: Any) -> bool:
 
     try:
         sig = inspect.signature(client.upsert)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):  # fmt: skip
         return False
     return "wait" in sig.parameters or any(
         p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
     )
+
+
+def verify_collection_post_load(
+    *,
+    verified: VerifiedBattery,
+    model: EmbeddingModel,
+    client: Any,
+    collection_name: str,
+    expected_points_count: int | None = None,
+    exact_count_expected: bool = True,
+    limit: int | None = None,
+    post_load_poll_interval: float = 1.0,
+    post_load_timeout_seconds: float = DEFAULT_POST_LOAD_TIMEOUT_SECONDS,
+    wait_progress_interval: float = DEFAULT_WAIT_PROGRESS_INTERVAL_SECONDS,
+    log: Callable[[str], None] | None = None,
+) -> int:
+    """Wait for green, check exact Qdrant count against DB, and verify 50 DB-sampled PKs."""
+    emit = log or (lambda _msg: None)
+    if not client.collection_exists(collection_name):
+        raise BatteryValidationError(f"Collection '{collection_name}' does not exist in Qdrant.")
+
+    target_expected = (
+        expected_points_count
+        if expected_points_count is not None
+        else (min(limit, verified.db_total_count) if limit is not None else verified.db_total_count)
+    )
+
+    emit("Post-load: waiting for collection indexing and verifying exact points count...")
+    info = _wait_for_post_load_collection(
+        client,
+        collection_name,
+        poll_interval=post_load_poll_interval,
+        timeout_seconds=post_load_timeout_seconds,
+        wait_progress_interval=wait_progress_interval,
+        log=emit,
+    )
+
+    count_res = client.count(collection_name=collection_name, exact=True)
+    exact_count = int(getattr(count_res, "count", 0))
+    emit(
+        f"Post-load status: green/ok | exact_count={exact_count} | "
+        f"points_count={getattr(info, 'points_count', None)} | "
+        f"indexed_vectors_count={getattr(info, 'indexed_vectors_count', None)} | "
+        f"update_queue={_update_queue_length(info)}"
+    )
+    count_ok = (
+        exact_count == target_expected if exact_count_expected else exact_count >= target_expected
+    )
+    if not count_ok:
+        op = "==" if exact_count_expected else ">="
+        raise BatteryValidationError(
+            f"Post-load exact count mismatch for '{collection_name}': "
+            f"got {exact_count}, expected {op} {target_expected}"
+        )
+
+    with transaction.atomic():
+        non_battery_pks = np.array(
+            list(
+                PublicItem.objects.exclude(modality__in=verified.allowed_modalities)
+                .order_by("pk")
+                .values_list("pk", flat=True)
+                .iterator(chunk_size=10_000)
+            ),
+            dtype=np.int64,
+        )
+    all_pks = np.union1d(verified.item_id, non_battery_pks)
+    scope_pks = all_pks[:limit] if limit is not None else all_pks
+    if len(scope_pks) == 0:
+        raise BatteryValidationError(
+            "Post-load 50-point verification cannot run: 0 PublicItems in DB scope."
+        )
+
+    sample_count = min(POST_LOAD_SAMPLE_SIZE, len(scope_pks))
+    rng = random.Random(SAMPLE_SEED)
+    chosen_offsets = sorted(rng.sample(range(len(scope_pks)), sample_count))
+    sample_pks = [int(scope_pks[off]) for off in chosen_offsets]
+
+    emit(f"Post-load: spot-checking {sample_count} DB-sampled points in Qdrant...")
+    db_items_by_pk = {
+        int(it.pk): it
+        for it in PublicItem.objects.filter(pk__in=sample_pks).only(
+            "pk",
+            "description",
+            "unit",
+            "unit_normalized",
+            "state",
+            "published_on",
+            "item_kind",
+            "modality",
+        )
+    }
+    if len(db_items_by_pk) != len(sample_pks):
+        missing_db = sorted(set(sample_pks) - set(db_items_by_pk.keys()))[:5]
+        raise BatteryValidationError(
+            f"Post-load check failed: sampled DB PKs missing: {missing_db}"
+        )
+
+    expected_vec_by_pk: dict[int, np.ndarray] = {}
+    fresh_pks: list[int] = []
+    fresh_texts: list[str] = []
+    item_id = verified.item_id
+    desc_idx_arr = verified.description_index
+    allowed_set = set(verified.allowed_modalities)
+    for pk in sample_pks:
+        pos = int(np.searchsorted(item_id, pk, side="left"))
+        if pos < len(item_id) and int(item_id[pos]) == pk:
+            d_idx = int(desc_idx_arr[pos])
+            expected_vec_by_pk[pk] = (
+                verified.empty_vector
+                if d_idx == -1
+                else _lookup_battery_vector(verified.vector_chunks, d_idx)
+            )
+        else:
+            db_item = db_items_by_pk[pk]
+            if db_item.modality in allowed_set:
+                raise BatteryValidationError(
+                    f"Post-load check failed: PublicItem pk={pk} has battery modality "
+                    f"{db_item.modality} but is missing from items.npz"
+                )
+            fresh_pks.append(pk)
+            fresh_texts.append(db_item.description)
+
+    if fresh_texts:
+        fresh_vectors = model.embed_passages(fresh_texts)
+        for pk, fresh_vec in zip(fresh_pks, fresh_vectors, strict=True):
+            expected_vec_by_pk[pk] = np.asarray(fresh_vec, dtype=np.float32)
+
+    records = client.retrieve(
+        collection_name=collection_name,
+        ids=sample_pks,
+        with_payload=True,
+        with_vectors=True,
+    )
+    records_by_id = {int(rec.id): rec for rec in records}
+    for pk in sample_pks:
+        rec = records_by_id.get(pk)
+        if rec is None:
+            raise BatteryValidationError(
+                f"Post-load check failed: pk={pk} missing from Qdrant retrieve()"
+            )
+        expected_payload = build_public_item_payload(db_items_by_pk[pk])
+        if rec.payload != expected_payload:
+            raise BatteryValidationError(
+                f"Post-load payload mismatch for pk={pk}: "
+                f"stored={rec.payload!r} != expected={expected_payload!r}"
+            )
+        stored_vec = np.asarray(rec.vector, dtype=np.float32)
+        cos = _cosine_similarity(stored_vec, expected_vec_by_pk[pk])
+        if math.isnan(cos) or cos < POST_LOAD_MIN_COSINE:
+            raise BatteryValidationError(
+                f"Post-load vector mismatch for pk={pk}: cosine={cos:.8f} < {POST_LOAD_MIN_COSINE}"
+            )
+
+    emit(
+        f"Post-load verification passed ({sample_count}/{sample_count} points "
+        f"matched payload and cosine >= {POST_LOAD_MIN_COSINE})."
+    )
+    return exact_count
 
 
 def run_battery_load(
@@ -688,8 +926,11 @@ def run_battery_load(
     limit: int | None = None,
     resume_after_pk: int | None = None,
     progress_every: int = 10_000,
+    health_check_every: int = DEFAULT_HEALTH_CHECK_EVERY,
+    update_queue_limit: int = DEFAULT_UPDATE_QUEUE_LIMIT,
     post_load_poll_interval: float = 1.0,
-    post_load_timeout_seconds: float = 600.0,
+    post_load_timeout_seconds: float = DEFAULT_POST_LOAD_TIMEOUT_SECONDS,
+    wait_progress_interval: float = DEFAULT_WAIT_PROGRESS_INTERVAL_SECONDS,
     log: Callable[[str], None] | None = None,
 ) -> LoadSummary:
     """Stream all PublicItems, upsert over REST in batches, report progress, and verify."""
@@ -741,11 +982,9 @@ def run_battery_load(
     empty_points = 0
     fresh_points = 0
     loaded_count = 0
+    last_pk: int | None = None
     next_progress_mark = progress_every if progress_every > 0 else total_target + 1
-
-    # Reservoir sample of up to 50 loaded items: (pk, expected_vector_np, expected_payload)
-    reservoir: list[tuple[int, np.ndarray, dict[str, Any]]] = []
-    sample_rng = random.Random(SAMPLE_SEED)
+    next_health_mark = health_check_every if health_check_every > 0 else total_target + 1
     start_time = time.monotonic()
 
     pending_entries: list[tuple[PublicItem, np.ndarray | None, dict[str, Any]]] = []
@@ -753,7 +992,7 @@ def run_battery_load(
     pending_fresh_texts: list[str] = []
 
     def _flush_pending(*, wait: bool) -> None:
-        nonlocal loaded_count, next_progress_mark
+        nonlocal loaded_count, last_pk, next_progress_mark, next_health_mark
         if not pending_entries:
             return
 
@@ -784,21 +1023,8 @@ def run_battery_load(
         else:
             client.upsert(collection_name=target_collection, points=points)
 
-        for item, vec_arr, payload in pending_entries:
-            assert vec_arr is not None
-            loaded_count += 1
-            if len(reservoir) < POST_LOAD_SAMPLE_SIZE:
-                reservoir.append(
-                    (int(item.pk), np.array(vec_arr, dtype=np.float32, copy=True), payload)
-                )
-            else:
-                swap_idx = sample_rng.randint(0, loaded_count - 1)
-                if swap_idx < POST_LOAD_SAMPLE_SIZE:
-                    reservoir[swap_idx] = (
-                        int(item.pk),
-                        np.array(vec_arr, dtype=np.float32, copy=True),
-                        payload,
-                    )
+        loaded_count += len(pending_entries)
+        last_pk = int(pending_entries[-1][0].pk)
 
         pending_entries.clear()
         pending_fresh_positions.clear()
@@ -812,11 +1038,23 @@ def run_battery_load(
             pct = (100.0 * loaded_count / total_target) if total_target > 0 else 100.0
             emit(
                 f"Progress: {loaded_count}/{total_target} points ({pct:.1f}%) | "
-                f"{rate:,.1f} pts/s | elapsed {_format_duration(elapsed)} | "
-                f"ETA {_format_duration(eta)}"
+                f"last_pk={last_pk} | {rate:,.1f} pts/s | "
+                f"elapsed {_format_duration(elapsed)} | ETA {_format_duration(eta)}"
             )
             while next_progress_mark <= loaded_count:
                 next_progress_mark += progress_every
+
+        if health_check_every > 0 and loaded_count >= next_health_mark:
+            _check_collection_health_and_backpressure(
+                client=client,
+                collection_name=target_collection,
+                update_queue_limit=update_queue_limit,
+                poll_interval=post_load_poll_interval,
+                timeout_seconds=post_load_timeout_seconds,
+                emit=emit,
+            )
+            while next_health_mark <= loaded_count:
+                next_health_mark += health_check_every
 
     cursor_chunk = min(max(batch_size, 2000), 10_000)
     with transaction.atomic():
@@ -858,7 +1096,8 @@ def run_battery_load(
     if loaded_count > 0 and (progress_every <= 0 or loaded_count % progress_every != 0):
         emit(
             f"Progress: {loaded_count}/{total_target} points (100.0%) | "
-            f"{rate:,.1f} pts/s | elapsed {_format_duration(elapsed)} | ETA 0:00:00"
+            f"last_pk={last_pk} | {rate:,.1f} pts/s | "
+            f"elapsed {_format_duration(elapsed)} | ETA 0:00:00"
         )
 
     is_full_run = limit is None and resume_after_pk is None
@@ -884,73 +1123,29 @@ def run_battery_load(
     if is_full_run or resume_after_pk is not None and limit is None:
         expected_points = verified.db_total_count
         exact_expected = True
+        verify_limit: int | None = None
     elif limit is not None and resume_after_pk is None:
         expected_points = loaded_count
         exact_expected = True
+        verify_limit = limit
     else:
         expected_points = loaded_count
         exact_expected = False
+        verify_limit = None
 
-    emit("Post-load: waiting for collection indexing and verifying points count...")
-    info = _wait_for_post_load_collection(
-        client,
-        target_collection,
+    verify_collection_post_load(
+        verified=verified,
+        model=model,
+        client=client,
+        collection_name=target_collection,
         expected_points_count=expected_points,
         exact_count_expected=exact_expected,
-        poll_interval=post_load_poll_interval,
-        timeout_seconds=post_load_timeout_seconds,
+        limit=verify_limit,
+        post_load_poll_interval=post_load_poll_interval,
+        post_load_timeout_seconds=post_load_timeout_seconds,
+        wait_progress_interval=wait_progress_interval,
+        log=emit,
     )
-    emit(
-        f"Post-load status: green/ok | points_count={info.points_count} | "
-        f"indexed_vectors_count={getattr(info, 'indexed_vectors_count', None)}"
-    )
-
-    if reservoir:
-        emit(f"Post-load: spot-checking {len(reservoir)} stored points in Qdrant...")
-        sample_pks = [pk for pk, _vec, _payload in reservoir]
-        records = client.retrieve(
-            collection_name=target_collection,
-            ids=sample_pks,
-            with_payload=True,
-            with_vectors=True,
-        )
-        records_by_id = {int(rec.id): rec for rec in records}
-        db_items_by_pk = {
-            int(it.pk): it
-            for it in PublicItem.objects.filter(pk__in=sample_pks).only(
-                "pk",
-                "unit",
-                "unit_normalized",
-                "state",
-                "published_on",
-                "item_kind",
-                "modality",
-            )
-        }
-        for pk, expected_vec, _payload in reservoir:
-            rec = records_by_id.get(pk)
-            if rec is None:
-                raise BatteryValidationError(
-                    f"Post-load check failed: pk={pk} missing from Qdrant retrieve()"
-                )
-            db_item = db_items_by_pk[pk]
-            expected_payload = build_public_item_payload(db_item)
-            if rec.payload != expected_payload:
-                raise BatteryValidationError(
-                    f"Post-load payload mismatch for pk={pk}: "
-                    f"stored={rec.payload!r} != expected={expected_payload!r}"
-                )
-            stored_vec = np.asarray(rec.vector, dtype=np.float32)
-            cos = _cosine_similarity(stored_vec, expected_vec)
-            if math.isnan(cos) or cos < POST_LOAD_MIN_COSINE:
-                raise BatteryValidationError(
-                    f"Post-load vector mismatch for pk={pk}: "
-                    f"cosine={cos:.8f} < {POST_LOAD_MIN_COSINE}"
-                )
-        emit(
-            f"Post-load verification passed ({len(reservoir)}/{len(reservoir)} points "
-            f"matched payload and cosine >= {POST_LOAD_MIN_COSINE})."
-        )
 
     return LoadSummary(
         collection_name=target_collection,
