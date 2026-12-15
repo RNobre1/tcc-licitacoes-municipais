@@ -156,6 +156,10 @@ the code, not about interface text.
 | intervalo de suspensão | `suspended_gap` | System-recorded pause event when `Date.now()` outpaces same-boot `performance.now()` (`Δepoch − Δperf > 60 s`) between heartbeats while the item is running without reload |
 | itens longos | `long_items` | Sorted list of plan indices whose `active_seconds` exceeds 1,800 s, surfaced as an analysis warning without altering calculations |
 | itens com intervalo automático | `gap_items` | Sorted list of plan indices whose recorded events contain `closed_gap` or `suspended_gap`, surfaced as an analysis warning without altering calculations |
+| palpite de preço | `price_guess` | Expected price guessed by the clerk for an already-quoted item without consulting any tool, measured after the timed items |
+| sorteio dos palpites | `price_guess_draw` | Stratified reproducible draw of 20 items from the evaluation set (excluding the 06/12 judgment sample) for the price-guess step |
+| folha da sessão | `session_sheet` | Operator-facing sheet listing only order number, description, unit, and quantity (no prices or identifiers) |
+| âncora de pontuação | `scoring_anchor` | Reference table linking each drawn item's order number, item identifier, quotation report, and geometric-mean anchor of its chosen prices |
 
 ## Names to avoid
 
