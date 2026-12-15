@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from django.core.management import CommandError, call_command
 
 
 def _synthetic_items():
@@ -49,6 +53,111 @@ def _synthetic_items():
             )
         )
     return items
+
+
+def _build_synthetic_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) -> Path:
+    from evaluation.benchmark import _compute_split_hash
+
+    eval_dir = base_dir / "eval"
+    julgamento_dir = eval_dir / "julgamento"
+    julgamento_dir.mkdir(parents=True, exist_ok=True)
+
+    # Synthetic universe: 37 items across 3 quotation reports
+    reports_spec = [
+        ("105588_Cotacao_SYNTH_A", 14, "Cleaning", "UN", Decimal("10.00")),
+        ("105588_Cotacao_SYNTH_B", 21, "Office", "CX", Decimal("5.00")),
+        ("105588_Cotacao_SYNTH_C", 2, "Misc", "KG", Decimal("50.00")),
+    ]
+
+    all_item_ids: list[str] = []
+    gt_resolved: dict[str, dict] = {}
+    sample_targets: list[tuple[str, str]] = []
+
+    for rep_id, count, label, unit, base_price in reports_spec:
+        report_items = []
+        for idx in range(1, count + 1):
+            item_id = f"{rep_id}_{idx}"
+            all_item_ids.append(item_id)
+            short_desc = f"Item {label} {idx:02d}"
+            spec_desc = f"Synthetic specification {idx:02d}"
+            report_items.append(
+                {
+                    "item_number": idx,
+                    "short_description": short_desc,
+                    "description": spec_desc,
+                    "unit": unit,
+                    "quantity": str(idx * 3),
+                    "chosen_prices": [
+                        {"unit_price": str(base_price + idx)},
+                        {"unit_price": str(base_price * 2 + idx)},
+                    ],
+                }
+            )
+            gt_resolved[f"{rep_id}_it{idx}_p1"] = {
+                "cnpj": "00000000000100",
+                "year": 2026,
+                "purchase_sequence": 1,
+                "item_number": idx,
+                "found": True,
+            }
+            if (rep_id.endswith("_A") and idx in (2, 10)) or (
+                rep_id.endswith("_B") and idx in (1, 7, 12, 18, 21)
+            ):
+                sample_targets.append((item_id, f"{short_desc} {spec_desc}"))
+
+        if shuffle_reports:
+            random.Random(123).shuffle(report_items)
+        report_payload = {
+            "report_id": rep_id,
+            "survey_end": "01/07/2026",
+            "items": report_items,
+        }
+        (eval_dir / f"{rep_id}.json").write_text(
+            json.dumps(report_payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    tuning_items = sorted(all_item_ids[:15])
+    measurement_items = sorted(all_item_ids[15:])
+    split_hash = _compute_split_hash(tuning_items, measurement_items)
+    split_payload = {
+        "total_eligible_items": len(all_item_ids),
+        "tuning_count": len(tuning_items),
+        "measurement_count": len(measurement_items),
+        "sha256_hash": split_hash,
+        "tuning_items": tuning_items,
+        "measurement_items": measurement_items,
+    }
+    (eval_dir / "dataset_split.json").write_text(
+        json.dumps(split_payload, indent=2), encoding="utf-8"
+    )
+    (eval_dir / "ground_truth_resolved.json").write_text(
+        json.dumps(
+            {"summary": {"resolved_records": len(gt_resolved)}, "resolved_items": gt_resolved}
+        ),
+        encoding="utf-8",
+    )
+
+    sample_pairs = []
+    pair_num = 1
+    ordered_targets = list(reversed(sample_targets)) if shuffle_reports else sample_targets
+    for item_idx, (_iid, query) in enumerate(ordered_targets, start=1):
+        code = f"I{item_idx:03d}"
+        for cand_i in range(2):
+            sample_pairs.append(
+                {
+                    "par": f"P{pair_num:04d}",
+                    "item": code,
+                    "consulta": query,
+                    "candidato": f"Candidate text {pair_num}-{cand_i}",
+                }
+            )
+            pair_num += 1
+    (julgamento_dir / "pares-amostra.json").write_text(
+        json.dumps(sample_pairs, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return eval_dir
 
 
 def test_compute_geometric_mean_anchor_matches_r2_zero_sigma():
@@ -255,4 +364,127 @@ def test_draw_price_guess_items_errors_on_bad_exclusion_or_missing_stratum():
             excluded_item_ids=valid_excluded,
             sample_size=10,
             expected_exclusion_count=7,
+        )
+
+
+def test_run_price_guess_draw_command_writes_artifacts_and_manifest(tmp_path: Path, capsys):
+    eval_a = _build_synthetic_eval_dir(tmp_path / "run_a", shuffle_reports=False)
+    eval_b = _build_synthetic_eval_dir(tmp_path / "run_b", shuffle_reports=True)
+    out_a = eval_a / "palpites"
+    out_b = eval_b / "palpites"
+
+    call_command(
+        "draw_price_guess_items",
+        eval_dir=str(eval_a),
+        output_dir=str(out_a),
+        sample_size=10,
+    )
+    stdout_text = capsys.readouterr().out
+    assert "Synthetic specification" not in stdout_text
+    assert "105588_Cotacao_SYNTH_A_" not in stdout_text
+
+    call_command(
+        "draw_price_guess_items",
+        eval_dir=str(eval_b),
+        output_dir=str(out_b),
+        sample_size=10,
+    )
+
+    sheet_a = json.loads((out_a / "folha-sessao.json").read_text(encoding="utf-8"))
+    sheet_b = json.loads((out_b / "folha-sessao.json").read_text(encoding="utf-8"))
+    anchor_a = json.loads((out_a / "ancora-pontuacao.json").read_text(encoding="utf-8"))
+    anchor_b = json.loads((out_b / "ancora-pontuacao.json").read_text(encoding="utf-8"))
+    manifest_a = json.loads((out_a / "manifesto.json").read_text(encoding="utf-8"))
+
+    assert sheet_a == sheet_b
+    assert anchor_a == anchor_b
+    assert len(sheet_a) == 10
+    assert len(anchor_a) == 10
+    assert manifest_a["seed"] == 263795206
+    assert manifest_a["universe_count"] == 37
+    assert manifest_a["excluded_count"] == 7
+    assert manifest_a["eligible_count"] == 30
+    assert sum(manifest_a["drawn_counts_by_stratum"].values()) == 10
+    assert len(manifest_a["excluded_item_ids"]) == 7
+    assert manifest_a["code_version"]["git_commit"]
+
+    # Verify SHA-256 digests recorded in manifest match actual files
+    expected_sheet_sha = hashlib.sha256((out_a / "folha-sessao.json").read_bytes()).hexdigest()
+    expected_anchor_sha = hashlib.sha256(
+        (out_a / "ancora-pontuacao.json").read_bytes()
+    ).hexdigest()
+    assert manifest_a["output_files"]["session_sheet"]["sha256"] == expected_sheet_sha
+    assert manifest_a["output_files"]["scoring_anchor"]["sha256"] == expected_anchor_sha
+    assert (
+        manifest_a["input_files"]["dataset_split"]["sha256"]
+        == hashlib.sha256((eval_a / "dataset_split.json").read_bytes()).hexdigest()
+    )
+    assert (
+        manifest_a["input_files"]["ground_truth_resolved"]["sha256"]
+        == hashlib.sha256((eval_a / "ground_truth_resolved.json").read_bytes()).hexdigest()
+    )
+    assert (
+        manifest_a["input_files"]["sample_pairs"]["sha256"]
+        == hashlib.sha256((eval_a / "julgamento" / "pares-amostra.json").read_bytes()).hexdigest()
+    )
+
+
+def test_run_price_guess_draw_refuses_bad_split_missing_stratum_bad_exclusion_and_repo_path(
+    tmp_path: Path,
+):
+    from evaluation.battery.price_guess_draw import run_price_guess_draw
+
+    # 1. Refuses output inside git repository outside dados-dominio/
+    eval_dir = _build_synthetic_eval_dir(tmp_path / "base")
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    with pytest.raises(CommandError, match="git repository|dados-dominio"):
+        call_command(
+            "draw_price_guess_items",
+            eval_dir=str(eval_dir),
+            output_dir=str(fake_repo / "code" / "palpites"),
+            sample_size=10,
+        )
+
+    # Allows inside dados-dominio/ of a git repo
+    allowed_out = fake_repo / "dados-dominio" / "avaliacao" / "palpites"
+    call_command(
+        "draw_price_guess_items",
+        eval_dir=str(eval_dir),
+        output_dir=str(allowed_out),
+        sample_size=10,
+    )
+    assert (allowed_out / "folha-sessao.json").is_file()
+
+    # 2. Missing stratum in ground_truth_resolved.json
+    bad_gt_dir = _build_synthetic_eval_dir(tmp_path / "bad_gt")
+    gt_path = bad_gt_dir / "ground_truth_resolved.json"
+    gt_data = json.loads(gt_path.read_text(encoding="utf-8"))
+    gt_data["resolved_items"].pop("105588_Cotacao_SYNTH_C_it1_p1")
+    gt_path.write_text(json.dumps(gt_data), encoding="utf-8")
+    with pytest.raises(ValueError, match="missing.*ground truth|stratum"):
+        run_price_guess_draw(
+            eval_dir=bad_gt_dir, output_dir=bad_gt_dir / "palpites", sample_size=10
+        )
+
+    # 3. Sample pairs resolving to != 7 distinct items
+    bad_exc_dir = _build_synthetic_eval_dir(tmp_path / "bad_exc")
+    pa_path = bad_exc_dir / "julgamento" / "pares-amostra.json"
+    pa_data = json.loads(pa_path.read_text(encoding="utf-8"))
+    pa_data = [row for row in pa_data if row["item"] != "I001"]
+    pa_path.write_text(json.dumps(pa_data), encoding="utf-8")
+    with pytest.raises(ValueError, match="Expected exactly 7"):
+        run_price_guess_draw(
+            eval_dir=bad_exc_dir, output_dir=bad_exc_dir / "palpites", sample_size=10
+        )
+
+    # 4. Tampered split hash
+    bad_split_dir = _build_synthetic_eval_dir(tmp_path / "bad_split")
+    split_path = bad_split_dir / "dataset_split.json"
+    split_data = json.loads(split_path.read_text(encoding="utf-8"))
+    split_data["sha256_hash"] = "0" * 64
+    split_path.write_text(json.dumps(split_data), encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256"):
+        run_price_guess_draw(
+            eval_dir=bad_split_dir, output_dir=bad_split_dir / "palpites", sample_size=10
         )
