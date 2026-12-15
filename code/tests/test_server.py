@@ -83,6 +83,7 @@ def test_build_waitress_options_enforces_loopback_proxy_and_non_debug():
     assert opts["trusted_proxy_count"] == 1
     assert set(opts["trusted_proxy_headers"]) == {"x-forwarded-for", "x-forwarded-proto"}
     assert opts["clear_untrusted_proxy_headers"] is True
+    assert opts["max_request_body_size"] == 1048576
 
     custom_port = build_waitress_options({"APP_PORT": "9001"}, debug=False)
     assert custom_port["port"] == 9001
@@ -152,6 +153,50 @@ def test_waitress_forwards_real_client_ip_and_scheme_from_trusted_loopback_proxy
 
         assert data["remote_addr"] == "203.0.113.7"
         assert data["url_scheme"] == "https"
+    finally:
+
+        def _stop_server():
+            server.task_dispatcher.shutdown()
+            server.asyncore.close_all(map=server._map, ignore_all=True)
+
+        server.trigger.pull_trigger(_stop_server)
+        thread.join(timeout=2)
+
+
+def test_waitress_rejects_oversized_request_body():
+    import waitress
+
+    from config.server import build_waitress_options
+
+    def ok_wsgi(environ, start_response):
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"ok"]
+
+    options = build_waitress_options({"APP_PORT": "0"}, debug=False)
+    server = waitress.create_server(ok_wsgi, **options)
+    port = server.effective_port
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        oversized = 1048576 + 1
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
+            headers = (
+                f"POST / HTTP/1.1\r\n"
+                f"Host: 127.0.0.1\r\n"
+                f"Content-Length: {oversized}\r\n"
+                f"Connection: close\r\n"
+                f"\r\n"
+            ).encode("ascii")
+            sock.sendall(headers)
+            sock.settimeout(0.2)
+            try:
+                response_head = sock.recv(4096).decode("latin1")
+            except TimeoutError:
+                sock.settimeout(2.0)
+                sock.sendall(b"x" * oversized)
+                response_head = sock.recv(4096).decode("latin1")
+
+        assert response_head.startswith("HTTP/1.1 413")
     finally:
 
         def _stop_server():

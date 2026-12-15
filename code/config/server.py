@@ -33,6 +33,7 @@ def build_waitress_options(env=None, debug=None) -> dict:
         "trusted_proxy_count": 1,
         "trusted_proxy_headers": {"x-forwarded-for", "x-forwarded-proto"},
         "clear_untrusted_proxy_headers": True,
+        "max_request_body_size": 1024 * 1024,
     }
 
 
