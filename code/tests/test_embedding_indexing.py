@@ -125,6 +125,68 @@ def test_sentence_transformer_embedding_model_pins_revision_and_applies_e5_prefi
         )
 
 
+def test_sentence_transformer_embedding_model_forwards_arctic_kwargs_and_prefixes():
+    mock_st_instance = MagicMock()
+    mock_st_instance.get_sentence_embedding_dimension.return_value = 768
+    mock_st_instance.encode.side_effect = lambda texts, **kwargs: [[0.2] * 768 for _ in texts]
+
+    arctic_rev = "95c2741480856aa9666782eb4afe11959938017f"
+    config_kwargs = {"use_memory_efficient_attention": False, "unpad_inputs": False}
+
+    with patch(
+        "sentence_transformers.SentenceTransformer", return_value=mock_st_instance
+    ) as mock_st_cls:
+        model = SentenceTransformerEmbeddingModel(
+            model_name="Snowflake/snowflake-arctic-embed-m-v2.0",
+            revision=arctic_rev,
+            query_prefix="query: ",
+            passage_prefix="",
+            trust_remote_code=True,
+            config_kwargs=config_kwargs,
+            max_seq_length=8192,
+        )
+
+        mock_st_cls.assert_called_once_with(
+            "Snowflake/snowflake-arctic-embed-m-v2.0",
+            revision=arctic_rev,
+            trust_remote_code=True,
+            config_kwargs=config_kwargs,
+        )
+        assert mock_st_instance.max_seq_length == 8192
+
+        model.embed_queries(["papel sulfite a4"])
+        mock_st_instance.encode.assert_called_with(
+            ["query: papel sulfite a4"], normalize_embeddings=True
+        )
+
+        model.embed_passages(["Resma papel sulfite A4 75g"])
+        mock_st_instance.encode.assert_called_with(
+            ["Resma papel sulfite A4 75g"], normalize_embeddings=True
+        )
+
+
+def test_sentence_transformer_embedding_model_infers_arctic_prefixes_when_omitted():
+    mock_st_instance = MagicMock()
+    mock_st_instance.get_sentence_embedding_dimension.return_value = 768
+    mock_st_instance.encode.side_effect = lambda texts, **kwargs: [[0.3] * 768 for _ in texts]
+
+    with patch("sentence_transformers.SentenceTransformer", return_value=mock_st_instance):
+        model = SentenceTransformerEmbeddingModel(
+            model_name="Snowflake/snowflake-arctic-embed-m-v2.0",
+            revision="95c2741480856aa9666782eb4afe11959938017f",
+        )
+
+        model.embed_queries(["caneta azul"])
+        mock_st_instance.encode.assert_called_with(
+            ["query: caneta azul"], normalize_embeddings=True
+        )
+
+        model.embed_passages(["Caneta esferográfica azul"])
+        mock_st_instance.encode.assert_called_with(
+            ["Caneta esferográfica azul"], normalize_embeddings=True
+        )
+
+
 def test_index_public_items_indexes_points_with_structured_filter_payload():
     client = FakeQdrantIndexingClient()
     model = FakeEmbeddingModel(dimension=16)

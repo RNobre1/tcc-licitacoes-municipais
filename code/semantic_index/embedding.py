@@ -1,6 +1,6 @@
 import re
-from collections.abc import Sequence
-from typing import Protocol, runtime_checkable
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol, runtime_checkable
 
 
 @runtime_checkable
@@ -29,24 +29,39 @@ class SentenceTransformerEmbeddingModel:
         revision: str,
         query_prefix: str | None = None,
         passage_prefix: str | None = None,
+        trust_remote_code: bool | None = None,
+        config_kwargs: Mapping[str, Any] | None = None,
+        max_seq_length: int | None = None,
     ) -> None:
         from sentence_transformers import SentenceTransformer
 
         self._model_name = model_name
         self._revision = revision
-        self._st_model = SentenceTransformer(model_name, revision=revision)
 
-        # Default prefix logic: E5 models require "query: " and "passage: "
+        st_kwargs: dict[str, Any] = {"revision": revision}
+        if trust_remote_code is not None:
+            st_kwargs["trust_remote_code"] = trust_remote_code
+        if config_kwargs is not None:
+            st_kwargs["config_kwargs"] = dict(config_kwargs)
+
+        self._st_model = SentenceTransformer(model_name, **st_kwargs)
+        if max_seq_length is not None:
+            self._st_model.max_seq_length = max_seq_length
+
+        # Default prefix logic:
+        # - E5 models require "query: " and "passage: "
+        # - Snowflake Arctic models require "query: " on queries and "" on passages
+        lowered_name = model_name.lower()
         if query_prefix is not None:
             self._query_prefix = query_prefix
-        elif "e5" in model_name.lower():
+        elif "e5" in lowered_name or "arctic" in lowered_name:
             self._query_prefix = "query: "
         else:
             self._query_prefix = ""
 
         if passage_prefix is not None:
             self._passage_prefix = passage_prefix
-        elif "e5" in model_name.lower():
+        elif "e5" in lowered_name:
             self._passage_prefix = "passage: "
         else:
             self._passage_prefix = ""
