@@ -10,6 +10,10 @@
 
 <h1>{{ procurement.title }}</h1>
 
+{% if procurement.is_demo %}
+<p class="notice"><small>Processo de demonstração (somente leitura).</small></p>
+{% endif %}
+
 <div class="paper-sheet items-sheet">
     <table>
         <thead>
@@ -18,7 +22,11 @@
                 <th>Quantidade</th>
                 <th>Unidade</th>
                 <th>Secretaria demandante</th>
+                <th>Nome do item</th>
                 <th>Preços</th>
+                {% if not procurement.is_demo %}
+                <th>Ações</th>
+                {% endif %}
             </tr>
         </thead>
         <tbody>
@@ -26,12 +34,40 @@
                 <tr>
                     <td>{{ item.description }}</td>
                     <td>{{ item.quantity|format_decimal }}</td>
-                    <td>{{ item.unit }}</td>
+                    <td>{{ item.unit|unit_display }}</td>
                     <td>{{ item.requesting_department }}</td>
+                    <td>{{ item.short_description|default:"—" }}</td>
                     <td><a href="{% url 'pricing:screening' item.id %}" class="btn-outline">Triagem</a></td>
+                    {% if not procurement.is_demo %}
+                    <td class="row-actions">
+                        <a href="{% url 'procurement:item_edit' item.id %}" class="btn-outline">Editar</a>
+                        <a href="{% url 'procurement:item_delete' item.id %}" class="btn-outline btn-danger-outline">Remover</a>
+                    </td>
+                    {% endif %}
                 </tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
+
+{% if item_form %}
+<section class="paper-card registration-card">
+    <h2>Adicionar item</h2>
+    <form method="post" action="{% url 'procurement:detail' procurement.id %}" novalidate>
+        {% csrf_token %}
+        {% for field in item_form %}
+            <div class="form-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% for error in field.errors %}
+                    <p class="notice notice-error field-error"><small>{{ error }}</small></p>
+                {% endfor %}
+            </div>
+        {% endfor %}
+        <div class="form-actions">
+            <button type="submit" class="btn-primary">Adicionar item</button>
+        </div>
+    </form>
+</section>
+{% endif %}
 {% endblock %}

@@ -217,10 +217,17 @@ def test_ranking_band_boundaries_exact_080_and_060():
 
 
 def test_parse_expected_price_accepts_dot_and_comma_decimals():
-    assert parse_expected_price("12.50") == Decimal("12.50")
+    # Updated by D12: only Brazilian format is accepted (comma decimal, dot thousands only)
     assert parse_expected_price("12,50") == Decimal("12.50")
     assert parse_expected_price("  12,50  ") == Decimal("12.50")
+    assert parse_expected_price("1.500") == Decimal("1500")
+    assert parse_expected_price("10.000") == Decimal("10000")
+    assert parse_expected_price("1.234,50") == Decimal("1234.50")
+    assert parse_expected_price("1234,50") == Decimal("1234.50")
+    assert parse_expected_price("1,5") == Decimal("1.5")
     assert parse_expected_price("100") == Decimal("100")
+    for refused in ("12.50", "1.5", "27.00", "1.50", "1.2345", "1,2,3", ",5", "1.234.5", "abc"):
+        assert parse_expected_price(refused) is None
 
 
 def test_parse_expected_price_returns_none_for_empty_invalid_or_non_positive():
@@ -315,9 +322,18 @@ def test_compute_proximity_is_undefined_when_the_expected_price_is_not_positive(
     assert compute_proximity(Decimal("10"), Decimal(bad_expected), "kg", "kg") is None
 
 
-@pytest.mark.parametrize("raw", ["0.01", "12500.00", "12500,00", "1000000", "0,005"])
-def test_parse_expected_price_accepts_the_realistic_range(raw):
-    assert parse_expected_price(raw) == Decimal(raw.replace(",", "."))
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("0,01", Decimal("0.01")),
+        ("12.500,00", Decimal("12500.00")),
+        ("12500,00", Decimal("12500.00")),
+        ("1000000", Decimal("1000000")),
+        ("0,005", Decimal("0.005")),
+    ],
+)
+def test_parse_expected_price_accepts_the_realistic_range(raw, expected):
+    assert parse_expected_price(raw) == expected
 
 
 def test_compute_proximity_and_format_match_closed_vocabulary_units():

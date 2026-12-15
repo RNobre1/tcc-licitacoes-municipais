@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% load static %}
-{% load l10n %}
 {% load pricing_extras %}
 
 {% block title %}Triagem — {{ block.super }}{% endblock %}
@@ -23,21 +22,35 @@
     <aside class="screening-sidebar">
         <section class="paper-card item-card">
             <h2>Item demandado</h2>
+            {% if item.short_description %}
+                <p class="item-short-description"><strong>{{ item.short_description }}</strong></p>
+            {% endif %}
             <p class="item-description">{{ item.description }}</p>
             <p class="item-meta"><strong>Quantidade:</strong> {{ item.quantity|format_decimal }}</p>
-            <p class="item-meta"><strong>Unidade:</strong> {{ item.unit }}</p>
+            <p class="item-meta"><strong>Unidade:</strong> {{ item.unit|unit_display }}</p>
             <p class="item-meta"><strong>Secretaria demandante:</strong> {{ item.requesting_department }}</p>
         </section>
 
         <section class="paper-card expected-price-card">
             <form method="get" action="{% url 'pricing:screening' item.id %}">
+                <label for="query">Consulta da busca</label>
+                <div class="input-row">
+                    <input type="text" id="query" name="query" value="{{ current_query|default:'' }}">
+                    <button type="submit">Buscar</button>
+                </div>
+                <p class="query-reset-link">
+                    <a href="{% url 'pricing:screening' item.id %}{% if expected_price is not None %}?expected_price={{ expected_price|format_decimal }}{% endif %}">Voltar ao texto do item</a>
+                </p>
+                {% if query_truncated %}
+                    <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
+                {% endif %}
+
                 <label for="expected_price">Preço esperado</label>
                 <div class="input-row">
-                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|unlocalize }}{% endif %}">
-                    <button type="submit">Atualizar</button>
+                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}">
                 </div>
                 {% if expected_price_ignored %}
-                    <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula ou ponto só para os centavos, sem separador de milhar.</small></p>
+                    <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>
                 {% endif %}
             </form>
         </section>
@@ -76,7 +89,7 @@
                 </thead>
                 <tbody hx-sync="this:queue all">
                     {% for candidate in candidates %}
-                        {% include "pricing/_candidate.html" with candidate=candidate decision=decisions|lookup:candidate.id proximity=proximities|lookup:candidate.id expected_price=expected_price item_unit=item.unit estimate=estimate item_id=item.id %}
+                        {% include "pricing/_candidate.html" with candidate=candidate decision=decisions|lookup:candidate.id proximity=proximities|lookup:candidate.id expected_price=expected_price current_query=current_query item_unit=item.unit estimate=estimate item_id=item.id %}
                     {% endfor %}
                 </tbody>
             </table>

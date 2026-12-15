@@ -1,7 +1,17 @@
-from django.http import Http404
-from django.shortcuts import render
+from django.http import Http404, HttpResponseForbidden
+from django.shortcuts import redirect, render
 
-from . import demo_data
+from . import repository
+from .forms import ProcurementForm, RequestedItemForm
+
+_DEMO_READ_ONLY_MESSAGE = (
+    "Processos de demonstração são somente leitura: "
+    "não é possível adicionar, editar ou remover itens."
+)
+
+
+def _demo_read_only_response():
+    return HttpResponseForbidden(_DEMO_READ_ONLY_MESSAGE, content_type="text/plain; charset=utf-8")
 
 
 def home(request):
@@ -9,12 +19,85 @@ def home(request):
 
 
 def procurement_list(request):
-    procurements = demo_data.list_procurements()
+    procurements = repository.list_procurements()
     return render(request, "procurement/procurement_list.html", {"procurements": procurements})
 
 
+def procurement_create(request):
+    if request.method == "POST":
+        form = ProcurementForm(request.POST)
+        if form.is_valid():
+            procurement = form.save()
+            return redirect("procurement:detail", procurement_id=procurement.id)
+    else:
+        form = ProcurementForm()
+    return render(request, "procurement/procurement_form.html", {"form": form})
+
+
 def procurement_detail(request, procurement_id: int):
-    procurement = demo_data.get_procurement(procurement_id)
+    procurement = repository.get_procurement(procurement_id)
     if procurement is None:
         raise Http404
-    return render(request, "procurement/procurement_detail.html", {"procurement": procurement})
+
+    if procurement.is_demo:
+        if request.method == "POST":
+            return _demo_read_only_response()
+        item_form = None
+    elif request.method == "POST":
+        item_form = RequestedItemForm(request.POST)
+        if item_form.is_valid():
+            item = item_form.save(commit=False)
+            item.procurement = procurement
+            item.save()
+            return redirect("procurement:detail", procurement_id=procurement.id)
+    else:
+        item_form = RequestedItemForm()
+
+    return render(
+        request,
+        "procurement/procurement_detail.html",
+        {"procurement": procurement, "item_form": item_form},
+    )
+
+
+def item_edit(request, item_id: int):
+    item = repository.get_item(item_id)
+    if item is None:
+        raise Http404
+
+    if item.procurement.is_demo:
+        return _demo_read_only_response()
+
+    if request.method == "POST":
+        form = RequestedItemForm(request.POST, instance=item)
+        if form.is_valid():
+            form.save()
+            return redirect("procurement:detail", procurement_id=item.procurement_id)
+    else:
+        form = RequestedItemForm(instance=item)
+
+    return render(
+        request,
+        "procurement/item_form.html",
+        {"form": form, "item": item, "procurement": item.procurement},
+    )
+
+
+def item_delete(request, item_id: int):
+    item = repository.get_item(item_id)
+    if item is None:
+        raise Http404
+
+    procurement = item.procurement
+    if procurement.is_demo:
+        return _demo_read_only_response()
+
+    if request.method == "POST":
+        item.delete()
+        return redirect("procurement:detail", procurement_id=procurement.id)
+
+    return render(
+        request,
+        "procurement/item_confirm_delete.html",
+        {"item": item, "procurement": procurement},
+    )

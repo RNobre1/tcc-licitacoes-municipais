@@ -1,9 +1,18 @@
 import re
 from html import escape
 
+import pytest
+from django.core.management import call_command
 from django.urls import reverse
 
-from procurement import demo_data
+from procurement import demo_data, repository
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _load_demo_procurements():
+    call_command("load_demo_procurements")
 
 
 def test_procurement_list_view_returns_200_and_provides_procurements_in_context(
@@ -13,7 +22,7 @@ def test_procurement_list_view_returns_200_and_provides_procurements_in_context(
     response = client.get(url)
 
     assert response.status_code == 200
-    assert response.context["procurements"] == demo_data.list_procurements()
+    assert response.context["procurements"] == repository.list_procurements()
 
 
 def test_procurement_detail_view_returns_200_and_provides_procurement_in_context(client):
@@ -21,7 +30,7 @@ def test_procurement_detail_view_returns_200_and_provides_procurement_in_context
     response = client.get(url)
 
     assert response.status_code == 200
-    assert response.context["procurement"] == demo_data.get_procurement(1)
+    assert response.context["procurement"] == repository.get_procurement(1)
 
 
 def test_procurement_detail_view_returns_404_for_invalid_procurement_id(client):
@@ -41,14 +50,15 @@ def test_procurement_list_renders_its_template_with_every_procurement_linked_to_
     html = response.content.decode()
 
     assert "procurement/procurement_list.html" in [t.name for t in response.templates]
-    assert len(demo_data.list_procurements()) >= 1
-    for procurement in demo_data.list_procurements():
+    procurements = repository.list_procurements()
+    assert len(procurements) == len(demo_data.list_procurements())
+    for procurement in procurements:
         assert f'href="/procurements/{procurement.id}/"' in html
         assert escape(procurement.title) in html
 
 
 def test_procurement_detail_view_serves_every_procurement_at_its_contract_path(client):
-    procurements = demo_data.list_procurements()
+    procurements = repository.list_procurements()
     assert len(procurements) >= 1
     for procurement in procurements:
         response = client.get(f"/procurements/{procurement.id}/")
@@ -58,7 +68,7 @@ def test_procurement_detail_view_serves_every_procurement_at_its_contract_path(c
 
 
 def test_procurement_detail_view_renders_its_template_with_the_title_and_every_item(client):
-    for procurement in demo_data.list_procurements():
+    for procurement in repository.list_procurements():
         response = client.get(f"/procurements/{procurement.id}/")
         html = response.content.decode()
 
@@ -69,7 +79,7 @@ def test_procurement_detail_view_renders_its_template_with_the_title_and_every_i
 
 
 def test_procurement_detail_view_renders_screening_link_for_every_item(client):
-    procurement = demo_data.get_procurement(1)
+    procurement = repository.get_procurement(1)
     assert procurement is not None
     response = client.get(reverse("procurement:detail", args=[procurement.id]))
     html = response.content.decode()

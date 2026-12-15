@@ -3,7 +3,10 @@
 {% block title %}Processos de contratação — {{ block.super }}{% endblock %}
 
 {% block content %}
-<h1>Processos de contratação</h1>
+<div class="page-header">
+    <h1>Processos de contratação</h1>
+    <a href="{% url 'procurement:create' %}" class="btn-primary">Novo processo</a>
+</div>
 
 {% if procurements %}
     <div class="paper-sheet list-sheet">
@@ -19,6 +22,9 @@
                     <tr>
                         <td>
                             <a href="{% url 'procurement:detail' procurement.id %}">{{ procurement.title }}</a>
+                            {% if procurement.is_demo %}
+                                <span class="demo-tag">Demonstração</span>
+                            {% endif %}
                         </td>
                         <td>{{ procurement.items|length }}</td>
                     </tr>

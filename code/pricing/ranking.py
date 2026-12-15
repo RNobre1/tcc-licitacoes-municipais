@@ -6,10 +6,11 @@ prior to empirical measurement.
 """
 
 import math
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from ingestion.units import units_equal
+from config.numbers import parse_brazilian_decimal
+from ingestion.units import pricing_units_match
 
 if TYPE_CHECKING:
     from pricing.demo_data import PriceCandidate
@@ -28,7 +29,7 @@ def compute_proximity(price, expected_price, candidate_unit, item_unit) -> float
     if candidate_unit is None or item_unit is None:
         return None
 
-    if not units_equal(candidate_unit, item_unit):
+    if not pricing_units_match(candidate_unit, item_unit):
         return None
 
     return abs(math.log(float(price) / float(expected_price)))
@@ -44,7 +45,7 @@ def format_proximity(price, expected_price, proximity, candidate_unit, item_unit
     if item_unit is None or candidate_unit is None:
         return "—"
 
-    if not units_equal(item_unit, candidate_unit):
+    if not pricing_units_match(item_unit, candidate_unit):
         return "unidade diferente"
 
     if proximity is not None:
@@ -89,17 +90,9 @@ def rank_candidates(candidates, expected_price=None, item_unit=None) -> list[Pri
 
 
 def parse_expected_price(raw: str | None) -> Decimal | None:
-    if raw is None or raw == "":
+    val = parse_brazilian_decimal(raw)
+    if val is None:
         return None
-
-    cleaned = raw.strip().replace(",", ".")
-
-    try:
-        val = Decimal(cleaned)
-        if not val.is_finite():
-            return None
-        if val < EXPECTED_PRICE_MIN or val > EXPECTED_PRICE_MAX:
-            return None
-        return val
-    except InvalidOperation, TypeError:
+    if val < EXPECTED_PRICE_MIN or val > EXPECTED_PRICE_MAX:
         return None
+    return val

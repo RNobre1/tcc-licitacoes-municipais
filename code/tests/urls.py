@@ -10,7 +10,10 @@ procurement_patterns = (
     [
         path("", _stub_view, name="home"),
         path("procurements/", _stub_view, name="list"),
+        path("procurements/new/", _stub_view, name="create"),
         path("procurements/<int:procurement_id>/", _stub_view, name="detail"),
+        path("items/<int:item_id>/edit/", _stub_view, name="item_edit"),
+        path("items/<int:item_id>/delete/", _stub_view, name="item_delete"),
     ],
     "procurement",
 )
