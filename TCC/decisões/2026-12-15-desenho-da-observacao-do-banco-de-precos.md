@@ -60,7 +60,9 @@ do que está aberto, está em `TCC/requisitos/`, que não é versionado.
    são relatados separados. Os itens saem de um sorteio com semente gravada,
    decidido pelo autor também em 15/12: entre os 231 itens do conjunto de
    avaliação, estratificado por relatório, sem os 7 itens que ela julgou em
-   06/12.
+   06/12. São 20 itens, repartidos entre os relatórios em proporção aos
+   elegíveis de cada um. A semente, 263795206, foi sorteada e gravada aqui antes
+   de qualquer sorteio de itens.
 4. **Em seguida vêm algumas buscas de teste no banco**, que ela digita enquanto o
    autor anota (todas as palavras ou qualquer uma, acento, palavra contida,
    ordem do resultado), e perguntas gerais sobre a rotina, sem referência a item
