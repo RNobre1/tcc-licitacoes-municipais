@@ -12,8 +12,8 @@ from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
+from ingestion.units import pricing_units_match
 from pricing.models import ScreeningQuery
-from pricing.units import pricing_units_match
 from procurement.models import RequestedItem
 from procurement.repository import get_item, get_procurement_for_item
 from semantic_index.query import compose_query_text

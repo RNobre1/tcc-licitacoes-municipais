@@ -9,7 +9,7 @@ import math
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
-from pricing.units import pricing_units_match
+from ingestion.units import pricing_units_match
 
 if TYPE_CHECKING:
     from pricing.demo_data import PriceCandidate

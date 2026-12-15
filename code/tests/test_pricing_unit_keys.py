@@ -1,10 +1,11 @@
 import datetime
+import importlib.util
 from decimal import Decimal
 
 import pytest
 
 from ingestion.unit_manifest import UNIT_MANIFEST
-from ingestion.units import canonicalize_unit
+from ingestion.units import canonicalize_unit, pricing_units_match
 from pricing.candidates import Candidate
 from pricing.ranking import compute_proximity, format_proximity, rank_candidates
 from pricing.templatetags.pricing_extras import units_match
@@ -40,6 +41,10 @@ def _make_candidate(*, cand_id: int, unit: str, price: Decimal) -> Candidate:
     )
 
 
+def test_pricing_units_module_is_removed_and_function_lives_in_ingestion_units():
+    assert importlib.util.find_spec("pricing.units") is None
+
+
 def test_every_unit_manifest_key_has_a_round_tripping_representative():
     assert len(UNIT_MANIFEST) == 208
     for key in UNIT_MANIFEST:
@@ -57,6 +62,10 @@ def test_pricing_comparison_matches_canonical_keys_across_all_unit_manifest_keys
         other_key = keys[(idx + 1) % len(keys)]
         rep_same = representatives[key]
         rep_other = representatives[other_key]
+
+        assert pricing_units_match(rep_same, key) is True
+        assert pricing_units_match(key, rep_same) is True
+        assert pricing_units_match(rep_other, key) is False
 
         item = RequestedItem(
             procurement=proc,
