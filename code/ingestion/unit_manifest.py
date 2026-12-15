@@ -693,10 +693,12 @@ AMBIGUOUS_SHORT_FORMS: tuple[AmbiguousSpelling, ...] = (
     ),
     AmbiguousSpelling(
         "ha",
-        "Ambiguous short form in PNCP items (80.9% land/forestry hectare vs 19.1% non-land "
-        "across 131 items, including 5.5% non-land in unaccented lowercase sampling and "
-        "hora/aula or vehicle rental noise); keep PROJ:HECTARE for unambiguous spellings "
-        "such as 'hectare (ha)'.",
+        "Ambiguous short form in PNCP items: 131 items (127 'ha' + 4 'há', 56 purchases). "
+        "Method: keyword rule on the accent-folded uppercase description; land, area, survey "
+        "and mowing terms count as land. Land: 112 items (85.5%, 44 purchases). Non-land: 19 "
+        "items (14.5%, 12 purchases), such as trucks, excavators, signage materials, workshops, "
+        "sign-language interpretation and consulting. Keep PROJ:HECTARE for unambiguous "
+        "spellings such as 'hectare (ha)'.",
     ),
     AmbiguousSpelling(
         "sem",
@@ -719,9 +721,11 @@ AMBIGUOUS_SHORT_FORMS: tuple[AmbiguousSpelling, ...] = (
     ),
     AmbiguousSpelling(
         "pes",
-        "Ambiguous short form in PNCP items across 179 folded items (78.2% plants/leafy greens "
-        "CAT:PE vs 20.7% person/staff/meal PROJ:PESSOA vs 1.1% unrelated); among bare unaccented "
-        "'pes' (107 items), 63.6% are CAT:PE vs 35.5% PROJ:PESSOA.",
+        "Ambiguous short form in PNCP items: 179 folded items (107 bare 'pes' + 72 'pés', 117 "
+        "purchases) are 142 (79.3%) plants and leafy greens CAT:PE, 35 (19.6%) person, meal or "
+        "staff PROJ:PESSOA, 2 (1.1%) unrelated. Among the 107 bare unaccented 'pes' items (66 "
+        "purchases): 70 (65.4%) CAT:PE, 35 (32.7%) PROJ:PESSOA, 2 (1.9%) unrelated. Method: "
+        "keyword rule on the accent-folded description.",
     ),
     AmbiguousSpelling(
         "dl",
@@ -730,18 +734,21 @@ AMBIGUOUS_SHORT_FORMS: tuple[AmbiguousSpelling, ...] = (
     ),
     AmbiguousSpelling(
         "cub",
-        "Ambiguous short form in PNCP items (3 of 3 items, 100%, are metro cúbico CAT:M3 for "
-        "washed sand/gravel rather than PROJ:CUBA); bare 'cub' stays unrecognized per rule (b).",
+        "Ambiguous short form in PNCP items: insufficient sample (n < 4), meaning not confirmed. "
+        "Observed: 3 items (2 purchases) are metro cúbico CAT:M3 for washed sand and crushed "
+        "stone, not PROJ:CUBA; bare 'cub' stays unrecognized per rule (b).",
     ),
     AmbiguousSpelling(
         "dh",
-        "Ambiguous short form in PNCP items (2 of 2 items are generator/microbus rentals "
-        "without explicit day-person context); bare 'dh' stays unrecognized per rule (b).",
+        "Ambiguous short form in PNCP items: insufficient sample (n < 4), meaning not confirmed. "
+        "Observed: 2 items (2 purchases) are a microbus rental and a generator rental, without "
+        "explicit day-person context; bare 'dh' stays unrecognized per rule (b).",
     ),
     AmbiguousSpelling(
         "h/d",
-        "Ambiguous short form in PNCP items (1 of 1 item is logistics support, ambiguous "
-        "between hora/dia and dia-homem); bare 'h/d' stays unrecognized per rule (b).",
+        "Ambiguous short form in PNCP items: insufficient sample (n < 4), meaning not confirmed. "
+        "Observed: 1 item (1 purchase) is logistics support, ambiguous between hora/dia and "
+        "dia-homem; bare 'h/d' stays unrecognized per rule (b).",
     ),
     AmbiguousSpelling(
         "s",
