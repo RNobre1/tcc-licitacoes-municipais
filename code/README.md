@@ -54,10 +54,10 @@ Before each exposure, verify Django's deployment checks and start the applicatio
 
 ```bash
 make check-deploy  # runs manage.py check --deploy --fail-level WARNING
-make serve         # runs collectstatic --noinput and starts Waitress on 127.0.0.1
+make serve         # runs check-deploy, collectstatic --noinput, and starts Waitress on 127.0.0.1
 ```
 
-The public URL points at the loopback port of `make serve`.
+The public URL points at the loopback port of `make serve`. Never use `manage.py runserver` when exposed, because it logs the full request line with the query string (and runs without the production WSGI configuration). Note that the login throttle checks and updates the backoff counter around password verification without serializing concurrent login requests across Waitress's worker threads (default `4`), so up to ~4 concurrent guesses can pass one throttle window.
 
 ## Public Data Ingestion
 
