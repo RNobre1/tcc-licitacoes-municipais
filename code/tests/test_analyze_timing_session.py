@@ -31,12 +31,12 @@ def _make_export_items(
     for idx, entry in enumerate(plan["items"]):
         if only_indices is not None and idx not in only_indices:
             continue
-        key = (entry["process"], entry["item"])
+        key = (entry["procurement"], entry["item"])
         ov = overrides.get(key, {})
         prices = ov.get("prices_chosen", 3 if ov.get("outcome", "done") == "done" else 0)
         out.append(
             {
-                "process": entry["process"],
+                "procurement": entry["procurement"],
                 "item": entry["item"],
                 "condition": entry["condition"],
                 "block": entry["block"],
@@ -76,7 +76,7 @@ def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
     from evaluation.battery.timing_session_analysis import analyze_timing_session
 
     raw = [
-        {"process": "P1", "item": f"I{i}", "description": f"SENSITIVE_DESC_P1_{i}"}
+        {"procurement": "P1", "item": f"I{i}", "description": f"SENSITIVE_DESC_P1_{i}"}
         for i in range(1, 5)
     ]
     plan = _make_plan_and_dir(tmp_path, raw, seed=10)
@@ -89,7 +89,7 @@ def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
     cur_specs = iter([(25.0, "done"), (100.0, "no_price")])
     overrides = {}
     for entry in plan["items"]:
-        key = (entry["process"], entry["item"])
+        key = (entry["procurement"], entry["item"])
         if entry["condition"] == "system":
             overrides[key] = {"active_seconds": next(sys_times)}
         else:
@@ -111,6 +111,7 @@ def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
     )
 
     assert out_path.is_file()
+    assert result["long_items"] == []
     dec = result["decisive"]
     assert math.isclose(dec["geom_mean_seconds"]["system"], 20.0, rel_tol=1e-9)
     assert math.isclose(dec["geom_mean_seconds"]["current_tool"], 50.0, rel_tol=1e-9)
@@ -134,25 +135,23 @@ def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
     assert "SEGREDO_OBS" not in out_text
 
 
-def test_stratified_bootstrap_preserves_strata_sizes_and_is_deterministic():
+def test_stratified_bootstrap_preserves_strata_sizes_determinism_and_ci_levels():
     from evaluation.battery.timing_session_analysis import (
+        _percentile_interval,
         stratified_geometric_mean_ratio_bootstrap,
     )
 
-    # Two strata with identical values within each (process, condition) stratum,
-    # but different across processes.
-    # Unstratified bootstrap would vary counts from P1 vs P2 and produce CI width > 0.
-    # Stratified bootstrap preserves each (process, condition) stratum size in EVERY resample,
-    # so every resample has the exact same ratio!
+    # Two strata with identical values within each (procurement, condition) stratum,
+    # but different across procurements.
     records = [
-        {"process": "P1", "condition": "system", "active_seconds": 10.0},
-        {"process": "P1", "condition": "system", "active_seconds": 10.0},
-        {"process": "P1", "condition": "current_tool", "active_seconds": 20.0},
-        {"process": "P1", "condition": "current_tool", "active_seconds": 20.0},
-        {"process": "P2", "condition": "system", "active_seconds": 100.0},
-        {"process": "P2", "condition": "system", "active_seconds": 100.0},
-        {"process": "P2", "condition": "current_tool", "active_seconds": 200.0},
-        {"process": "P2", "condition": "current_tool", "active_seconds": 200.0},
+        {"procurement": "P1", "condition": "system", "active_seconds": 10.0},
+        {"procurement": "P1", "condition": "system", "active_seconds": 10.0},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": 20.0},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": 20.0},
+        {"procurement": "P2", "condition": "system", "active_seconds": 100.0},
+        {"procurement": "P2", "condition": "system", "active_seconds": 100.0},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": 200.0},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": 200.0},
     ]
     res1 = stratified_geometric_mean_ratio_bootstrap(records, n_resamples=1000, seed=77)
     res2 = stratified_geometric_mean_ratio_bootstrap(records, n_resamples=1000, seed=77)
@@ -164,19 +163,39 @@ def test_stratified_bootstrap_preserves_strata_sizes_and_is_deterministic():
     assert math.isclose(res1["ci_90"][0], 0.5, rel_tol=1e-12)
     assert math.isclose(res1["ci_90"][1], 0.5, rel_tol=1e-12)
 
-    # With variation inside strata, determinism by seed holds and different seeds can differ
+    # A19, A20, A21: Exact quantile indices check (proves alpha/2 vs alpha on lower & 0.05 vs 0.10)
+    grid = [float(i) for i in range(1000)]
+    assert _percentile_interval(grid, alpha=0.05) == [25.0, 975.0]
+    assert _percentile_interval(grid, alpha=0.10) == [50.0, 950.0]
+
+    # Varied symmetric dataset around 1.0:
+    # - ci_95 strictly wider than ci_90 on both sides (kills A19, A20)
+    # - product ci_95[0]*ci_95[1] close to 1.0 (kills A21 missing /2 on lower bound)
+    # - n_resamples=5 differs from n_resamples=100 and n_resamples=500 (kills A24 hardcoded 100)
     varied = [
-        {"process": "P1", "condition": "system", "active_seconds": float(x)}
-        for x in (10, 14, 19, 27, 35, 48)
+        {"procurement": "P1", "condition": "system", "active_seconds": float(x)}
+        for x in (10, 14, 19, 27, 35, 48, 62, 85)
     ] + [
-        {"process": "P1", "condition": "current_tool", "active_seconds": float(x)}
-        for x in (20, 26, 33, 41, 55, 70)
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": float(x)}
+        for x in (10, 14, 19, 27, 35, 48, 62, 85)
     ]
-    v_a1 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=200, seed=11)
-    v_a2 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=200, seed=11)
-    v_b = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=200, seed=99)
+    v_a1 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=1000, seed=11)
+    v_a2 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=1000, seed=11)
+    v_b = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=1000, seed=99)
     assert v_a1 == v_a2
     assert v_a1["ci_95"] != v_b["ci_95"]
+
+    assert v_a1["ci_95"][0] < v_a1["ci_90"][0]
+    assert v_a1["ci_90"][1] < v_a1["ci_95"][1]
+    # Symmetric logs: if lower skipped /2 (0.05 vs 0.975), ci_95[0]*ci_95[1] shifts strongly upward
+    assert math.isclose(v_a1["ci_95"][0] * v_a1["ci_95"][1], 1.0, abs_tol=0.08)
+
+    # A24: n_resamples must control the actual loop count, never a fixed constant like 100
+    v_5 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=5, seed=11)
+    v_100 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=100, seed=11)
+    v_500 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=500, seed=11)
+    assert v_5["ci_95"] != v_100["ci_95"]
+    assert v_100["ci_95"] != v_500["ci_95"]
 
 
 @pytest.mark.parametrize(
@@ -188,11 +207,28 @@ def test_stratified_bootstrap_preserves_strata_sizes_and_is_deterministic():
         # 90% CI covers [0.80, 1.25] partially and 95% lower <= 1.00 -> inconclusive
         (0.75, 0.62, 0.92, 0.65, 0.89, "inconclusive", True),
         (0.85, 0.70, 1.05, 0.73, 1.02, "inconclusive", False),
-        # Boundary: ci95_u == 0.80 is NOT < 0.80, so not accepted
+        # A5 boundary: ci95_u == 0.80 is NOT < 0.80 -> inconclusive
         (0.79, 0.72, 0.80, 0.74, 0.79, "inconclusive", True),
+        # A6 boundary: ci95_l == 1.00 is NOT > 1.00 -> inconclusive (not refuted_loss)
+        (1.10, 1.00, 1.35, 1.02, 1.30, "inconclusive", False),
+        # A9 boundary: ratio == 0.80 is NOT < 0.80 -> inconclusive_point_below_margin is False
+        (0.80, 0.65, 1.05, 0.70, 0.95, "inconclusive", False),
+        # A22 precedence: overlapping tie (ci90 inside [0.80, 1.25]) and loss (ci95_l > 1.00)
+        # MUST yield refuted_tie before refuted_loss!
+        (1.12, 1.01, 1.26, 1.03, 1.22, "refuted_tie", False),
+        # L1 boundary: 0.7999999999999999 rounds to 0.80 at 12 decimals
+        (
+            0.7999999999999999,
+            0.7999999999999999,
+            0.7999999999999999,
+            0.7999999999999999,
+            0.7999999999999999,
+            "refuted_tie",
+            False,
+        ),
     ],
 )
-def test_evaluate_r3_acceptance_all_four_outcomes_and_flag(
+def test_evaluate_r3_acceptance_all_outcomes_boundaries_and_precedence(
     ratio: float,
     ci95_l: float,
     ci95_u: float,
@@ -208,23 +244,66 @@ def test_evaluate_r3_acceptance_all_four_outcomes_and_flag(
     assert res["inconclusive_point_below_margin"] is expected_flag
 
 
-def test_end_to_end_constructed_data_hits_all_four_outcomes_and_flag(tmp_path: Path):
+def test_l1_floating_point_boundary_80_over_100_equals_60_over_75(tmp_path: Path):
+    """L1: 80/100 and 60/75 have exact ratio 0.80 and must both yield refuted_tie."""
     from evaluation.battery.timing_session_analysis import analyze_timing_session
 
     raw = [
-        {"process": f"P{p}", "item": f"I{i}", "description": f"Item {p}-{i}"}
+        {"procurement": f"P{p}", "item": f"I{i}", "description": f"Item {p}-{i}"}
         for p in range(1, 5)
         for i in range(1, 5)
     ]
     plan = _make_plan_and_dir(tmp_path, raw, seed=42)
 
-    def run_case(name: str, sys_vals: list[float], cur_vals: list[float]) -> dict:
+    def run_ratio(name: str, sys_val: float, cur_val: float) -> dict:
+        overrides = {
+            (e["procurement"], e["item"]): {
+                "active_seconds": sys_val if e["condition"] == "system" else cur_val
+            }
+            for e in plan["items"]
+        }
+        exp = _write_export(
+            tmp_path / f"{name}.json",
+            plan_sha256=plan["plan_sha256"],
+            items=_make_export_items(plan, overrides=overrides),
+        )
+        return analyze_timing_session(
+            plan_path=tmp_path / "plano.json",
+            export_paths=[exp],
+            n_bootstrap_resamples=200,
+            seed=42,
+        )["decisive"]
+
+    res_80_100 = run_ratio("r80_100", 80.0, 100.0)
+    res_60_75 = run_ratio("r60_75", 60.0, 75.0)
+    assert res_80_100["outcome"] == "refuted_tie"
+    assert res_60_75["outcome"] == "refuted_tie"
+    assert res_80_100["inconclusive_point_below_margin"] is False
+    assert res_60_75["inconclusive_point_below_margin"] is False
+
+
+def test_candidates_never_enter_decision_and_all_four_outcomes(tmp_path: Path):
+    from evaluation.battery.timing_session_analysis import analyze_timing_session
+
+    raw = [
+        {"procurement": f"P{p}", "item": f"I{i}", "description": f"Item {p}-{i}"}
+        for p in range(1, 5)
+        for i in range(1, 5)
+    ]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+
+    def run_case(
+        name: str, sys_vals: list[float], cur_vals: list[float], cand_val: int = 4
+    ) -> dict:
         sys_it = iter(sys_vals)
         cur_it = iter(cur_vals)
         overrides = {}
         for entry in plan["items"]:
             t = next(sys_it) if entry["condition"] == "system" else next(cur_it)
-            overrides[(entry["process"], entry["item"])] = {"active_seconds": t}
+            overrides[(entry["procurement"], entry["item"])] = {
+                "active_seconds": t,
+                "examined_candidates": cand_val,
+            }
         exp = _write_export(
             tmp_path / f"{name}.json",
             plan_sha256=plan["plan_sha256"],
@@ -237,47 +316,68 @@ def test_end_to_end_constructed_data_hits_all_four_outcomes_and_flag(tmp_path: P
             seed=42,
         )["decisive"]
 
-    # 1. accepted: ratio ~ 0.50 everywhere
     acc = run_case("accepted", [50.0] * 8, [100.0] * 8)
     assert acc["outcome"] == "accepted"
     assert acc["inconclusive_point_below_margin"] is False
 
-    # 2. refuted_tie: ratio ~ 1.00 everywhere
     tie = run_case("tie", [100.0] * 8, [100.0] * 8)
     assert tie["outcome"] == "refuted_tie"
     assert tie["inconclusive_point_below_margin"] is False
 
-    # 3. refuted_loss: ratio ~ 1.40 everywhere
     loss = run_case("loss", [140.0] * 8, [100.0] * 8)
     assert loss["outcome"] == "refuted_loss"
     assert loss["inconclusive_point_below_margin"] is False
 
-    # 4. inconclusive with point < 0.80 -> flag True
-    # Spread around 0.72 so CI upper crosses >= 0.80 while point estimate stays < 0.80
-    inc = run_case(
-        "inconclusive_flag",
+    inc_zero_cand = run_case(
+        "inc_zero_cand",
         [40.0, 120.0, 40.0, 120.0, 40.0, 120.0, 40.0, 120.0],
         [100.0] * 8,
+        cand_val=0,
     )
-    assert inc["outcome"] == "inconclusive"
-    assert inc["ratio"] < 0.80
-    assert inc["inconclusive_point_below_margin"] is True
+    inc_many_cand = run_case(
+        "inc_many_cand",
+        [40.0, 120.0, 40.0, 120.0, 40.0, 120.0, 40.0, 120.0],
+        [100.0] * 8,
+        cand_val=999,
+    )
+    assert inc_zero_cand["outcome"] == "inconclusive"
+    assert inc_zero_cand["inconclusive_point_below_margin"] is True
+    # A23: examined_candidates must NEVER change decisive timing result
+    assert inc_zero_cand == inc_many_cand
 
 
-def test_refusals_mismatch_rehearsal_duplicate_unknown_and_missing_count(tmp_path: Path):
+def test_refusals_tampered_plan_condition_mismatch_rehearsal_hash_unknown_and_missing(
+    tmp_path: Path,
+):
     from evaluation.battery.timing_session_analysis import analyze_timing_session
 
     raw = [
-        {"process": "P1", "item": f"I{i}", "description": f"HIDDEN_DESC_{i}"} for i in range(1, 5)
+        {"procurement": "P1", "item": f"I{i}", "description": f"HIDDEN_DESC_{i}"}
+        for i in range(1, 5)
     ] + [
-        {"process": "P2", "item": f"I{i}", "description": f"HIDDEN_DESC_P2_{i}"}
+        {"procurement": "P2", "item": f"I{i}", "description": f"HIDDEN_DESC_P2_{i}"}
         for i in range(1, 5)
     ]
     plan = _make_plan_and_dir(tmp_path, raw, seed=42)
     plan_path = tmp_path / "plano.json"
     all_items = _make_export_items(plan)
 
-    # 1. Plan sha256 mismatch
+    # A11: Tampered plan JSON (sha unchanged, body edited) MUST be refused
+    tampered_plan = json.loads(json.dumps(plan))
+    tampered_plan["items"][0]["condition"] = (
+        "current_tool" if tampered_plan["items"][0]["condition"] == "system" else "system"
+    )
+    tampered_plan_path = tmp_path / "tampered_plano.json"
+    tampered_plan_path.write_text(json.dumps(tampered_plan), encoding="utf-8")
+    good_exp = _write_export(
+        tmp_path / "good.json",
+        plan_sha256=plan["plan_sha256"],
+        items=all_items,
+    )
+    with pytest.raises(ValueError, match="plan_sha256"):
+        analyze_timing_session(plan_path=tampered_plan_path, export_paths=[good_exp])
+
+    # A10: Plan sha256 mismatch in export refused
     bad_hash_exp = _write_export(
         tmp_path / "bad_hash.json",
         plan_sha256="0" * 64,
@@ -286,7 +386,7 @@ def test_refusals_mismatch_rehearsal_duplicate_unknown_and_missing_count(tmp_pat
     with pytest.raises(ValueError, match="plan_sha256"):
         analyze_timing_session(plan_path=plan_path, export_paths=[bad_hash_exp])
 
-    # 2. Rehearsal export refused
+    # A12: Rehearsal export refused
     reh_exp = _write_export(
         tmp_path / "reh.json",
         plan_sha256=plan["plan_sha256"],
@@ -296,21 +396,18 @@ def test_refusals_mismatch_rehearsal_duplicate_unknown_and_missing_count(tmp_pat
     with pytest.raises(ValueError, match="rehearsal"):
         analyze_timing_session(plan_path=plan_path, export_paths=[reh_exp])
 
-    # 3. Duplicate item across two exports
-    day1 = _write_export(
-        tmp_path / "day1.json",
+    # A15: Condition mismatch between export item and plan refused
+    flipped_cond = "current_tool" if all_items[0]["condition"] == "system" else "system"
+    cond_mismatch_items = [{**all_items[0], "condition": flipped_cond}, *all_items[1:]]
+    cond_exp = _write_export(
+        tmp_path / "cond_mismatch.json",
         plan_sha256=plan["plan_sha256"],
-        items=all_items[:5],
+        items=cond_mismatch_items,
     )
-    day2_dup = _write_export(
-        tmp_path / "day2_dup.json",
-        plan_sha256=plan["plan_sha256"],
-        items=all_items[4:],
-    )
-    with pytest.raises(ValueError, match="duplicate|twice"):
-        analyze_timing_session(plan_path=plan_path, export_paths=[day1, day2_dup])
+    with pytest.raises(ValueError, match="condition"):
+        analyze_timing_session(plan_path=plan_path, export_paths=[cond_exp])
 
-    # 4. Unknown item outside the plan
+    # A14: Unknown item outside the plan refused
     unknown_item = {**all_items[0], "item": "UNKNOWN-999"}
     unk_exp = _write_export(
         tmp_path / "unk.json",
@@ -320,7 +417,7 @@ def test_refusals_mismatch_rehearsal_duplicate_unknown_and_missing_count(tmp_pat
     with pytest.raises(ValueError, match="outside the plan|unknown"):
         analyze_timing_session(plan_path=plan_path, export_paths=[unk_exp])
 
-    # 5. Missing plan items reported by count only (never descriptions)
+    # Missing plan items reported by count only (never descriptions)
     partial_exp = _write_export(
         tmp_path / "partial.json",
         plan_sha256=plan["plan_sha256"],
@@ -345,10 +442,149 @@ def test_refusals_mismatch_rehearsal_duplicate_unknown_and_missing_count(tmp_pat
     assert "HIDDEN_DESC" not in out_file.read_text(encoding="utf-8")
 
 
+def test_m3_cumulative_exports_deduplicate_identical_and_refuse_conflicts(tmp_path: Path):
+    from evaluation.battery.timing_session_analysis import analyze_timing_session
+
+    raw = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"Desc P1 {i}"} for i in range(1, 5)
+    ] + [{"procurement": "P2", "item": f"I{i}", "description": f"Desc P2 {i}"} for i in range(1, 5)]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+    all_items = _make_export_items(plan)
+
+    # Identical cumulative exports: day1 has items[0..3], day2 has all items[0..7] verbatim
+    day1 = _write_export(
+        tmp_path / "day1.json",
+        plan_sha256=plan["plan_sha256"],
+        items=all_items[:4],
+    )
+    day2_cumul = _write_export(
+        tmp_path / "day2_cumul.json",
+        plan_sha256=plan["plan_sha256"],
+        items=all_items,
+    )
+    res = analyze_timing_session(
+        plan_path=tmp_path / "plano.json",
+        export_paths=[day1, day2_cumul],
+        n_bootstrap_resamples=200,
+        seed=42,
+    )
+    assert res["done_items_count"] == 8
+    assert res["missing_items_count"] == 0
+
+    # Conflicting duplicate (same procurement+item, different active_seconds) MUST be refused
+    conflicting_row = {**all_items[2], "active_seconds": 99.0}
+    day2_conflict = _write_export(
+        tmp_path / "day2_conflict.json",
+        plan_sha256=plan["plan_sha256"],
+        items=[conflicting_row, *all_items[4:]],
+    )
+    with pytest.raises(ValueError, match="conflict"):
+        analyze_timing_session(
+            plan_path=tmp_path / "plano.json",
+            export_paths=[day1, day2_conflict],
+        )
+
+
+def test_b3_long_items_warn_on_stdout_and_record_only_indices(tmp_path: Path):
+    raw = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"SENSITIVE_LONG_{i}"}
+        for i in range(1, 5)
+    ]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+
+    overrides = {}
+    expected_long_indices = []
+    for idx, entry in enumerate(plan["items"]):
+        key = (entry["procurement"], entry["item"])
+        if idx == 1:
+            overrides[key] = {"active_seconds": 1800.0}  # boundary: <= 1800 is not long
+        elif idx == 2:
+            overrides[key] = {"active_seconds": 2500.0}
+            expected_long_indices.append(entry["index"])
+        else:
+            overrides[key] = {"active_seconds": 60.0}
+
+    exp = _write_export(
+        tmp_path / "long.json",
+        plan_sha256=plan["plan_sha256"],
+        items=_make_export_items(plan, overrides=overrides),
+    )
+    out_file = tmp_path / "long_analysis.json"
+    stdout_buf = StringIO()
+    call_command(
+        "analyze_timing_session",
+        "--plan",
+        str(tmp_path / "plano.json"),
+        "--exports",
+        str(exp),
+        "--output",
+        str(out_file),
+        "--bootstrap-resamples",
+        "200",
+        "--seed",
+        "42",
+        stdout=stdout_buf,
+    )
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+    assert data["long_items"] == expected_long_indices
+    assert "long_items" in stdout_buf.getvalue()
+    assert str(expected_long_indices[0]) in stdout_buf.getvalue()
+    assert "SENSITIVE_LONG" not in stdout_buf.getvalue()
+
+
+def test_l4_output_privacy_refuses_git_repo_except_dados_dominio(tmp_path: Path):
+    from evaluation.battery.timing_session_analysis import analyze_timing_session
+
+    raw = [
+        {"procurement": "P1", "item": "I1", "description": "A"},
+        {"procurement": "P1", "item": "I2", "description": "B"},
+    ]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+    exp = _write_export(
+        tmp_path / "e1.json",
+        plan_sha256=plan["plan_sha256"],
+        items=_make_export_items(plan),
+    )
+
+    # Synthetic git repo directory (also test worktree .git file)
+    fake_repo = tmp_path / "repo_dir"
+    (fake_repo / ".git").mkdir(parents=True)
+    inside_repo = fake_repo / "code" / "leaked.json"
+    with pytest.raises(ValueError, match="git repository|dados-dominio"):
+        analyze_timing_session(
+            plan_path=tmp_path / "plano.json",
+            export_paths=[exp],
+            output_path=inside_repo,
+            n_bootstrap_resamples=50,
+        )
+    assert not inside_repo.exists()
+
+    worktree_repo = tmp_path / "worktree_repo"
+    worktree_repo.mkdir()
+    (worktree_repo / ".git").write_text("gitdir: /some/path\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="git repository|dados-dominio"):
+        analyze_timing_session(
+            plan_path=tmp_path / "plano.json",
+            export_paths=[exp],
+            output_path=worktree_repo / "subdir" / "leaked.json",
+            n_bootstrap_resamples=50,
+        )
+
+    # Allowed inside dados-dominio/ under a git repo
+    allowed_out = fake_repo / "dados-dominio" / "r3_result.json"
+    analyze_timing_session(
+        plan_path=tmp_path / "plano.json",
+        export_paths=[exp],
+        output_path=allowed_out,
+        n_bootstrap_resamples=50,
+    )
+    assert allowed_out.is_file()
+
+
 def test_two_exports_merged_and_candidates_descriptives_with_zeros(tmp_path: Path):
     raw = [
-        {"process": "P1", "item": f"I{i}", "description": f"Desc P1 {i}"} for i in range(1, 5)
-    ] + [{"process": "P2", "item": f"I{i}", "description": f"Desc P2 {i}"} for i in range(1, 5)]
+        {"procurement": "P1", "item": f"I{i}", "description": f"Desc P1 {i}"} for i in range(1, 5)
+    ] + [{"procurement": "P2", "item": f"I{i}", "description": f"Desc P2 {i}"} for i in range(1, 5)]
     plan = _make_plan_and_dir(tmp_path, raw, seed=42)
 
     sys_cands = iter([0, 0, 2, 10])
@@ -357,7 +593,7 @@ def test_two_exports_merged_and_candidates_descriptives_with_zeros(tmp_path: Pat
     cur_prices = iter([1, 3, 3, 2])
     overrides = {}
     for entry in plan["items"]:
-        key = (entry["process"], entry["item"])
+        key = (entry["procurement"], entry["item"])
         if entry["condition"] == "system":
             c = next(sys_cands)
             p = next(sys_prices)
@@ -403,7 +639,6 @@ def test_two_exports_merged_and_candidates_descriptives_with_zeros(tmp_path: Pat
     assert data["missing_items_count"] == 0
 
     cand_sys = data["descriptives"]["examined_candidates"]["system"]
-    # [0, 0, 2, 10] -> mean=3.0, median=1.0, q1=0.0, q3=4.0 (linear interpolation)
     assert cand_sys["zeros_count"] == 2
     assert math.isclose(cand_sys["mean"], 3.0)
     assert math.isclose(cand_sys["median"], 1.0)
@@ -418,7 +653,8 @@ def test_two_exports_merged_and_candidates_descriptives_with_zeros(tmp_path: Pat
     points = data["descriptives"]["per_item_points"]
     assert len(points) == 8
     for pt in points:
-        assert set(["process", "condition", "t", "candidates", "outcome"]).issubset(pt.keys())
+        assert {"procurement", "condition", "t", "candidates", "outcome"}.issubset(pt.keys())
+        assert "process" not in pt
         assert "description" not in pt
 
 
@@ -426,8 +662,8 @@ def test_command_rejects_positional_and_flag_exports_together(tmp_path: Path):
     plan = _make_plan_and_dir(
         tmp_path,
         [
-            {"process": "P1", "item": "I1", "description": "A"},
-            {"process": "P1", "item": "I2", "description": "B"},
+            {"procurement": "P1", "item": "I1", "description": "A"},
+            {"procurement": "P1", "item": "I2", "description": "B"},
         ],
     )
     e1 = _write_export(
