@@ -80,15 +80,24 @@ def test_csrf_trusted_origins_parsed_and_validated():
     from config.environment import load_security_environment
 
     parsed = load_security_environment(
-        {"CSRF_TRUSTED_ORIGINS": "https://a.ts.net, https://b.ts.net"},
+        {"CSRF_TRUSTED_ORIGINS": "https://a.ts.net, https://b.ts.net:8443"},
         debug=False,
     )
-    assert parsed["CSRF_TRUSTED_ORIGINS"] == ["https://a.ts.net", "https://b.ts.net"]
+    assert parsed["CSRF_TRUSTED_ORIGINS"] == ["https://a.ts.net", "https://b.ts.net:8443"]
 
     empty = load_security_environment({"CSRF_TRUSTED_ORIGINS": ""}, debug=False)
     assert empty["CSRF_TRUSTED_ORIGINS"] == []
 
-    for bad_origin in ("http://a.ts.net", "https://*.ts.net", "a.ts.net"):
+    for bad_origin in (
+        "http://a.ts.net",
+        "https://*.ts.net",
+        "a.ts.net",
+        "https://a.ts.net/",
+        "https://a.ts.net/path",
+        "https://a.ts.net/path/",
+        "https://a.ts.net?q=1",
+        "https://",
+    ):
         with pytest.raises(RuntimeError) as exc_info:
             load_security_environment({"CSRF_TRUSTED_ORIGINS": bad_origin}, debug=False)
         msg = str(exc_info.value)

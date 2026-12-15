@@ -1,4 +1,5 @@
 import os
+from urllib.parse import urlsplit
 
 
 def _parse_csv(raw_value: str) -> list[str]:
@@ -52,9 +53,18 @@ def load_security_environment(env=None, debug=None):
 
     csrf_trusted_origins = _parse_csv(env.get("CSRF_TRUSTED_ORIGINS", ""))
     for origin in csrf_trusted_origins:
-        if not origin.startswith("https://") or "*" in origin:
+        parsed = urlsplit(origin)
+        if (
+            parsed.scheme != "https"
+            or not parsed.netloc
+            or "*" in origin
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+        ):
             raise RuntimeError(
-                "CSRF_TRUSTED_ORIGINS entries must start with 'https://' and contain no '*'"
+                "CSRF_TRUSTED_ORIGINS entries must be bare HTTPS origins "
+                "without '*', paths, or trailing slashes"
             )
 
     return {
