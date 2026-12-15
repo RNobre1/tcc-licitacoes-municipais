@@ -601,7 +601,13 @@ class TestSemanticSearchParamsUnit:
 
         search_params = client.query_points.call_args.kwargs.get("search_params")
         assert search_params == SYSTEM_COLLECTION_STORAGE.search_params(exact=False)
-        assert search_params == models.SearchParams(hnsw_ef=200)
+        assert search_params == models.SearchParams(
+            hnsw_ef=200,
+            quantization=models.QuantizationSearchParams(
+                rescore=True,
+                oversampling=3.0,
+            ),
+        )
 
     def test_semantic_search_passes_exact_true_when_exact(self):
         from semantic_index import StructuredFilter, semantic_search
@@ -620,4 +626,7 @@ class TestSemanticSearchParamsUnit:
         )
 
         search_params = client.query_points.call_args.kwargs.get("search_params")
-        assert search_params == models.SearchParams(exact=True)
+        assert search_params == models.SearchParams(
+            exact=True,
+            quantization=models.QuantizationSearchParams(ignore=True),
+        )

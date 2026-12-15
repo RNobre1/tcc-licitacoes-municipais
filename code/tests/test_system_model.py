@@ -276,8 +276,34 @@ def test_system_collection_storage_single_source_of_truth_and_reasons():
     assert vp.hnsw_config is None
     assert vp.quantization_config == expected_quant
 
-    assert SYSTEM_COLLECTION_STORAGE.search_params() == models.SearchParams(hnsw_ef=200)
-    assert SYSTEM_COLLECTION_STORAGE.search_params(exact=True) == models.SearchParams(exact=True)
+    assert SYSTEM_COLLECTION_STORAGE.search_params() == models.SearchParams(
+        hnsw_ef=200,
+        quantization=models.QuantizationSearchParams(
+            rescore=True,
+            oversampling=3.0,
+        ),
+    )
+    assert SYSTEM_COLLECTION_STORAGE.search_params(exact=True) == models.SearchParams(
+        exact=True,
+        quantization=models.QuantizationSearchParams(ignore=True),
+    )
+    custom_spec = replace(
+        SYSTEM_COLLECTION_STORAGE,
+        hnsw_ef=128,
+        rescore=False,
+        oversampling=5.0,
+    )
+    assert custom_spec.search_params() == models.SearchParams(
+        hnsw_ef=128,
+        quantization=models.QuantizationSearchParams(
+            rescore=False,
+            oversampling=5.0,
+        ),
+    )
+    assert custom_spec.search_params(exact=True) == models.SearchParams(
+        exact=True,
+        quantization=models.QuantizationSearchParams(ignore=True),
+    )
 
 
 def test_views_and_commands_derive_model_defaults_from_single_source():

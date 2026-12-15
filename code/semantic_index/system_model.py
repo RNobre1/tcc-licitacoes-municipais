@@ -98,10 +98,19 @@ class SystemCollectionStorageSpec:
         )
 
     def search_params(self, *, exact: bool = False) -> models.SearchParams:
-        """Return Qdrant SearchParams using exact scan or the pinned A7 hnsw_ef."""
+        """Return Qdrant SearchParams using exact FP32 scan or pinned A7 quantization."""
         if exact:
-            return models.SearchParams(exact=True)
-        return models.SearchParams(hnsw_ef=self.hnsw_ef)
+            return models.SearchParams(
+                exact=True,
+                quantization=models.QuantizationSearchParams(ignore=True),
+            )
+        return models.SearchParams(
+            hnsw_ef=self.hnsw_ef,
+            quantization=models.QuantizationSearchParams(
+                rescore=self.rescore,
+                oversampling=self.oversampling,
+            ),
+        )
 
 
 SYSTEM_EMBEDDING_MODEL = SystemEmbeddingModelSpec(
