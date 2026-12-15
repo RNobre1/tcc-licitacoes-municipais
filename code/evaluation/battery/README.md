@@ -528,12 +528,14 @@ Writes `scored_judgments.json` (or `scored_judgments_rehearsal.json` when `rehea
 
 ### 9. Keyword Search Effort Comparison (`measure_keyword_search_effort`)
 
-Run the descriptive comparison between simulated exact word-substring search (`name` from `short_description` and `full` from `compose_query_text`) and full-list rankings for BM25 (`k1=2.0`, `b=0.75`, `epsilon=0.25`) plus the dense embedding models over each eval item's `C(q)` (no acceptance test; nothing in R1 changes):
+Run the descriptive comparison between simulated exact word-substring search (`name` from `short_description` and `full` from `compose_query_text`) and full-list rankings for BM25 plus the dense embedding models over each eval item's `C(q)` (calendar year prior to `survey_date` via `survey_date_window`, mapping Feb 29 to Feb 28; no acceptance test; nothing in R1 changes):
 
-- Refuses execution without `--allow-real-data` and verifies the split hash guard.
-- `--split measurement` requires no `--thresholds-note` and no `--finalist` (descriptive only; the judgment key is already open).
-- Never prints descriptions or item IDs to stdout (only aggregate counts).
-- `--reference-output` verifies that full-list groups truncated at 10 via `compute_expected_recall_at_k_from_groups(..., R, k=10)` reproduce the stored `per_item.<item_id>.recall_at_10.<method>` within `1e-12`, aborting before writing `--output` on any mismatch.
+- Refuses execution without `--allow-real-data`, verifies the split hash guard, and requires `--reference-output` when running on real data.
+- BM25 parameters come from `resolve_bm25_params`: `--split tuning` requires `--bm25-grid-output`, and `--split measurement` derives parameters from `--tuning-output` (defaulting to `<eval_dir>/national_benchmark_tuning_results.json`). `--split measurement` requires no `--thresholds-note` and no `--finalist` (descriptive only; the judgment key is already open).
+- Reusing an existing `queries.jsonl.gz` deterministically regenerates the queries file in a temporary directory and aborts without overwriting if the SHA-256 differs.
+- Never prints descriptions or item IDs to stdout or error messages (only aggregate counts or item indices).
+- `--reference-output` validates matching `split` and non-empty `split_hash`, enforces completeness across `bm25` and every requested model, verifies per-item full-list invariants (`sum(g) == |C(q)|`, `sum(rel) == relevant_in_cq`), and checks that full-list groups truncated at 10 via `compute_expected_recall_at_k_from_groups(..., R, k=10)` reproduce `per_item.<item_id>.recall_at_10.<method>` within `1e-12` before writing `--output`.
+- `aggregates.*.positions_among_hits` reports both `mean` and `median` for `expected`, `best`, and `worst` on `first` and `last` relevant positions.
 
 ```bash
 BATTERY="$HOME/.local/share/preparatory-phase-support/battery"
@@ -543,6 +545,7 @@ uv run --env-file .env python manage.py measure_keyword_search_effort \
   --split measurement \
   --eval-dir "$EVAL_DIR" \
   --pattern "*Cotacao*.json" \
+  --tuning-output "$EVAL_DIR/national_benchmark_tuning_results.json" \
   --model-dir "e5=$BATTERY/vectors/e5" \
   --model-dir "arctic=$BATTERY/vectors/arctic" \
   --model-dir "gemma=$BATTERY/vectors/gemma" \
