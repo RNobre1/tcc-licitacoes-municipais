@@ -570,7 +570,7 @@ uv run --env-file .env python manage.py measure_keyword_search_effort \
 
 ### 10. R3 Timing Session (`build_timing_session_page` and `analyze_timing_session`)
 
-Generate the seeded plan JSON (`plano.json` or `plano-ensaio.json` under `--rehearsal`) and single-file offline HTML page (`sessao.html` or `sessao-ensaio.html`) from an unversioned JSON array of `{"process": str, "item": str, "description": str}` (non-empty strings, unique `(process, item)`, at least 2 items per process):
+Generate the seeded plan JSON (`plano.json` or `plano-ensaio.json` under `--rehearsal`) and single-file offline HTML page (`sessao.html` or `sessao-ensaio.html`) from an unversioned JSON array of `{"procurement": str, "item": str, "description": str}` (non-empty strings, unique `(procurement, item)`, at least 2 items per procurement; `input_sha256` and `plan_sha256` are permutation-invariant across input item/procurement order):
 
 ```bash
 uv run --env-file .env python manage.py build_timing_session_page \
@@ -578,21 +578,21 @@ uv run --env-file .env python manage.py build_timing_session_page \
   --seed 42
 ```
 
-Pass `--rehearsal` to render the `ENSAIO` banner and stamp `rehearsal: true` in exports (`--plan-output` and `--output` override the default paths). The planner assigns half of each process's items to `system` and half to `current_tool` (seeded coin on odd count), splits each `process × condition` into balanced blocks of at most 5 items, pairs blocks within each process (leaving any extra block unpartnered) with a coin flip for condition order inside each pair, shuffles all pairs across processes, and schedules breaks after every 2 pairs when another pair follows. The HTML page hides each item's description until `Iniciar` is clicked, records `Date.now()` and `performance.now()` on every event, supports `Candidato +1` / `Candidato −1`, `Pausar` / `Retomar`, `Pronto` (prompting for integer `prices_chosen >= 0`), `Sem preço`, `Desfazer último evento` for the current item, persists state in `localStorage` keyed by `plan_sha256`, warns before splitting an active pair, and exports JSON without any network fetches.
+Pass `--rehearsal` to stamp `rehearsal: true` inside the plan body (giving rehearsal and live sessions distinct `plan_sha256` hashes and `localStorage` keys), render the `ENSAIO` banner, and stamp `rehearsal: true` in exports (`--plan-output` and `--output` override the default paths). The planner assigns half of each procurement's items to `system` and half to `current_tool` (seeded coin on odd count), splits each `procurement × condition` into balanced blocks of at most 5 items, pairs blocks within each procurement (leaving any extra block unpartnered) with a coin flip for condition order inside each pair, shuffles all pairs across procurements, and schedules breaks after every 2 pairs when another pair follows. The HTML page hides each item's description until `Iniciar` is clicked, records `Date.now()` and `performance.now()` on every event, supports `Candidato +1` / `Candidato −1`, `Pausar` / `Retomar`, `Pronto` (two-step confirmation with an initially empty integer field `prices_chosen >= 0`), `Sem preço` (two-step confirmation), `Desfazer último evento` for the current item, converts reopening gaps > 60 s while running into a `closed_gap` pause event with a visible notice, locks stale tabs on concurrent `localStorage` version/storage changes, warns before splitting an active pair, reminds to export at breaks/end, and exports timestamped JSON (`sessao-tempo-r3-YYYYMMDD-HHMM.json` or `sessao-tempo-ensaio-...`) without any network fetches.
 
-Analyze one or more non-rehearsal exports against the recorded plan (`--exports` or positional arguments; refuses mismatched `plan_sha256`, `rehearsal: true`, duplicate `(process, item)`, or items outside the plan, and reports missing plan items by count only without printing descriptions or observations):
+Analyze one or more non-rehearsal exports against the recorded plan (`--exports` or positional arguments). Exports are cumulative, so passing the latest export alone suffices; when multiple exports are passed, identical duplicate items are deduplicated while conflicting records for the same `(procurement, item)` are refused. Refuses mismatched `plan_sha256`, tampered plans, `rehearsal: true`, mismatched item `condition`, items outside the plan, and `--output` paths inside the git repository outside `dados-dominio/`, and reports missing plan items and `long_items` (`active_seconds > 1800`) by count/plan index only without printing descriptions or observations:
 
 ```bash
 uv run --env-file .env python manage.py analyze_timing_session \
   --plan "/path/to/plano.json" \
-  --exports "/path/to/day1.json" "/path/to/day2.json" \
+  --exports "/path/to/sessao-tempo-r3-YYYYMMDD-HHMM.json" \
   --output "/path/to/timing_session_analysis.json" \
   --bootstrap-resamples 10000 \
   --seed 42
 ```
 
 Writes JSON with:
-- `plan_items_count`, `done_items_count`, `missing_items_count`.
-- `decisive`: geometric mean of `active_seconds` per condition (retaining `no_price` items), `ratio`, 10,000-resample stratified percentile bootstrap within `(process, condition)` strata (`ci_95`, `ci_90`, `seed`, `strata_sizes`), R3 `outcome` (`accepted`, `refuted_tie`, `refuted_loss`, `inconclusive`), and `inconclusive_point_below_margin`.
+- `plan_items_count`, `done_items_count`, `missing_items_count`, and `long_items` (plan indices with `active_seconds > 1800`, also warned on stdout without altering any calculation).
+- `decisive`: geometric mean of `active_seconds` per condition (retaining `no_price` items), `ratio`, 10,000-resample stratified percentile bootstrap within `(procurement, condition)` strata (`ci_95`, `ci_90`, `seed`, `strata_sizes`), R3 `outcome` (`accepted`, `refuted_tie`, `refuted_loss`, `inconclusive`, comparing rounded to 12 decimals), and `inconclusive_point_below_margin`.
 - `sensitivity`: `no_price_proportion` per condition and `without_no_price` (same estimator and CIs computed over `outcome == "done"` items only).
-- `descriptives`: `examined_candidates` (count, zeros count, mean, median, `q1`, `q3`, min, max — never deciding and never geometric mean), `prices_chosen` (count, mean, median, total, `reached_three_count`, `reached_three_proportion`), and `per_item_points` (`process`, `item`, `condition`, `t`, `candidates`, `outcome`, `prices_chosen`, `reached_three`, `block`, `pair`).
+- `descriptives`: `examined_candidates` (count, zeros count, mean, median, `q1`, `q3`, min, max — never deciding and never geometric mean), `prices_chosen` (count, mean, median, total, `reached_three_count`, `reached_three_proportion`), and `per_item_points` (`procurement`, `item`, `condition`, `t`, `candidates`, `outcome`, `prices_chosen`, `reached_three`, `block`, `pair`).
