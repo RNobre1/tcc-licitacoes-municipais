@@ -525,3 +525,42 @@ Writes `scored_judgments.json` (or `scored_judgments_rehearsal.json` when `rehea
 - `sample_by_judge`: P@10 per method on `key["sample"]` under every judge, omitting per judge any sample item with a blank pair (`sample_items_count`, `sample_pairs_count`, `judges` with `items_count` and `omitted_items_count`).
 - `constants`: includes `allow_incomplete_sample` and `exclude_agreement_pairs` flag states alongside `cutoff`, `n_bootstrap_resamples`, `n_permutation_resamples`, `seed`, and C11 bounds.
 - `agreement`: pairwise inter-judge agreement on shared answered pairs minus `excluded_pairs` (`shared_pairs_count`, sorted `excluded_pairs`, per-sample-judge sorted `missing_sample_pairs`) for `three_category` (`sim`, `nao`, `nao_sei`) and `binary_sim_vs_rest` (`sim` vs rest), each with `confusion_matrix`, `raw_agreement`, `cohens_kappa`, and item-resampled 95% bootstrap CIs (`raw_agreement_ci_95`, `cohens_kappa_ci_95`), plus `overlap_p_at_10_by_judge`.
+
+### 9. Keyword Search Effort Comparison (`measure_keyword_search_effort`)
+
+Run the descriptive comparison between simulated exact word-substring search (`name` from `short_description` and `full` from `compose_query_text`) and full-list rankings for BM25 (`k1=2.0`, `b=0.75`, `epsilon=0.25`) plus the dense embedding models over each eval item's `C(q)` (no acceptance test; nothing in R1 changes):
+
+- Refuses execution without `--allow-real-data` and verifies the split hash guard.
+- `--split measurement` requires no `--thresholds-note` and no `--finalist` (descriptive only; the judgment key is already open).
+- Never prints descriptions or item IDs to stdout (only aggregate counts).
+- `--reference-output` verifies that full-list groups truncated at 10 via `compute_expected_recall_at_k_from_groups(..., R, k=10)` reproduce the stored `per_item.<item_id>.recall_at_10.<method>` within `1e-12`, aborting before writing `--output` on any mismatch.
+
+```bash
+BATTERY="$HOME/.local/share/preparatory-phase-support/battery"
+EVAL_DIR="/path/to/main-checkout/dados-dominio/avaliacao"
+
+uv run --env-file .env python manage.py measure_keyword_search_effort \
+  --split measurement \
+  --eval-dir "$EVAL_DIR" \
+  --pattern "*Cotacao*.json" \
+  --model-dir "e5=$BATTERY/vectors/e5" \
+  --model-dir "arctic=$BATTERY/vectors/arctic" \
+  --model-dir "gemma=$BATTERY/vectors/gemma" \
+  --model-dir "serafim=$BATTERY/vectors/serafim" \
+  --query-dir "e5=$BATTERY/queries/e5" \
+  --query-dir "arctic=$BATTERY/queries/arctic" \
+  --query-dir "gemma=$BATTERY/queries/gemma" \
+  --query-dir "serafim=$BATTERY/queries/serafim" \
+  --empty-dir "e5=$BATTERY/empty/e5" \
+  --empty-dir "arctic=$BATTERY/empty/arctic" \
+  --empty-dir "gemma=$BATTERY/empty/gemma" \
+  --empty-dir "serafim=$BATTERY/empty/serafim" \
+  --reference-output "$EVAL_DIR/national_benchmark_measurement_results.json" \
+  --allow-real-data \
+  --output "$EVAL_DIR/keyword_search_effort_measurement_results.json"
+```
+
+#### Matching approach and expected cost
+
+- **Exact keyword matching:** streams `descriptions.jsonl.gz` once in blocks of `250,000` distinct descriptions. Each non-empty description is normalized once (`NFKD` -> strip combining marks -> `casefold()`, ASCII fast path), joined as `b"\x00"`-separated UTF-8 bytes with a cumulative byte-offset array `ends`, and scanned once per unique query token using `re.finditer` + `np.searchsorted(ends, positions, side="right")` to cache per-block boolean token masks (~250 KB per token per block). Queries intersect their token masks strictly without reading ground truth, then aggregate per-date `C(q)` item/distinct-description counts (`N`, `N_distinct_descriptions`, `r`, `r_distinct_descriptions`). On 9.93M distinct descriptions, synthetic benchmarks scale to ~5–15 min depending on token density with ~200 MB peak matching buffer.
+- **Full-list BM25 and dense scoring:** BM25 runs first via `SparseBM25Corpus` over active `C(q)` counts (positive, zero-score complement block, and negative tie groups) and is freed before dense scoring. Each `ExactVectorScorer` scores queries in `<= 1 GiB` float32 score-buffer batches (including `empty_vector` on chunk 0 when `empty_count > 0`), sorts descending, groups equal float32 scores with `np.add.reduceat`, and compresses zero-relevance spans before computing `expected_rank_bounds` and `recall_at_equal_effort`. Expected runtime for one split on M4 (16 GiB) is ~25–45 min (well within the 2 h budget), with peak RSS ~2.5–3.5 GiB (well below 10 GB).
