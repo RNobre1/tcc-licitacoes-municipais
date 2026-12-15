@@ -41,7 +41,6 @@ from .search_outcome import (
     format_outcome_message,
     format_pncp_failure_notice,
     format_searched_period,
-    get_outcome_notice_level,
 )
 
 logger = logging.getLogger(__name__)
@@ -790,7 +789,6 @@ def screening(request, item_id):
         date_window=date_window,
         index_range=index_range,
     )
-    outcome_notice_level = get_outcome_notice_level(outcome)
     pncp_notice = format_pncp_failure_notice(search_result.pncp_failure_count)
     show_partial_corpus_note = bool(
         corpus_info
@@ -820,7 +818,6 @@ def screening(request, item_id):
             "searched_period": searched_period,
             "search_outcome": outcome,
             "outcome_message": outcome_message,
-            "outcome_notice_level": outcome_notice_level,
             "pncp_notice": pncp_notice,
             "show_partial_corpus_note": show_partial_corpus_note,
         },

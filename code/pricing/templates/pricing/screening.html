@@ -57,7 +57,7 @@
         {% if pncp_notice %}
             <p class="notice notice-warning"><small>{{ pncp_notice }}</small></p>
         {% endif %}
-        {% should_show_partial_corpus_note corpus_info search_outcome show_partial_corpus_note as show_partial_note %}
+        {% should_show_partial_corpus_note show_partial_corpus_note as show_partial_note %}
         {% if show_partial_note %}
             <p class="corpus-note"><small>Busca realizada em corpus parcial: {{ corpus_info.indexed_items_count }} de {{ corpus_info.db_items_count }} itens do banco indexados{% if corpus_info.start_date and corpus_info.end_date %}, cobrindo o período de {{ corpus_info.start_date|date:"d/m/Y" }} a {{ corpus_info.end_date|date:"d/m/Y" }}{% else %}; período de publicação do índice indisponível{% endif %}.</small></p>
         {% endif %}
@@ -82,7 +82,7 @@
             </table>
         </div>
         {% else %}
-            {% resolve_empty_notice corpus_info search_outcome outcome_message as empty_notice %}
+            {% resolve_empty_notice search_outcome outcome_message as empty_notice %}
             {% if empty_notice.level == "error" %}
                 <p class="notice notice-error"><small>{{ empty_notice.message }}</small></p>
             {% elif empty_notice.level == "warning" %}
