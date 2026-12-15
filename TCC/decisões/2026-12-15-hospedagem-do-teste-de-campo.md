@@ -57,10 +57,14 @@ Ele usa o mesmo SSD em que a coleção nacional foi medida e construída.
   nuvem e não sai do Mac em exportação de teste.
 - **O login do Django é a única barreira.** Antes do ensaio, o sistema precisa
   de endurecimento:
-  - `DEBUG` desligado e `ALLOWED_HOSTS` restrito ao nome `.ts.net`;
+  - `DEBUG` desligado e `ALLOWED_HOSTS` restrito ao nome completo da máquina
+    na Tailscale;
   - cookies seguros e senha forte;
   - limite de tentativas de login;
   - o Qdrant e o PostgreSQL abertos só para o próprio Mac.
+
+  Os oito pontos do endurecimento foram decididos depois, em
+  [[2026-12-15-endurecimento-e-cadastro-para-o-teste-de-campo]].
 - **O Mac fica ligado e sem suspensão** durante todo o teste, na tomada e na
   rede.
 - **Antes do teste, um ensaio de um dia**, feito da rede da servidora. É preciso
@@ -85,3 +89,4 @@ Ele usa o mesmo SSD em que a coleção nacional foi medida e construída.
 - `docs/pesquisas/hospedagem-para-uso-remoto.md`, complemento 4
 - [[2026-12-15-armazenamento-da-colecao-nacional]]
 - [[2026-12-15-modelo-do-sistema]]
+- [[2026-12-15-endurecimento-e-cadastro-para-o-teste-de-campo]]

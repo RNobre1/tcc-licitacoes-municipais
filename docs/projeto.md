@@ -236,10 +236,12 @@ envelhece num deles, e quem lê não descobre qual.
 O caminho crítico em 15/12/2026, só para orientar a leitura:
 
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
-   cronômetro está pronta; falta o sorteio, que espera a lista de itens pedida
-   à servidora (C34).
-2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): endurecer o
-   sistema para exposição pública e ensaiar da rede da servidora.
+   cronômetro e o sorteio dos palpites (C33) estão prontos; faltam o sorteio
+   dos itens cronometrados, que espera a lista pedida à servidora (C34), e a
+   tela de cadastro dos itens (RF42).
+2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): implementar o
+   endurecimento decidido em 15/12, a começar pelo login, e ensaiar da rede da
+   servidora.
 3. Medir a quantização da coleção nacional (A7), de forma reversível: a busca
    inédita leva 1,8 s, e o critério de revisão da decisão era 100 ms.
 

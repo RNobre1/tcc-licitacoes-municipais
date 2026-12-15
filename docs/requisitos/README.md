@@ -622,6 +622,7 @@ quem for removê-la a fazer isso conscientemente.
 | Código | Requisito | Prioridade |
 |---|---|---|
 | RF15 | O sistema deve importar a lista de itens por planilha, contendo descrição resumida, descrição completa, quantidade e unidade de medida | Essencial |
+| RF42 | O sistema deve permitir cadastrar, pela tela, um processo e seus itens, cada um com descrição resumida, descrição completa, quantidade e unidade de fornecimento escolhida no vocabulário fechado | Essencial |
 | RF16 | O sistema deve recuperar candidatos a preço de referência por proximidade de significado da descrição, e não por coincidência de palavras | Essencial |
 | RF17 | O sistema deve filtrar e ordenar os candidatos por compatibilidade de unidade de medida, ordem de grandeza da quantidade, recorte geográfico e janela temporal | Essencial |
 | RF18 | O sistema deve distinguir produto de serviço e excluir candidatos cuja natureza não corresponda à do item demandado | Essencial |
@@ -808,6 +809,7 @@ evidências que os justificam.
 | RF27, RF28 | RN07, RN21 | No banco de preços em uso, a data de início da cotação não muda, a de encerramento acompanha a última alteração de preço, e o relatório traz *link* de consulta; a usuária desconfia de sistema em que preço e data são editáveis (sessão de 06/12/2026) |
 | RF40 | — | Licitação de quinhentos itens composta ao longo de vários dias (sessão de 06/12/2026) |
 | RF41 | RN16 | Lista fechada de unidades exigida só na planilha de importação do tribunal, e não no relatório da pesquisa (sessão de 06/12/2026) |
+| RF42 | RN16 | O banco de preços em uso começa pelo cadastro da cotação, digitado na tela (demonstração na entrevista); a sessão do R3 e o teste de campo precisam dos itens reais no sistema (decisão do autor, 15/12/2026) |
 | RNF03 | Seção 7 | Limite de duas horas declarado pela usuária na sessão de validação |
 | RNF10 | RF32 | Trilha de auditoria precisa nomear o autor de cada decisão |
 | RNF06 | Seção 3.3 | Maior processo medido com cento e cinquenta itens; a usuária confirmou em validação uma cotação de medicamentos com cerca de mil e quinhentos |
