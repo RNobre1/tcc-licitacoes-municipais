@@ -49,13 +49,13 @@ def search_table(
 ) -> str:
     lines = [
         "| Config | Parâmetros | R@10 | R@100 | Servidor p50/p95 @10 (ms) "
-        "| Servidor p50/p95 @100 (ms) | Cliente p50 @10 (ms) |",
-        "|---|---|---|---|---|---|---|",
+        "| Servidor p50/p95 @100 (ms) | Cliente p50 @10 (ms) | 1ª passada p50 @10 (ms) |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for row in rows:
         if row["n"] != n or row["scenario"] != scenario:
             continue
-        if label is not None and row.get("label") != label:
+        if label != "*" and (row.get("label") or None) != label:
             continue
         lim10, lim100 = row["limits"]["10"], row["limits"]["100"]
         s10, s100 = lim10["last_pass"]["server"], lim100["last_pass"]["server"]
@@ -63,7 +63,8 @@ def search_table(
             f"| {row['config']} | {row['params'] or 'padrão'} | {lim10['recall']:.4f} "
             f"| {lim100['recall']:.4f} | {s10['p50']:.1f} / {s10['p95']:.1f} "
             f"| {s100['p50']:.1f} / {s100['p95']:.1f} "
-            f"| {lim10['last_pass']['wall']['p50']:.1f} |"
+            f"| {lim10['last_pass']['wall']['p50']:.1f} "
+            f"| {lim10['first_pass']['server']['p50']:.1f} |"
         )
     return "\n".join(lines)
 

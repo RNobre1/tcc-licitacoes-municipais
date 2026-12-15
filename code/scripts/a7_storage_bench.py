@@ -595,8 +595,19 @@ def drop_vm_page_cache() -> None:
     )  # fmt: skip
 
 
+def container_state() -> dict[str, Any]:
+    """Docker's own account of the bench container: status, exit code, OOM flag."""
+    fmt = "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}"
+    status, exit_code, oom_killed = run(["docker", "inspect", "-f", fmt, CONTAINER]).split()
+    return {"status": status, "exit_code": int(exit_code), "oom_killed": oom_killed == "true"}
+
+
 def cmd_constrain(args: argparse.Namespace) -> None:
-    """Restart the bench container under a memory limit with a cold VM page cache."""
+    """Restart the bench container under a memory limit with a cold VM page cache.
+
+    Records whether the container came back; when it did not, Docker's exit code and
+    OOM flag say why (137 + OOMKilled = the cgroup limit killed it).
+    """
     limit = args.limit
     run(["docker", "update", "--memory", limit, "--memory-swap", limit, CONTAINER])
     run(["docker", "stop", "-t", "30", CONTAINER])
@@ -604,15 +615,22 @@ def cmd_constrain(args: argparse.Namespace) -> None:
     t0 = time.time()
     run(["docker", "start", CONTAINER])
     client = http()
-    for _ in range(600):
+    result: dict[str, Any] = {"limit": limit, "started": False}
+    for _ in range(180):
+        state = container_state()
+        if state["status"] != "running":
+            result.update(state)
+            break
         try:
             if client.get("/readyz").status_code == 200:
+                result["started"] = True
                 break
         except httpx.HTTPError:
             pass
         time.sleep(1)
-    ready_s = time.time() - t0
-    result = {"limit": limit, "ready_s": round(ready_s, 1), "memory_mib": process_memory()}
+    result["ready_s"] = round(time.time() - t0, 1)
+    if result["started"]:
+        result["memory_mib"] = process_memory()
     log(json.dumps(result))
     with (Path(args.dir) / "results_constrain.jsonl").open("a") as fh:
         fh.write(json.dumps(result) + "\n")
