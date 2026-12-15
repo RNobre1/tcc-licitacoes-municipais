@@ -616,7 +616,7 @@ def build_estimate_panel(
     counted_candidate_ids: set[int] = set()
     for c in calculation_candidates:
         if (
-            decisions.get(c.id) == "accept"
+            decisions.get(c.id) == ScreeningDecision.Decision.ACCEPT
             and pricing_units_match(c.unit, item.unit)
             and c.usable_calculation_price is not None
         ):
@@ -641,33 +641,32 @@ def build_estimate_panel(
     )
 
 
-def _parse_item_decisions(raw_decisions: dict, item_id: int) -> dict[int, str]:
-    item_decisions: dict[int, str] = {}
-    for k, v in raw_decisions.items():
-        if ":" in str(k):
-            it_str, cand_str = str(k).split(":", 1)
-            try:
-                if int(it_str) == item_id:
-                    item_decisions[int(cand_str)] = v
-            except ValueError:
-                continue
-    return item_decisions
+def get_item_decisions(item) -> dict[int, str]:
+    if item is None:
+        return {}
+    return dict(ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision"))
 
 
 def build_item_estimate_panel(
     item,
-    item_decisions: dict[int, str],
     current_candidates: list[Any] | None = None,
+    *,
+    item_decisions: dict[int, str] | None = None,
 ) -> tuple[dict, int]:
     """Build the estimate panel from all accepted candidates of an item."""
     from ingestion.models import PublicItem
 
     if item is None:
-        return build_estimate_panel(None, item_decisions, candidates=[]), 0
+        return build_estimate_panel(None, {}, candidates=[]), 0
+
+    if item_decisions is None:
+        item_decisions = get_item_decisions(item)
 
     current_by_id = {c.id: c for c in (current_candidates or [])}
     accepted_ids = [
-        accepted_id for accepted_id, value in item_decisions.items() if value == "accept"
+        accepted_id
+        for accepted_id, value in item_decisions.items()
+        if value == ScreeningDecision.Decision.ACCEPT
     ]
     missing_ids = [accepted_id for accepted_id in accepted_ids if accepted_id not in current_by_id]
     public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
@@ -749,10 +748,7 @@ def decide(request, candidate_id):
     )
     proximity = format_proximity(cand_price, expected_price, prox, candidate.unit, item_unit)
 
-    item_decisions = dict(
-        ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision")
-    )
-    estimate, _ = build_item_estimate_panel(item, item_decisions, current_candidates=[candidate])
+    estimate, _ = build_item_estimate_panel(item, current_candidates=[candidate])
 
     return render(
         request,
@@ -802,10 +798,9 @@ def screening(request, item_id):
     record_screening_query(item, current_query, is_item_text=is_item_text)
     candidates = search_result.candidates
 
-    raw_decisions = request.session.get("screening_decisions", {})
-    decisions = _parse_item_decisions(raw_decisions, item_id)
+    decisions = get_item_decisions(item)
     estimate, out_of_list_accepted_count = build_item_estimate_panel(
-        item, decisions, current_candidates=candidates
+        item, current_candidates=candidates, item_decisions=decisions
     )
 
     proximities = {

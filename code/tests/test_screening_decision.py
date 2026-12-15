@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from ingestion.models import PublicItem
+from pricing import views
 from pricing.models import ScreeningDecision
 from procurement.models import Procurement, RequestedItem
 
@@ -276,3 +277,265 @@ def test_decide_concurrent_requests_for_different_candidates_both_survive():
         ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision")
     )
     assert saved == {pi_a.id: "accept", pi_b.id: "reject"}
+
+
+def test_build_item_estimate_panel_reads_decisions_from_db():
+    item = _make_item()
+    pi_in = _make_public_item(pk=8201, price="20.00")
+    pi_out = _make_public_item(pk=8202, price="30.00")
+    pi_rej = _make_public_item(pk=8203, price="99.00")
+
+    ScreeningDecision.record(item=item, candidate_id=pi_in.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi_out.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi_rej.id, decision="reject")
+
+    from pricing.candidates import candidate_from_public_item
+
+    estimate, out_of_list_count = views.build_item_estimate_panel(
+        item,
+        current_candidates=[
+            candidate_from_public_item(pi_in, item_id=item.id),
+            candidate_from_public_item(pi_rej, item_id=item.id),
+        ],
+    )
+
+    assert estimate["count"] == 2
+    assert estimate["mean"] == Decimal("25.00")
+    assert estimate["counted_candidate_ids"] == {pi_in.id, pi_out.id}
+    assert out_of_list_count == 1
+
+
+def test_parse_item_decisions_and_session_key_removed_from_pricing_production_code():
+    from pathlib import Path
+
+    assert not hasattr(views, "_parse_item_decisions")
+    pricing_dir = Path(__file__).resolve().parent.parent / "pricing"
+    for path in pricing_dir.rglob("*"):
+        if "migrations" in path.parts:
+            continue
+        if path.is_file() and path.suffix in {".py", ".html"}:
+            text = path.read_text()
+            assert "session" not in text, str(path)
+            if path.name == "models.py":
+                assert text.count("screening_decisions") == text.count(
+                    'related_name="screening_decisions"'
+                )
+            else:
+                assert "screening_decisions" not in text, str(path)
+
+
+def test_screening_rendered_estimate_matches_base_session_output(client, monkeypatch):
+    import re
+
+    from django.core.management import call_command
+
+    from semantic_index.search import ScoredPublicItem
+
+    call_command("load_demo_procurements")
+    today = datetime.date.today()
+    pi_in_1 = PublicItem.objects.create(
+        id=9101,
+        cnpj="00000000000007",
+        year=today.year,
+        purchase_sequence=9101,
+        item_number=1,
+        description="Papel sulfite A4 na lista 1",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency_name="Órgão A",
+        published_on=today,
+        awarded_unit_price=Decimal("20.00"),
+        estimated_unit_price=Decimal("22.00"),
+        secret_budget=False,
+        modality=6,
+        state="PA",
+        item_kind="product",
+    )
+    pi_in_2 = PublicItem.objects.create(
+        id=9102,
+        cnpj="00000000000007",
+        year=today.year,
+        purchase_sequence=9102,
+        item_number=1,
+        description="Papel sulfite A4 unidade diferente",
+        unit="unidade",
+        quantity=Decimal("10"),
+        agency_name="Órgão B",
+        published_on=today,
+        awarded_unit_price=Decimal("10.00"),
+        estimated_unit_price=Decimal("12.00"),
+        secret_budget=False,
+        modality=6,
+        state="PA",
+        item_kind="product",
+    )
+    pi_in_3 = PublicItem.objects.create(
+        id=9103,
+        cnpj="00000000000007",
+        year=today.year,
+        purchase_sequence=9103,
+        item_number=1,
+        description="Papel sulfite A4 descartado",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency_name="Órgão C",
+        published_on=today,
+        awarded_unit_price=Decimal("50.00"),
+        estimated_unit_price=Decimal("52.00"),
+        secret_budget=False,
+        modality=6,
+        state="PA",
+        item_kind="product",
+    )
+    pi_out = PublicItem.objects.create(
+        id=9104,
+        cnpj="00000000000007",
+        year=today.year,
+        purchase_sequence=9104,
+        item_number=1,
+        description="Papel sulfite A4 fora da lista",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency_name="Órgão D",
+        published_on=today,
+        awarded_unit_price=Decimal("30.00"),
+        estimated_unit_price=Decimal("32.00"),
+        secret_budget=False,
+        modality=6,
+        state="PA",
+        item_kind="product",
+    )
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [
+            ScoredPublicItem(item=pi_in_1, score=0.95),
+            ScoredPublicItem(item=pi_in_2, score=0.90),
+            ScoredPublicItem(item=pi_in_3, score=0.85),
+        ],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(4, today, today, is_partial=False, db_items_count=4),
+    )
+
+    for cand_id, dec in (
+        (pi_in_1.id, "accept"),
+        (pi_in_2.id, "accept"),
+        (pi_in_3.id, "reject"),
+        (pi_out.id, "accept"),
+    ):
+        post_resp = client.post(
+            reverse("pricing:decide", args=[cand_id]),
+            {"decision": dec, "item_id": "1"},
+        )
+        assert post_resp.status_code == 200
+
+    resp = client.get(reverse("pricing:screening", args=[1]))
+    assert resp.status_code == 200
+    html = resp.content.decode()
+
+    assert dict(resp.context["estimate"]) == {
+        "mean": Decimal("25"),
+        "median": Decimal("25.0000"),
+        "min": Decimal("20.00"),
+        "count": 2,
+        "requires_justification": True,
+    }
+    assert resp.context["estimate"].counted_candidate_ids == {9104, 9101}
+    assert resp.context["out_of_list_accepted_count"] == 1
+    assert "1 aceito fora da lista atual" in html
+
+    panel = re.search(r'<section id="estimate-panel".*?</section>', html, re.S).group(0)
+    expected_base_panel = (
+        '<section id="estimate-panel" class="paper-card estimate-panel" aria-live="polite"> '
+        "<h2>Valor estimado</h2> "
+        '<div class="estimate-grid grid"> '
+        '<p> <strong>Média:</strong> <span class="num">R$ 25,00</span> </p> '
+        '<p> <strong>Mediana:</strong> <span class="num">R$ 25,00</span> </p> '
+        '<p> <strong>Menor valor:</strong> <span class="num">R$ 20,00</span> </p> '
+        "</div> "
+        '<p class="estimate-count"><strong>Preços no cálculo:</strong> 2</p> '
+        '<p class="notice notice-warning"><small>'
+        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06)."
+        "</small></p> </section>"
+    )
+    assert " ".join(panel.split()) == expected_base_panel
+
+    row_9101 = re.search(r'<tr id="candidate-9101".*?</tr>', html, re.S).group(0)
+    row_9102 = re.search(r'<tr id="candidate-9102".*?</tr>', html, re.S).group(0)
+    row_9103 = re.search(r'<tr id="candidate-9103".*?</tr>', html, re.S).group(0)
+    assert '<span class="stamp stamp-accepted">Aceito</span>' in row_9101
+    assert "fora do cálculo: unidade diferente" in row_9102
+    assert '<span class="stamp stamp-rejected">Descartado</span>' in row_9103
+
+
+@pytest.mark.enforce_login
+def test_decisions_and_estimate_survive_logout_and_new_session(django_user_model, monkeypatch):
+    from django.utils.crypto import get_random_string
+
+    from semantic_index.search import ScoredPublicItem
+
+    password = get_random_string(16)
+    django_user_model.objects.create_user(username="field-user", password=password)
+
+    item = _make_item()
+    pi_a = _make_public_item(pk=8301, price="20.00")
+    pi_b = _make_public_item(pk=8302, price="30.00")
+    pi_c = _make_public_item(pk=8303, price="50.00")
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [
+            ScoredPublicItem(item=pi_a, score=0.95),
+            ScoredPublicItem(item=pi_b, score=0.90),
+            ScoredPublicItem(item=pi_c, score=0.85),
+        ],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(3, datetime.date.today(), datetime.date.today(), is_partial=False),
+    )
+
+    client_a = Client()
+    assert (
+        client_a.post(
+            reverse("login"), {"username": "field-user", "password": password}
+        ).status_code
+        == 302
+    )
+
+    for cand_id, dec in ((pi_a.id, "accept"), (pi_b.id, "accept"), (pi_c.id, "reject")):
+        assert (
+            client_a.post(
+                reverse("pricing:decide", args=[cand_id]),
+                {"decision": dec, "item_id": item.id},
+            ).status_code
+            == 200
+        )
+
+    assert client_a.post(reverse("logout")).status_code == 302
+
+    # Fresh client and fresh session after logout
+    client_b = Client()
+    assert (
+        client_b.post(
+            reverse("login"), {"username": "field-user", "password": password}
+        ).status_code
+        == 302
+    )
+
+    resp = client_b.get(reverse("pricing:screening", args=[item.id]))
+    assert resp.status_code == 200
+    assert resp.context["decisions"] == {pi_a.id: "accept", pi_b.id: "accept", pi_c.id: "reject"}
+    assert resp.context["estimate"]["count"] == 2
+    assert resp.context["estimate"]["mean"] == Decimal("25.00")
+
+    html = resp.content.decode()
+    assert "R$ 25,00" in html
+    assert "Aceito" in html
+    assert "Descartado" in html
