@@ -139,6 +139,17 @@ the code, not about interface text.
 | linha de base de esforço | `effort_baseline` | The time and effort of the current process, measured before the operator uses the system (R3). Not the same as `baseline` |
 | limiar de aceitação | `acceptance_threshold` | The value a result must reach to count as achieved, fixed before measuring (C11) |
 
+### Timing session (R3)
+
+| Portuguese | Identifier | Meaning |
+| --- | --- | --- |
+| sessão de tempo | `timing_session` | The live timed session with the municipal clerk that decides R3 |
+| condição: sistema ou ferramenta atual | `condition` (`system` / `current_tool`) | Which tool the clerk uses for an item: our `system` or the `current_tool` (commercial price database) |
+| candidato examinado | `examined_candidate` | A search result opened for inspection, marked, or unmarked by the clerk during the timing session |
+| sem preço | `no_price` | Outcome when the clerk gives up on finding usable reference prices for an item; its active time until giving up stays in the decisive analysis |
+| bloco e par | `block` and `pair` | Contiguous group of at most 5 items under the same condition within a procurement (`block`), and a matched pair of one `system` block and one `current_tool` block from the same procurement (`pair`, or solo when unpartnered) |
+| ensaio | `rehearsal` | Practice run (`--rehearsal` / `ENSAIO` banner) whose exported files are refused by the decisive R3 analysis |
+
 ## Names to avoid
 
 Some translations look right and collide with something else.
