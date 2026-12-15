@@ -6,12 +6,13 @@ from django.db import models
 
 from ingestion.unit_manifest import UNIT_MANIFEST
 
-UNIT_CHOICES: tuple[tuple[str, str], ...] = tuple(
-    sorted(
-        ((key, spec.display_name) for key, spec in UNIT_MANIFEST.items()),
-        key=lambda pair: pair[1],
-    )
-)
+
+def validate_unit_key(value: str) -> None:
+    if value not in UNIT_MANIFEST:
+        raise ValidationError(
+            "Selecione uma unidade de fornecimento válida.",
+            code="invalid_choice",
+        )
 
 
 class Procurement(models.Model):
@@ -48,7 +49,7 @@ class RequestedItem(models.Model):
         decimal_places=4,
         validators=[MinValueValidator(Decimal("0.0001"))],
     )
-    unit = models.CharField(max_length=50, choices=UNIT_CHOICES)
+    unit = models.CharField(max_length=50, validators=[validate_unit_key])
     requesting_department = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 

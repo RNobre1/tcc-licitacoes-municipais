@@ -8,6 +8,7 @@ from django.test import Client
 from django.urls import reverse
 
 from ingestion.unit_manifest import UNIT_MANIFEST
+from ingestion.units import unit_label_sort_key
 from procurement.models import Procurement, RequestedItem
 
 pytestmark = pytest.mark.django_db
@@ -103,7 +104,11 @@ def test_procurement_detail_renders_add_item_form_and_sorted_208_units(client):
     assert len(options) == len(UNIT_MANIFEST) == 208
     assert {val for val, _ in options} == set(UNIT_MANIFEST)
     labels = [lbl for _, lbl in options]
-    assert labels == sorted(labels)
+    assert labels == sorted(labels, key=unit_label_sort_key)
+    # Accented labels sit in Portuguese alphabetical order, not after Z
+    assert labels.index("CÁPSULA") < labels.index("CARTELA")
+    assert labels.index("MÊS / MESES") < labels.index("MICROLITRO")
+    assert labels.index("PÁGINA") < labels.index("PEÇA")
     for val, lbl in options:
         assert lbl == UNIT_MANIFEST[val].display_name
 

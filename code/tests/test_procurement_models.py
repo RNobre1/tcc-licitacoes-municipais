@@ -4,17 +4,20 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from ingestion.unit_manifest import UNIT_MANIFEST
+from procurement.forms import RequestedItemForm
 from procurement.models import Procurement, RequestedItem
 
 pytestmark = pytest.mark.django_db
 
 
-def test_requested_item_unit_choices_equal_unit_manifest_keys():
+def test_requested_item_unit_field_has_no_choices_and_form_choices_equal_manifest():
     unit_field = RequestedItem._meta.get_field("unit")
-    choices_map = dict(unit_field.choices)
+    assert not unit_field.choices
 
-    assert set(choices_map) == set(UNIT_MANIFEST)
-    for key, label in choices_map.items():
+    form = RequestedItemForm()
+    form_choices = [(key, label) for key, label in form.fields["unit"].choices if key != ""]
+    assert {key for key, _ in form_choices} == set(UNIT_MANIFEST)
+    for key, label in form_choices:
         assert label == UNIT_MANIFEST[key].display_name
 
 

@@ -3,8 +3,20 @@ from decimal import Decimal, InvalidOperation
 from django import forms
 from django.core.exceptions import ValidationError
 
+from ingestion.unit_manifest import UNIT_MANIFEST
+from ingestion.units import unit_label_sort_key
 from pricing.formatting import format_decimal
-from procurement.models import UNIT_CHOICES, Procurement, RequestedItem
+from procurement.models import Procurement, RequestedItem
+
+
+def get_unit_choices() -> list[tuple[str, str]]:
+    return [
+        (key, spec.display_name)
+        for key, spec in sorted(
+            UNIT_MANIFEST.items(),
+            key=lambda pair: unit_label_sort_key(pair[1].display_name),
+        )
+    ]
 
 
 class PtBrQuantityField(forms.Field):
@@ -95,7 +107,7 @@ class RequestedItemForm(forms.ModelForm):
     quantity = PtBrQuantityField(label="Quantidade", required=True)
     unit = forms.ChoiceField(
         label="Unidade de fornecimento",
-        choices=[("", "Selecione a unidade"), *UNIT_CHOICES],
+        choices=[],
         required=True,
         error_messages={
             "required": "Selecione uma unidade de fornecimento.",
@@ -118,6 +130,10 @@ class RequestedItemForm(forms.ModelForm):
             "unit",
             "requesting_department",
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["unit"].choices = [("", "Selecione a unidade"), *get_unit_choices()]
 
     def clean_short_description(self) -> str:
         return (self.cleaned_data.get("short_description") or "").strip()

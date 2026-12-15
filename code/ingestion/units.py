@@ -107,6 +107,12 @@ def _strip_accents(text: str) -> str:
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
 
 
+def unit_label_sort_key(label: str) -> tuple[str, str, str]:
+    """Sort unit labels in Portuguese alphabetical order (accent-stripped, case-folded)."""
+    folded = label.casefold()
+    return (_strip_accents(folded), folded, label)
+
+
 def _normalize_case_and_whitespace(raw: str) -> str:
     collapsed = _WHITESPACE_RE.sub(" ", raw.casefold()).strip()
     return collapsed

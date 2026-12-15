@@ -27,7 +27,7 @@
             {% endif %}
             <p class="item-description">{{ item.description }}</p>
             <p class="item-meta"><strong>Quantidade:</strong> {{ item.quantity|format_decimal }}</p>
-            <p class="item-meta"><strong>Unidade:</strong> {{ item.get_unit_display|default:item.unit }}</p>
+            <p class="item-meta"><strong>Unidade:</strong> {{ item.unit|unit_display }}</p>
             <p class="item-meta"><strong>Secretaria demandante:</strong> {{ item.requesting_department }}</p>
         </section>
 

@@ -2,6 +2,7 @@ from typing import Any
 
 from django import template
 
+from ingestion.unit_manifest import UNIT_MANIFEST
 from pricing.formatting import format_decimal as _format_decimal
 from pricing.formatting import format_similarity as _format_similarity
 from pricing.search_outcome import (
@@ -25,6 +26,13 @@ def units_match(unit_a: Any, unit_b: Any) -> bool:
     from pricing.units import pricing_units_match
 
     return pricing_units_match(unit_a, unit_b)
+
+
+@register.filter
+def unit_display(value: Any) -> str:
+    if isinstance(value, str) and value in UNIT_MANIFEST:
+        return UNIT_MANIFEST[value].display_name
+    return "" if value is None else str(value)
 
 
 @register.filter
