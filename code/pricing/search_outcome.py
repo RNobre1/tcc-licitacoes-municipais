@@ -173,23 +173,24 @@ def format_pncp_failure_notice(count: int) -> str:
     return PNCP_FAILURE_PLURAL.format(count=count)
 
 
-def classify_search_exception(
-    exc: BaseException,
-    *,
-    loading_model: bool = False,
-) -> SearchOutcome:
+def classify_search_exception(exc: BaseException) -> SearchOutcome:
     """Classify an exception raised during semantic search into a SearchOutcome."""
     if isinstance(exc, IndexOutOfSyncError):
         return SearchOutcome.OUT_OF_SYNC
-    if isinstance(exc, ModelUnavailableError) or (loading_model and isinstance(exc, OSError)):
+    if isinstance(exc, ModelUnavailableError):
         return SearchOutcome.MODEL_UNAVAILABLE
     if isinstance(exc, ResponseHandlingException):
-        if isinstance(getattr(exc, "source", None), httpx.TimeoutException):
+        source = getattr(exc, "source", None)
+        if isinstance(source, (TimeoutError, httpx.TimeoutException)):
             return SearchOutcome.TIMED_OUT
+        if isinstance(source, (UnexpectedResponse, httpx.HTTPStatusError)):
+            return SearchOutcome.FAILED
         return SearchOutcome.QDRANT_UNAVAILABLE
     if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
         return SearchOutcome.TIMED_OUT
-    if isinstance(exc, (ConnectionError, UnexpectedResponse, httpx.HTTPError)):
+    if isinstance(exc, (UnexpectedResponse, httpx.HTTPStatusError)):
+        return SearchOutcome.FAILED
+    if isinstance(exc, (ConnectionError, httpx.TransportError)):
         return SearchOutcome.QDRANT_UNAVAILABLE
     if isinstance(exc, ValueError) and "does not exist" in str(exc).lower():
         return SearchOutcome.INDEX_EMPTY
