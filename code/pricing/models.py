@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 from procurement.models import RequestedItem
 
@@ -65,3 +66,36 @@ class ScreeningDecision(models.Model):
     def __str__(self) -> str:
         ref = self.item_id if self.item_id is not None else self.recorded_item_id
         return f"ScreeningDecision item={ref} candidate={self.candidate_id}: {self.decision}"
+
+    @classmethod
+    def record(
+        cls,
+        item: RequestedItem,
+        candidate_id: int,
+        decision: str,
+    ) -> ScreeningDecision:
+        now = timezone.now()
+        rows = cls.objects.bulk_create(
+            [
+                cls(
+                    item=item,
+                    recorded_item_id=item.id,
+                    item_short_description=item.short_description,
+                    item_description=item.description,
+                    candidate_id=candidate_id,
+                    decision=decision,
+                    created_at=now,
+                    updated_at=now,
+                )
+            ],
+            update_conflicts=True,
+            unique_fields=["item", "candidate_id"],
+            update_fields=[
+                "decision",
+                "recorded_item_id",
+                "item_short_description",
+                "item_description",
+                "updated_at",
+            ],
+        )
+        return rows[0]

@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
 from ingestion.units import pricing_units_match
-from pricing.models import ScreeningQuery
+from pricing.models import ScreeningDecision, ScreeningQuery
 from procurement.repository import get_item, get_procurement_for_item
 from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -717,7 +717,7 @@ def decide(request, candidate_id):
         raise Http404("Candidate not found")
 
     decision = request.POST.get("decision")
-    if decision not in ["accept", "reject"]:
+    if decision not in ScreeningDecision.Decision.values:
         return HttpResponseBadRequest(b"Invalid decision")
 
     item_id = (
@@ -735,10 +735,7 @@ def decide(request, candidate_id):
         fetch_awarded_price_on_demand(pi)
         candidate = candidate_from_public_item(pi, item_id=item_id)
 
-    decisions = request.session.get("screening_decisions", {})
-    dec_key = f"{item_id}:{candidate_id}"
-    decisions[dec_key] = decision
-    request.session["screening_decisions"] = decisions
+    ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=decision)
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
     raw_query = request.POST.get("query")
@@ -752,7 +749,9 @@ def decide(request, candidate_id):
     )
     proximity = format_proximity(cand_price, expected_price, prox, candidate.unit, item_unit)
 
-    item_decisions = _parse_item_decisions(decisions, item_id)
+    item_decisions = dict(
+        ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision")
+    )
     estimate, _ = build_item_estimate_panel(item, item_decisions, current_candidates=[candidate])
 
     return render(
