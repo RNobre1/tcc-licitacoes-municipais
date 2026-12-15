@@ -30,7 +30,7 @@ usa o sistema para quê*. São perguntas diferentes.
 
 | Código | Caso de uso | Atores | Requisitos | Objetivo | Detalhamento |
 |---|---|---|---|---|---|
-| UC01 | Importar demanda | Operador | RF01, RF15, RF39, RF42 | Trazer para o sistema os itens dos documentos de formalização de demanda, de uma planilha ou digitados na tela, e corrigir o que a extração errou | a escrever na implementação |
+| UC01 | Importar demanda | Operador | RF01, RF15, RF39, RF42 | Trazer para o sistema os itens dos documentos de formalização de demanda, de uma planilha ou digitados na tela, e corrigir o que a extração errou | [cadastro pela tela](uc01-importar-demanda.md); importação a escrever na implementação |
 | UC02 | Validar itens da demanda | Operador | RF02, RF10 | Conferir unidade, item composto, descrição insuficiente para cotação e a coerência entre unidade requisitante, dotação e objeto | a escrever na implementação |
 | UC03 | Consolidar demandas entre secretarias | Operador | RF03, RF35, RF36, RF38 | Unir o mesmo item pedido por secretarias distintas, com descrição de consenso decidida pelo operador e a restrição de entrega mais estrita preservada | a escrever na implementação |
 | UC04 | Triar candidatos a preço de referência | Operador | RF16, RF17, RF18, RF20, RF21, RF23, RF32, RF40, RF43 | Recuperar candidatos por significado, a partir do texto do item ou de uma consulta reescrita pelo operador, sob os filtros da norma, e decidir um a um se são comparáveis, com a decisão registrada na trilha e a triagem retomável em outro dia | a escrever na implementação |

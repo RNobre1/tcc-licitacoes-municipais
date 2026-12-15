@@ -154,3 +154,41 @@ def test_a_figura_esta_num_ambiente_figure_completo_e_e_citada_no_texto():
 
 def test_o_link_dos_casos_de_uso_esta_num_url_fora_de_comentario():
     assert rf"\url{{{URL_CASOS}}}" in _texto_sem_comentarios()
+
+
+def _detalhamentos() -> dict[str, str]:
+    """Cada caso de uso e o texto da coluna Detalhamento, a última da tabela."""
+    detalhes: dict[str, str] = {}
+    for linha in CASOS.read_text(encoding="utf-8").splitlines():
+        if re.match(r"^\|\s*UC\d{2}\s*\|", linha):
+            celulas = [c.strip() for c in linha.strip().strip("|").split("|")]
+            detalhes[celulas[0]] = celulas[-1]
+    return detalhes
+
+
+def test_todo_detalhamento_apontado_existe():
+    """O link da coluna Detalhamento leva a um documento que existe."""
+    quebrados = []
+    for caso, celula in _detalhamentos().items():
+        for alvo in re.findall(r"\]\(([^)]+)\)", celula):
+            if not (CASOS.parent / alvo).is_file():
+                quebrados.append(f"{caso}: {alvo}")
+    assert not quebrados, "detalhamento apontado que não existe: " + ", ".join(quebrados)
+
+
+def test_todo_documento_de_caso_de_uso_esta_apontado_na_lista():
+    """O documento de um caso de uso não fica órfão: a lista aponta para ele."""
+    apontados = {
+        alvo
+        for celula in _detalhamentos().values()
+        for alvo in re.findall(r"\]\(([^)]+)\)", celula)
+    }
+    documentos = {p.name for p in CASOS.parent.glob("uc*.md")}
+    assert documentos <= apontados, (
+        f"documento de caso de uso sem link na lista: {sorted(documentos - apontados)}"
+    )
+    for documento in documentos:
+        caso = documento[:4].upper()
+        assert documento in _detalhamentos().get(caso, ""), (
+            f"{documento} está apontado na linha de outro caso de uso"
+        )
