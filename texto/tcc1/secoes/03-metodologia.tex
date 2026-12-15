@@ -205,9 +205,11 @@ de conclusão de cada incremento.}
 
 Os resultados esperados R1 e R2, listados na
 Tabela~\ref{tab:resultados-esperados}, medem a recuperação sobre os itens de
-pesquisas de preço já realizadas. Esta subseção fixa, antes
+pesquisas de preço já realizadas, e o R3 mede o tempo de decisão por item numa
+sessão com a servidora. Esta subseção fixa, antes
 de qualquer medição, sobre que itens se busca, que preço cada candidato carrega,
-como o conjunto se divide e o que conta como aceitar cada resultado. Fixar antes
+como o conjunto se divide, como se cronometra cada item e o que conta como
+aceitar cada resultado. Fixar antes
 é exigência da classificação adotada: um limiar escolhido depois de ver o número
 deixa de testar alguma coisa.
 
@@ -423,11 +425,132 @@ cerca de 0,16 na diferença pareada de um item e de cerca de 0,013 na média dos
 139 itens, pequeno perto da margem de 0,05. O número de itens com amostra de
 fronteira é relatado com o resultado.
 
+\subsubsection{A busca do banco de preços como referência descritiva}
+
+O banco de preços comercial que a prefeitura usa busca por palavra e devolve,
+sem ordem de relevância, todo registro cuja descrição contenha o termo digitado
+(seção~\ref{subsec:onde-doi}). Para descrever quanto custa à servidora chegar
+aos preços que escolheu, essa busca é simulada sobre as mesmas descrições do
+espaço de busca, com duas consultas por item. A principal é o nome do item,
+exigindo todas as palavras, porque a servidora pesquisa com termos curtos. A
+outra é o nome seguido da especificação, o mesmo texto que os métodos
+comparados recebem como consulta, também com todas as palavras; ela tende a
+esvaziar o conjunto, e as duas juntas dão a faixa. A palavra casa quando
+aparece contida na descrição, sem distinção de acento e de caixa, que é a
+leitura mais permissiva e, por isso, a mais favorável a essa busca.
+
+A busca devolve um conjunto de $N$ descrições, das quais $r$ trazem preços
+escolhidos pela servidora para o item. Relatam-se, por item, o tamanho do
+conjunto, a fração dos preços escolhidos que ele contém e, à parte, a fração de
+itens em que nenhum preço escolhido aparece. Misturar esses itens na média
+esconderia a falha principal da busca por palavra, a de não achar o preço
+comparável descrito com outras palavras. Nos itens com ao menos um preço
+escolhido no conjunto, como o conjunto não tem ordem, a posição é tomada em
+valor esperado sob ordem aleatória: o primeiro preço escolhido aparece, em
+média, na posição $(N+1)/(r+1)$, e o último, na posição $r(N+1)/(r+1)$, ambos
+relatados com o melhor e o pior caso. O primeiro diz quanto a servidora lê até
+achar um preço que serve; o último, quanto lê até juntar os que usou.
+
+Para o BM25 e os modelos de representação comparados no ajuste, relatam-se a
+posição do primeiro e do último
+preço escolhido na lista ordenada inteira, com os empates tratados em valor
+esperado, como acima, e a revocação no corte igual ao tamanho do conjunto da
+busca simulada para o mesmo item, que iguala o esforço de leitura. A
+comparação roda nos dois subconjuntos, é só descritiva e não muda o critério
+de R1.
+
+Dois limites acompanham os números. A unidade contada é a descrição distinta,
+a mesma dos outros métodos, mas o banco mostra uma linha por compra, e o
+esforço real nele é maior. E o gabarito saiu de buscas por palavra no próprio
+banco, o que favorece essa busca: a fração de preços escolhidos que ela
+encontra é um teto otimista. A simulação supõe que o banco não ordena o
+resultado por relevância. Se ele usar um critério de ordem conhecido, a
+posição passa a ser medida nessa ordem.
+
+\pendente{Citar a origem da medida de esforço sob ordem aleatória, o
+comprimento esperado de busca de Cooper, depois de lida a fonte primária.}
+
+\subsubsection{Critério de aceitação de R3}
+
+R3 afirma que, com o sistema, o tempo de decisão por item cai em relação ao
+processo atual. Ele é decidido numa sessão com a servidora no início de janeiro
+de 2027, antes de ela passar a usar o sistema na rotina, para que a condição de
+hoje não saia contaminada pelo que ela aprender com ele. A sessão usa de 30 a
+40 itens de processos já encerrados. São os mais antigos disponíveis, para que
+ela lembre menos dos preços, e ficam de fora os três relatórios do conjunto de
+avaliação e os itens que ela julgou. Durante a sessão, ela não pode duplicar a
+cotação antiga no banco de preços nem consultar o relatório antigo.
+
+Cada item é decidido uma só vez, numa das duas condições: com o sistema ou com
+o banco de preços, como hoje. Decidir o mesmo item duas vezes deixaria a
+segunda decisão mais rápida só porque ela já saberia o que procurar. Antes da
+sessão, com semente gravada, metade dos itens de cada processo é sorteada para
+cada condição, o que reparte entre as duas a memória que ela tenha dos preços
+antigos. Os itens se agrupam em blocos de cerca de cinco, da mesma condição, e
+os blocos se ordenam aos pares, um de cada condição, em ordem sorteada, para
+que o cansaço e o aprendizado ao longo do dia recaiam igualmente sobre as duas.
+
+As definições são as mesmas nas duas condições. O tempo de um item começa
+quando a especificação aparece para a servidora e termina quando ela diz que já
+tem os preços que usaria, ou que desiste do item, o que se registra como sem
+preço. Candidato examinado é cada resultado que ela abre para ver o detalhe, ou
+que marca ou desmarca. Se ela parar, o tempo parado sai da conta. Quem opera o
+cronômetro é o autor, numa página que mostra a especificação do item e em qual
+ferramenta pesquisar, e que exporta o registro no fim. O instrumento é o mesmo
+nas duas condições, para que a diferença medida venha da ferramenta, e não da
+medida. O registro das decisões de triagem do próprio sistema serve de
+conferência. Registram-se também, por item, quantos preços ela escolheu e se
+chegou a três.
+
+O contraste é a razão entre as médias geométricas do tempo por item com o
+sistema e com o banco de preços: uma razão de 0,80 quer dizer 20\% menos tempo
+por item. A média é geométrica porque o tempo de tarefa é assimétrico, com
+poucos itens muito demorados, e porque a razão corresponde a um enunciado de
+redução percentual. O intervalo vem de reamostragem dos itens dentro de cada
+processo e condição, respeitando o sorteio, com 10.000 reamostras e semente
+gravada, e todos os pontos aparecem num gráfico. O item sem preço entra na
+conta com o tempo até a desistência, porque descartá-lo favoreceria a condição
+em que ela desiste mais. A proporção de itens sem preço em cada condição é
+relatada à parte, e a conta sem eles sai como sensibilidade. O número de
+candidatos examinados é relatado da mesma forma, como descrição.
+
+\pendente{Citar a fonte da assimetria do tempo de tarefa e do uso da média
+geométrica, depois de lida integralmente.}
+
+A regra de decisão é a de R1, escrita para a razão. R3 é aceito se o intervalo
+de 95\% ficar inteiro abaixo de 0,80. Se não for aceito, é refutado em dois
+casos: empate, quando o intervalo de 90\% cabe inteiro entre 0,80 e 1,25, a
+faixa simétrica, em escala logarítmica, em que não há diferença relevante para
+nenhum dos lados; e perda, quando o intervalo de 95\% fica inteiro acima de
+1,00, isto é, quando o sistema é mais lento. Em qualquer outro caso, o
+resultado é inconclusivo. A margem de 20\% é escolha do autor, fixada antes da
+sessão. Nenhuma fonte consultada dá um número de diferença relevante para o
+tempo de decisão por item nesse tipo de tarefa, e 20\% foi tomado como a menor
+redução que justificaria trocar a ferramenta que a servidora já usa.
+
+Pelo cálculo do autor, numa simulação com 35 itens em seis processos e a regra
+acima, R3 tem 55\% de chance de ser aceito se a redução real for de 40\%, e
+91\% se for de 50\%, supondo que o logaritmo do tempo varie com desvio-padrão de
+0,5. Com desvio de 0,8, as chances caem para 33\% e 55\%. Sem efeito nenhum, a
+regra declara empate em só 12\% e 6\% das vezes, nos dois desvios, e no resto o
+resultado é inconclusivo. R3, portanto, só confirma efeito grande, e o
+resultado provável é aceito ou inconclusivo. Um resultado inconclusivo com a
+razão pontual abaixo de 0,80 é lido como resultado que não refuta R3, com o
+ponto e o intervalo à vista, e não como aceitação. Nada disso muda depois de
+cronometrado o primeiro item que entra na conta.
+
+Depois da sessão, as cotações reais que chegarem em janeiro, de cinco a dez,
+alternam por processo inteiro entre o banco de preços e o sistema, com só a
+condição da primeira sorteada, e nunca se troca de ferramenta no meio de um
+processo. Mede-se o tempo corrido de cada cotação, sem parar o relógio nas
+interrupções, e relata-se o tempo por item de cada uma, ponto a ponto, sem
+critério de aceitação. O tempo corrido mede também a espera e os outros
+processos que a servidora conduz ao mesmo tempo, e poucas cotações não
+sustentam conclusão. Por isso essa parte descreve o uso real, e quem decide R3
+é a sessão.
+
 \pendente{Descrever aqui o protocolo da observação de uso com a servidora (C6),
-no início do TCC II, que também confere o corte em dez e o nível de referência
-de R2. O julgamento às cegas dela (C5) começa com a amostra de R1, em dezembro
-de 2026. E planejar a linha de base de esforço de R3, que precisa ser coletada
-antes de a servidora usar o sistema.}
+que também confere o corte em dez e o nível de referência de R2.}
 
 \pendente{A etapa de verificação pelo órgão de controle ficou fora do escopo
 obrigatório por decisão da orientação em 19/08/2026: o tempo de resposta do
