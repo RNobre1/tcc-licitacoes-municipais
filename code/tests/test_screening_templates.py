@@ -376,7 +376,13 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
     assert '<form method="get" action="/items/3/screening/">' in flat
     assert '<label for="expected_price">Preço esperado</label>' in flat
     assert '<input type="text" id="expected_price" name="expected_price" value="12.50">' in flat
-    assert ">Atualizar</button>" in flat
+    form_match = re.search(r'<form method="get" action="/items/3/screening/">.*?</form>', flat)
+    assert form_match is not None
+    form_html = form_match.group(0)
+    assert re.findall(r"<button\b[^>]*>.*?</button>", form_html) == [
+        '<button type="submit">Buscar</button>'
+    ]
+    assert "Atualizar" not in form_html
 
 
 def test_candidate_fragment_renders_hidden_expected_price_field():

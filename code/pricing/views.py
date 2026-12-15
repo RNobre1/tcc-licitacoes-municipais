@@ -310,12 +310,15 @@ def compose_item_query(item) -> str:
 
 
 def resolve_screening_query(item, raw_query: str | None) -> tuple[str, bool, bool]:
-    """Resolve submitted query or fall back to composed item text; cap length."""
+    """Resolve submitted query or fall back to composed item text; cap only rewrites."""
     item_query = compose_item_query(item)
     if raw_query is None or not str(raw_query).strip():
         return (item_query, True, False)
 
     cleaned = " ".join(str(raw_query).split())
+    if not cleaned or cleaned == item_query:
+        return (item_query, True, False)
+
     query_truncated = len(cleaned) > MAX_SCREENING_QUERY_LENGTH
     effective = cleaned[:MAX_SCREENING_QUERY_LENGTH].strip() if query_truncated else cleaned
     if not effective:
@@ -359,7 +362,7 @@ def run_screening_search(
     if query_override is None:
         query = compose_item_query(item)
     else:
-        query, _, _ = resolve_screening_query(item, query_override)
+        query = " ".join(str(query_override).split())
     if not query:
         return ScreeningSearchResult(
             candidates=[],
@@ -745,7 +748,9 @@ def decide(request, candidate_id):
     request.session["screening_decisions"] = decisions
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
-    current_query, _, _ = resolve_screening_query(item, request.POST.get("query"))
+    raw_query = request.POST.get("query")
+    cleaned_query = " ".join(str(raw_query).split()) if raw_query is not None else ""
+    current_query = cleaned_query or compose_item_query(item)
     cand_price = getattr(candidate, "price", None)
     prox = (
         compute_proximity(cand_price, expected_price, candidate.unit, item_unit)

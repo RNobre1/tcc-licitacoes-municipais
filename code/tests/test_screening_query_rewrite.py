@@ -272,3 +272,55 @@ def test_deleting_item_keeps_recorded_queries_with_copies_and_null_fk(client, mo
         "Caneta esferográfica Caneta azul ponta média 1,0 mm, caixa com 50 unidades",
         "caneta azul ponta media",
     ]
+
+
+def test_item_text_over_500_chars_is_not_truncated_on_first_search_resubmit_or_decide(
+    client, monkeypatch
+):
+    long_desc = " ".join(f"especificacao{i:03d}" for i in range(45))  # > 500 chars
+    assert len(long_desc) > 500
+    item = _make_item(short_description="Equipamento complexo", description=long_desc)
+    expected_query = f"Equipamento complexo {long_desc}"
+    assert len(expected_query) > 500
+
+    pi = _make_public_item(pk=5003)
+    captured: list[str] = []
+
+    def fake_search(query, date_window, limit=20):
+        captured.append(query)
+        return [ScoredPublicItem(item=pi, score=0.91)]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    url = reverse("pricing:screening", args=[item.id])
+
+    # First load searches full composed text without truncation
+    resp1 = client.get(url)
+    assert resp1.status_code == 200
+    html1 = resp1.content.decode()
+    assert captured == [expected_query]
+    assert f'value="{expected_query}"' in html1
+    assert 'maxlength="500"' not in html1
+    assert "500 caracteres" not in html1
+
+    rows = list(ScreeningQuery.objects.filter(item=item))
+    assert len(rows) == 1
+    assert rows[0].query_text == expected_query
+    assert rows[0].is_item_text is True
+
+    # Re-submitting the pre-filled value must not truncate or record a false rewrite
+    resp2 = client.get(url, {"query": expected_query})
+    assert resp2.status_code == 200
+    assert captured == [expected_query, expected_query]
+    assert ScreeningQuery.objects.filter(item=item).count() == 1
+
+    # decide() carries the >500-char query without cutting it
+    decide_resp = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": "accept", "item_id": item.id, "query": expected_query},
+    )
+    assert decide_resp.status_code == 200
+    assert decide_resp.context["current_query"] == expected_query
+    assert (
+        f'<input type="hidden" name="query" value="{expected_query}">'
+        in decide_resp.content.decode()
+    )

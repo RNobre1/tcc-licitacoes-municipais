@@ -35,7 +35,7 @@
             <form method="get" action="{% url 'pricing:screening' item.id %}">
                 <label for="query">Consulta da busca</label>
                 <div class="input-row">
-                    <input type="text" id="query" name="query" maxlength="500" value="{{ current_query|default:'' }}">
+                    <input type="text" id="query" name="query" value="{{ current_query|default:'' }}">
                     <button type="submit">Buscar</button>
                 </div>
                 <p class="query-reset-link">
@@ -48,7 +48,6 @@
                 <label for="expected_price">Preço esperado</label>
                 <div class="input-row">
                     <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|unlocalize }}{% endif %}">
-                    <button type="submit">Atualizar</button>
                 </div>
                 {% if expected_price_ignored %}
                     <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula ou ponto só para os centavos, sem separador de milhar.</small></p>
