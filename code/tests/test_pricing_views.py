@@ -2612,3 +2612,76 @@ def test_search_failure_invalidates_warm_corpus_cache_on_missing_collection(clie
         assert "10 de 10 itens do banco indexados" not in html
     finally:
         cache.clear()
+
+
+def _build_classification_exception(kind: str) -> BaseException:
+    import httpx
+    from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+
+    from pricing.search_outcome import ModelUnavailableError
+    from semantic_index.search import IndexOutOfSyncError
+
+    cases: dict[str, BaseException] = {
+        "connection_error": ConnectionError("refused"),
+        "builtin_timeout_error": TimeoutError("timed out"),
+        "httpx_timeout_exception": httpx.ReadTimeout("read timed out"),
+        "response_handling_httpx_timeout": ResponseHandlingException(
+            httpx.ReadTimeout("read timed out")
+        ),
+        "response_handling_builtin_timeout": ResponseHandlingException(TimeoutError("timed out")),
+        "httpx_connect_error": httpx.ConnectError("connection refused"),
+        "httpx_other_transport_error": httpx.ReadError("broken pipe"),
+        "response_handling_connect_error": ResponseHandlingException(
+            httpx.ConnectError("connection refused")
+        ),
+        "unexpected_response_400": UnexpectedResponse(400, "Bad Request", b"", httpx.Headers()),
+        "unexpected_response_503": UnexpectedResponse(
+            503, "Service Unavailable", b"", httpx.Headers()
+        ),
+        "httpx_http_status_error": httpx.HTTPStatusError(
+            "500",
+            request=httpx.Request("GET", "http://qdrant.local"),
+            response=httpx.Response(500),
+        ),
+        "model_unavailable_error": ModelUnavailableError("x"),
+        "missing_collection_value_error": ValueError("Collection 'items_v1' does not exist"),
+        "generic_runtime_error": RuntimeError("unexpected failure"),
+        "index_out_of_sync_error": IndexOutOfSyncError("ghosts"),
+    }
+    return cases[kind]
+
+
+@pytest.mark.parametrize(
+    "kind,expected_outcome",
+    [
+        ("connection_error", "qdrant_unavailable"),
+        ("builtin_timeout_error", "timed_out"),
+        ("httpx_timeout_exception", "timed_out"),
+        ("response_handling_httpx_timeout", "timed_out"),
+        ("response_handling_builtin_timeout", "timed_out"),
+        ("httpx_connect_error", "qdrant_unavailable"),
+        ("httpx_other_transport_error", "qdrant_unavailable"),
+        ("response_handling_connect_error", "qdrant_unavailable"),
+        ("unexpected_response_400", "failed"),
+        ("unexpected_response_503", "failed"),
+        ("httpx_http_status_error", "failed"),
+        ("model_unavailable_error", "model_unavailable"),
+        ("missing_collection_value_error", "index_empty"),
+        ("generic_runtime_error", "failed"),
+        ("index_out_of_sync_error", "out_of_sync"),
+    ],
+)
+def test_classify_search_exception_routes_each_branch(kind, expected_outcome):
+    from pricing.search_outcome import SearchOutcome, classify_search_exception
+
+    assert classify_search_exception(_build_classification_exception(kind)) == SearchOutcome(
+        expected_outcome
+    )
+
+
+def test_classify_search_exception_has_no_unused_loading_model_parameter():
+    import inspect
+
+    from pricing.search_outcome import classify_search_exception
+
+    assert "loading_model" not in inspect.signature(classify_search_exception).parameters
