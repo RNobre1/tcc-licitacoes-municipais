@@ -53,7 +53,7 @@ A pesquisa está em `docs/pesquisas/busca-exata-como-linha-de-base.md`. Ela traz
 
 **Métricas do BM25 e dos modelos.** Relatam-se a posição do primeiro e do último preço escolhido na lista inteira, e o recall no corte igual ao tamanho do conjunto da busca exata do mesmo item. Esse é o esforço igualado.
 
-**Unidade.** A unidade é a descrição distinta. O banco mostra uma linha por compra, então o esforço real da busca exata é maior. Esse limite é declarado.
+**Unidade.** ~~A unidade é a descrição distinta. O banco mostra uma linha por compra, então o esforço real da busca exata é maior. Esse limite é declarado.~~ Mudada em 14/12 para a linha de preço; ver a emenda abaixo.
 
 **Viés.** A direção do viés do gabarito é dita junto de cada número. A cobertura da busca exata é um teto otimista.
 
@@ -72,6 +72,29 @@ A pesquisa está em `docs/pesquisas/busca-exata-como-linha-de-base.md`. Ela traz
 - Um ticket de código, com teste antes. A busca exata é calculada sobre as descrições da bateria. O ticket inclui uma função nova para a posição esperada do s-ésimo relevante dentro de um grupo empatado, porque as funções atuais calculam recall, sucesso e MRR, mas não a posição esperada.
 - O resultado entra no TCC II como comparação descritiva, junto do R1, e não muda o critério do R1.
 - Depois da abertura da chave, a cobertura pode ser recalculada contra os preços julgados comparáveis no *pool*. É a versão que passa pela correção do viés do gabarito.
+
+## Emenda de 14/12/2026: a unidade é a linha de preço
+
+A escolha da descrição distinta partia de uma premissa errada: a de que o BM25 e
+os modelos contam posição por descrição distinta. Conferido no código do arnês
+nacional em 14/12, antes de escrever o código desta comparação: o C20 calcula um
+vetor por descrição distinta, mas a posição é contada por item público, isto é,
+por linha de preço. As descrições iguais formam um grupo empatado, e o tamanho
+do grupo é o número de linhas. O gabarito também é um conjunto de linhas. É a
+mesma unidade do R1, cuja precisão conta posições, e não descrições.
+
+Contar a busca simulada em descrições a poria noutra unidade que a dos métodos
+com que ela é comparada, e o "esforço igualado" compararia um conjunto em
+descrições com um corte em linhas.
+
+**Decidido pelo autor em 14/12, pela ferramenta de perguntas:** a busca simulada
+conta o tamanho do conjunto e as posições em linhas de preço. É a unidade do
+BM25, dos modelos e do R1, e é também o que o banco mostra, uma linha por
+compra. O limite "o esforço real no banco é maior" deixa de existir. A contagem
+em descrições distintas sai ao lado, só como número descritivo.
+
+A recomendação mudaria se o banco juntasse descrições iguais numa linha só. Isso
+entra nas perguntas à servidora sobre o comportamento da busca.
 
 ## Critério de revisão
 

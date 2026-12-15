@@ -430,8 +430,8 @@ fronteira é relatado com o resultado.
 O banco de preços comercial que a prefeitura usa busca por palavra e devolve,
 sem ordem de relevância, todo registro cuja descrição contenha o termo digitado
 (seção~\ref{subsec:onde-doi}). Para descrever quanto custa à servidora chegar
-aos preços que escolheu, essa busca é simulada sobre as mesmas descrições do
-espaço de busca, com duas consultas por item. A principal é o nome do item,
+aos preços que escolheu, essa busca é simulada sobre o mesmo espaço de busca
+dos outros métodos, com duas consultas por item. A principal é o nome do item,
 exigindo todas as palavras, porque a servidora pesquisa com termos curtos. A
 outra é o nome seguido da especificação, o mesmo texto que os métodos
 comparados recebem como consulta, também com todas as palavras; ela tende a
@@ -439,8 +439,10 @@ esvaziar o conjunto, e as duas juntas dão a faixa. A palavra casa quando
 aparece contida na descrição, sem distinção de acento e de caixa, que é a
 leitura mais permissiva e, por isso, a mais favorável a essa busca.
 
-A busca devolve um conjunto de $N$ descrições, das quais $r$ trazem preços
-escolhidos pela servidora para o item. Relatam-se, por item, o tamanho do
+A unidade contada é a linha de preço, um item publicado, a mesma em que o BM25,
+os modelos e a precisão de R1 contam posição, e a mesma que o banco mostra, uma
+linha por compra. A busca devolve um conjunto de $N$ linhas, das quais $r$ são
+preços escolhidos pela servidora para o item. Relatam-se, por item, o tamanho do
 conjunto, a fração dos preços escolhidos que ele contém e, à parte, a fração de
 itens em que nenhum preço escolhido aparece. Misturar esses itens na média
 esconderia a falha principal da busca por palavra, a de não achar o preço
@@ -459,13 +461,12 @@ busca simulada para o mesmo item, que iguala o esforço de leitura. A
 comparação roda nos dois subconjuntos, é só descritiva e não muda o critério
 de R1.
 
-Dois limites acompanham os números. A unidade contada é a descrição distinta,
-a mesma dos outros métodos, mas o banco mostra uma linha por compra, e o
-esforço real nele é maior. E o gabarito saiu de buscas por palavra no próprio
-banco, o que favorece essa busca: a fração de preços escolhidos que ela
-encontra é um teto otimista. A simulação supõe que o banco não ordena o
-resultado por relevância. Se ele usar um critério de ordem conhecido, a
-posição passa a ser medida nessa ordem.
+O gabarito saiu de buscas por palavra no próprio banco, o que favorece essa
+busca: a fração de preços escolhidos que ela encontra é um teto otimista, e a
+direção desse viés acompanha cada número. A simulação supõe que o banco não
+ordena o resultado por relevância nem junta descrições iguais numa linha só. Se
+ele usar um critério de ordem conhecido, a posição passa a ser medida nessa
+ordem.
 
 \pendente{Citar a origem da medida de esforço sob ordem aleatória, o
 comprimento esperado de busca de Cooper, depois de lida a fonte primária.}
