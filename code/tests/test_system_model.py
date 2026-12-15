@@ -48,7 +48,16 @@ _MODEL_CALL_NAMES = {
     "from_pretrained",
 }
 _MODEL_KWARG_NAMES = {"model_name", "model", "pretrained_model_name_or_path"}
-_IGNORED_SCAN_PARTS = {"tests", "scripts", ".venv", "__pycache__", "migrations"}
+_EVAL_ONLY_MARKER_RE = re.compile(r"#\s*(?:eval-only|evaluation-only model id):\s*\S+")
+
+
+def _is_exempt_scan_path(rel_parts: tuple[str, ...]) -> bool:
+    dir_parts = rel_parts[:-1]
+    if any(part in {".venv", "__pycache__"} for part in dir_parts):
+        return True
+    if dir_parts and dir_parts[0] in {"tests", "scripts"}:
+        return True
+    return len(dir_parts) >= 2 and dir_parts[1] in {"tests", "migrations"}
 
 
 def _is_non_model_slash_literal(value: str) -> bool:
@@ -83,14 +92,12 @@ def _scan_hardcoded_hf_models(
 
     for py_file in sorted(code_root.rglob("*.py")):
         rel_parts = py_file.relative_to(code_root).parts
-        if any(part in _IGNORED_SCAN_PARTS for part in rel_parts):
-            continue
-        # evaluation/battery/ is the frozen offline benchmark & R1 length-stratum harness.
-        if len(rel_parts) >= 2 and rel_parts[0] == "evaluation" and rel_parts[1] == "battery":
+        if _is_exempt_scan_path(rel_parts):
             continue
 
         rel = py_file.relative_to(code_root).as_posix()
         src = py_file.read_text(encoding="utf-8")
+        src_lines = src.splitlines()
         tree = ast.parse(src, filename=str(py_file))
 
         if py_file.resolve() == resolved_def:
@@ -145,9 +152,16 @@ def _scan_hardcoded_hf_models(
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 in_ctx = id(node) in context_string_ids
                 if _looks_like_hf_model_id(node.value, in_model_context=in_ctx):
-                    violations.append(
-                        f"{rel}:{getattr(node, 'lineno', 0)}: hardcoded HF model id {node.value!r}"
-                    )
+                    lineno = getattr(node, "lineno", 0)
+                    end_lineno = getattr(node, "end_lineno", lineno)
+                    if (
+                        lineno >= 1
+                        and lineno == end_lineno
+                        and lineno <= len(src_lines)
+                        and _EVAL_ONLY_MARKER_RE.search(src_lines[lineno - 1])
+                    ):
+                        continue
+                    violations.append(f"{rel}:{lineno}: hardcoded HF model id {node.value!r}")
 
     return defining_hits, violations
 
@@ -313,10 +327,16 @@ def test_no_hardcoded_hf_model_ids_outside_single_source_of_truth(tmp_path: Path
         + "\n".join(violations)
     )
 
-    # Self-test: synthetic scan catches violations in arbitrary modules and ignores tests/scripts
+    # Probe test: catches violations in modules, evaluation/battery/, and nested app scripts/
+    # while exempting top-level tests/, top-level scripts/, package test/migration dirs,
+    # and lines carrying `# eval-only: <reason>`.
     fake_code = tmp_path / "fake_code"
     (fake_code / "semantic_index").mkdir(parents=True)
-    (fake_code / "pricing").mkdir(parents=True)
+    (fake_code / "pricing" / "tests").mkdir(parents=True)
+    (fake_code / "pricing" / "sub" / "migrations").mkdir(parents=True)
+    (fake_code / "ingestion" / "migrations").mkdir(parents=True)
+    (fake_code / "ingestion" / "scripts").mkdir(parents=True)
+    (fake_code / "evaluation" / "battery").mkdir(parents=True)
     (fake_code / "tests").mkdir(parents=True)
     (fake_code / "scripts").mkdir(parents=True)
 
@@ -328,8 +348,34 @@ def test_no_hardcoded_hf_model_ids_outside_single_source_of_truth(tmp_path: Path
     (fake_code / "pricing" / "plain_call.py").write_text(
         'SentenceTransformer("customorg/plainmodel")\n', encoding="utf-8"
     )
+    (fake_code / "pricing" / "tests.py").write_text(
+        'DEFAULT_MODEL = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
+    (fake_code / "pricing" / "sub" / "migrations" / "sneaky.py").write_text(
+        'DEFAULT_MODEL = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
     (fake_code / "pricing" / "clean.py").write_text(
         'MIME = "application/json"\nTPL = "pricing/screening.html"\nTZ = "America/Sao_Paulo"\n',
+        encoding="utf-8",
+    )
+    (fake_code / "pricing" / "tests" / "helper.py").write_text(
+        'M = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
+    (fake_code / "ingestion" / "migrations" / "0001_initial.py").write_text(
+        'M = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
+    (fake_code / "ingestion" / "scripts" / "local_bench.py").write_text(
+        'M = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
+    (fake_code / "evaluation" / "battery" / "new_probe.py").write_text(
+        'M = "intfloat/multilingual-e5-base"\n', encoding="utf-8"
+    )
+    (fake_code / "evaluation" / "battery" / "marked.py").write_text(
+        (
+            'LEN_MODEL = "PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir"'
+            "  # eval-only: R1\n"
+            'MISSING_REASON = "org/model-without-reason"  # eval-only:\n'
+        ),
         encoding="utf-8",
     )
     (fake_code / "tests" / "test_ok.py").write_text(
@@ -343,6 +389,14 @@ def test_no_hardcoded_hf_model_ids_outside_single_source_of_truth(tmp_path: Path
     assert fake_hits == 1
     assert any(v.startswith("pricing/dup.py:") for v in fake_violations)
     assert any(v.startswith("pricing/plain_call.py:") for v in fake_violations)
+    assert any(v.startswith("pricing/tests.py:") for v in fake_violations)
+    assert any(v.startswith("pricing/sub/migrations/sneaky.py:") for v in fake_violations)
+    assert any(v.startswith("ingestion/scripts/local_bench.py:") for v in fake_violations)
+    assert any(v.startswith("evaluation/battery/new_probe.py:") for v in fake_violations)
+    assert any(v.startswith("evaluation/battery/marked.py:2:") for v in fake_violations)
+    assert not any(v.startswith("evaluation/battery/marked.py:1:") for v in fake_violations)
     assert not any(v.startswith("pricing/clean.py:") for v in fake_violations)
+    assert not any(v.startswith("pricing/tests/") for v in fake_violations)
+    assert not any(v.startswith("ingestion/migrations/") for v in fake_violations)
     assert not any(v.startswith("tests/") for v in fake_violations)
     assert not any(v.startswith("scripts/") for v in fake_violations)

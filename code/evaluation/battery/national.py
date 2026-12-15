@@ -40,7 +40,7 @@ from evaluation.benchmark import (
     summarize_r2_results,
 )
 
-DEFAULT_LENGTH_MODEL = "PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir"
+DEFAULT_LENGTH_MODEL = "PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir"  # eval-only: R1
 DEFAULT_LENGTH_REVISION = "f27c45d197ea6541dd071b1d992ec91776ee76bd"
 DEFAULT_LENGTH_THRESHOLD = 128
 _LARGE_TIE_GROUP_DESC_THRESHOLD = 1000
