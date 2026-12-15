@@ -1,0 +1,316 @@
+import re
+from decimal import Decimal
+from html import escape
+
+import pytest
+from django.core.management import call_command
+from django.test import Client
+from django.urls import reverse
+
+from ingestion.unit_manifest import UNIT_MANIFEST
+from procurement.models import Procurement, RequestedItem
+
+pytestmark = pytest.mark.django_db
+
+
+def _extract_select_options(html: str, select_name: str) -> list[tuple[str, str]]:
+    match = re.search(
+        rf'<select[^>]*name="{re.escape(select_name)}"[^>]*>(.*?)</select>',
+        html,
+        re.S,
+    )
+    assert match is not None, f"Missing <select name='{select_name}'>"
+    return [
+        (val, label.strip())
+        for val, label in re.findall(
+            r'<option[^>]*value="([^"]*)"[^>]*>(.*?)</option>', match.group(1), re.S
+        )
+    ]
+
+
+def _assert_has_csrf_and_labels(html: str, expected_labels: list[str]) -> None:
+    assert 'name="csrfmiddlewaretoken"' in html
+    for label in expected_labels:
+        assert re.search(rf"<label\b[^>]*>\s*{re.escape(label)}\s*</label>", html), (
+            f"Missing <label>{label}</label>"
+        )
+
+
+def test_procurement_list_shows_new_process_action_and_demo_tag_only_on_demo(client):
+    call_command("load_demo_procurements")
+    real_proc = Procurement.objects.create(title="Processo real de limpeza", is_demo=False)
+
+    response = client.get(reverse("procurement:list"))
+    assert response.status_code == 200
+    html = response.content.decode()
+
+    create_url = reverse("procurement:create")
+    assert re.search(
+        rf'<a\s+[^>]*href="{re.escape(create_url)}"[^>]*>\s*Novo processo\s*</a>',
+        html,
+    )
+
+    rows = re.findall(r"<tr>(.*?)</tr>", html, re.S)
+    demo_rows = [r for r in rows if 'href="/procurements/1/"' in r]
+    real_rows = [r for r in rows if f'href="/procurements/{real_proc.id}/"' in r]
+    assert len(demo_rows) == 1
+    assert len(real_rows) == 1
+    assert "Demonstração" in demo_rows[0]
+    assert "Demonstração" not in real_rows[0]
+
+
+def test_create_procurement_get_and_post_redirect_get(client):
+    create_url = reverse("procurement:create")
+    get_resp = client.get(create_url)
+    assert get_resp.status_code == 200
+    _assert_has_csrf_and_labels(get_resp.content.decode(), ["Objeto do processo"])
+
+    bad_resp = client.post(create_url, {"title": "   "})
+    assert bad_resp.status_code == 200
+    assert Procurement.objects.count() == 0
+    assert "Obrigat" in bad_resp.content.decode() or "Informe" in bad_resp.content.decode()
+
+    post_resp = client.post(
+        create_url,
+        {"title": "Aquisição de materiais de limpeza sintéticos"},
+    )
+    assert post_resp.status_code == 302
+    proc = Procurement.objects.get()
+    assert proc.title == "Aquisição de materiais de limpeza sintéticos"
+    assert proc.is_demo is False
+    assert post_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+
+
+def test_procurement_detail_renders_add_item_form_and_sorted_208_units(client):
+    proc = Procurement.objects.create(title="Processo de materiais")
+    response = client.get(reverse("procurement:detail", args=[proc.id]))
+    assert response.status_code == 200
+    html = response.content.decode()
+
+    assert "Adicionar item" in html
+    _assert_has_csrf_and_labels(
+        html,
+        [
+            "Nome do item (opcional)",
+            "Descrição completa",
+            "Quantidade",
+            "Unidade de fornecimento",
+            "Secretaria demandante (opcional)",
+        ],
+    )
+
+    options = [(val, lbl) for val, lbl in _extract_select_options(html, "unit") if val != ""]
+    assert len(options) == len(UNIT_MANIFEST) == 208
+    assert {val for val, _ in options} == set(UNIT_MANIFEST)
+    labels = [lbl for _, lbl in options]
+    assert labels == sorted(labels)
+    for val, lbl in options:
+        assert lbl == UNIT_MANIFEST[val].display_name
+
+
+def test_add_item_accepts_optional_blanks_and_comma_decimal_and_preserves_screening_link(client):
+    proc = Procurement.objects.create(title="Processo de suprimentos")
+    detail_url = reverse("procurement:detail", args=[proc.id])
+
+    response = client.post(
+        detail_url,
+        {
+            "short_description": "",
+            "description": "Papel sulfite A4 branco, resma com 500 folhas",
+            "quantity": "1,5",
+            "unit": "CAT:PCT",
+            "requesting_department": "",
+        },
+    )
+    assert response.status_code == 302
+    assert response["Location"] == detail_url
+
+    item = RequestedItem.objects.get(procurement=proc)
+    assert item.short_description == ""
+    assert item.description == "Papel sulfite A4 branco, resma com 500 folhas"
+    assert item.quantity == Decimal("1.5000")
+    assert item.unit == "CAT:PCT"
+    assert item.requesting_department == ""
+
+    page_html = client.get(detail_url).content.decode()
+    assert escape(item.description) in page_html
+    assert "PACOTE" in page_html
+    assert reverse("pricing:screening", args=[item.id]) in page_html
+    assert reverse("procurement:item_edit", args=[item.id]) in page_html
+    assert reverse("procurement:item_delete", args=[item.id]) in page_html
+
+
+@pytest.mark.parametrize("bad_quantity", ["0", "0,00", "-1", "-2,5", "abc", "1.234,50", ""])
+def test_add_item_rejects_invalid_or_non_positive_quantity_in_portuguese(client, bad_quantity):
+    proc = Procurement.objects.create(title="Processo de suprimentos")
+    detail_url = reverse("procurement:detail", args=[proc.id])
+
+    response = client.post(
+        detail_url,
+        {
+            "short_description": "Detergente",
+            "description": "Detergente neutro 500 ml",
+            "quantity": bad_quantity,
+            "unit": "CAT:FR",
+            "requesting_department": "Secretaria de Saúde",
+        },
+    )
+    assert response.status_code == 200
+    assert RequestedItem.objects.count() == 0
+    html = response.content.decode()
+    assert any(
+        msg in html
+        for msg in (
+            "Informe a quantidade",
+            "Informe uma quantidade numérica válida",
+            "A quantidade deve ser maior que zero",
+        )
+    )
+
+
+@pytest.mark.parametrize("tampered_unit", ["INVALID_KEY", "pacote", "UNIDADE", ""])
+def test_add_item_refuses_tampered_unit_key(client, tampered_unit):
+    proc = Procurement.objects.create(title="Processo de suprimentos")
+    detail_url = reverse("procurement:detail", args=[proc.id])
+
+    response = client.post(
+        detail_url,
+        {
+            "description": "Detergente neutro 500 ml",
+            "quantity": "10",
+            "unit": tampered_unit,
+        },
+    )
+    assert response.status_code == 200
+    assert RequestedItem.objects.count() == 0
+    html = response.content.decode()
+    assert "unidade de fornecimento" in html.lower()
+
+
+def test_add_item_requires_description(client):
+    proc = Procurement.objects.create(title="Processo de suprimentos")
+    detail_url = reverse("procurement:detail", args=[proc.id])
+
+    response = client.post(
+        detail_url,
+        {
+            "short_description": "Detergente",
+            "description": "   ",
+            "quantity": "10",
+            "unit": "CAT:FR",
+        },
+    )
+    assert response.status_code == 200
+    assert RequestedItem.objects.count() == 0
+    assert "descrição completa" in response.content.decode().lower()
+
+
+def test_edit_item_prefills_and_updates_via_post_redirect_get(client):
+    proc = Procurement.objects.create(title="Processo de suprimentos")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Detergente",
+        description="Detergente líquido 500 ml",
+        quantity=Decimal("2.5000"),
+        unit="CAT:FR",
+        requesting_department="Secretaria de Educação",
+    )
+
+    edit_url = reverse("procurement:item_edit", args=[item.id])
+    get_resp = client.get(edit_url)
+    assert get_resp.status_code == 200
+    html = get_resp.content.decode()
+    _assert_has_csrf_and_labels(
+        html,
+        [
+            "Nome do item (opcional)",
+            "Descrição completa",
+            "Quantidade",
+            "Unidade de fornecimento",
+            "Secretaria demandante (opcional)",
+        ],
+    )
+    assert 'value="Detergente"' in html
+    assert "Detergente líquido 500 ml" in html
+    assert "2,50" in html
+    assert 'value="CAT:FR" selected' in html
+
+    post_resp = client.post(
+        edit_url,
+        {
+            "short_description": "Detergente neutro",
+            "description": "Detergente líquido neutro 500 ml",
+            "quantity": "3,25",
+            "unit": "CAT:UN",
+            "requesting_department": "Secretaria de Saúde",
+        },
+    )
+    assert post_resp.status_code == 302
+    assert post_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+
+    item.refresh_from_db()
+    assert item.short_description == "Detergente neutro"
+    assert item.description == "Detergente líquido neutro 500 ml"
+    assert item.quantity == Decimal("3.2500")
+    assert item.unit == "CAT:UN"
+    assert item.requesting_department == "Secretaria de Saúde"
+
+
+def test_delete_item_uses_confirmation_page_and_leaves_other_items_intact(client):
+    proc = Procurement.objects.create(title="Processo de suprimentos")
+    item_keep = RequestedItem.objects.create(
+        procurement=proc,
+        description="Papel A4",
+        quantity=Decimal("10"),
+        unit="CAT:PCT",
+    )
+    item_drop = RequestedItem.objects.create(
+        procurement=proc,
+        description="Caneta azul",
+        quantity=Decimal("50"),
+        unit="CAT:UN",
+    )
+
+    delete_url = reverse("procurement:item_delete", args=[item_drop.id])
+    get_resp = client.get(delete_url)
+    assert get_resp.status_code == 200
+    html = get_resp.content.decode()
+    assert 'name="csrfmiddlewaretoken"' in html
+    assert 'method="post"' in html.lower()
+    assert "confirm(" not in html
+    assert "Caneta azul" in html
+
+    post_resp = client.post(delete_url)
+    assert post_resp.status_code == 302
+    assert post_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+
+    assert not RequestedItem.objects.filter(id=item_drop.id).exists()
+    assert RequestedItem.objects.filter(id=item_keep.id).exists()
+
+
+def test_registration_post_endpoints_enforce_csrf():
+    proc = Procurement.objects.create(title="Processo CSRF")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        description="Item CSRF",
+        quantity=Decimal("1"),
+        unit="CAT:UN",
+    )
+    csrf_client = Client(enforce_csrf_checks=True)
+
+    assert csrf_client.post(reverse("procurement:create"), {"title": "Teste"}).status_code == 403
+    assert (
+        csrf_client.post(
+            reverse("procurement:detail", args=[proc.id]),
+            {"description": "X", "quantity": "1", "unit": "CAT:UN"},
+        ).status_code
+        == 403
+    )
+    assert (
+        csrf_client.post(
+            reverse("procurement:item_edit", args=[item.id]),
+            {"description": "Y", "quantity": "1", "unit": "CAT:UN"},
+        ).status_code
+        == 403
+    )
+    assert csrf_client.post(reverse("procurement:item_delete", args=[item.id])).status_code == 403

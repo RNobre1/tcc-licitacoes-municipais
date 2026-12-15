@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Remover item — {{ block.super }}{% endblock %}
+
+{% block content %}
+<p class="back-link">
+    <a href="{% url 'procurement:detail' procurement.id %}">Voltar para o processo</a>
+</p>
+
+<h1>Remover item</h1>
+
+<section class="paper-card registration-card">
+    <p>Confirma a remoção do seguinte item do processo <strong>{{ procurement.title }}</strong>?</p>
+    <p class="item-description">{{ item.description }}</p>
+
+    <form method="post">
+        {% csrf_token %}
+        <div class="form-actions">
+            <button type="submit" class="btn-danger">Confirmar remoção</button>
+            <a href="{% url 'procurement:detail' procurement.id %}" class="btn-outline">Cancelar</a>
+        </div>
+    </form>
+</section>
+{% endblock %}
