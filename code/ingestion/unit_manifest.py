@@ -1243,6 +1243,14 @@ def _validate_manifest_integrity() -> None:
                 f"Hand-added spelling {entry.spelling!r} must have a non-empty reason"
             )
 
+    blocked_folded = ambiguous_folded | COLLIDING_CATALOG_ABBREVIATIONS
+    for key, spec in PROJECT_UNITS.items():
+        for abbr in spec.abbreviations:
+            if _fold_catalog_text(abbr) in blocked_folded:
+                raise ManifestFreshnessError(
+                    f"Project key {key} abbreviation {abbr!r} is blocked by ambiguity or collision"
+                )
+
     for key in PACKAGING_KEYS:
         if key not in CATALOG_UNITS:
             raise ManifestFreshnessError(

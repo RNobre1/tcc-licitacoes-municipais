@@ -914,6 +914,27 @@ def test_packaging_keys_audit_and_manifest_integrity_validation(monkeypatch):
         unit_manifest._validate_manifest_integrity()
 
 
+def test_manifest_integrity_rejects_blocked_spellings_in_project_abbreviations(monkeypatch):
+    from dataclasses import replace
+
+    from ingestion.unit_manifest import ManifestFreshnessError
+
+    spec = unit_manifest.PROJECT_UNITS["PROJ:KWH"]
+    # 'sem' and 'h/m' are declared ambiguous; 'tb' is a colliding catalog abbreviation.
+    # Each would be silently dropped by _register, so the manifest must refuse it.
+    for blocked in ("sem", "h/m", "tb"):
+        monkeypatch.setitem(
+            unit_manifest.PROJECT_UNITS,
+            "PROJ:KWH",
+            replace(spec, abbreviations=(*spec.abbreviations, blocked)),
+        )
+        with pytest.raises(ManifestFreshnessError, match=blocked):
+            unit_manifest._validate_manifest_integrity()
+
+    monkeypatch.setitem(unit_manifest.PROJECT_UNITS, "PROJ:KWH", spec)
+    unit_manifest._validate_manifest_integrity()
+
+
 def test_canonicalize_unit_uses_lru_cache():
     from ingestion.units import canonicalize_unit
 
