@@ -149,6 +149,9 @@ the code, not about interface text.
 | sem preço | `no_price` | Outcome when the clerk gives up on finding usable reference prices for an item; its active time until giving up stays in the decisive analysis |
 | bloco e par | `block` and `pair` | Contiguous group of at most 5 items under the same condition within a procurement (`block`), and a matched pair of one `system` block and one `current_tool` block from the same procurement (`pair`, or solo when unpartnered) |
 | ensaio | `rehearsal` | Practice run (`--rehearsal` / `ENSAIO` banner) whose exported files are refused by the decisive R3 analysis |
+| tempo ativo | `active_seconds` | Active seconds spent on a timed item from `Iniciar` to completion or giving up, excluding paused intervals and post-prompt confirmation |
+| preços escolhidos | `prices_chosen` | Non-negative integer count of prices selected by the clerk for an item (`0` when `no_price`) |
+| atingiu três preços | `reached_three` | Boolean indicator (`prices_chosen >= 3`) recording whether the regulatory three-price target was reached |
 
 ## Names to avoid
 
