@@ -8,6 +8,49 @@ from ingestion.units import normalize_unit
 from semantic_index.embedding import EmbeddingModel, collection_name_for_model
 
 
+def is_unit_unnormalized(item: Any) -> bool:
+    """Return True when an item has a non-blank unit with a blank unit_normalized."""
+    return bool(
+        not normalize_unit(getattr(item, "unit_normalized", ""))
+        and normalize_unit(getattr(item, "unit", ""))
+    )
+
+
+def validate_normalized_units(items: Iterable[Any]) -> None:
+    """Refuse items that carry a non-blank unit without a normalized unit."""
+    unnormalized_count = sum(1 for it in items if is_unit_unnormalized(it))
+    if unnormalized_count:
+        raise ValueError(
+            f"Refusing to index {unnormalized_count} item(s) with non-blank unit "
+            "and blank unit_normalized"
+        )
+
+
+def build_public_item_payload(item: Any) -> dict[str, Any]:
+    """Build the Qdrant payload dictionary for a PublicItem, enforcing unit normalization."""
+    if is_unit_unnormalized(item):
+        raise ValueError(
+            "Refusing to index 1 item(s) with non-blank unit and blank unit_normalized"
+        )
+
+    normalized_unit = getattr(item, "unit_normalized", "") or ""
+    pub_date = getattr(item, "published_on", None)
+    if hasattr(pub_date, "isoformat"):
+        pub_date_str = pub_date.isoformat()
+    elif pub_date:
+        pub_date_str = str(pub_date)[:10]
+    else:
+        pub_date_str = ""
+
+    return {
+        "unit": normalized_unit,
+        "state": getattr(item, "state", ""),
+        "published_on": pub_date_str,
+        "item_kind": getattr(item, "item_kind", ""),
+        "modality": int(getattr(item, "modality", 0) or 0),
+    }
+
+
 def index_public_items(
     model: EmbeddingModel,
     items: Sequence[Any] | Iterable[Any],
@@ -36,17 +79,7 @@ def index_public_items(
                 "and blank unit_normalized"
             )
     elif isinstance(items, Sequence):
-        unnormalized_count = sum(
-            1
-            for it in items
-            if not normalize_unit(getattr(it, "unit_normalized", ""))
-            and normalize_unit(getattr(it, "unit", ""))
-        )
-        if unnormalized_count:
-            raise ValueError(
-                f"Refusing to index {unnormalized_count} item(s) with non-blank unit "
-                "and blank unit_normalized"
-            )
+        validate_normalized_units(items)
 
     iterator = items.iterator(chunk_size=batch_size) if hasattr(items, "iterator") else iter(items)
     try:
@@ -70,46 +103,18 @@ def index_public_items(
     batch = [first_item]
 
     def _flush_batch(current_batch: list[Any]) -> int:
-        unnormalized_in_batch = sum(
-            1
-            for it in current_batch
-            if not normalize_unit(getattr(it, "unit_normalized", ""))
-            and normalize_unit(getattr(it, "unit", ""))
-        )
-        if unnormalized_in_batch:
-            raise ValueError(
-                f"Refusing to index {unnormalized_in_batch} item(s) with non-blank unit "
-                "and blank unit_normalized"
-            )
+        validate_normalized_units(current_batch)
         descriptions = [getattr(it, "description", "") for it in current_batch]
         vectors = model.embed_passages(descriptions)
 
-        points = []
-        for it, vec in zip(current_batch, vectors, strict=True):
-            normalized_unit = getattr(it, "unit_normalized", "") or ""
-
-            pub_date = getattr(it, "published_on", None)
-            if hasattr(pub_date, "isoformat"):
-                pub_date_str = pub_date.isoformat()
-            elif pub_date:
-                pub_date_str = str(pub_date)[:10]
-            else:
-                pub_date_str = ""
-
-            payload = {
-                "unit": normalized_unit,
-                "state": getattr(it, "state", ""),
-                "published_on": pub_date_str,
-                "item_kind": getattr(it, "item_kind", ""),
-                "modality": int(getattr(it, "modality", 0) or 0),
-            }
-            points.append(
-                models.PointStruct(
-                    id=int(it.pk),
-                    vector=vec,
-                    payload=payload,
-                )
+        points = [
+            models.PointStruct(
+                id=int(it.pk),
+                vector=vec,
+                payload=build_public_item_payload(it),
             )
+            for it, vec in zip(current_batch, vectors, strict=True)
+        ]
 
         qdrant_client.upsert(
             collection_name=collection_name,

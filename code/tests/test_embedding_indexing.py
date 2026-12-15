@@ -364,3 +364,72 @@ def test_index_public_items_queryset_refuses_unnormalized_rows_and_reports_count
         index_public_items(model=model, items=PublicItem.objects.all(), client=client)
 
     assert not client.collection_exists(collection_name_for_model(model))
+
+
+def test_build_public_item_payload_matches_index_public_items_and_enforces_unit_rule():
+    from semantic_index.indexing import build_public_item_payload, validate_normalized_units
+
+    items = [
+        SimpleNamespace(
+            pk=201,
+            description="DEMO-Caneta esferográfica",
+            unit=" Caixa com 12 ",
+            unit_normalized="caixa com 12",
+            state="PA",
+            published_on=date(2026, 10, 26),
+            item_kind="product",
+            modality=6,
+        ),
+        SimpleNamespace(
+            pk=202,
+            description="DEMO-Serviço técnico",
+            unit="",
+            unit_normalized="",
+            state="SP",
+            published_on="2026-10-27T12:00:00",
+            item_kind="service",
+            modality=12,
+        ),
+        SimpleNamespace(
+            pk=203,
+            description="DEMO-Sem data",
+            unit="   ",
+            unit_normalized="",
+            state="MG",
+            published_on=None,
+            item_kind="product",
+            modality=None,
+        ),
+    ]
+
+    validate_normalized_units(items)
+    direct_payloads = [build_public_item_payload(item) for item in items]
+
+    client = FakeQdrantIndexingClient()
+    model = FakeEmbeddingModel(dimension=16)
+    assert index_public_items(model=model, items=items, client=client) == len(items)
+    indexed_points = client.points[collection_name_for_model(model)]
+    assert [point.payload for point in indexed_points] == direct_payloads
+    assert set(direct_payloads[0].keys()) == {
+        "unit",
+        "state",
+        "published_on",
+        "item_kind",
+        "modality",
+    }
+    assert direct_payloads[1]["published_on"] == "2026-10-27"
+    assert direct_payloads[2]["published_on"] == ""
+    assert direct_payloads[2]["modality"] == 0
+
+    bad_item = SimpleNamespace(
+        pk=204,
+        description="DEMO-Unidade sem normalizacao",
+        unit="Caixa",
+        unit_normalized="   ",
+        state="PA",
+        published_on=date(2026, 10, 28),
+        item_kind="product",
+        modality=6,
+    )
+    with pytest.raises(ValueError, match=r"\b1\b"):
+        build_public_item_payload(bad_item)
