@@ -1064,14 +1064,8 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling(
         "semanal",
         "PROJ:SEMANA",
-        "Weekly billing unit verified on 41/41 (100%) PNCP items (95.1% week-based equipment/"
-        "vehicle/chemical-toilet rentals, 4.9% weekly site supervision, 0% competing unit).",
-    ),
-    HandAddedSpelling(
-        "seman",
-        "PROJ:SEMANA",
-        "Unambiguous truncation of semana/semanal verified on 5/5 PNCP items (80.0% explicit "
-        "weekly container/toilet rentals, 20.0% generic services, 0% competing unit).",
+        "Weekly billing unit: 41 items from 11 purchases, 20 of which say 'semana' in the "
+        "description; the rest are weekly rentals or supervision by context.",
     ),
     HandAddedSpelling(
         "kilowatt-hora",

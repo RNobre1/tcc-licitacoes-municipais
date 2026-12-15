@@ -172,7 +172,6 @@ _EXPECTED_HAND_ADDED_SPELLINGS: tuple[tuple[str, str], ...] = (
     ("hec", "PROJ:HECTARE"),
     ("hectare (ha)", "PROJ:HECTARE"),
     ("semanal", "PROJ:SEMANA"),
-    ("seman", "PROJ:SEMANA"),
     ("kilowatt-hora", "PROJ:KWH"),
     ("kilowatt hora", "PROJ:KWH"),
     ("kilowatts hora", "PROJ:KWH"),
@@ -719,7 +718,6 @@ def test_every_declared_ambiguous_short_form_is_unrecognized(entry):
         ("semanas", "PROJ:SEMANA"),
         ("semana (semana)", "PROJ:SEMANA"),
         ("SEMANAL", "PROJ:SEMANA"),
-        ("SEMAN", "PROJ:SEMANA"),
         # Quilowatt-hora
         ("quilowatt-hora", "PROJ:KWH"),
         ("quilowatt hora", "PROJ:KWH"),
@@ -832,6 +830,8 @@ def test_expanded_vocabulary_preserves_collisions_and_skips_ambiguous_forms():
         "kwp",
         "rps",
         "cal",
+        "seman",
+        "SEMAN",
     ):
         assert canonicalize_unit(unmapped).canonical_key is None, unmapped
 
@@ -843,7 +843,7 @@ def test_expanded_vocabulary_preserves_collisions_and_skips_ambiguous_forms():
     assert units_equal("porcentagem", "por cento")
     assert units_equal("km²", "quilômetro quadrado")
     assert units_equal("semana", "semanal")
-    assert units_equal("seman", "semana")
+    assert not units_equal("seman", "semana")
     assert units_equal("hora-máquina", "hora máquina (hm)")
     assert units_equal("hectare", "hectare (ha)")
     assert units_equal("rpm", "rotação por minuto")
