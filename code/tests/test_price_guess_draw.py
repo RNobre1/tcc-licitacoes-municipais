@@ -552,3 +552,191 @@ def test_run_price_guess_draw_refuses_bad_split_missing_stratum_bad_exclusion_an
         run_price_guess_draw(
             eval_dir=bad_split_dir, output_dir=bad_split_dir / "palpites", sample_size=10
         )
+
+
+def test_draw_price_guess_items_golden_default_sample_size_and_full_stratum_quota():
+    from evaluation.battery.price_guess_draw import draw_price_guess_items
+
+    items = _demo_items()
+    items_by_id = {it.item_id: it for it in items}
+    excluded = [
+        "REP_A_02",
+        "REP_A_10",
+        "REP_B_01",
+        "REP_B_07",
+        "REP_B_12",
+        "REP_B_18",
+        "REP_B_21",
+    ]
+
+    # Default sample_size=20 and seed=PRICE_GUESS_SEED (golden order across strata)
+    golden_ids = [
+        "REP_A_09",
+        "REP_A_05",
+        "REP_B_19",
+        "REP_A_01",
+        "REP_A_13",
+        "REP_B_13",
+        "REP_B_02",
+        "REP_B_05",
+        "REP_A_07",
+        "REP_B_20",
+        "REP_A_12",
+        "REP_B_15",
+        "REP_B_10",
+        "REP_B_08",
+        "REP_B_09",
+        "REP_A_04",
+        "REP_B_16",
+        "REP_C_02",
+        "REP_A_03",
+        "REP_B_06",
+    ]
+    res = draw_price_guess_items(items, excluded_item_ids=excluded)
+    assert res["sample_size"] == 20
+    assert [row["item_id"] for row in res["scoring_anchor"]] == golden_ids
+    assert [row["description"] for row in res["session_sheet"]] == [
+        items_by_id[iid].description for iid in golden_ids
+    ]
+
+    # Quota equal to stratum size for every stratum (catches replace=True mutation)
+    full_quota_res = draw_price_guess_items(
+        items,
+        excluded_item_ids=excluded,
+        sample_size=30,
+    )
+    drawn_full_ids = [row["item_id"] for row in full_quota_res["scoring_anchor"]]
+    assert len(drawn_full_ids) == 30
+    assert len(set(drawn_full_ids)) == 30
+    expected_eligible = {it.item_id for it in items} - set(excluded)
+    assert set(drawn_full_ids) == expected_eligible
+
+
+def test_draw_price_guess_items_anchor_failure_names_item_id():
+    from evaluation.battery.price_guess_draw import PriceGuessItem, draw_price_guess_items
+
+    items = _demo_items()
+    valid_excluded = [
+        "REP_A_02",
+        "REP_A_10",
+        "REP_B_01",
+        "REP_B_07",
+        "REP_B_12",
+        "REP_B_18",
+        "REP_B_21",
+    ]
+    bad_price_items = [
+        *items[:-1],
+        PriceGuessItem(
+            item_id="REP_C_02",
+            report_id="REP_C",
+            description="Demo no positive price item",
+            unit="KG",
+            quantity="4",
+            chosen_prices=(Decimal("0.00"),),
+        ),
+    ]
+    with pytest.raises(ValueError, match="REP_C_02"):
+        draw_price_guess_items(bad_price_items, excluded_item_ids=valid_excluded, sample_size=10)
+
+
+def test_run_price_guess_draw_default_sample_size_and_quotation_reports_manifest(tmp_path: Path):
+    eval_dir = _build_demo_eval_dir(tmp_path / "default_size")
+    out_dir = eval_dir / "palpites"
+
+    # Call command without sample_size to exercise default sample_size=20
+    call_command(
+        "draw_price_guess_items",
+        eval_dir=str(eval_dir),
+        output_dir=str(out_dir),
+    )
+
+    sheet = json.loads((out_dir / "folha-sessao.json").read_text(encoding="utf-8"))
+    anchor = json.loads((out_dir / "ancora-pontuacao.json").read_text(encoding="utf-8"))
+    manifest = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    assert len(sheet) == 20
+    assert len(anchor) == 20
+    assert manifest["sample_size"] == 20
+    assert sum(manifest["drawn_counts_by_stratum"].values()) == 20
+
+    expected_reports = []
+    for rep_id in ("Demo_Cotacao_A", "Demo_Cotacao_B", "Demo_Cotacao_C"):
+        rep_path = eval_dir / f"{rep_id}.json"
+        expected_reports.append(
+            {
+                "report_id": rep_id,
+                "file": rep_path.name,
+                "sha256": hashlib.sha256(rep_path.read_bytes()).hexdigest(),
+            }
+        )
+    assert manifest["input_files"]["quotation_reports"] == expected_reports
+
+
+def test_run_price_guess_draw_additional_error_branches(tmp_path: Path):
+    from evaluation.battery.price_guess_draw import run_price_guess_draw
+
+    # 1. Ambiguous query match in sample exclusions (two items share description)
+    amb_dir = _build_demo_eval_dir(tmp_path / "ambiguous_excl")
+    rep_a_path = amb_dir / "Demo_Cotacao_A.json"
+    rep_a_data = json.loads(rep_a_path.read_text(encoding="utf-8"))
+    # Copy item 2 query description onto item 3 so sample query matches 2 universe items
+    rep_a_data["items"][2]["short_description"] = rep_a_data["items"][1]["short_description"]
+    rep_a_data["items"][2]["description"] = rep_a_data["items"][1]["description"]
+    rep_a_path.write_text(json.dumps(rep_a_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="ambiguously"):
+        run_price_guess_draw(eval_dir=amb_dir, output_dir=amb_dir / "palpites")
+
+    # 2. Inconsistent consulta for the same sample item code
+    inc_dir = _build_demo_eval_dir(tmp_path / "inconsistent_query")
+    pa_path = inc_dir / "julgamento" / "pares-amostra.json"
+    pa_data = json.loads(pa_path.read_text(encoding="utf-8"))
+    pa_data[1]["consulta"] = "Different query for same sample item code"
+    pa_path.write_text(json.dumps(pa_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="inconsistent"):
+        run_price_guess_draw(eval_dir=inc_dir, output_dir=inc_dir / "palpites")
+
+    # 3. Overlap between tuning_items and measurement_items in dataset_split.json
+    ov_dir = _build_demo_eval_dir(tmp_path / "overlap_split")
+    sp_path = ov_dir / "dataset_split.json"
+    sp_data = json.loads(sp_path.read_text(encoding="utf-8"))
+    sp_data["measurement_items"].append(sp_data["tuning_items"][0])
+    sp_data["sha256_hash"] = hashlib.sha256(
+        json.dumps(
+            {
+                "tuning_items": sp_data["tuning_items"],
+                "measurement_items": sp_data["measurement_items"],
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    sp_path.write_text(json.dumps(sp_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="overlap"):
+        run_price_guess_draw(eval_dir=ov_dir, output_dir=ov_dir / "palpites")
+
+    # 4. Ambiguous stratum in ground truth
+    amb_gt_dir = _build_demo_eval_dir(tmp_path / "ambiguous_gt")
+    gt_path = amb_gt_dir / "ground_truth_resolved.json"
+    gt_data = json.loads(gt_path.read_text(encoding="utf-8"))
+    gt_data["resolved_items"]["Demo_Cotacao_C_it1_p1"]["report_id"] = "Demo_Cotacao_A"
+    gt_path.write_text(json.dumps(gt_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="Ambiguous stratum"):
+        run_price_guess_draw(eval_dir=amb_gt_dir, output_dir=amb_gt_dir / "palpites")
+
+    # 5. Duplicate report_id across quotation report files
+    dup_rep_dir = _build_demo_eval_dir(tmp_path / "dup_report_id")
+    rep_b_copy = json.loads((dup_rep_dir / "Demo_Cotacao_B.json").read_text(encoding="utf-8"))
+    rep_b_copy["report_id"] = "Demo_Cotacao_A"
+    (dup_rep_dir / "Demo_Cotacao_B_dup.json").write_text(
+        json.dumps(rep_b_copy, indent=2), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="Duplicate quotation report_id"):
+        run_price_guess_draw(eval_dir=dup_rep_dir, output_dir=dup_rep_dir / "palpites")
+
+    # 6. Item present in split and ground truth, but missing from quotation report
+    miss_rep_dir = _build_demo_eval_dir(tmp_path / "missing_report_item")
+    rep_c_path = miss_rep_dir / "Demo_Cotacao_C.json"
+    rep_c_data = json.loads(rep_c_path.read_text(encoding="utf-8"))
+    rep_c_data["items"] = [it for it in rep_c_data["items"] if it["item_number"] != 2]
+    rep_c_path.write_text(json.dumps(rep_c_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="missing from quotation report"):
+        run_price_guess_draw(eval_dir=miss_rep_dir, output_dir=miss_rep_dir / "palpites")

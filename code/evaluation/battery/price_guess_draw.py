@@ -131,7 +131,10 @@ def draw_price_guess_items(
         if item.quantity is None or (isinstance(item.quantity, str) and not item.quantity.strip()):
             raise ValueError(f"Missing quantity for item {item_id!r}")
 
-        anchors_by_id[item_id] = compute_geometric_mean_anchor(item.chosen_prices)
+        try:
+            anchors_by_id[item_id] = compute_geometric_mean_anchor(item.chosen_prices)
+        except ValueError as exc:
+            raise ValueError(f"Item {item_id!r} has no positive chosen price for anchor") from exc
         items_by_id[item_id] = item
         universe_counts_by_stratum[report_id] = universe_counts_by_stratum.get(report_id, 0) + 1
 
@@ -374,7 +377,7 @@ def run_price_guess_draw(
         raise ValueError(f"Ground truth file missing 'resolved_items': {resolved_gt_path}")
 
     gt_strata_by_item: dict[str, set[tuple[str, int]]] = {}
-    for reference in resolved_items:
+    for reference, gt_entry in resolved_items.items():
         if not isinstance(reference, str):
             raise ValueError("Ground truth contains non-string reference key")
         report_id, separator, suffix = reference.rpartition("_it")
@@ -387,6 +390,8 @@ def run_price_guess_draw(
             raise ValueError(f"Malformed item number in ground truth key: {reference!r}") from exc
         item_id = f"{report_id}_{item_number}"
         gt_strata_by_item.setdefault(item_id, set()).add((report_id, item_number))
+        if isinstance(gt_entry, Mapping) and gt_entry.get("report_id") is not None:
+            gt_strata_by_item[item_id].add((str(gt_entry["report_id"]), item_number))
 
     missing_gt = [iid for iid in universe_ids if iid not in gt_strata_by_item]
     if missing_gt:
