@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 
 from ingestion.units import units_equal
 from procurement.repository import get_item, get_procurement_for_item
+from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 from . import demo_data
@@ -306,7 +307,11 @@ def run_screening_search(
     """Run screening semantic search, fetch pending PNCP prices, and classify the outcome."""
     from ingestion.models import PublicItem
 
-    query = " ".join((getattr(item, "description", "") or "").split())
+    raw_short = getattr(item, "short_description", "")
+    short_description = raw_short if isinstance(raw_short, str) else ""
+    raw_description = getattr(item, "description", "")
+    description = raw_description if isinstance(raw_description, str) else ""
+    query = compose_query_text(short_description, description)
     if not query:
         return ScreeningSearchResult(
             candidates=[],
