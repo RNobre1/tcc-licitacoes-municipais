@@ -1,5 +1,6 @@
 import re
 from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.conf import settings
@@ -207,3 +208,52 @@ def test_admin_stays_unrouted_per_decision_d5():
     """Permanent guard for Decision D5 (2026-12-15 hardening note): admin stays unrouted."""
     with pytest.raises(Resolver404):
         resolve("/admin/")
+
+
+def _assert_hx_redirect(response, expected_login_path: str, expected_next: str) -> None:
+    hx_redirect = response.headers["HX-Redirect"]
+    parsed = urlsplit(hx_redirect)
+    assert parsed.scheme == ""
+    assert parsed.netloc == ""
+    assert parsed.path == expected_login_path
+    assert parse_qs(parsed.query) == {"next": [expected_next]}
+
+
+def test_htmx_anonymous_post_returns_401_with_hx_redirect_from_current_url(anonymous_client):
+    decide_url = reverse("pricing:decide", args=[1])
+    login_url = reverse("login")
+
+    resp_with_current = anonymous_client.post(
+        decide_url,
+        {"decision": "accept"},
+        HTTP_HX_REQUEST="true",
+        HTTP_HX_CURRENT_URL="http://testserver/items/1/screening/?expected_price=28.00",
+    )
+    assert resp_with_current.status_code == 401
+    _assert_hx_redirect(
+        resp_with_current,
+        login_url,
+        "/items/1/screening/?expected_price=28.00",
+    )
+
+    resp_without_current = anonymous_client.post(
+        decide_url,
+        {"decision": "accept"},
+        HTTP_HX_REQUEST="true",
+    )
+    assert resp_without_current.status_code == 401
+    _assert_hx_redirect(resp_without_current, login_url, decide_url)
+
+    resp_unsafe_current = anonymous_client.post(
+        decide_url,
+        {"decision": "accept"},
+        HTTP_HX_REQUEST="true",
+        HTTP_HX_CURRENT_URL="https://evil.example/phish",
+    )
+    assert resp_unsafe_current.status_code == 401
+    assert "evil.example" not in resp_unsafe_current.headers["HX-Redirect"]
+    _assert_hx_redirect(resp_unsafe_current, login_url, decide_url)
+
+    resp_plain = anonymous_client.post(decide_url, {"decision": "accept"})
+    assert resp_plain.status_code == 302
+    assert resp_plain.headers["Location"].startswith(login_url)
