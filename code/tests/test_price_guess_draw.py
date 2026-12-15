@@ -747,16 +747,7 @@ def test_run_price_guess_draw_additional_error_branches(tmp_path: Path):
     with pytest.raises(ValueError, match="overlap"):
         run_price_guess_draw(eval_dir=ov_dir, output_dir=ov_dir / "palpites")
 
-    # 4. Ambiguous stratum in ground truth
-    amb_gt_dir = _build_demo_eval_dir(tmp_path / "ambiguous_gt")
-    gt_path = amb_gt_dir / "ground_truth_resolved.json"
-    gt_data = json.loads(gt_path.read_text(encoding="utf-8"))
-    gt_data["resolved_items"]["Demo_Cotacao_C_it1_p1"]["report_id"] = "Demo_Cotacao_A"
-    gt_path.write_text(json.dumps(gt_data, indent=2), encoding="utf-8")
-    with pytest.raises(ValueError, match="Ambiguous stratum"):
-        run_price_guess_draw(eval_dir=amb_gt_dir, output_dir=amb_gt_dir / "palpites")
-
-    # 5. Duplicate report_id across quotation report files
+    # 4. Duplicate report_id across quotation report files
     dup_rep_dir = _build_demo_eval_dir(tmp_path / "dup_report_id")
     rep_b_copy = json.loads((dup_rep_dir / "Demo_Cotacao_B.json").read_text(encoding="utf-8"))
     rep_b_copy["report_id"] = "Demo_Cotacao_A"
@@ -766,7 +757,7 @@ def test_run_price_guess_draw_additional_error_branches(tmp_path: Path):
     with pytest.raises(ValueError, match="Duplicate quotation report_id"):
         run_price_guess_draw(eval_dir=dup_rep_dir, output_dir=dup_rep_dir / "palpites")
 
-    # 6. Item present in split and ground truth, but missing from quotation report
+    # 5. Item present in split and ground truth, but missing from quotation report
     miss_rep_dir = _build_demo_eval_dir(tmp_path / "missing_report_item")
     rep_c_path = miss_rep_dir / "Demo_Cotacao_C.json"
     rep_c_data = json.loads(rep_c_path.read_text(encoding="utf-8"))

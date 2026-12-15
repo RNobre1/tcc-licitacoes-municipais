@@ -241,6 +241,18 @@ def draw_price_guess_items(
     }
 
 
+def _parse_item_stratum_id(item_id: str) -> tuple[str, int]:
+    """Extract ``(report_id, item_number)`` from canonical ``<report_id>_<item_number>``."""
+    report_id, separator, item_num_str = item_id.rpartition("_")
+    if not separator or not report_id.strip():
+        raise ValueError(f"Malformed item_id: {item_id!r}")
+    try:
+        item_number = int(item_num_str)
+    except ValueError as exc:
+        raise ValueError(f"Malformed item number in item_id: {item_id!r}") from exc
+    return report_id, item_number
+
+
 def _load_json_file(path: Path, *, label: str) -> Any:
     if not path.is_file():
         raise ValueError(f"{label} does not exist: {path}")
@@ -381,8 +393,8 @@ def run_price_guess_draw(
     if not isinstance(resolved_items, Mapping) or not resolved_items:
         raise ValueError(f"Ground truth file missing 'resolved_items': {resolved_gt_path}")
 
-    gt_strata_by_item: dict[str, set[tuple[str, int]]] = {}
-    for reference, gt_entry in resolved_items.items():
+    gt_item_ids: set[str] = set()
+    for reference in resolved_items:
         if not isinstance(reference, str):
             raise ValueError("Ground truth contains non-string reference key")
         report_id, separator, suffix = reference.rpartition("_it")
@@ -393,23 +405,13 @@ def run_price_guess_draw(
             item_number = int(item_num_str)
         except ValueError as exc:
             raise ValueError(f"Malformed item number in ground truth key: {reference!r}") from exc
-        item_id = f"{report_id}_{item_number}"
-        gt_strata_by_item.setdefault(item_id, set()).add((report_id, item_number))
-        if isinstance(gt_entry, Mapping) and gt_entry.get("report_id") is not None:
-            gt_strata_by_item[item_id].add((str(gt_entry["report_id"]), item_number))
+        gt_item_ids.add(f"{report_id}_{item_number}")
 
-    missing_gt = [iid for iid in universe_ids if iid not in gt_strata_by_item]
+    missing_gt = [iid for iid in universe_ids if iid not in gt_item_ids]
     if missing_gt:
         raise ValueError(
             f"{len(missing_gt)} universe item(s) missing stratum in ground truth: {missing_gt[0]!r}"
         )
-
-    item_stratum_coord: dict[str, tuple[str, int]] = {}
-    for iid in universe_ids:
-        coords = gt_strata_by_item[iid]
-        if len(coords) != 1:
-            raise ValueError(f"Ambiguous stratum in ground truth for item {iid!r}")
-        item_stratum_coord[iid] = next(iter(coords))
 
     report_files = sorted(path for path in resolved_eval_dir.glob(report_pattern) if path.is_file())
     if not report_files:
@@ -457,7 +459,7 @@ def run_price_guess_draw(
     universe_items: list[PriceGuessItem] = []
     universe_items_by_id: dict[str, PriceGuessItem] = {}
     for iid in universe_ids:
-        rep_id, item_num = item_stratum_coord[iid]
+        rep_id, item_num = _parse_item_stratum_id(iid)
         if rep_id not in reports_by_id:
             raise ValueError(
                 f"Ground truth stratum {rep_id!r} for item {iid!r} is missing from report files"
