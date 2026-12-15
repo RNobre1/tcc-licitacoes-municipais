@@ -10,6 +10,6 @@ down:
 check-deploy:
 	uv run --env-file .env python manage.py check --deploy --fail-level WARNING
 
-serve:
+serve: check-deploy
 	uv run --env-file .env python manage.py collectstatic --noinput
 	uv run --env-file .env python -m config.server

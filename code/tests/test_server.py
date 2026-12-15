@@ -108,7 +108,7 @@ def test_uv_lock_contains_no_paste_or_translogger():
 def test_makefile_serve_and_env_example_app_port():
     base_dir = Path(__file__).resolve().parent.parent
     makefile = (base_dir / "Makefile").read_text(encoding="utf-8")
-    assert "serve:" in makefile
+    assert re.search(r"^serve:\s*check-deploy\b", makefile, flags=re.MULTILINE)
     assert "collectstatic --noinput" in makefile
     assert "config.server" in makefile
 
