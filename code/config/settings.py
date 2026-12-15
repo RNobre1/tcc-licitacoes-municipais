@@ -43,6 +43,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.auth.middleware.LoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -135,6 +136,11 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+
+# Authentication and sessions
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "procurement:home"
+LOGOUT_REDIRECT_URL = "login"
 
 # Database-backed sessions (backlog D10).
 SESSION_ENGINE = "django.contrib.sessions.backends.db"

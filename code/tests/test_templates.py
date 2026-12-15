@@ -1,5 +1,6 @@
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from django.conf import settings
 from django.contrib.staticfiles import finders
@@ -8,8 +9,9 @@ from django.test import RequestFactory
 from django.urls import reverse
 
 
-def _render_base() -> str:
-    return render_to_string("base.html", request=RequestFactory().get("/"))
+def _render_base(user=None) -> str:
+    context = {"user": user} if user is not None else {}
+    return render_to_string("base.html", context, request=RequestFactory().get("/"))
 
 
 def test_declares_brazilian_portuguese():
@@ -53,7 +55,7 @@ def test_header_links_system_name_to_home():
 
 
 def test_header_nav_links_to_procurement_list():
-    rendered = _render_base()
+    rendered = _render_base(user=SimpleNamespace(is_authenticated=True))
     list_url = reverse("procurement:list")
     assert re.search(
         rf'<header\b[^>]*>.*?<nav\b[^>]*>.*?<a\s+[^>]*href="{re.escape(list_url)}"[^>]*>\s*Processos\s*</a>.*?</nav>.*?</header>',
