@@ -10,6 +10,7 @@ from django.core.management.base import BaseCommand, CommandError
 import semantic_index
 from semantic_index.battery_loader import (
     DEFAULT_BATTERY_DIR,
+    SPOT_CHECK_SAMPLE_SIZE,
     BatteryValidationError,
     run_battery_load,
     verify_and_prepare_battery,
@@ -38,8 +39,8 @@ class Command(BaseCommand):
             "--dry-run",
             action="store_true",
             help=(
-                "Run all preflight, hash-chain, DB consistency, and 20-item spot checks "
-                "without connecting to Qdrant."
+                "Run all preflight, hash-chain, DB consistency, and "
+                f"{SPOT_CHECK_SAMPLE_SIZE}-item spot checks without connecting to Qdrant."
             ),
         )
         parser.add_argument(
@@ -120,9 +121,11 @@ class Command(BaseCommand):
         if dry_run:
             fresh_expected = verified.db_total_count - verified.battery_rows
             self._log(
-                "Dry-run complete: all preflight, hash-chain, DB consistency, and 20-item "
-                f"spot checks passed (battery_rows={verified.battery_rows}, "
-                f"db_total={verified.db_total_count}, fresh_expected={fresh_expected})."
+                "Dry-run complete: all preflight, hash-chain, DB consistency, and "
+                f"{SPOT_CHECK_SAMPLE_SIZE}-item spot checks passed "
+                f"(battery_rows={verified.battery_rows}, "
+                f"db_total={verified.db_total_count}, fresh_expected={fresh_expected}, "
+                f"items.npz_sha256={verified.items_npz_sha256})."
             )
             return
 

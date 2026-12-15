@@ -15,7 +15,6 @@ from typing import Any
 
 import numpy as np
 from django.db import transaction
-from django.db.models import Q
 from qdrant_client import models
 
 from ingestion.models import PublicItem
@@ -24,11 +23,11 @@ from semantic_index.embedding import (
     EmbeddingModel,
     collection_name_for_model,
 )
-from semantic_index.indexing import build_public_item_payload, validate_normalized_units
+from semantic_index.indexing import build_public_item_payload
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 DEFAULT_BATTERY_DIR = Path.home() / ".local/share/preparatory-phase-support/battery"
-SPOT_CHECK_SAMPLE_SIZE = 20
+SPOT_CHECK_SAMPLE_SIZE = 200
 DESCRIPTION_SAMPLE_SIZE = 1000
 POST_LOAD_SAMPLE_SIZE = 50
 SPOT_CHECK_MIN_COSINE = 0.9999
@@ -57,6 +56,7 @@ class VerifiedBattery:
     """Validated battery artefacts ready for streaming load."""
 
     battery_dir: Path
+    items_npz_sha256: str
     item_id: np.ndarray
     description_index: np.ndarray
     allowed_modalities: tuple[int, ...]
@@ -296,9 +296,13 @@ def verify_and_prepare_battery(
     model_loader: Callable[[], EmbeddingModel],
     limit: int | None = None,
     resume_after_pk: int | None = None,
+    pk_check_batch_size: int = 100_000,
     log: Callable[[str], None] | None = None,
 ) -> tuple[VerifiedBattery, EmbeddingModel]:
-    """Run manifest, hash-chain, chunk, DB consistency, unit, and 20-item spot checks."""
+    """Run manifest, hash-chain, chunk, DB consistency, unit, and spot checks."""
+    if pk_check_batch_size <= 0:
+        raise ValueError("pk_check_batch_size must be a positive integer.")
+
     emit = log or (lambda _msg: None)
     base = Path(battery_dir).expanduser()
     if not base.is_dir():
@@ -396,6 +400,8 @@ def verify_and_prepare_battery(
         )
     empty_vector = np.array(empty_chunks.arrays[0][0], dtype=np.float32, copy=True)
 
+    items_npz_sha256 = _sha256_file(items_npz_path)
+    emit(f"Preflight: items.npz sha256={items_npz_sha256}")
     emit("Preflight: loading items.npz and validating battery index invariants...")
     allowed_modalities = tuple(int(m) for m in (items_manifest.get("allowed_modalities") or []))
     if tuple(sorted(allowed_modalities)) != EXPECTED_BATTERY_MODALITIES:
@@ -446,9 +452,9 @@ def verify_and_prepare_battery(
     offset = 0
     batch_buf: list[int] = []
     with transaction.atomic():
-        for pk in battery_qs.values_list("pk", flat=True).iterator(chunk_size=100_000):
+        for pk in battery_qs.values_list("pk", flat=True).iterator(chunk_size=pk_check_batch_size):
             batch_buf.append(int(pk))
-            if len(batch_buf) >= 100_000:
+            if len(batch_buf) >= pk_check_batch_size:
                 end = offset + len(batch_buf)
                 if not np.array_equal(np.array(batch_buf, dtype=np.int64), item_id[offset:end]):
                     raise BatteryValidationError(
@@ -487,40 +493,70 @@ def verify_and_prepare_battery(
             f"{len(expected_empty_pks)})"
         )
 
-    # Check shared unit normalization invariant for all items in target scope before writing.
+    # Check shared Python normalize_unit invariant for all items in target scope before writing.
     target_qs = PublicItem.objects.all().order_by("pk")
     if resume_after_pk is not None:
         target_qs = target_qs.filter(pk__gt=resume_after_pk)
     if limit is not None:
-        pks_in_scope = target_qs[:limit]
-        validate_normalized_units(
-            pks_in_scope.only("unit", "unit_normalized").iterator(chunk_size=2000)
-        )
-    else:
+        target_qs = target_qs[:limit]
+    with transaction.atomic():
         unnorm_count = sum(
             1
-            for raw_unit in target_qs.filter(
-                Q(unit_normalized="") | Q(unit_normalized__regex=r"^\s*$")
+            for raw_unit, norm_unit in target_qs.values_list("unit", "unit_normalized").iterator(
+                chunk_size=50_000
             )
-            .exclude(unit="")
-            .values_list("unit", flat=True)
-            .iterator(chunk_size=2000)
-            if normalize_unit(raw_unit)
+            if not normalize_unit(norm_unit) and normalize_unit(raw_unit)
         )
-        if unnorm_count:
-            raise BatteryValidationError(
-                f"Refusing to index {unnorm_count} item(s) with non-blank unit "
-                "and blank unit_normalized"
-            )
+    if unnorm_count:
+        raise BatteryValidationError(
+            f"Refusing to index {unnorm_count} item(s) with non-blank unit "
+            "and blank unit_normalized"
+        )
 
-    emit("Consistency: sampling 1,000 non-empty items against descriptions.jsonl.gz...")
+    emit(
+        f"Consistency: sampling {DESCRIPTION_SAMPLE_SIZE:,} non-empty items against "
+        "descriptions.jsonl.gz..."
+    )
     non_empty_positions = np.flatnonzero(description_index >= 0)
+    forced_desc_indices: list[int] = []
+    if vector_chunks.rows > 0:
+        candidates: list[int] = []
+        if len(vector_chunks.arrays) >= 2:
+            candidates.extend([vector_chunks.chunk_rows - 1, vector_chunks.chunk_rows])
+        last_chunk_first = (len(vector_chunks.arrays) - 1) * vector_chunks.chunk_rows
+        last_chunk_last = vector_chunks.rows - 1
+        candidates.extend([last_chunk_first, last_chunk_last])
+        seen_d: set[int] = set()
+        for d in candidates:
+            if 0 <= d < vector_chunks.rows and d not in seen_d:
+                seen_d.add(d)
+                forced_desc_indices.append(d)
+
+    forced_positions: list[int] = []
+    for d_idx in forced_desc_indices:
+        matches = np.nonzero(description_index == d_idx)[0]
+        if len(matches) == 0:
+            raise BatteryValidationError(
+                f"Required boundary/last-chunk description_index={d_idx} missing from items.npz"
+            )
+        forced_positions.append(int(matches[0]))
+
+    forced_pos_set = set(forced_positions)
     rng = random.Random(SAMPLE_SEED)
     desc_sample_count = min(DESCRIPTION_SAMPLE_SIZE, len(non_empty_positions))
-    chosen_offsets = sorted(rng.sample(range(len(non_empty_positions)), desc_sample_count))
-    chosen_positions = non_empty_positions[chosen_offsets]
+    remaining_target = max(0, desc_sample_count - len(forced_pos_set))
+    remaining_positions = [
+        int(pos) for pos in non_empty_positions if int(pos) not in forced_pos_set
+    ]
+    sampled_remaining = (
+        rng.sample(remaining_positions, remaining_target)
+        if remaining_target <= len(remaining_positions)
+        else remaining_positions
+    )
+    chosen_positions = sorted([*forced_pos_set, *sampled_remaining])
 
     sampled_pairs = [(int(item_id[pos]), int(description_index[pos])) for pos in chosen_positions]
+    forced_pairs = [(int(item_id[pos]), int(description_index[pos])) for pos in forced_positions]
     needed_desc_indices = {d_idx for _pk, d_idx in sampled_pairs}
     desc_texts = _scan_descriptions_and_verify_content_hash(
         desc_path, desc_manifest, needed_desc_indices
@@ -540,7 +576,8 @@ def verify_and_prepare_battery(
             )
 
     emit(
-        "Preflight: loading embedding model and checking dimensions + 20-item vector spot check..."
+        "Preflight: loading embedding model and checking dimensions + "
+        f"{SPOT_CHECK_SAMPLE_SIZE}-item vector spot check..."
     )
     model = model_loader()
     if model.dimension != vector_chunks.dim or model.dimension != empty_chunks.dim:
@@ -551,7 +588,13 @@ def verify_and_prepare_battery(
 
     spot_count = min(SPOT_CHECK_SAMPLE_SIZE, len(sampled_pairs))
     if spot_count > 0:
-        spot_pairs = rng.sample(sampled_pairs, spot_count)
+        forced_pair_set = set(forced_pairs)
+        remaining_pairs = [pair for pair in sampled_pairs if pair not in forced_pair_set]
+        extra_needed = max(0, spot_count - len(forced_pairs))
+        spot_pairs = [
+            *forced_pairs,
+            *rng.sample(remaining_pairs, min(extra_needed, len(remaining_pairs))),
+        ]
         spot_texts = [desc_texts[d_idx] for _pk, d_idx in spot_pairs]
         fresh_vectors = model.embed_passages(spot_texts)
         for (pk, d_idx), fresh_vec in zip(spot_pairs, fresh_vectors, strict=True):
@@ -564,12 +607,14 @@ def verify_and_prepare_battery(
                 )
 
     emit(
-        f"Spot check passed ({spot_count}/{spot_count} vectors >= {SPOT_CHECK_MIN_COSINE} cosine; "
-        f"{desc_sample_count} descriptions matched)."
+        f"Spot check passed ({len(spot_pairs) if spot_count > 0 else 0}/"
+        f"{len(spot_pairs) if spot_count > 0 else 0} vectors >= {SPOT_CHECK_MIN_COSINE} cosine; "
+        f"{len(sampled_pairs)} descriptions matched)."
     )
 
     verified = VerifiedBattery(
         battery_dir=base,
+        items_npz_sha256=items_npz_sha256,
         item_id=item_id,
         description_index=description_index,
         allowed_modalities=allowed_modalities,
@@ -828,6 +873,7 @@ def run_battery_load(
     emit(
         "Load summary:\n"
         f"  Collection: {target_collection}\n"
+        f"  items.npz sha256: {verified.items_npz_sha256}\n"
         f"  From battery: {battery_points}\n"
         f"  From empty: {empty_points}\n"
         f"  From fresh: {fresh_points}\n"

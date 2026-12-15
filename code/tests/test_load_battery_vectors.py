@@ -19,6 +19,7 @@ from qdrant_client import models
 
 from ingestion.models import PublicItem
 from ingestion.units import normalize_unit
+from semantic_index.battery_loader import BatteryValidationError, verify_and_prepare_battery
 from semantic_index.embedding import collection_name_for_model
 from semantic_index.indexing import build_public_item_payload
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -185,37 +186,14 @@ def _write_gz_jsonl(path: Path, rows: list[dict[str, Any]]) -> tuple[str, str]:
     return file_hasher.hexdigest(), content_hasher.hexdigest()
 
 
-def _build_tiny_battery(
+def _build_battery_for_items(
     base_dir: Path,
+    items: list[PublicItem],
     *,
     dim: int = 16,
     chunk_rows: int = 3,
 ) -> dict[str, Any]:
-    """Create DB items (modalities 6, 7, 8, 9, 12 + empty description) and matching battery."""
-    items = [
-        _create_item(seq=1, description="Caneta esferográfica azul", modality=6, unit="UNIDADE"),
-        _create_item(seq=2, description="", modality=6, unit="CAIXA"),
-        _create_item(seq=3, description="Papel sulfite A4 75g", modality=7, unit="RESMA"),
-        _create_item(
-            seq=4,
-            description="Serviço de limpeza predial",
-            modality=9,
-            unit="MÊS",
-            item_kind="service",
-        ),
-        _create_item(seq=5, description="Cadeira giratória ergonômica", modality=8, unit="UNIDADE"),
-        _create_item(seq=6, description="Mesa de escritório 120cm", modality=6, unit="UNIDADE"),
-        _create_item(seq=7, description="Papel sulfite A4 75g", modality=8, unit="RESMA"),
-        _create_item(
-            seq=8,
-            description="Serviço de manutenção elétrica",
-            modality=12,
-            unit="HORA",
-            item_kind="service",
-        ),
-        _create_item(seq=9, description="Toner para impressora laser", modality=7, unit="UNIDADE"),
-    ]
-
+    """Write a complete verified battery directory matching the given DB PublicItem rows."""
     battery_items = sorted(
         [it for it in items if it.modality in (6, 7, 8)],
         key=lambda it: it.pk,
@@ -289,8 +267,6 @@ def _build_tiny_battery(
                 "sha256": _sha256_bytes(fpath.read_bytes()),
             }
         )
-
-    assert len(chunks_meta) == 2
 
     (vec_dir / "manifest.json").write_text(
         json.dumps(
@@ -369,7 +345,41 @@ def _build_tiny_battery(
         "all_vecs": all_vecs,
         "empty_vec": empty_arr[0],
         "desc_to_idx": desc_to_idx,
+        "items_npz_sha256": _sha256_bytes(items_npz_path.read_bytes()),
     }
+
+
+def _build_tiny_battery(
+    base_dir: Path,
+    *,
+    dim: int = 16,
+    chunk_rows: int = 3,
+) -> dict[str, Any]:
+    """Create DB items (modalities 6, 7, 8, 9, 12 + empty description) and matching battery."""
+    items = [
+        _create_item(seq=1, description="Caneta esferográfica azul", modality=6, unit="UNIDADE"),
+        _create_item(seq=2, description="", modality=6, unit="CAIXA"),
+        _create_item(seq=3, description="Papel sulfite A4 75g", modality=7, unit="RESMA"),
+        _create_item(
+            seq=4,
+            description="Serviço de limpeza predial",
+            modality=9,
+            unit="MÊS",
+            item_kind="service",
+        ),
+        _create_item(seq=5, description="Cadeira giratória ergonômica", modality=8, unit="UNIDADE"),
+        _create_item(seq=6, description="Mesa de escritório 120cm", modality=6, unit="UNIDADE"),
+        _create_item(seq=7, description="Papel sulfite A4 75g", modality=8, unit="RESMA"),
+        _create_item(
+            seq=8,
+            description="Serviço de manutenção elétrica",
+            modality=12,
+            unit="HORA",
+            item_kind="service",
+        ),
+        _create_item(seq=9, description="Toner para impressora laser", modality=7, unit="UNIDADE"),
+    ]
+    return _build_battery_for_items(base_dir, items, dim=dim, chunk_rows=chunk_rows)
 
 
 def test_load_battery_vectors_command_flags_and_defaults():
@@ -434,6 +444,27 @@ def test_load_battery_vectors_refuses_manifest_mismatches_before_qdrant_write(
         ),
         patch("semantic_index.get_qdrant_client", return_value=client),
         pytest.raises(CommandError),
+    ):
+        call_command("load_battery_vectors", battery_dir=str(tmp_path))
+
+    assert client.collections == {}
+    assert client.upsert_batches == []
+
+
+@pytest.mark.django_db
+def test_load_battery_vectors_refuses_model_dimension_mismatch_in_isolation(tmp_path: Path):
+    """Both vectors and empty manifests agree at dim=16, but model reports dimension=32."""
+    _build_tiny_battery(tmp_path, dim=16, chunk_rows=3)
+    client = FakeBatteryQdrantClient()
+    fake_model = DeterministicArcticFakeModel(dimension=32)
+
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+        pytest.raises(CommandError, match="Model dimension"),
     ):
         call_command("load_battery_vectors", battery_dir=str(tmp_path))
 
@@ -559,6 +590,30 @@ def test_load_battery_vectors_refuses_db_consistency_mismatches_before_qdrant_wr
 
 
 @pytest.mark.django_db
+def test_verify_and_prepare_battery_checks_pks_in_configurable_batches(tmp_path: Path):
+    data = _build_tiny_battery(tmp_path)
+    battery_items: list[PublicItem] = data["battery_items"]
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+
+    verified, _model = verify_and_prepare_battery(
+        battery_dir=tmp_path,
+        model_loader=lambda: fake_model,
+        pk_check_batch_size=2,
+    )
+    assert verified.battery_rows == len(battery_items) == 7
+
+    # Replace item inside 2nd full batch (offset 2, batch size 2 -> batches [2, 2, 2, 1])
+    battery_items[2].delete()
+    _create_item(seq=99, description="Replacement", modality=6)
+    with pytest.raises(BatteryValidationError, match="near offset 2"):
+        verify_and_prepare_battery(
+            battery_dir=tmp_path,
+            model_loader=lambda: fake_model,
+            pk_check_batch_size=2,
+        )
+
+
+@pytest.mark.django_db
 def test_load_battery_vectors_refuses_unnormalized_units_before_qdrant_write(tmp_path: Path):
     data = _build_tiny_battery(tmp_path)
     item = data["items"][0]
@@ -581,6 +636,91 @@ def test_load_battery_vectors_refuses_unnormalized_units_before_qdrant_write(tmp
 
     assert client.collections == {}
     assert client.upsert_batches == []
+
+
+@pytest.mark.django_db
+def test_load_battery_vectors_refuses_nbsp_unit_normalized_and_allows_nbsp_raw_unit(
+    tmp_path: Path,
+):
+    data = _build_tiny_battery(tmp_path)
+    item = data["items"][0]
+
+    # NBSP-only raw unit with blank unit_normalized is allowed under Python normalize_unit
+    item.unit = "\u00a0"
+    item.unit_normalized = ""
+    item.save(update_fields=["unit", "unit_normalized"])
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+    with patch(
+        "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+        return_value=fake_model,
+    ):
+        call_command(
+            "load_battery_vectors",
+            battery_dir=str(tmp_path),
+            dry_run=True,
+            stdout=io.StringIO(),
+        )
+
+    # NBSP-only unit_normalized must fail preflight even if PostgreSQL \s would miss it
+    item.unit = "CAIXA"
+    item.unit_normalized = "\u00a0"
+    item.save(update_fields=["unit", "unit_normalized"])
+
+    client = FakeBatteryQdrantClient()
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+        pytest.raises(CommandError, match="unit_normalized"),
+    ):
+        call_command("load_battery_vectors", battery_dir=str(tmp_path))
+
+    assert client.collections == {}
+    assert client.upsert_batches == []
+
+
+@pytest.mark.django_db
+def test_load_battery_vectors_spot_check_widens_to_200_with_boundaries_and_logs_items_sha256(
+    tmp_path: Path,
+):
+    items = [
+        _create_item(seq=i + 1, description=f"Item desc {i:03d}", modality=6, unit="UNIDADE")
+        for i in range(220)
+    ]
+    data = _build_battery_for_items(tmp_path, items, dim=16, chunk_rows=100)
+    distinct_descs: list[str] = data["distinct_descs"]
+    expected_sha = data["items_npz_sha256"]
+
+    client = FakeBatteryQdrantClient()
+    fake_model = DeterministicArcticFakeModel(dimension=16)
+    out = io.StringIO()
+
+    with (
+        patch(
+            "semantic_index.management.commands.load_battery_vectors.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ),
+        patch("semantic_index.get_qdrant_client", return_value=client),
+    ):
+        call_command(
+            "load_battery_vectors",
+            battery_dir=str(tmp_path),
+            batch_size=100,
+            progress_every=200,
+            stdout=out,
+        )
+
+    # Spot check covers >=200 items and forces chunk boundary (99, 100) + last chunk (200, 219)
+    spot_texts = set(fake_model.passage_calls[0])
+    assert len(spot_texts) >= 200
+    for forced_idx in (99, 100, 200, 219):
+        assert distinct_descs[forced_idx] in spot_texts
+
+    output = out.getvalue()
+    assert f"items.npz sha256={expected_sha}" in output
+    assert f"items.npz sha256: {expected_sha}" in output
 
 
 @pytest.mark.django_db
