@@ -810,8 +810,12 @@ if (s2.gapNotice) throw new Error("Short 30s gap must not trigger long-gap pause
 if (s2.current.events.some(ev => ev.type === "closed_gap")) {
   throw new Error("Short 30s gap must not emit closed_gap");
 }
-// Tail work after reload: 7000ms active
+// Tail work after reload: 7000ms active (cross-boot live tail before any new event kills J6!)
 fakePerf += 7000; fakeEpoch += 7000;
+const liveSummary = eng.replayCurrentEvents(s2.current, fakePerf, fakeEpoch);
+if (Math.abs(liveSummary.activeMs - 41000) > 1e-3) {
+  throw new Error("Expected 41000ms cross-boot live tail (J6), got " + liveSummary.activeMs);
+}
 eng.beginDonePrompt(s2);
 const rec = eng.confirmDone(s2, 3, "");
 // Active = 4000ms (boot 1) + 30000ms (short cross-boot gap) + 7000ms (boot 2 tail) = 41.0s
