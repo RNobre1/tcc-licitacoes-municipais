@@ -31,7 +31,7 @@ def test_load_demo_procurements_inserts_demo_rows_with_exact_ids_and_canonical_u
             assert db_item.short_description == ""
             assert db_item.description == demo_item.description
             assert db_item.quantity == demo_item.quantity
-            assert db_item.unit == canonicalize_unit(demo_item.unit).canonical_key
+            assert db_item.canonical_unit_key == canonicalize_unit(demo_item.unit).canonical_key
             assert db_item.requesting_department == demo_item.requesting_department
 
 
