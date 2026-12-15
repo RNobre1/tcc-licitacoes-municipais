@@ -241,8 +241,10 @@ O caminho crítico em 15/12/2026, só para orientar a leitura:
    (RF42), com a reescrita da busca (RF43), estão prontos; falta o sorteio dos
    itens cronometrados, que espera a lista pedida à servidora (C34).
 2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): o endurecimento
-   está integrado; faltam guardar as decisões da triagem no banco (RF40), a
-   conta da Tailscale e o ensaio da rede da servidora.
+   e as decisões da triagem no banco (RF40) estão integrados, e a auditoria
+   de segurança não achou falha explorável. Faltam a migração do RF40 no Mac,
+   os consertos menores da auditoria, a conta da Tailscale e o ensaio da rede
+   da servidora.
 
 O modelo do sistema passou a ser o Arctic (A2), e o índice definitivo, com um
 ponto por item (A7), foi construído em 15/12: são 16,4 milhões de pontos, com
