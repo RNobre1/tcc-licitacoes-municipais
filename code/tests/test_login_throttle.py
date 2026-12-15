@@ -298,6 +298,15 @@ def test_ipv6_addresses_share_counter_per_64_while_ipv4_stays_per_address(
         ).status_code
         == 429
     )
+    # IPv4-mapped IPv6 address shares the IPv4 throttle counter
+    assert (
+        anonymous_client.post(
+            login_url,
+            {"username": "field-user", "password": password},
+            REMOTE_ADDR="::ffff:198.51.100.10",
+        ).status_code
+        == 429
+    )
     ipv4_neighbor_client = anonymous_client.__class__()
     assert (
         ipv4_neighbor_client.post(
