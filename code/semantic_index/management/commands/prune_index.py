@@ -24,9 +24,11 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--revision",
-            default=DEFAULT_REVISION,
+            default=None,
             help=(
-                f"Pinned model commit revision from Hugging Face hub (default: {DEFAULT_REVISION})"
+                "Pinned model commit revision from Hugging Face hub "
+                f"(default for {DEFAULT_MODEL}: {DEFAULT_REVISION}; "
+                "required when --model differs)"
             ),
         )
         parser.add_argument(
@@ -48,6 +50,13 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         model_name = options["model"]
         revision = options["revision"]
+        if model_name != DEFAULT_MODEL and not revision:
+            raise CommandError(
+                f"--revision is required when --model differs from {DEFAULT_MODEL}."
+            )
+        if not revision:
+            revision = DEFAULT_REVISION
+
         batch_size = options["batch_size"]
         dry_run = options["dry_run"]
 

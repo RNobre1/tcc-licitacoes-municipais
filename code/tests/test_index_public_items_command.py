@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 
 from ingestion.models import PublicItem
 from semantic_index.management.commands.index_public_items import (
@@ -26,6 +27,58 @@ def test_command_help_and_arguments_contain_pinned_revision():
     assert DEFAULT_REVISION in help_text
     assert "--start" in help_text
     assert "--end" in help_text
+
+
+@pytest.mark.django_db
+def test_index_public_items_command_requires_revision_when_model_differs_from_default():
+    fake_model = FakeEmbeddingModel(name="intfloat/multilingual-e5-base", revision="bad", dimension=768)
+    mock_client = MagicMock()
+    mock_client.collection_exists.return_value = False
+
+    with (
+        patch(
+            "semantic_index.management.commands.index_public_items.SentenceTransformerEmbeddingModel",
+            autospec=True,
+            return_value=fake_model,
+        ) as mock_cls,
+        patch("semantic_index.get_qdrant_client", return_value=mock_client),
+        pytest.raises(CommandError, match=r"--revision is required"),
+    ):
+        call_command("index_public_items", model="intfloat/multilingual-e5-base")
+
+    mock_cls.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_index_public_items_command_accepts_model_and_revision_override():
+    fake_model = FakeEmbeddingModel(
+        name="intfloat/multilingual-e5-base",
+        revision="d13f1b27baf31030b7fd040960d60d909913633f",
+        dimension=768,
+    )
+    mock_client = MagicMock()
+    mock_client.collection_exists.return_value = False
+    out = io.StringIO()
+
+    with (
+        patch(
+            "semantic_index.management.commands.index_public_items.SentenceTransformerEmbeddingModel",
+            autospec=True,
+            return_value=fake_model,
+        ) as mock_cls,
+        patch("semantic_index.get_qdrant_client", return_value=mock_client),
+    ):
+        call_command(
+            "index_public_items",
+            model="intfloat/multilingual-e5-base",
+            revision="d13f1b27baf31030b7fd040960d60d909913633f",
+            stdout=out,
+        )
+
+    mock_cls.assert_called_once_with(
+        model_name="intfloat/multilingual-e5-base",
+        revision="d13f1b27baf31030b7fd040960d60d909913633f",
+    )
 
 
 @pytest.mark.integration

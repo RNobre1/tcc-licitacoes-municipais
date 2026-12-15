@@ -69,6 +69,7 @@ Price proximity comparison (`RF23`) and screening estimate panels compare supply
 The system semantic embedding model is declared once in [`semantic_index/system_model.py`](semantic_index/system_model.py) and shared by screening search (`pricing/views.py`), `index_public_items`, and `prune_index`:
 
 - **Model & revision:** `Snowflake/snowflake-arctic-embed-m-v2.0` at pinned revision `95c2741480856aa9666782eb4afe11959938017f` (`query_prefix="query: "`, empty `passage_prefix`, `trust_remote_code=True`, `config_kwargs={"use_memory_efficient_attention": False, "unpad_inputs": False}`, `max_seq_length=8192`).
+- **Overriding the model via CLI (e.g., E5):** Passing `--model` different from the system default requires passing `--revision` explicitly too (`index_public_items` and `prune_index` refuse to combine another model with Arctic's default revision). For `intfloat/multilingual-e5-base`, pass both `--model intfloat/multilingual-e5-base` and `--revision d13f1b27baf31030b7fd040960d60d909913633f`.
 
 Remove orphan points from a Qdrant collection whose `PublicItem` rows no longer exist in PostgreSQL (pass `--dry-run` first to inspect counts without deleting):
 
@@ -104,7 +105,7 @@ uv run ruff format --check .
 
 The project vendors the class-based build of [`@picocss/pico@2.0.6`](https://picocss.com/) at `static/vendor/pico-2.0.6/pico.min.css`, alongside its MIT license. The stylesheet's SHA-256 is `dd5fd5591afd81ee21dcc117ad85c014dc3f1f19dc2d7b7d101ea0acc29274c2`.
 
-The project vendors [`htmx.org@2.0.4`](https://htmx.org/) at `static/vendor/htmx-2.0.4/htmx.min.js`, alongside its 0BSD license. The script's SHA-256 is `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`.
+The project vendors [`htmx.org@2.0.4`](https://htmx.org/) at `static/vendor/htmx-2.0.4/htmx.min.js`, alongside its 0BSD license. The script's SHA-256 is `e209dda5c8235479f1dbcd5a5c1808b7792fc2e6733768fb447`.
 
 The selection criterion was a self-contained stylesheet with no CDN dependency, rather than simply avoiding a frontend build step. The federal government design system (`@govbr-ds/core`) can load without a build step, but its intended appearance depends on Rawline fonts and Font Awesome assets loaded from a CDN. Vendoring those assets would make govbr-ds a viable option later.
 

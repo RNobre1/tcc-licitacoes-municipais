@@ -224,15 +224,7 @@ def test_get_embedding_model_passes_full_system_model_spec(monkeypatch):
 
     views.get_embedding_model()
 
-    mock_cls.assert_called_once_with(
-        model_name=SYSTEM_EMBEDDING_MODEL.name,
-        revision=SYSTEM_EMBEDDING_MODEL.revision,
-        query_prefix=SYSTEM_EMBEDDING_MODEL.query_prefix,
-        passage_prefix=SYSTEM_EMBEDDING_MODEL.passage_prefix,
-        trust_remote_code=SYSTEM_EMBEDDING_MODEL.trust_remote_code,
-        config_kwargs=dict(SYSTEM_EMBEDDING_MODEL.config_kwargs),
-        max_seq_length=SYSTEM_EMBEDDING_MODEL.max_seq_length,
-    )
+    mock_cls.assert_called_once_with(**SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs())
 
 
 @pytest.mark.django_db
@@ -258,15 +250,42 @@ def test_index_public_items_command_default_passes_full_system_model_spec():
     ):
         call_command("index_public_items", stdout=out)
 
-    mock_cls.assert_called_once_with(
-        model_name=SYSTEM_EMBEDDING_MODEL.name,
-        revision=SYSTEM_EMBEDDING_MODEL.revision,
-        query_prefix=SYSTEM_EMBEDDING_MODEL.query_prefix,
-        passage_prefix=SYSTEM_EMBEDDING_MODEL.passage_prefix,
-        trust_remote_code=SYSTEM_EMBEDDING_MODEL.trust_remote_code,
-        config_kwargs=dict(SYSTEM_EMBEDDING_MODEL.config_kwargs),
-        max_seq_length=SYSTEM_EMBEDDING_MODEL.max_seq_length,
+    mock_cls.assert_called_once_with(**SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs())
+
+
+@pytest.mark.django_db
+def test_index_public_items_command_derives_kwargs_including_new_spec_fields(monkeypatch):
+    from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL, SystemEmbeddingModelSpec
+
+    extended_kwargs = {
+        **SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs(),
+        "extra_spec_field": "sentinel",
+    }
+    monkeypatch.setattr(
+        SystemEmbeddingModelSpec,
+        "sentence_transformer_kwargs",
+        lambda self: dict(extended_kwargs),
     )
+
+    fake_model = SimpleNamespace(
+        name=SYSTEM_EMBEDDING_MODEL.name,
+        revision="custom-rev-123",
+        dimension=768,
+    )
+    mock_client = MagicMock()
+    mock_client.collection_exists.return_value = False
+    out = io.StringIO()
+
+    with (
+        patch(
+            "semantic_index.management.commands.index_public_items.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ) as mock_cls,
+        patch("semantic_index.get_qdrant_client", return_value=mock_client),
+    ):
+        call_command("index_public_items", revision="custom-rev-123", stdout=out)
+
+    mock_cls.assert_called_once_with(**{**extended_kwargs, "revision": "custom-rev-123"})
 
 
 def test_arctic_battery_vector_test_skips_with_clear_reason_when_files_absent(

@@ -1,7 +1,7 @@
 import time
 from datetime import date, datetime
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from ingestion.models import PublicItem
 from semantic_index.embedding import SentenceTransformerEmbeddingModel
@@ -34,9 +34,11 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--revision",
-            default=DEFAULT_REVISION,
+            default=None,
             help=(
-                f"Pinned model commit revision from Hugging Face hub (default: {DEFAULT_REVISION})"
+                "Pinned model commit revision from Hugging Face hub "
+                f"(default for {DEFAULT_MODEL}: {DEFAULT_REVISION}; "
+                "required when --model differs)"
             ),
         )
         parser.add_argument(
@@ -61,6 +63,13 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         model_name = options["model"]
         revision = options["revision"]
+        if model_name != DEFAULT_MODEL and not revision:
+            raise CommandError(
+                f"--revision is required when --model differs from {DEFAULT_MODEL}."
+            )
+        if not revision:
+            revision = DEFAULT_REVISION
+
         batch_size = options["batch_size"]
         start_d = _parse_command_date(options.get("start"))
         end_d = _parse_command_date(options.get("end"))
@@ -68,13 +77,10 @@ class Command(BaseCommand):
         self.stdout.write(f"Loading embedding model '{model_name}' (revision: {revision})...")
         if model_name == SYSTEM_EMBEDDING_MODEL.name:
             model = SentenceTransformerEmbeddingModel(
-                model_name=model_name,
-                revision=revision,
-                query_prefix=SYSTEM_EMBEDDING_MODEL.query_prefix,
-                passage_prefix=SYSTEM_EMBEDDING_MODEL.passage_prefix,
-                trust_remote_code=SYSTEM_EMBEDDING_MODEL.trust_remote_code,
-                config_kwargs=dict(SYSTEM_EMBEDDING_MODEL.config_kwargs),
-                max_seq_length=SYSTEM_EMBEDDING_MODEL.max_seq_length,
+                **{
+                    **SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs(),
+                    "revision": revision,
+                }
             )
         else:
             model = SentenceTransformerEmbeddingModel(

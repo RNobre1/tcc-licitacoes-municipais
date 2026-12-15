@@ -291,6 +291,14 @@ def test_command_refuses_a_missing_collection(command_module, monkeypatch):
         call_command("prune_index", "--model", "fake/model-c", "--revision", "rev-3")
 
 
+def test_command_requires_revision_when_model_differs_from_default(command_module, monkeypatch):
+    client = InMemoryQdrant({})
+    monkeypatch.setattr(command_module, "get_qdrant_client", lambda *a, **k: client)
+
+    with pytest.raises(CommandError, match=r"--revision is required"):
+        call_command("prune_index", "--model", "intfloat/multilingual-e5-base")
+
+
 def test_command_defaults_match_the_index_command(command_module):
     from semantic_index.management.commands import index_public_items
 
