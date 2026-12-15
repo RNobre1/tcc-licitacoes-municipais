@@ -146,12 +146,78 @@ Não converti reais em euros (sem fonte de câmbio consultada). O servidor de 32
 
 \[Inf.] **Efeito sobre a recomendação.** O art. 33 pesa contra a UE, mas só se o login da servidora for tratado como dado pessoal sob a responsabilidade do projeto, e eu não pesquisei o instrumento que o autorizaria. A opção brasileira de preço conhecido é a Locaweb, cerca de R$ 675 por mês. Se a medição da A7 confirmar o cenário B e o autor preferir o Brasil, a Locaweb é a candidata, a confirmar em preço e em condições de contrato. O Oracle gratuito só serve ao cenário B depois de uma medição com o int8 em disco, e a conta pode ser reclamada.
 
+## Complemento 2 de 14/12/2026: preços lidos no Brasil
+
+Os três preços que faltavam foram lidos em 14/12/2026, à noite, num navegador, nas fontes oficiais \[11] \[12] \[13]. Os números são de catálogo, sem negociação nem desconto por compromisso de prazo.
+
+### Magalu Cloud, pelo simulador oficial \[11]
+
+Preços em reais, "com impostos inclusos", com data de referência de 14/12/2026, às 21h18. As classes são BV (*Balanced Value*) e DP (*Dedicated Performance*).
+
+| Máquina | vCPU | RAM | Disco | Preço por mês |
+|---|---|---|---|---|
+| BV8-32-100 | 8 | 32 GB | 100 GB | R$ 549,99 |
+| BV8-32-150 | 8 | 32 GB | 150 GB | R$ 569,99 |
+| DP8-32-100 | 8 | 32 GB | 100 GB | R$ 1.419,00 |
+| DP8-64-100 | 8 | 64 GB | 100 GB | R$ 1.930,00 (não há BV com 64 GB) |
+
+- Não há máquina de 4 vCPU com 32 GB; com 4 vCPU, a maior RAM oferecida é 4 GB.
+- O disco de 300 GB só existe na classe DP.
+- Os primeiros 150 GiB de tráfego de saída, valor padrão do simulador, saíram a R$ 0,00. O simulador não mostrou preço de IP público.
+
+### AWS, região de São Paulo (`sa-east-1`), pelos arquivos de preço da própria página \[12]
+
+Preços em dólares, por hora, sob demanda, Linux, sem impostos. Os arquivos que a página oficial carrega foram publicados em 14/12/2026, às 21h59 UTC. O mês tem 730 horas na conta \[Inf.].
+
+| Instância | vCPU | RAM | Por hora | Por mês \[Inf.] |
+|---|---|---|---|---|
+| r6g.xlarge (Graviton, ARM) | 4 | 32 GiB | US$ 0,3216 | US$ 234,77 |
+| r7g.xlarge (Graviton, ARM) | 4 | 32 GiB | US$ 0,3409 | US$ 248,86 |
+| r6i.xlarge | 4 | 32 GiB | US$ 0,4020 | US$ 293,46 |
+| m6g.2xlarge (Graviton, ARM) | 8 | 32 GiB | US$ 0,4896 | US$ 357,41 |
+| m6i.2xlarge | 8 | 32 GiB | US$ 0,6120 | US$ 446,76 |
+| r6g.2xlarge (Graviton, ARM) | 8 | 64 GiB | US$ 0,6432 | US$ 469,54 |
+| r6i.2xlarge | 8 | 64 GiB | US$ 0,8040 | US$ 586,92 |
+
+- O disco EBS gp3 custa US$ 0,152 por GB ao mês: 100 GB saem por US$ 15,20 e 200 GB por US$ 30,40.
+- O preço do IP público e do tráfego de saída não foi lido.
+- As máquinas Graviton são ARM. Que o Qdrant, o PostgreSQL e a pilha Python do sistema rodem nelas é \[Inf.], e não foi conferido.
+
+### Qdrant Cloud, pela calculadora oficial, na AWS de São Paulo \[13]
+
+Dimensão 768, uma réplica, preço médio aproximado em dólares, "VAT excluded". O cálculo usa 24 horas × 30,5 dias.
+
+| Pontos | Quantização | Vetores em disco | O que a calculadora pede | Preço por mês |
+|---|---|---|---|---|
+| 9.929.067 | nenhuma | não | 3 nós de 16 GiB e 2 vCPU | US$ 654,19 |
+| 9.929.067 | escalar | não | 3 nós de 4 GiB e 0,5 vCPU, mais disco | US$ 174,10 |
+| 9.929.067 | escalar | sim | 1 nó de 8 GiB e 1 vCPU, mais 26 GiB de disco | US$ 131,87 |
+| 16.407.848 | nenhuma | não | 5 nós de 16 GiB e 2 vCPU | US$ 1.090,31 |
+| 16.407.848 | escalar | não | 5 nós de 4 GiB e 0,5 vCPU, mais disco | US$ 285,77 |
+| 16.407.848 | escalar | sim | 1 nó de 8 GiB e 1 vCPU, mais 63 GiB de disco | US$ 164,37 |
+
+- **Os dois extremos de contagem.** 9.929.067 são as descrições distintas; 16.407.848 são os itens públicos. Correspondem a um ponto por descrição e a um ponto por item, o que a A7 decide.
+- **A estimativa de RAM é menor que a nossa.** Para o cenário B com um ponto por item, a calculadora pede 7 GiB de RAM e 95 GiB de disco. A nossa estimativa era de cerca de 17,5 GB. A diferença não foi investigada; a medição da A7 é quem decide.
+- **O Qdrant Cloud só hospeda o Qdrant.** O PostgreSQL, o Django e o modelo de representação continuam precisando de outro servidor.
+- **Lei aplicável \[Inf.].** O provedor é uma empresa estrangeira, ainda que os dados fiquem na região de São Paulo. Se isso conta como transferência internacional sob a LGPD não foi pesquisado.
+
+### Comparação no Brasil, com o cenário B \[Inf.]
+
+| | Magalu BV8-32-150 | AWS r6i.xlarge com 200 GB gp3 | Locaweb 2xLarge | Qdrant Cloud com vetores em disco, mais um servidor para o resto |
+|---|---|---|---|---|
+| Preço por mês | R$ 569,99, com impostos | US$ 323,86, sem impostos | cerca de R$ 675 | US$ 132 a 164 só do Qdrant, mais o servidor |
+| RAM | 32 GB | 32 GiB | 32 GB | 8 GiB no Qdrant |
+| Disco | 150 GB | 200 GB | 640 GB | o da calculadora |
+| Operação | VM | VM | VM com teto mensal | Qdrant gerenciado; o resto, uma VM |
+
+Entre as máquinas virtuais no Brasil, a Magalu é a de menor preço lido, e o único preço com impostos já incluídos. O disco de 150 GB é justo para o cenário B (78 GB) mais o PostgreSQL. A restauração de um snapshot pede o dobro do espaço (seção 3.1), então um disco maior viria de volume extra, cujo preço não foi lido. Não converti dólares em reais, porque nenhuma fonte de câmbio foi consultada.
+
 ## 6. Perguntas abertas
 
 1. **Ao autor:** a hospedagem na UE é aceitável, ou deve ser no Brasil? Muda o provedor e o custo.
 2. **Ao autor:** qual é o tamanho real do PostgreSQL (JSONB) e da carga útil do Qdrant? São entradas das contas da seção 3.2.
 3. **A7:** a medição do int8 com reavaliação contra o FP32 (recall e precisão no top-10). Não feita.
-4. **Para conferir:** o preço pago do Qdrant Cloud na calculadora oficial, para o cenário B (RAM de cerca de 17,5 GB, disco de cerca de 78 GB).
+4. ~~**Para conferir:** o preço pago do Qdrant Cloud na calculadora oficial, para o cenário B.~~ Lido em 14/12; ver o complemento 2. A calculadora estima menos RAM do que a seção 3.2, e a diferença fica para a medição da A7.
 5. **Ao autor:** o servidor guarda dado real de processo? Se sim, há que escrever a base legal e o registro de tratamento (LGPD, arts. 7º, 37 e 46) antes do teste de campo.
 6. **Sem resposta nas fontes:** o desempenho (latência) do cenário B em disco NVMe do AX42, com filtro estruturado. Medir.
 
@@ -175,6 +241,10 @@ Lidas pela ferramenta de leitura de páginas, em 14/12/2026. **As páginas foram
 
 9. Oracle, *Always Free Resources*, https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm, e *Regions*, https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm. Lidas; sem data de atualização. As páginas https://www.oracle.com/cloud/free/ e https://www.oracle.com/cloud/data-regions.html devolveram 403 e não foram lidas.
 10. Locaweb, *Tabela de preços Locaweb Cloud 2026*, https://www.locaweb.com.br/locaweb-cloud/precos/. Lida; sem data. AWS (https://aws.amazon.com/ec2/pricing/on-demand/ e https://aws.amazon.com/ebs/pricing/) e Magalu Cloud (https://magalu.cloud/precos/) foram abertas, mas sem preço legível.
+
+11. Magalu Cloud, *Preços* (simulador), https://magalu.cloud/precos/#simulador. Lido em 14/12/2026, com data de referência de 14/12/2026, às 21h18, na própria página.
+12. AWS, arquivos de preço carregados pela página https://aws.amazon.com/ec2/pricing/on-demand/: `ec2-ondemand-without-sec-sel`, região South America (Sao Paulo), Linux, e `ebs.json`, ambos em `b0.p.awsstatic.com`, com data de publicação de 14/12/2026, às 21h59 UTC. Lidos em 14/12/2026.
+13. Qdrant Cloud, *Capacity & Pricing Preview*, https://cloud.qdrant.io/calculator, com `provider=aws` e `region=sa-east-1`. Lida em 14/12/2026.
 
 ## 9. Encontradas e não lidas, sem uso no argumento
 
