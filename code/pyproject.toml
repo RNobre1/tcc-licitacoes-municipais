@@ -30,6 +30,7 @@ testpaths = ["tests"]
 addopts = "-m 'not integration'"
 markers = [
     "integration: marks tests requiring external container services like PostgreSQL or Qdrant (run with pytest -m integration after make up)",
+    "enforce_login: marks tests that keep login-enforcement middleware active (disabled by default for legacy anonymous tests)",
 ]
 
 [tool.ruff]
