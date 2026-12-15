@@ -160,19 +160,70 @@ def _build_synthetic_eval_dir(base_dir: Path, *, shuffle_reports: bool = False) 
     return eval_dir
 
 
-def test_compute_geometric_mean_anchor_matches_r2_zero_sigma():
+@pytest.mark.parametrize(
+    ("chosen", "expected_hex"),
+    [
+        # Golden float.hex() outputs extracted from benchmark.py at commit 462be7d
+        ([Decimal("12.34")], "0x1.8ae147ae147adp+3"),
+        ([Decimal("10.50"), Decimal("15.75"), Decimal("22.30")], "0x1.ee655b88c5fcap+3"),
+        (
+            [Decimal("0"), Decimal("-3.5"), Decimal("10.00"), Decimal("40.00"), Decimal("20.00")],
+            "0x1.3ffffffffffffp+4",
+        ),
+        ([Decimal("7.50"), Decimal("7.50"), Decimal("7.50")], "0x1.dffffffffffffp+2"),
+        ([float("nan"), 8.0, 32.0], "0x1.fffffffffffffp+3"),
+        ([float("inf"), 10.0], "inf"),
+        ([Decimal("Infinity"), Decimal("10.0")], "inf"),
+        ([Decimal("1e400"), Decimal("10.0")], "inf"),
+    ],
+)
+def test_compute_geometric_mean_anchor_matches_462be7d_golden_hex(chosen, expected_hex):
     from evaluation.benchmark import compute_geometric_mean_anchor, generate_anchor_prices
 
-    chosen = [Decimal("10.00"), Decimal("40.00"), Decimal("20.00")]
     anchor = compute_geometric_mean_anchor(chosen)
-    expected = generate_anchor_prices(chosen, sigmas=[0.0], n_draws=1, seed=42)[0.0][0]
-    assert anchor == pytest.approx(expected, rel=1e-12)
-    assert anchor == pytest.approx(20.0, rel=1e-12)
+    zero_sigma = generate_anchor_prices(chosen, sigmas=[0.0], n_draws=1, seed=42)[0.0][0]
+    assert anchor.hex() == expected_hex
+    assert zero_sigma.hex() == expected_hex
+
+
+def test_geometric_mean_anchor_and_evaluate_item_r2_none_and_empty_semantics():
+    from evaluation.benchmark import (
+        compute_geometric_mean_anchor,
+        evaluate_item_r2,
+        generate_anchor_prices,
+    )
 
     with pytest.raises(ValueError, match="positive price"):
         compute_geometric_mean_anchor([])
     with pytest.raises(ValueError, match="positive price"):
-        compute_geometric_mean_anchor([Decimal("0"), Decimal("-5.00")])
+        compute_geometric_mean_anchor([Decimal("0"), Decimal("-5.00"), float("nan")])
+
+    # generate_anchor_prices (and compute_geometric_mean_anchor) never skipped None at 462be7d
+    with pytest.raises(TypeError):
+        compute_geometric_mean_anchor([None, Decimal("10.00")])  # type: ignore[list-item]
+    with pytest.raises(TypeError):
+        generate_anchor_prices([None, Decimal("10.00")], sigmas=[0.0], n_draws=1, seed=42)  # type: ignore[list-item]
+
+    # evaluate_item_r2 filters None first and uses the same positive-price definition for the anchor
+    recorded_geo_anchors: list[float] = []
+
+    def provider(anchor: float) -> list[tuple[int, int]]:
+        recorded_geo_anchors.append(anchor)
+        return [(1, 0)]
+
+    r2_res = evaluate_item_r2(
+        item_id="DEMO_ITEM_NONE",
+        chosen_prices=[None, Decimal("10.50"), Decimal("15.75"), Decimal("22.30")],  # type: ignore[list-item]
+        item_unit="UN",
+        ground_truth_ids={1},
+        finalist_score_groups=[],
+        price_only_group_provider=provider,
+        sigmas=[0.0],
+        n_noise_draws=1,
+        seed=42,
+    )
+    assert recorded_geo_anchors[0].hex() == "0x1.ee655b88c5fcap+3"
+    assert r2_res.system_r10[0.0] == 0.0
 
 
 def test_hamilton_apportionment_proportional_and_tie_break():
@@ -410,9 +461,7 @@ def test_run_price_guess_draw_command_writes_artifacts_and_manifest(tmp_path: Pa
 
     # Verify SHA-256 digests recorded in manifest match actual files
     expected_sheet_sha = hashlib.sha256((out_a / "folha-sessao.json").read_bytes()).hexdigest()
-    expected_anchor_sha = hashlib.sha256(
-        (out_a / "ancora-pontuacao.json").read_bytes()
-    ).hexdigest()
+    expected_anchor_sha = hashlib.sha256((out_a / "ancora-pontuacao.json").read_bytes()).hexdigest()
     assert manifest_a["output_files"]["session_sheet"]["sha256"] == expected_sheet_sha
     assert manifest_a["output_files"]["scoring_anchor"]["sha256"] == expected_anchor_sha
     assert (

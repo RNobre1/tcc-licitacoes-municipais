@@ -715,7 +715,7 @@ def evaluate_item_r2(
         raise ValueError(f"n_noise_draws must be positive, got {n_noise_draws}")
     if precomputed_po is None and price_only_group_provider is None:
         raise ValueError("Either price_only_group_provider or precomputed_po must be provided")
-    valid_prices = [p for p in chosen_prices if p is not None and float(p) > 0]
+    valid_prices = _positive_float_prices(chosen_prices, skip_none=True)
     if not valid_prices:
         raise ValueError(f"Item {item_id} has no positive chosen price for R2 anchor")
 
@@ -983,14 +983,16 @@ def derive_item_seed(base_seed: int, item_id: str | int) -> int:
     return int(h[:8], 16)
 
 
+def _positive_float_prices(
+    chosen_prices: Sequence[Decimal | float],
+    *,
+    skip_none: bool = False,
+) -> list[float]:
+    return [float(p) for p in chosen_prices if (not skip_none or p is not None) and float(p) > 0]
+
+
 def _mean_log_chosen_price(chosen_prices: Sequence[Decimal | float]) -> float:
-    valid_prices: list[float] = []
-    for raw_price in chosen_prices:
-        if raw_price is None:
-            continue
-        price = float(raw_price)
-        if math.isfinite(price) and price > 0:
-            valid_prices.append(price)
+    valid_prices = _positive_float_prices(chosen_prices)
     if not valid_prices:
         raise ValueError("At least one positive price required")
     return sum(math.log(p) for p in valid_prices) / len(valid_prices)
