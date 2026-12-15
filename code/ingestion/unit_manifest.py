@@ -975,7 +975,9 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling(
         "perc",
         "PROJ:PORCENTAGEM",
-        "Short PNCP spelling of percentual/porcentagem mapped to PROJ:PORCENTAGEM per rule (a).",
+        "Short PNCP spelling of percentual mapped to PROJ:PORCENTAGEM per rule (a): 24 items "
+        "(5 purchases), percentage discounts on parts and services by context (vehicle-brand "
+        "lines, tyres, maintenance).",
     ),
     HandAddedSpelling(
         "por cento",
@@ -1000,7 +1002,8 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling(
         "pess",
         "PROJ:PESSOA",
-        "Unambiguous 4-letter PNCP truncation of pessoa (bare 'pes' stays excluded) per rule (a).",
+        "Truncation of pessoa mapped to PROJ:PESSOA per rule (a): 3 items (2 purchases) are "
+        "travel or lodging services (excursions, lodging with meals); bare 'pes' stays excluded.",
     ),
     HandAddedSpelling(
         "quilometros quadrados",
@@ -1051,17 +1054,14 @@ HAND_ADDED_SPELLINGS: tuple[HandAddedSpelling, ...] = (
     HandAddedSpelling(
         "hectar",
         "PROJ:HECTARE",
-        "Unambiguous PNCP truncation of hectare mapped to PROJ:HECTARE per rule (a).",
+        "Misspelling of hectare mapped to PROJ:HECTARE per rule (a): 1 item (1 purchase), an "
+        "aerial-drone mapping service.",
     ),
     HandAddedSpelling(
         "hect",
         "PROJ:HECTARE",
-        "Unambiguous PNCP truncation of hectare mapped to PROJ:HECTARE per rule (a).",
-    ),
-    HandAddedSpelling(
-        "hec",
-        "PROJ:HECTARE",
-        "Unambiguous PNCP truncation of hectare mapped to PROJ:HECTARE per rule (a).",
+        "Truncation of hectare mapped to PROJ:HECTARE per rule (a): 5 of 5 items (2 purchases) "
+        "are rural-property or topography-survey descriptions.",
     ),
     HandAddedSpelling(
         "hectare (ha)",

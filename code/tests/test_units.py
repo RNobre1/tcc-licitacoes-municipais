@@ -169,7 +169,6 @@ _EXPECTED_HAND_ADDED_SPELLINGS: tuple[tuple[str, str], ...] = (
     ("hora maquina (hm)", "PROJ:HORA_MAQUINA"),
     ("hectar", "PROJ:HECTARE"),
     ("hect", "PROJ:HECTARE"),
-    ("hec", "PROJ:HECTARE"),
     ("hectare (ha)", "PROJ:HECTARE"),
     ("semanal", "PROJ:SEMANA"),
     ("kilowatt-hora", "PROJ:KWH"),
@@ -709,7 +708,6 @@ def test_every_declared_ambiguous_short_form_is_unrecognized(entry):
         ("hectares", "PROJ:HECTARE"),
         ("hectar", "PROJ:HECTARE"),
         ("hect", "PROJ:HECTARE"),
-        ("hec", "PROJ:HECTARE"),
         ("hectare (ha)", "PROJ:HECTARE"),
         ("hectare (há)", "PROJ:HECTARE"),
         ("hectares (hect)", "PROJ:HECTARE"),
@@ -834,6 +832,7 @@ def test_expanded_vocabulary_preserves_collisions_and_skips_ambiguous_forms():
         "SEMAN",
         "h/m",
         "H/M",
+        "hec",
     ):
         assert canonicalize_unit(unmapped).canonical_key is None, unmapped
 
