@@ -533,7 +533,9 @@ não sobrevive ao primeiro incremento de implementação.
 
 A Figura~\ref{fig:nivel1-contexto} apresenta o primeiro nível da arquitetura, no
 qual há três participantes: o operador do setor de licitações, o sistema de apoio
-e a base pública de contratações, consultada por interface de programação. O
+e a base pública de contratações, o PNCP, consultada pela sua interface de
+programação de aplicações (API), que responde com documentos no formato
+\textit{JavaScript Object Notation} (JSON). O
 desenho já decide uma coisa: o sistema não se comunica com nenhum sistema da
 prefeitura, e a única fonte externa com que fala é essa base pública.
 Isso é escolha, não limitação. O município estudado paga por um serviço comercial
@@ -550,8 +552,10 @@ tem esse recurso, e é justamente onde o apoio faz mais falta.
 \end{figure}
 
 No segundo nível, detalhado na Figura~\ref{fig:nivel2-conteineres}, abrem-se os
-contêineres internos da solução em quatro partes: a aplicação web, um serviço de
-ingestão, um banco relacional e um índice semântico. Duas separações estruturam o
+contêineres internos da solução em quatro partes: a aplicação web, no arcabouço
+Django e com as telas atualizadas pela biblioteca HTMX; um serviço de ingestão;
+o banco relacional, PostgreSQL; e o índice semântico, no banco vetorial Qdrant.
+Duas separações estruturam o
 desenho, e cada uma tem motivo declarado.
 
 A ingestão fica apartada da aplicação porque percorrer e indexar a base pública é
@@ -632,8 +636,7 @@ encontram nos bancos de dados.
 
 Na Figura~\ref{fig:sequencia-triagem}, a triagem lê os dois bancos quando o
 operador abre um item --- aplicando no Qdrant o filtro obrigatório da janela de
-doze meses (RN07) --- e só recorre à interface de programação de aplicações
-(API) do PNCP para buscar o preço homologado
+doze meses (RN07) --- e só recorre à API do PNCP para buscar o preço homologado
 que falta, grava-o de volta no PostgreSQL, ordena os candidatos pelo RF23 e
 calcula o painel de estimativa só com preços homologados.
 
@@ -649,7 +652,7 @@ calcula o painel de estimativa só com preços homologados.
 Na Figura~\ref{fig:modelo-de-dados}, o desenho destaca a fronteira entre o que
 exige rastreabilidade relacional e o que vai para o índice vetorial. No
 PostgreSQL, \code{RawRecord} preserva a página integral em \code{JSONB}, o
-formato binário de documentos JSON (\textit{JavaScript Object Notation}),
+formato binário de documentos JSON,
 enquanto \code{PublicItem} normaliza descrição, unidade, preços e dados do
 órgão, mantendo uma relação N:N (\code{raw\_records}) com os registros brutos
 de origem para sustentar a procedência exigida pela regra RN08. No Qdrant, cada
