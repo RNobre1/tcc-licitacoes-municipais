@@ -54,7 +54,11 @@ O resto do protocolo de 08/12 não muda:
   que é ler a lista sem ordem do banco. Com o sistema, a lista já vem ordenada,
   e a lembrança encurta menos. Isso é inferência, e não medição. Se estiver
   certa, o R3 fica conservador: um resultado favorável ao sistema sai apesar da
-  lembrança.
+  lembrança. A pesquisa de 16/12 não achou estudo que teste esse arranjo, e o
+  contra-argumento fica de pé: lembrar o preço escolhido pode ajudar tanto ou
+  mais com o sistema, e então o viés seria nulo. Pela aritmética da pesquisa,
+  uma diferença de cerca de 10 pontos na ajuda da lembrança entre as condições
+  já desloca a razão observada o bastante para cruzar o limiar de 0,80.
 - **O sorteio dentro de cada relatório** reparte entre as duas condições a
   lembrança que houver. Esse argumento já estava no protocolo de 08/12.
 - **A partição de medição** não serviu para escolher o modelo nem para ajustar
@@ -63,10 +67,12 @@ O resto do protocolo de 08/12 não muda:
   servidora voltar para Prainha, e a data dessa volta só se sabe por volta de
   24/12.
 
-A checagem na literatura sobre a repetição de uma tarefa já feita meses antes
-está em andamento desde 16/12. O resultado vai para
-`docs/pesquisas/repeticao-de-itens-na-sessao-do-r3.md` e precisa sair antes do
-sorteio.
+A checagem na literatura está em
+`docs/pesquisas/repeticao-de-itens-na-sessao-do-r3.md`. Nada do que foi lido
+obriga a reabrir a decisão, e o critério de revisão não foi acionado. A
+pesquisa recomendou anotar, item a item, se ela lembrava do item, para medir a
+interação entre lembrança e condição. **O autor escolheu não anotar (16/12):**
+a lembrança fica como limitação declarada.
 
 ## Consequência
 
@@ -78,7 +84,10 @@ sorteio.
 - Relatório com menos de dois itens elegíveis fica fora do sorteio, porque não
   se divide entre as duas condições.
 - O texto declara como limitações a lembrança possível e o fato de o R1 e o R3
-  serem medidos sobre a mesma amostra de itens.
+  serem medidos sobre a mesma amostra de itens. A direção do viés entra como
+  inferência, com o contra-argumento. Se o R3 sair inconclusivo ou refutado, o
+  texto diz que a sessão não separa o efeito do sistema do efeito da
+  lembrança.
 - O palpite de preço vem depois dos itens cronometrados. Pesquisar itens do
   mesmo relatório pode ajudar o palpite, que já é declarado como limite
   inferior do erro.
