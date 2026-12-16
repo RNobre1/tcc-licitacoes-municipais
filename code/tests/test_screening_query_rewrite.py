@@ -1,4 +1,5 @@
 import datetime
+import html
 import re
 from decimal import Decimal
 
@@ -63,7 +64,7 @@ def test_first_load_searches_item_text_prefills_form_and_records_one_row(client,
     url = reverse("pricing:screening", args=[item.id])
     response = client.get(url)
     assert response.status_code == 200
-    html = response.content.decode()
+    body = response.content.decode()
 
     expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
     assert captured == [expected_query]
@@ -74,7 +75,7 @@ def test_first_load_searches_item_text_prefills_form_and_records_one_row(client,
     assert rows[0].is_item_text is True
     assert rows[0].created_at is not None
 
-    form = re.search(r'<form method="get".*?</form>', html, re.S).group(0)
+    form = re.search(r'<form method="get".*?</form>', body, re.S).group(0)
     assert 'name="expected_price"' in form
     assert "<label" in form and "Consulta da busca" in form
     assert 'name="query"' in form
@@ -105,8 +106,8 @@ def test_submitted_query_replaces_search_and_deduplicates_consecutive_identical_
     # Rewritten query -> reaches search and records 2nd row
     resp_rewritten = client.get(url, {"query": "resma papel a4 75g"})
     assert resp_rewritten.status_code == 200
-    html = resp_rewritten.content.decode()
-    assert 'value="resma papel a4 75g"' in html
+    body = resp_rewritten.content.decode()
+    assert 'value="resma papel a4 75g"' in body
 
     rows = list(ScreeningQuery.objects.filter(item=item).order_by("id"))
     assert len(rows) == 2
@@ -229,9 +230,9 @@ def test_reset_link_restores_item_text_and_preserves_expected_price(client, monk
     url = reverse("pricing:screening", args=[item.id])
 
     resp = client.get(url, {"query": "resma reciclada", "expected_price": "28,50"})
-    html = resp.content.decode()
-    assert f'href="{url}?expected_price=28,50"' in html
-    assert "Voltar ao texto do item" in html
+    body = resp.content.decode()
+    assert f'href="{url}?expected_price=28,50"' in body
+    assert "Voltar ao texto do item" in body
 
     reset_resp = client.get(f"{url}?expected_price=28,50")
     assert reset_resp.status_code == 200
@@ -340,9 +341,9 @@ def test_nul_and_c0_control_chars_are_stripped_from_screening_search_and_decide(
 
     response = client.get(url, {"query": "\x00abc"})
     assert response.status_code == 200
-    html = response.content.decode()
-    assert "\x00" not in html
-    assert 'value="abc"' in html
+    body = response.content.decode()
+    assert "\x00" not in body
+    assert 'value="abc"' in body
     assert captured == ["abc"]
 
     rows = list(ScreeningQuery.objects.filter(item=item))
@@ -442,6 +443,27 @@ def test_sanitize_screening_query_matches_split_whitespace_across_all_c0():
         sample = f"a{ch}b"
         expected = "a b" if len(sample.split()) == 2 else "ab"
         assert views.sanitize_screening_query(sample) == expected, f"Mismatch at 0x{code:02x}"
+
+
+def test_resubmitting_displayed_query_for_item_with_c0_control_stays_item_text(client, monkeypatch):
+    item = _make_item(short_description="Papel sulfite", description="A4\x07branco")
+    monkeypatch.setattr(views, "search_function", lambda query, date_window, limit=20: [])
+    url = reverse("pricing:screening", args=[item.id])
+
+    resp1 = client.get(url)
+    assert resp1.status_code == 200
+    match = re.search(
+        r'<input type="text" id="query" name="query" value="([^"]*)"',
+        resp1.content.decode(),
+    )
+    assert match is not None
+    displayed_query = html.unescape(match.group(1))
+
+    resp2 = client.get(url, {"query": displayed_query})
+    assert resp2.status_code == 200
+    assert resp2.context["is_item_text"] is True
+    assert ScreeningQuery.objects.filter(item=item).count() == 1
+    assert "\x07" not in displayed_query
 
 
 def test_screening_renders_hidden_query_input_only_when_rewritten(client, monkeypatch):
