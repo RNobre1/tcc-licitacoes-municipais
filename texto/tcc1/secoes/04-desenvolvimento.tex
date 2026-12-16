@@ -680,13 +680,13 @@ RN08 --- reproduzir uma pesquisa de preços exatamente como ela era numa data.
 \subsubsection{Decisões ainda abertas}
 \label{subsec:decisoes-abertas}
 
-As decisões a seguir estão abertas por falta de informação, e não por omissão.
-Registrá-las como abertas é preferível a fechá-las cedo e descobrir depois que a
+A decisão a seguir está aberta por falta de informação, e não por omissão.
+Registrá-la como aberta é preferível a fechá-la cedo e descobrir depois que a
 escolha não se sustentava.
 
 \begin{table}[H]
   \centering
-  \caption{Decisões de arquitetura em aberto e o que cada uma aguarda}
+  \caption{Decisão de arquitetura em aberto e o que ela aguarda}
   \label{tab:decisoes-abertas}
   \begin{ufopaespacosimples}
   \small
@@ -694,10 +694,6 @@ escolha não se sustentava.
     \toprule
     \textbf{\#} & \textbf{Decisão} & \textbf{Aguarda} \\
     \midrule
-    A3 & Política de atualização da ingestão & A escolha da rotina na
-      máquina que hospeda o teste de campo. Para a
-      avaliação, o índice é construído uma vez, depois da coleta nacional; para
-      o uso, a direção é uma rotina diária que coleta e indexa o dia anterior \\
     A4 & Onde reside a geração dos documentos & Dimensionar quanto essa parte
       cresce \\
     \bottomrule
@@ -752,11 +748,18 @@ entra em registro de acesso, não é versionado e não vai para cópia em nuvem.
 sistema passou a exigir senha em todas as telas e a limitar as tentativas de
 acesso, porque o endereço fica público durante o teste.
 
-A A3 aguardava a medição do volume da base pública, que saiu em 05/11/2026. A
+A A3, a política de atualização da ingestão, saiu da lista em 16/12/2026. Ela
+aguardava a medição do volume da base pública, que saiu em 05/11/2026. A
 coleta nacional mostrou depois a escala real: cerca de treze itens por compra,
 o que leva o corpus de doze meses, por estimativa, a mais de dez milhões de
-itens; a coleta terminou com 16,4 milhões. Dessa escala veio a A7. Com a A8
-decidida, a A3 passa a depender só da rotina de coleta e indexação naquela
-máquina. Antes da A2 e da A7, duas decisões já tinham saído da lista
+itens; a coleta terminou com 16,4 milhões. Dessa escala veio a A7. Para a
+avaliação, o índice foi construído uma vez, depois da coleta nacional. Para o
+uso, uma rotina diária, no mesmo computador da A8, coleta as compras publicadas
+no dia anterior e indexa só essa fatia. A instrução normativa aceita
+contratações similares de até um ano antes da data da pesquisa de preços
+\cite[art.~5º, II]{brasil2021in65}, e essa janela anda todo dia: um índice
+parado perderia justamente as compras mais recentes. A avaliação não muda,
+porque a busca exata roda fora do Qdrant, sobre os vetores já gravados. Antes
+da A2 e da A7, duas decisões já tinham saído da lista
 com a definição da pilha tecnológica registrada acima, a de linguagem e a de
 arcabouço.
