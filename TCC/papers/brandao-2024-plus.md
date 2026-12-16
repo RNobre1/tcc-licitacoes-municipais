@@ -6,7 +6,7 @@ titulo: "PLUS: A Semi-automated Pipeline for Fraud Detection in Public Bids"
 venue: "Digital Government: Research and Practice, v. 5, n. 1, artigo 5"
 tags: [trabalhos-relacionados, pesquisa-de-precos, trilha-de-auditoria, controle-externo, brasil]
 citacao_abnt: "BRANDÃO, Michele A. et al. PLUS: a semi-automated pipeline for fraud detection in public bids. Digital Government: Research and Practice, [s. l.], v. 5, n. 1, art. 5, p. 1-16, mar. 2024. DOI: 10.1145/3616396."
-arquivo_local: ""
+arquivo_local: "TCC/papers/brandao-2024-plus.pdf"
 verificado: true
 ---
 
@@ -16,8 +16,8 @@ verificado: true
 > PDF da editora (bloco "ACM Reference format" e rodapé): periódico, volume,
 > número, artigo 5, março de 2024, 16 páginas, DOI e os onze autores na ordem.
 > A base de busca informava 2023, que é a data de publicação antecipada; o
-> fascículo é de 2024. O PDF foi lido na página da ACM e não ficou salvo em
-> disco, por isso `arquivo_local` está vazio.
+> fascículo é de 2024. O PDF foi lido na página da ACM e salvo em
+> `TCC/papers/` em 16/12/2026.
 
 ## Síntese
 

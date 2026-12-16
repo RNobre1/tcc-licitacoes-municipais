@@ -2,10 +2,23 @@
 tipo: pesquisa
 titulo: "Conferência das quatro fontes que o texto do TCC I ainda cita como pendentes"
 data: 2026-12-15
-status: parcial — duas fontes lidas e sustentam o texto; duas sem texto integral e fora do texto até haver cópia
+status: concluída em 16/12/2026 — as quatro fontes lidas inteiras e citadas no texto
 ---
 
 # Conferência das quatro fontes pendentes do TCC I
+
+## Atualização de 16/12/2026
+
+Os PDFs de Cooper (1968) e de Sauro e Lewis (2010) chegaram pelo acesso da universidade, e os dois foram lidos inteiros. As quatro pendências saíram do texto:
+
+| # | Fonte | Onde entrou em `03-metodologia.tex` ou `04-desenvolvimento.tex` |
+|---|---|---|
+| 1 | Hertzum (2024) | "alongaria a tarefa, em efeito moderado", na observação do banco de preços |
+| 2 | Cooper (1968) | posição esperada sob ordem aleatória da busca simulada (C31) e, também, o valor esperado nos empates de escore |
+| 3 | Sauro e Lewis (2010), com Fuhr (2017, p. 35) | assimetria do tempo de tarefa e média geométrica no critério de R3; Fuhr, já citado, sustenta a média geométrica para comparação relativa |
+| 4 | Yu et al. (2024) | o modelo adotado pelo sistema, como preprint |
+
+Os quatro fichamentos e o de Motulsky et al. (2025) estão com `verificado: true`, conferidos nos PDFs da editora ou do arXiv. Motulsky ficou fora do texto: Sauro e Lewis cobrem a assimetria e a média geométrica, e Fuhr cobre a razão. O que segue abaixo é o registro de 15/12, mantido como estava.
 
 ## 1. Contexto e pergunta
 

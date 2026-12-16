@@ -6,7 +6,7 @@ titulo: "AI-based decision support system for public procurement"
 venue: "Information Systems, v. 119, artigo 102284"
 tags: [trabalhos-relacionados, busca-semantica, apoio-a-decisao, licitacao, italia]
 citacao_abnt: "SICILIANI, Lucia et al. AI-based decision support system for public procurement. Information Systems, [s. l.], v. 119, art. 102284, 2023. DOI: 10.1016/j.is.2023.102284."
-arquivo_local: ""
+arquivo_local: "TCC/papers/siciliani-2023-apoio-a-decisao-licitacoes.pdf"
 verificado: true
 ---
 
@@ -16,7 +16,8 @@ verificado: true
 > editora, obtido no repositório institucional da Universidade de Bari:
 > periódico, volume 119, ano 2023, número de artigo 102284, DOI, os cinco
 > autores na ordem e a licença de acesso aberto. O local de publicação não
-> consta no PDF. O arquivo não ficou salvo em disco.
+> consta no PDF. O PDF foi salvo em `TCC/papers/` em 16/12/2026: Information
+> Systems 119 (2023) 102284, 16 páginas.
 
 ## Síntese
 

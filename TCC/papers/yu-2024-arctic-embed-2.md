@@ -3,16 +3,16 @@ tipo: paper
 autores: ["Puxuan Yu", "Luke Merrick", "Gaurav Nuti", "Daniel Campos"]
 ano: 2024
 titulo: "Arctic-Embed 2.0: Multilingual Retrieval Without Compromise"
-venue: "arXiv:2412.04506 (preprint)"
+venue: "arXiv:2412.04506v2 (relatório técnico)"
 tags: [modelo-de-embedding, arctic-embed, multilingue, recuperacao-de-informacao, a2]
-citacao_abnt: "YU, Puxuan; MERRICK, Luke; NUTI, Gaurav; CAMPOS, Daniel. Arctic-Embed 2.0: multilingual retrieval without compromise. arXiv, 2024. arXiv:2412.04506. DOI: 10.48550/arXiv.2412.04506. [VERIFICAR: se há versão publicada em evento; página do arXiv]"
-arquivo_local: ""
-verificado: false
+citacao_abnt: "YU, Puxuan; MERRICK, Luke; NUTI, Gaurav; CAMPOS, Daniel. Arctic-Embed 2.0: multilingual retrieval without compromise. [S. l.: s. n.], 2024. Preprint arXiv:2412.04506v2. Disponível em: https://arxiv.org/abs/2412.04506."
+arquivo_local: "TCC/papers/yu-2024-arctic-embed-2.pdf"
+verificado: true
 ---
 
 # Arctic-Embed 2.0: Multilingual Retrieval Without Compromise
 
-> **`verificado: false`.** Texto integral lido (32.169 caracteres, de ponta a ponta). Autores, na ordem, e título conferem entre o cabeçalho do texto e a interface do arXiv (consulta de 15/12/2026: Puxuan Yu, Luke Merrick, Gaurav Nuti, Daniel Campos; publicado em 03/12/2024, atualizado em 14/12/2024; comentário do arquivo: "10 pages, 5 figures, 3 tables"). **O registro do arXiv não traz referência de periódico nem DOI de publicação**; o DOI 10.48550/arXiv.2412.04506 é o do próprio arXiv. Falta conferir, na página do arXiv e em busca de edição publicada, se existe versão em evento antes de citar como "preprint" definitivo. Preprint não passou por revisão por pares.
+> **`verificado: true`** — conferido em 16/12/2026 contra o PDF do relatório (arXiv v2, 10 páginas): quatro autores na ordem, título, identificador e data de 14/12/2024, impressos na margem e na primeira página. O registro do arXiv não traz referência de periódico nem de evento, e a entrada cita a versão 2 como preprint, sem revisão por pares.
 
 ## Síntese
 Descreve o treino dos modelos Arctic-Embed 2.0, de pesos abertos, nos tamanhos médio e grande (`snowflake-arctic-embed-m-v2.0` e `-l-v2.0`). O treino tem três etapas: pré-treino por modelagem de linguagem mascarada, pré-treino contrastivo e ajuste fino contrastivo com negativos difíceis. Os autores afirmam que o modelo mantém a qualidade em inglês, que os multilíngues anteriores perdiam, e que a compressão por truncamento Matryoshka degrada pouco.
@@ -42,9 +42,9 @@ Base do modelo médio: `gte-multilingual-mlm-base`; do grande: `bge-m3-retromae`
 Em `texto/tcc1/secoes/04-desenvolvimento.tex`, subseção das decisões já tomadas sobre o modelo (a frase "O sistema adota o Arctic-embed-M v2.0"), este é o artigo que apresenta o modelo. Sustenta: o que é o modelo, o tamanho (113 M sem embedding, 768 dimensões), os pesos abertos (Apache 2.0) e que existe truncamento Matryoshka. **Não sustenta** que o modelo é bom em português nem que foi o finalista; essa afirmação é da bateria do próprio projeto, que continua a ser a evidência do TCC, e o texto deve dizê-lo.
 
 ## Citáveis
-> "Arctic-Embed 2.0 delivers competitive retrieval quality on multilingual and English-only benchmarks, and supports Matryoshka Representation Learning (MRL) for efficient embedding storage with significantly lower compressed quality degradation compared to alternatives." (Yu et al., 2024, resumo; página a conferir no PDF)
+> "Arctic-Embed 2.0 delivers competitive retrieval quality on multilingual and English-only benchmarks, and supports Matryoshka Representation Learning (MRL) for efficient embedding storage with significantly lower compressed quality degradation compared to alternatives." (Yu et al., 2024, p. 1)
 
-> "The open-source model weights are available under the Apache 2.0 License: snowflake-arctic-embed-m-v2.0 and snowflake-arctic-embed-l-v2.0." (Yu et al., 2024, nota de rodapé 1 da introdução; página a conferir)
+> "The open-source model weights are available under the Apache 2.0 License: snowflake-arctic-embed-m-v2.0 and snowflake-arctic-embed-l-v2.0." (Yu et al., 2024, p. 1, nota 1)
 
 ## Backlinks
 - [[../../docs/pesquisas/fontes-pendentes-do-tcc1]]

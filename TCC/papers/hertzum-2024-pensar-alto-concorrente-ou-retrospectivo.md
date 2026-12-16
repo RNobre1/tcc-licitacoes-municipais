@@ -3,16 +3,16 @@ tipo: paper
 autores: ["Morten Hertzum"]
 ano: 2024
 titulo: "Concurrent or Retrospective Thinking Aloud in Usability Tests: A Meta-Analytic Review"
-venue: "ACM Transactions on Computer-Human Interaction, v. 31, n. 3, 2024"
+venue: "ACM Transactions on Computer-Human Interaction, v. 31, n. 3, artigo 37, ago. 2024"
 tags: [metodo, avaliacao, pensar-alto, tempo-de-tarefa, protocolo-r3]
-citacao_abnt: "HERTZUM, Morten. Concurrent or retrospective thinking aloud in usability tests: a meta-analytic review. ACM Transactions on Computer-Human Interaction, v. 31, n. 3, 2024. DOI: 10.1145/3665327. [VERIFICAR: número do artigo e páginas na página da editora]"
-arquivo_local: ""
-verificado: false
+citacao_abnt: "HERTZUM, Morten. Concurrent or retrospective thinking aloud in usability tests: a meta-analytic review. ACM Transactions on Computer-Human Interaction, v. 31, n. 3, p. 1-29, ago. 2024. Artigo 37. DOI: 10.1145/3665327."
+arquivo_local: "TCC/papers/hertzum-2024-pensar-alto-concorrente-ou-retrospectivo.pdf"
+verificado: true
 ---
 
 # Concurrent or Retrospective Thinking Aloud in Usability Tests: A Meta-Analytic Review
 
-> **`verificado: false`.** O texto integral foi lido (95.249 caracteres, três blocos), mas a versão lida é a do autor, com o número do artigo em branco ("ART") no cabeçalho. Autor, título, periódico, ano e DOI conferem entre o cabeçalho do texto e o registro do DOI (Crossref, consulta de 15/12/2026): volume 31, número 3, data de 30/06/2024, páginas "1–29". **Falta conferir na página da editora** (acm.org, que o navegador não autorizou): o número do artigo e a paginação. Enquanto isso, a entrada fica com `VERIFICAR` e não pode ser citada no texto.
+> **`verificado: true`** — conferido em 16/12/2026 contra o PDF da editora (29 páginas), no bloco "ACM Reference format" da primeira página: volume 31, número 3, artigo 37, agosto de 2024, 29 páginas e DOI. O texto integral já tinha sido lido na versão do autor; os trechos citados abaixo foram conferidos no PDF da editora, nas páginas do artigo (37:3, 37:7 e 37:25).
 
 ## Síntese
 Meta-análise de 29 estudos (42 comparações) que comparam o pensar alto durante a tarefa (CTA) com o pensar alto depois dela (RTA) em testes de usabilidade. Compara desempenho, problemas de usabilidade encontrados, verbalizações e experiência do usuário. No desempenho, a taxa de sucesso é igual nas duas variantes, e o tempo da tarefa é maior com CTA. O tempo total da sessão tende a ser maior com RTA, porque a sessão inclui a fala depois da tarefa.
@@ -39,14 +39,14 @@ Busca em cinco bases em 25/04/2023 (3.306 trabalhos distintos) mais encadeamento
 - A diferença entre pensar alto clássico e relaxado explica "só uma parte modesta" da variação entre estudos (seção 5.1). Em vários estudos que se declaram clássicos aparecem explicações, que são verbalizações do nível 3 (seção 5.2).
 
 ## Relevância para este TCC
-Sustenta, em `texto/tcc1/secoes/03-metodologia.tex` (a frase "Pedir que ela falasse enquanto trabalha alongaria a tarefa", seção de observação do banco de preços na sessão do R3), **a direção**: falar durante a tarefa a alonga. Não sustenta a segunda metade da frase ("como a fala só caberia nos itens feitos como hoje, empurraria a razão a favor do sistema"): isso é inferência do projeto sobre o desenho do R3, e fica sem citação. Sugestão de redação: "alonga a tarefa, em efeito moderado \cite{hertzum2024thinkaloud}", sem número em minutos ou porcentagem.
+Sustenta, em `texto/tcc1/secoes/03-metodologia.tex` (a frase "Pedir que ela falasse enquanto trabalha alongaria a tarefa", seção de observação do banco de preços na sessão do R3), **a direção**: falar durante a tarefa a alonga. Não sustenta a segunda metade da frase ("como a fala só caberia nos itens feitos como hoje, empurraria a razão a favor do sistema"): isso é inferência do projeto sobre o desenho do R3, e fica sem citação. Citado assim desde 16/12/2026: "alongaria a tarefa, em efeito moderado \cite{hertzum2024thinkaloud}", sem número em minutos ou porcentagem.
 
 ## Citáveis
-> "That is, CTA significantly prolonged tasks compared to performing them without verbalizing the thought process." (Hertzum, 2024, seção 4.1.2; página a conferir no PDF da editora)
+> "That is, CTA significantly prolonged tasks compared to performing them without verbalizing the thought process." (Hertzum, 2024, p. 7)
 
-> "most studies find that classic thinking aloud does not alter performance, except by prolonging it" (Hertzum, 2024, seção 2; página a conferir)
+> "most studies find that classic thinking aloud does not alter performance, except by prolonging it" (Hertzum, 2024, p. 3)
 
-> "this review is not an examination of the validity of thinking aloud" (Hertzum, 2024, seção 5.4; página a conferir)
+> "this review is not an examination of the validity of thinking aloud" (Hertzum, 2024, p. 25)
 
 ## Backlinks
 - [[../../docs/pesquisas/fontes-pendentes-do-tcc1]]

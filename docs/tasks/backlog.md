@@ -388,7 +388,7 @@ texto.
 | Anais de eventos brasileiros não varridos | Autor | em andamento |
 | Ler o artigo de modelo de linguagem para licitação em português | Autor | em andamento — pesa em A2 |
 | Oito entradas da bibliografia com verificação pendente | Autor | aberto — cada uma declara o campo que falta |
-| PDF de cada referência da bibliografia em `TCC/papers/`, que não versiona os PDFs | Autor | aberto — conferido em 16/12: das 30 entradas da bibliografia, 24 têm o PDF, contando a lei, a instrução normativa e o guia da UFOPA, este em `docs/normas/`. As cinco fontes que o texto ainda marca como pendentes também têm: Cooper (1968), Sauro e Lewis (2010), Hertzum (2024), Motulsky (2025) e o artigo do Arctic-Embed 2.0. Faltam seis, que só abrem pelo acesso da universidade: Siciliani e colegas (2023), Buckley e colegas (2007), Webber, Moffat e Zobel (2008), Zobel (1998), Parry e colegas (2025) e Brandão e colegas (2024) |
+| ~~PDF de cada referência da bibliografia em `TCC/papers/`, que não versiona os PDFs~~ | Autor | **feito em 16/12:** as 34 entradas da bibliografia têm o PDF, contando a lei, a instrução normativa e o guia da UFOPA, este em `docs/normas/`. Os seis que faltavam vieram pelo acesso da universidade e foram salvos com o nome do fichamento. Os quatro `\pendente` de fonte do texto foram trocados por citação: Cooper (1968), Sauro e Lewis (2010), Hertzum (2024) e o artigo do Arctic-Embed 2.0. Motulsky (2025) ficou verificado e fora do texto, porque Sauro e Lewis e Fuhr cobrem o que ele sustentaria |
 | Cinco perguntas sobre veículos de publicação | Orientação | aberto — decidem mais que as tabelas de prazo |
 
 ---

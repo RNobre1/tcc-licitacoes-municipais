@@ -3,16 +3,16 @@ tipo: paper
 autores: ["Harvey J. Motulsky", "Trajen Head", "Paul B. S. Clarke"]
 ano: 2025
 titulo: "Analyzing lognormal data: A nonmathematical practical guide"
-venue: "Pharmacological Reviews, 2025"
+venue: "Pharmacological Reviews, v. 77, n. 3, artigo 100049, 2025"
 tags: [estatistica, media-geometrica, razao, lognormal, protocolo-r3]
-citacao_abnt: "MOTULSKY, Harvey J.; HEAD, Trajen; CLARKE, Paul B. S. Analyzing lognormal data: a nonmathematical practical guide. Pharmacological Reviews, 2025. DOI: 10.1016/j.pharmr.2025.100049. [VERIFICAR: volume, número e artigo na página da editora]"
-arquivo_local: ""
-verificado: false
+citacao_abnt: "MOTULSKY, Harvey J.; HEAD, Trajen; CLARKE, Paul B. S. Analyzing lognormal data: a nonmathematical practical guide. Pharmacological Reviews, v. 77, n. 3, 100049, 2025. DOI: 10.1016/j.pharmr.2025.100049."
+arquivo_local: "TCC/papers/motulsky-2025-dados-lognormais.pdf"
+verificado: true
 ---
 
 # Analyzing lognormal data: A nonmathematical practical guide
 
-> **`verificado: false`.** Texto integral lido nesta data (116.104 caracteres, três blocos). Autores e título conferem com o cabeçalho; ano e DOI vêm do registro do Consensus (publicado em 25/02/2025). **Falta conferir na página da editora** (Elsevier/Pharmacological Reviews): volume, número e número do artigo. A nota `docs/pesquisas/limiar-do-r3.md` ainda diz "só trechos" para esta fonte; a leitura completa é de agora.
+> **`verificado: true`** — conferido em 16/12/2026 contra o PDF da editora (31 páginas): três autores na ordem, título, periódico, volume 77, número do artigo 100049, ano e DOI, impressos no cabeçalho e no rodapé. O número 3 do volume vem do registro do DOI (Crossref, maio de 2025). Os trechos citados foram conferidos no PDF, nas páginas impressas.
 
 ## Síntese
 Guia sem matemática pesada para quem analisa dados lognormais, comuns em farmacologia. Argumenta que variáveis que são produto de fatores multiplicativos devem ser tratadas como lognormais pela natureza da variável, e não por teste de normalidade. Recomenda resumir pela média geométrica, descrever o efeito como razão e usar o teste t de Welch sobre os logaritmos (ou, para dados pareados, o teste t da razão pareada).
@@ -42,11 +42,11 @@ Revisão com exemplos simulados e simulações de Monte Carlo (2.000 experimento
 Em `texto/tcc1/secoes/03-metodologia.tex`, o `\pendente` do critério de aceitação do R3 pede "a fonte da assimetria do tempo de tarefa e do uso da média geométrica". Esta fonte sustenta **o uso da média geométrica e da razão** (e a justificativa por ratio scale), **não a assimetria do tempo de tarefa**. Para essa metade ver `docs/pesquisas/fontes-pendentes-do-tcc1.md`. Sustenta também o cuidado de redação: dizer "razão de 0,80" e evitar "redução de 20%" como estimador, embora o enunciado do R3 possa trazer as duas, desde que a razão seja a definição.
 
 ## Citáveis
-> "When assessing lognormal data, treatment effects are best expressed as ratios rather than differences. This is because a doubling, say, represents the same effect regardless of baseline." (Motulsky et al., 2025, seção "Summary"; página a conferir)
+> "When assessing lognormal data, treatment effects are best expressed as ratios rather than differences. This is because a doubling, say, represents the same effect regardless of baseline." (Motulsky et al., 2025, p. 28)
 
-> "The GeoMean of data randomly sampled from a lognormal distribution provides the best estimate of the population median." (Motulsky et al., 2025, seção "Summary"; página a conferir)
+> "The GeoMean of data randomly sampled from a lognormal distribution provides the best estimate of the population median." (Motulsky et al., 2025, p. 28)
 
-> "But it is uncommon for times or durations to have a lognormal distribution" (Motulsky et al., 2025, seção sobre outras distribuições; página a conferir)
+> "But it is uncommon for times or durations to have a lognormal distribution" (Motulsky et al., 2025, p. 13)
 
 ## Backlinks
 - [[../../docs/pesquisas/fontes-pendentes-do-tcc1]]

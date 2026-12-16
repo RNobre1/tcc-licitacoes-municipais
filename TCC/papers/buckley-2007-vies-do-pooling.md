@@ -6,7 +6,7 @@ titulo: "Bias and the limits of pooling for large collections"
 venue: "Information Retrieval, v. 10, n. 6, p. 491-508"
 tags: [fundamentacao, avaliacao, recuperacao-de-informacao, pooling, vies-do-pool, reusabilidade]
 citacao_abnt: "BUCKLEY, Chris; DIMMICK, Darrin; SOBOROFF, Ian; VOORHEES, Ellen. Bias and the limits of pooling for large collections. Information Retrieval, [S. l.], v. 10, n. 6, p. 491-508, dez. 2007. DOI: 10.1007/s10791-007-9032-x."
-arquivo_local: ""
+arquivo_local: "TCC/papers/buckley-2007-vies-do-pooling.pdf"
 verificado: true
 ---
 
@@ -18,8 +18,7 @@ verificado: true
 > recebimento (12/10/2006), aceite (31/07/2007) e publicação online (21/08/2007)
 > estão impressas no PDF. Hoje a Springer lista o periódico como *Discover
 > Computing*; em 2007 era *Information Retrieval*, nome usado na citação. O PDF
-> foi lido no navegador e não está em `TCC/papers/`, por isso `arquivo_local`
-> fica vazio.
+> foi lido no navegador e salvo em `TCC/papers/` em 16/12/2026.
 
 ## Síntese
 

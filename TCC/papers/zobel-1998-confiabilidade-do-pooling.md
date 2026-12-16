@@ -6,7 +6,7 @@ titulo: "How Reliable are the Results of Large-Scale Information Retrieval Exper
 venue: "Proceedings of the 21st Annual International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR '98), p. 307-314"
 tags: [fundamentacao, avaliacao, recuperacao-de-informacao, pooling, vies-do-pool]
 citacao_abnt: "ZOBEL, Justin. How reliable are the results of large-scale information retrieval experiments? In: ANNUAL INTERNATIONAL ACM SIGIR CONFERENCE ON RESEARCH AND DEVELOPMENT IN INFORMATION RETRIEVAL, 21., 1998, Melbourne. Proceedings [...]. New York: ACM, 1998. p. 307-314. DOI: 10.1145/290941.291014."
-arquivo_local: ""
+arquivo_local: "TCC/papers/zobel-1998-confiabilidade-do-pooling.pdf"
 verificado: true
 ---
 
@@ -16,8 +16,8 @@ verificado: true
 > lido inteiro) e a página da ACM nesse DOI: autor, título, evento (SIGIR '98,
 > Melbourne), páginas 307-314 e direitos de 1998 impressos no PDF. O título dos
 > anais, a editora, o mês (agosto) e o DOI vêm do registro da ACM, não do PDF.
-> O PDF foi lido no navegador e não está em `TCC/papers/`, por isso
-> `arquivo_local` fica vazio. As páginas citadas são as da publicação.
+> O PDF foi lido no navegador e salvo em `TCC/papers/` em 16/12/2026. As
+> páginas citadas são as da publicação.
 
 ## Síntese
 

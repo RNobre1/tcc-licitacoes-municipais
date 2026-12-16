@@ -6,7 +6,7 @@ titulo: "Variations in Relevance Judgments and the Shelf Life of Test Collection
 venue: "Proceedings of the 48th International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR '25), p. 3387-3397"
 tags: [fundamentacao, avaliacao, recuperacao-de-informacao, concordancia, kappa-de-cohen, julgadores, relevancia]
 citacao_abnt: "PARRY, Andrew et al. Variations in relevance judgments and the shelf life of test collections. In: INTERNATIONAL ACM SIGIR CONFERENCE ON RESEARCH AND DEVELOPMENT IN INFORMATION RETRIEVAL, 48., 2025, Padua. Proceedings [...]. New York: ACM, 2025. p. 3387-3397. DOI: 10.1145/3726302.3730308."
-arquivo_local: ""
+arquivo_local: "TCC/papers/parry-2025-variacoes-nos-julgamentos-de-relevancia.pdf"
 verificado: true
 ---
 
@@ -17,8 +17,8 @@ verificado: true
 > ordem, título, anais, evento (SIGIR '25, Padua, 13-18 jul. 2025), editora,
 > cidade da editora, ISBN e DOI, impressos na primeira página. As páginas são as
 > numeradas no rodapé (3387-3397). Existe preprint (arXiv:2502.20937); os trechos
-> abaixo foram conferidos no PDF publicado. O PDF foi lido no navegador e não
-> está em `TCC/papers/`, por isso `arquivo_local` fica vazio.
+> abaixo foram conferidos no PDF publicado. O PDF foi lido no navegador e salvo
+> em `TCC/papers/` em 16/12/2026.
 
 ## Síntese
 
