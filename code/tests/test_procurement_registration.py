@@ -422,3 +422,21 @@ def test_demo_procurement_is_read_only_for_add_edit_and_delete(client):
     assert delete_post.status_code == 403
     assert "somente leitura" in delete_post.content.decode().lower()
     assert RequestedItem.objects.filter(id=demo_item.id).exists()
+
+
+def test_create_procurement_ignores_mass_assigned_demo_id_and_created_at(client):
+    response = client.post(
+        reverse("procurement:create"),
+        {
+            "title": "Processo comum sintético",
+            "is_demo": "on",
+            "id": "9999",
+            "created_at": "2020-01-01T00:00:00Z",
+        },
+    )
+    assert response.status_code == 302
+    proc = Procurement.objects.get()
+    assert proc.title == "Processo comum sintético"
+    assert proc.is_demo is False
+    assert proc.id != 9999
+    assert proc.created_at.year != 2020

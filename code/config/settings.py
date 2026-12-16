@@ -158,6 +158,11 @@ ADMINS = []
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "strip_query_string": {
+            "()": "config.logging_filters.StripQueryStringFilter",
+        },
+    },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
@@ -171,6 +176,12 @@ LOGGING = {
         },
         "django.security": {
             "handlers": [],
+            "level": "WARNING",
+            "propagate": True,
+        },
+        "django.security.csrf": {
+            "handlers": [],
+            "filters": ["strip_query_string"],
             "level": "WARNING",
             "propagate": True,
         },

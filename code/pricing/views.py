@@ -54,6 +54,9 @@ MAX_SCREENING_CANDIDATES = 20
 MAX_SCREENING_QUERY_LENGTH = 500
 ON_DEMAND_FETCH_TIMEOUT_SECONDS = 2.0
 PAGE_FETCH_BUDGET_SECONDS = 3.0
+_NON_WHITESPACE_C0_TRANS = str.maketrans(
+    "", "", "".join(chr(code) for code in range(0x20) if not chr(code).isspace())
+)
 
 _EMBEDDING_MODEL: Any = None
 _EMBEDDING_MODEL_LOCK = threading.Lock()
@@ -300,17 +303,22 @@ def get_corpus_info(
 corpus_info_function = get_corpus_info
 
 
+def sanitize_screening_query(raw_query: str | None) -> str:
+    """Remove non-whitespace C0 control characters and collapse ordinary whitespace."""
+    if raw_query is None:
+        return ""
+    without_controls = str(raw_query).translate(_NON_WHITESPACE_C0_TRANS)
+    return " ".join(without_controls.split())
+
+
 def compose_item_query(item) -> str:
-    return " ".join(compose_query_text(item.short_description, item.description).split())
+    return sanitize_screening_query(compose_query_text(item.short_description, item.description))
 
 
 def resolve_screening_query(item, raw_query: str | None) -> tuple[str, bool, bool]:
     """Resolve submitted query or fall back to composed item text; cap only rewrites."""
     item_query = compose_item_query(item)
-    if raw_query is None or not str(raw_query).strip():
-        return (item_query, True, False)
-
-    cleaned = " ".join(str(raw_query).split())
+    cleaned = sanitize_screening_query(raw_query)
     if not cleaned or cleaned == item_query:
         return (item_query, True, False)
 
@@ -355,7 +363,7 @@ def run_screening_search(
     if query_override is None:
         query = compose_item_query(item)
     else:
-        query = " ".join(str(query_override).split())
+        query = sanitize_screening_query(query_override)
     if not query:
         return ScreeningSearchResult(
             candidates=[],
@@ -737,9 +745,10 @@ def decide(request, candidate_id):
     ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=decision)
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
-    raw_query = request.POST.get("query")
-    cleaned_query = " ".join(str(raw_query).split()) if raw_query is not None else ""
-    current_query = cleaned_query or compose_item_query(item)
+    item_query = compose_item_query(item)
+    cleaned_query = sanitize_screening_query(request.POST.get("query"))
+    is_item_text = not cleaned_query or cleaned_query == item_query
+    current_query = item_query if is_item_text else cleaned_query
     cand_price = getattr(candidate, "price", None)
     prox = (
         compute_proximity(cand_price, expected_price, candidate.unit, item_unit)
@@ -759,6 +768,7 @@ def decide(request, candidate_id):
             "proximity": proximity,
             "expected_price": expected_price,
             "current_query": current_query,
+            "is_item_text": is_item_text,
             "item_unit": item_unit,
             "item_id": item.id,
             "estimate": estimate,
