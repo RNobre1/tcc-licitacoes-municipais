@@ -97,7 +97,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Bibliografia | `biblatex` com estilo `abnt` e backend `biber` |
 | Caixa nas citações | Caixa e baixa no texto, caixa alta na lista — nunca ligar a opção `accite` |
 | Fonte tipográfica | Times New Roman (via `mathptmx`) |
-| Documentos do texto | Dois projetos irmãos com preâmbulo e bibliografia compartilhados |
+| Documento do texto | Um texto só, o texto final do TCC, sem documento separado para TCC I e TCC II; preâmbulo e bibliografia em `texto/comum/`. Decidido em 16/12/2026 |
 | Dados de domínio | Documento real nunca versionado; testes e texto usam versão sintética |
 | Classificação da pesquisa | *Design Science Research*, com o estudo na prefeitura como contexto de avaliação dentro dela |
 | Contribuição declarada | O protocolo que corrige o viés do gabarito — contribuição do tipo "métodos e métricas de avaliação" |

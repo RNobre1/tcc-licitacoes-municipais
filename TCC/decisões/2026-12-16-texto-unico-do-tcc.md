@@ -46,16 +46,23 @@ resultado uma vez, perto da medição, evita reconstruí-lo meses depois.
   feito, à medida que cada parte fica pronta.
 - As referências ao "TCC II" no backlog e nas notas passam a significar só a
   etapa do calendário, e não um segundo documento.
-- **Em aberto, a confirmar pelo autor:** a decisão firme "dois projetos irmãos"
-  para o texto. A recomendação é seguir escrevendo em `texto/tcc1/`, onde estão
-  o conteúdo, os testes e os geradores, e deixar `texto/tcc2/` parado até a
-  adaptação para a revista. A tabela de decisões firmes só muda depois da
-  confirmação.
+- **Confirmado pelo autor em 16/12, à noite:** com esta orientadora não existe
+  texto de TCC I e texto de TCC II. Há um texto só, o trabalho de conclusão de
+  curso, que é o texto final. A decisão firme "dois projetos irmãos" deixa de
+  valer e passa a "um texto só".
+- O esqueleto de `texto/tcc2/` perde a razão de existir, e o nome `tcc1` em
+  pastas, arquivos de entrega e testes passa a enganar quem lê. A
+  reorganização é trabalho de implementação, registrado no backlog. O
+  esqueleto do `tcc2` já traz a estrutura de monografia: introdução,
+  fundamentação, trabalhos relacionados, materiais e métodos, resultados e
+  considerações finais. É para ela que o texto único converge.
+- O texto deixa de falar em "TCC I" e "TCC II" como documentos. As duas
+  disciplinas continuam existindo só como etapas do calendário.
 
 ## Critério de revisão
 
-Reabrir se o curso exigir um documento separado para a etapa final, ou se a
-orientação pedir um texto de projeto à parte.
+Reabrir só se o colegiado do curso exigir, por norma escrita, um documento
+separado para a etapa final.
 
 ## Backlinks
 
