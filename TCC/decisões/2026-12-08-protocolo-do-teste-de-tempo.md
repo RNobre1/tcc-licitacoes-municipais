@@ -43,6 +43,7 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
   - Vêm de processos já encerrados, em listas menores, somando de 30 a 40 itens.
   - Ficam de fora os três relatórios do conjunto de avaliação e os itens que ela julgou em 06/12.
   - Usam-se os processos mais antigos disponíveis, para que ela lembre menos dos preços.
+  - **Revisto em 16/12:** os itens passam a sair da partição de medição dos relatórios do conjunto de avaliação, sem os itens julgados e sem os do palpite. Ver [[2026-12-16-itens-da-sessao-do-r3]].
 - **Proibido durante a sessão:** duplicar a cotação antiga no banco de preços e consultar o relatório antigo.
 - **Sorteio**, feito antes da sessão, com semente gravada:
   - dentro de cada processo, metade dos itens vai para "com o sistema" e metade para "como hoje";

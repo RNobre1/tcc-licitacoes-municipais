@@ -246,7 +246,8 @@ O caminho crítico em 16/12/2026, só para orientar a leitura:
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
    (RF42), com a reescrita da busca (RF43), estão prontos; falta o sorteio dos
-   itens cronometrados, que espera a lista pedida à servidora (C34).
+   itens cronometrados, que sai dos relatórios do conjunto de avaliação e espera o
+   de acordo da orientação em 22/12 (C34).
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede
