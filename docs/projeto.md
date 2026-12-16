@@ -253,7 +253,9 @@ O caminho crítico em 16/12/2026, só para orientar a leitura:
    de segurança não achou falha explorável. A servidora entra pela rede
    privada da Tailscale, no notebook dela (C35), configurado por volta de
    24/12. Faltam a conta da Tailscale, essa configuração, a rotina diária de
-   atualização da base (A3) e o ensaio da rede da servidora.
+   atualização da base (A3) e o ensaio da rede da servidora. Falta também o
+   sistema fechar a pesquisa de preços, com valor estimado, memória de cálculo
+   e mapa de cotação (C37), para que ela não refaça o processo no banco.
 3. Escrever no texto os resultados já medidos. O texto em andamento é o texto
    final do TCC, decidido em 16/12, e os resultados entram por inteiro.
 
