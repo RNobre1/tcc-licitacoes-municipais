@@ -413,7 +413,9 @@ Descrições idênticas são comuns na base pública: na fatia coletada até
 descrições iguais produzem escores iguais. A ordem entre empatados não vem do
 método, e desempatar pelo identificador favoreceria um método por acaso. Por
 isso, em R1 as métricas são o valor esperado sobre todas as ordens possíveis
-dentro dos grupos empatados, e em R2 a ordem dos empatados é sorteada de novo a
+dentro dos grupos empatados, tratados como níveis de uma ordenação fraca em que
+a ordem interna é aleatória, como no comprimento esperado de busca
+\cite{cooper1968expected}, e em R2 a ordem dos empatados é sorteada de novo a
 cada sorteio de ruído.
 
 Na P@10 julgada, esse valor esperado depende de quantos membros do grupo que
@@ -452,7 +454,10 @@ comparável descrito com outras palavras. Nos itens com ao menos um preço
 escolhido no conjunto, como o conjunto não tem ordem, a posição é tomada em
 valor esperado sob ordem aleatória: o primeiro preço escolhido aparece, em
 média, na posição $(N+1)/(r+1)$, e o último, na posição $r(N+1)/(r+1)$, ambos
-relatados com o melhor e o pior caso. O primeiro diz quanto a servidora lê até
+relatados com o melhor e o pior caso. É o comprimento esperado de busca de
+Cooper, para quem um conjunto sem ordem é um único nível empatado
+\cite[p.~33--35]{cooper1968expected}, contado aqui pela posição, e não só
+pelos registros que não servem. O primeiro diz quanto a servidora lê até
 achar um preço que serve; o último, quanto lê até juntar os que usou.
 
 Para o BM25 e os modelos de representação comparados no ajuste, relatam-se a
@@ -469,10 +474,6 @@ direção desse viés acompanha cada número. A simulação supõe que o banco n
 ordena o resultado por relevância nem junta descrições iguais numa linha só. Se
 ele usar um critério de ordem conhecido, a posição passa a ser medida nessa
 ordem.
-
-\pendente{Citar a origem da medida de esforço sob ordem aleatória, o
-comprimento esperado de busca de Cooper, depois de lida a fonte primária.}
-
 \subsubsection{Critério de aceitação de R3}
 
 R3 afirma que, com o sistema, o tempo de decisão por item cai em relação ao
@@ -507,9 +508,13 @@ chegou a três.
 
 O contraste é a razão entre as médias geométricas do tempo por item com o
 sistema e com o banco de preços: uma razão de 0,80 quer dizer 20\% menos tempo
-por item. A média é geométrica porque o tempo de tarefa é assimétrico, com
-poucos itens muito demorados, e porque a razão corresponde a um enunciado de
-redução percentual. O intervalo vem de reamostragem dos itens dentro de cada
+por item. A média é geométrica por dois motivos. O tempo de tarefa é
+assimétrico, com poucos itens muito demorados, e, nesse caso, a média
+geométrica estima o centro da distribuição com menos erro e menos viés que a
+mediana em amostras pequenas \cite{sauro2010average}. E o enunciado de R3 é
+uma redução percentual, uma comparação relativa, que pede a média geométrica,
+a única em que a média das razões é a razão das médias
+\cite[p.~35]{fuhr2017mistakes}. O intervalo vem de reamostragem dos itens dentro de cada
 processo e condição, respeitando o sorteio, com 10.000 reamostras e semente
 gravada, e todos os pontos aparecem num gráfico. O item sem preço entra na
 conta com o tempo até a desistência, porque descartá-lo favoreceria a condição
@@ -517,10 +522,6 @@ em que ela desiste mais. A proporção de itens sem preço em cada condição é
 relatada à parte, e a conta sem eles sai como sensibilidade. O número de
 candidatos examinados entra só como descrição, com a média e a mediana de cada
 condição.
-
-\pendente{Citar a fonte da assimetria do tempo de tarefa e do uso da média
-geométrica, depois de lida integralmente.}
-
 A regra de decisão é a de R1, escrita para a razão. R3 é aceito se o intervalo
 de 95\% ficar inteiro abaixo de 0,80. Se não for aceito, é refutado em dois
 casos: empate, quando o intervalo de 90\% cabe inteiro entre 0,80 e 1,25, a
@@ -557,8 +558,8 @@ Na sessão que decide R3, a observação de uso do banco de preços confere duas
 premissas da avaliação, sem tocar no que é cronometrado. Durante os itens, nas duas
 condições, a servidora trabalha em silêncio. Entre um item e outro, com o relógio
 parado, o autor anota os termos que ela digitou e até onde ela percorreu a
-lista. Pedir que ela falasse enquanto trabalha alongaria a tarefa
-\pendente{citar a meta-análise de Hertzum (2024) após conferir a entrada}, e,
+lista. Pedir que ela falasse enquanto trabalha alongaria a tarefa, em efeito
+moderado \cite{hertzum2024thinkaloud}, e,
 como a fala só caberia nos itens feitos como hoje, empurraria a razão a favor do
 sistema.
 
