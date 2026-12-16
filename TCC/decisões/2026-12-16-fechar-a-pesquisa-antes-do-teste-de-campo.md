@@ -45,7 +45,7 @@ Só o teste de campo precisa.
 |---|---|---|
 | A. Fechar a pesquisa no sistema antes do teste de campo | Ela usa o sistema de ponta a ponta; o R6 pode ser medido em processo real; o RF28 registra sozinho o início e o fim de cada pesquisa | Cerca de quatro semanas de desenvolvimento até meados de janeiro; D13 e D14 precisam fechar antes; o processo pode não aceitar um documento que não venha do banco |
 | B. Campo híbrido: escolher no sistema e emitir o relatório no banco | Pouco desenvolvimento | Só funciona se o banco aceitar preço digitado de fonte externa; o lançamento entra no tempo medido |
-| C. Ela faz o processo duas vezes | Nenhum desenvolvimento | Dobra o trabalho dela; ao refazer no banco ela já sabe os preços, o que contamina o "como hoje" |
+| C. Ela faz o processo duas vezes | Nenhum desenvolvimento | Dobra o trabalho dela. O "como hoje" não se contamina, porque são outros processos; mas o tempo "com o sistema" passa a incluir o refazer |
 | D. Sem teste de campo | O Mac não precisa ficar ligado em janeiro | O texto perde o uso real; o campo era só descritivo, mas é o que mostra o sistema em processo de verdade |
 
 ## Decisão
@@ -89,8 +89,24 @@ autor, e mira meados de janeiro.
 - **Se o documento não ficar pronto até a volta dela para Prainha,** o teste de
   campo espera, e o Mac fica ligado mais tarde. O campo não acontece com
   trabalho dobrado.
-- **Se o processo não aceitar o documento,** a decisão é reaberta, e a opção B
-  passa a ser examinada.
+- **Se o processo não aceitar o documento sem o certificado do banco,** o
+  caminho é a transcrição, e não refazer a pesquisa:
+  - ela escolhe os preços no sistema, que entrega a lista do que foi escolhido
+    com o órgão, o número da compra e o item no PNCP;
+  - no banco de preços, ela localiza exatamente esses registros, ou inclui o
+    preço como fonte externa, e emite o relatório com o certificado;
+  - não é buscar de novo, é localizar o que já se sabe que existe, e por isso
+    leva bem menos que a busca original;
+  - o tempo é medido em duas partes, a escolha no sistema (RF28) e a
+    transcrição no banco (datação do banco), e as duas são relatadas, porque o
+    custo real do sistema, nesse cenário, inclui a transcrição;
+  - o "como hoje" não se contamina, porque são outros processos;
+  - o documento do sistema continua sendo gerado e serve para medir o R6, sem
+    ir para o processo.
+
+  Isso depende de duas respostas dela: se o banco localiza uma compra pelo
+  órgão e pelo número, e se aceita preço digitado de fonte externa. Se nenhuma
+  das duas for possível, a decisão volta ao autor.
 - O documento vai para processo real de compra pública. A responsabilidade pela
   pesquisa continua sendo da servidora, que é o agente responsável do art. 3º,
   II, e ela confere o documento antes de juntar. Isso vai à orientação em
