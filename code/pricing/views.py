@@ -1,7 +1,6 @@
 import contextlib
 import datetime
 import logging
-import re
 import threading
 from dataclasses import dataclass
 from decimal import Decimal
@@ -55,7 +54,9 @@ MAX_SCREENING_CANDIDATES = 20
 MAX_SCREENING_QUERY_LENGTH = 500
 ON_DEMAND_FETCH_TIMEOUT_SECONDS = 2.0
 PAGE_FETCH_BUDGET_SECONDS = 3.0
-_C0_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_NON_WHITESPACE_C0_TRANS = str.maketrans(
+    "", "", "".join(chr(code) for code in range(0x20) if not chr(code).isspace())
+)
 
 _EMBEDDING_MODEL: Any = None
 _EMBEDDING_MODEL_LOCK = threading.Lock()
@@ -306,7 +307,7 @@ def sanitize_screening_query(raw_query: str | None) -> str:
     """Remove non-whitespace C0 control characters and collapse ordinary whitespace."""
     if raw_query is None:
         return ""
-    without_controls = _C0_CONTROL_CHARS_RE.sub("", str(raw_query))
+    without_controls = str(raw_query).translate(_NON_WHITESPACE_C0_TRANS)
     return " ".join(without_controls.split())
 
 

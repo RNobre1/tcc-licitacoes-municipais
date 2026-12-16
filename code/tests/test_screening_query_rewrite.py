@@ -418,6 +418,32 @@ def test_control_chars_only_query_behaves_like_empty_rewrite(client, monkeypatch
     assert decide_resp.context["current_query"] == expected_query
 
 
+@pytest.mark.parametrize("separator", ["\x0b", "\x0c", "\x1f"])
+def test_c0_whitespace_separators_split_words_in_compose_and_resolve(separator):
+    item_with_sep = _make_item(short_description="", description=f"Papel{separator}sulfite")
+    assert views.compose_item_query(item_with_sep) == "Papel sulfite"
+    assert views.resolve_screening_query(item_with_sep, f"Papel{separator}sulfite") == (
+        "Papel sulfite",
+        True,
+        False,
+    )
+
+    plain_item = _make_item()
+    assert views.resolve_screening_query(plain_item, f"Papel{separator}sulfite") == (
+        "Papel sulfite",
+        False,
+        False,
+    )
+
+
+def test_sanitize_screening_query_matches_split_whitespace_across_all_c0():
+    for code in range(0x20):
+        ch = chr(code)
+        sample = f"a{ch}b"
+        expected = "a b" if len(sample.split()) == 2 else "ab"
+        assert views.sanitize_screening_query(sample) == expected, f"Mismatch at 0x{code:02x}"
+
+
 def test_screening_renders_hidden_query_input_only_when_rewritten(client, monkeypatch):
     item = _make_item()
     pi1 = _make_public_item(pk=5020)
