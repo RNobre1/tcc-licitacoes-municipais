@@ -26,7 +26,7 @@ A investigação está em `docs/pesquisas/criterio-de-preco-discrepante.md`.
 
 | Opção | Prós | Contras |
 |---|---|---|
-| A. Percentual sobre a média dos demais, 70% e 130%, como o exemplo do manual do STJ | Texto oficial, ainda que "meramente exemplificativo"; o que a controladoria deve reconhecer; mantém a RN10 | Faixa fixa, que não acompanha a dispersão do item; na simulação sintética, descarta cerca de 30% dos preços legítimos quando a dispersão é alta e baixa o teto |
+| A. Percentual sobre a média dos demais, 75% e 125%, como o exemplo da 4ª edição do manual do STJ (a revisão de abril de 2021 dizia 70% e 130%) | Texto oficial, ainda que "meramente exemplificativo"; o que a controladoria deve reconhecer; mantém a RN10 | Faixa fixa, que não acompanha a dispersão do item; na simulação sintética, feita com 70% e 130%, descarta cerca de 30% dos preços legítimos quando a dispersão é alta e baixa o teto; a faixa de 75% a 125% é mais estreita |
 | B. Desvio absoluto mediano (MAD) com limiar 3 sobre o logaritmo do preço, com cinco preços ou mais; com três ou quatro, só sinaliza | Robusto ao próprio discrepante; acompanha a dispersão do item; cabe num parágrafo descritivo, como pede o § 3º; trata os dois sentidos por igual | Menos familiar para quem confere; muda a RN10; o limiar é escolha, e não dado da literatura |
 | C. Média mais ou menos um desvio-padrão | Simples | Na simulação, descarta cerca de 31% dos preços legítimos em qualquer dispersão |
 | D. Esperar a prática da servidora | Replica o que ela já faz | Atrasa o RF25, que tem prazo no teste de campo |
@@ -40,10 +40,14 @@ A investigação está em `docs/pesquisas/criterio-de-preco-discrepante.md`.
 - **Com três ou quatro preços,** o sistema só sinaliza o candidato a
   discrepante. Ela descarta, se quiser, com justificativa escrita (art. 6º,
   § 5º; RN06).
-- **A regra do STJ fica como alternativa selecionável,** e o critério usado
-  sai na memória de cálculo.
+- **A regra do STJ fica como alternativa selecionável,** com os números da
+  4ª edição do manual, 75% e 125% da média dos demais, e o critério usado
+  sai na memória de cálculo. Corrigido em 16/12, depois da leitura da 4ª
+  edição: a primeira versão desta nota citava os 70% e 130% da revisão de
+  abril de 2021, ainda sobre a Lei 8.666/1993.
 - **A memória de cálculo registra** cada preço desconsiderado, o critério, o
-  limiar e a distância ao limiar.
+  limiar e a distância ao limiar, no formato do modelo do Caderno de
+  Logística: fonte, preço, caracterização e justificativa.
 
 ## Justificativa
 
@@ -71,8 +75,11 @@ cotações.
   mais, e com três ou quatro o descarte exige justificativa.
 - A escolha entre média e mediana continua sendo do usuário (RN09). A média
   saneada da RN09 passa a ser a média depois deste critério.
-- O Caderno de Logística de pesquisa de preços do Compras.gov.br não foi lido,
-  porque o download falhou. O autor baixa o PDF pelo navegador dele.
+- O Caderno de Logística de pesquisa de preços do Compras.gov.br, versão 1.0
+  de 2024, foi lido nas partes que tratam do descarte e do documento, em
+  16/12. Ele deixa o critério a cargo do gestor e não fixa percentual; dá
+  como exemplo a média mais ou menos um desvio-padrão de uma portaria do
+  Ministério da Justiça, que é a opção C. Nada nele muda a escolha.
 
 ## Critério de revisão
 

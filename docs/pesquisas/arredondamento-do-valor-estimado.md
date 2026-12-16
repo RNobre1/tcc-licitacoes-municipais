@@ -2,7 +2,7 @@
 tipo: pesquisa
 titulo: "Arredondamento do valor estimado: casas decimais e sentido (D14, RF25)"
 data: 2026-12-16
-status: parcial — a norma e os manuais lidos não tratam de arredondamento; nenhuma literatura encontrada trata do tema; o Caderno de Logística do Compras.gov.br não foi lido; as consequências são aritmética e inferência
+status: parcial — a norma, os manuais e o Caderno de Logística lidos não tratam de arredondamento; nenhuma literatura encontrada trata do tema; as consequências são aritmética e inferência
 ---
 
 # Arredondamento do valor estimado
@@ -16,7 +16,7 @@ O valor estimado é o teto da contratação: proposta acima dele é desclassific
 
 ## 2. Veredito
 
-- **Não encontrei orientação oficial sobre arredondamento.** Procurei nos textos que li: IN 65/2021 (lida), manual de pesquisa de preços do STJ, ed. 2021 (varrido por "arredond", "casas decimais" e "centavo": nenhuma ocorrência), instrumento de padronização da AGU, fev. 2024 (varrido: só aparece "centavos" em exemplos de valor por extenso e de valores de outro contexto), página 4.3.9.3 do TCU (lida em parte). Uma busca web sobre acórdão do TCU trouxe só material alheio. **Isto não prova que não existe**: o Caderno de Logística de pesquisa de preços não foi lido, e é o candidato mais provável.
+- **Não encontrei orientação oficial sobre arredondamento.** Procurei nos textos que li: IN 65/2021 (lida), manual de pesquisa de preços do STJ, ed. 2021 (varrido por "arredond", "casas decimais" e "centavo": nenhuma ocorrência), instrumento de padronização da AGU, fev. 2024 (varrido: só aparece "centavos" em exemplos de valor por extenso e de valores de outro contexto), página 4.3.9.3 do TCU (lida em parte). Uma busca web sobre acórdão do TCU trouxe só material alheio. **Isto não prova que não existe.** Revisto em 16/12: o Caderno de Logística de pesquisa de preços, versão 1.0 de 2024, e a 4ª edição do manual do STJ também foram varridos pelas mesmas palavras, sem nenhuma ocorrência. A seção de taxa de risco do Caderno trata de acréscimo ao valor estimado, e não de arredondamento.
 - **Nenhuma literatura encontrada.** Uma busca no Consensus sobre o sentido do arredondamento de preço de referência em compras públicas devolveu 20 resultados de teoria de leilões e preço de reserva, nenhum sobre arredondamento. Efeitos de arredondamento de preço de reserva no comportamento de licitante não são tema que a busca tenha achado.
 - **Há um argumento textual, na própria IN, a favor de arredondar para baixo:** no art. 6º, § 6º, o valor com base única nos sistemas oficiais "não poderá ser superior à mediana". Arredondar a mediana para cima pode violar a letra da regra; para baixo não. Vale também para o menor preço: o valor não deveria passar do menor cotado [Fonte para o § 6º; extensão ao menor preço é Inf.].
   - **Ressalva de 16/12, conferida na fonte:** o § 6º só vale quando o preço estimado sai com base única no art. 5º, I, que são os sistemas oficiais de governo, como o Painel de Preços. Os preços que o sistema traz vêm do PNCP, que são contratações similares, do art. 5º, II. Para eles o § 6º não se aplica à letra, e o argumento vale só por analogia: o teto não deveria passar do valor apurado.
@@ -28,7 +28,7 @@ O valor estimado é o teto da contratação: proposta acima dele é desclassific
 - **STJ, manual de 2021 [Fonte, varrido; perguntas XVII e XVIII lidas]:** a tabela exemplo mostra valores com duas casas (R$ 77,48; R$ 72,90). O manual mostra o resultado; não diz que arredondou, nem como. É ilustração, não regra.
 - **AGU, instrumento de padronização, fev. 2024 [Fonte, varrido por palavras]:** o modelo de nota técnica pede o preço estimado "R$ …. (escrever por extenso)", conforme memória de cálculo. Escrever por extenso em reais e centavos pressupõe valor em centavos [Inf.]; não traz regra de arredondamento.
 - **TCU, página 4.3.9.3 [Fonte, lida em parte]:** nada sobre arredondamento.
-- **Compras.gov.br, Caderno de Logística de pesquisa de preços [não lido].** Pendência (seção 8).
+- **Compras.gov.br, Caderno de Logística de pesquisa de preços, versão 1.0, 2024 [Fonte, varrido por "arredond", "casas decimais" e "centavo": nenhuma ocorrência].** O modelo de documento pede o valor estimado, sem regra de casas decimais.
 - **Quantas casas o sistema de licitação aceita para preço unitário no edital e na proposta** (é o que importa para o teto comparável com a proposta): **não conferido.** Depende do sistema usado pelo município, que a servidora sabe (seção 7).
 
 ## 4. O que muda arredondar para cima ou para baixo
@@ -97,8 +97,8 @@ Sem dado real de licitação.
 
 **Lida inteira:** IN SEGES/ME 65/2021, arts. 3º, 5º (caput) e 6º.
 **Lidas em parte ou varridas por palavras:** manual de pesquisa de preços do STJ, ed. 2021; instrumento de padronização da AGU, fev. 2024; página 4.3.9.3 do portal do TCU.
-**Não lido:** Caderno de Logística de pesquisa de preços do Compras.gov.br (403 ao download; o navegador automatizado não teve acesso ao domínio).
+**Varridos depois, em 16/12:** Caderno de Logística de pesquisa de preços do Compras.gov.br, versão 1.0 de 2024; manual do STJ, 4ª edição.
 **Consensus:** uma busca (arredondamento de preço de referência e preço de reserva em compras públicas), 20 resultados, nenhum sobre arredondamento.
 **Busca web:** uma, sobre arredondamento em acórdão do TCU, sem resultado útil; declarada como complementar.
 
-Pendências do autor: baixar o Caderno de Logística de pesquisa de preços pelo navegador próprio e procurar as seções "Métodos para obtenção do preço estimado" e "Taxa de risco no valor estimado". Nada foi escrito em `refs.bib`.
+Nada foi escrito em `refs.bib`.

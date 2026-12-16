@@ -2,7 +2,7 @@
 tipo: pesquisa
 titulo: "Critério para desconsiderar preço inexequível, inconsistente ou excessivamente elevado (D13, RN10, RN09)"
 data: 2026-12-16
-status: parcial — a norma e o manual do STJ foram lidos na fonte; o Caderno de Logística do Compras.gov.br não foi lido (403 ao download, domínio não autorizado no navegador); a literatura estatística é de simulação com dados normais, não de preços de licitação
+status: parcial — a norma e os dois manuais do STJ foram lidos na fonte; o Caderno de Logística do Compras.gov.br foi lido nas seções de método, descarte e modelo do documento, em 16/12, depois da primeira versão; a literatura estatística é de simulação com dados normais, não de preços de licitação
 ---
 
 # Critério de preço discrepante
@@ -16,6 +16,8 @@ A IN SEGES/ME 65/2021 manda desconsiderar os valores "inexequíveis, inconsisten
 3. Que efeito cada critério tem sobre o valor estimado, que é teto (RN05)?
 
 ## 2. Veredito
+
+> **Revisto em 16/12, depois da primeira versão.** A edição vigente do manual do STJ é a 4ª, já sobre a Lei 14.133/2021, e ela muda a regra: inexequível abaixo de 75% da média dos demais, e excessivamente elevado acima de 125%. Os 70% e 130% citados abaixo são da revisão de abril de 2021, ainda sobre a Lei 8.666/1993. A simulação da seção 6 usou 70% e 130%; a faixa de 75% a 125% é mais estreita e tende a descartar ainda mais preços legítimos [Inf., não simulado]. O Caderno de Logística também foi lido e não fixa critério. A recomendação não muda. Detalhe na seção 3.
 
 - **Nenhuma fonte oficial lida fixa um critério obrigatório.** O STJ, em manual próprio, dá um critério exemplificativo (70% e 130% da média dos demais) e diz que a Administração pode usar outro, desde que definido no processo e baseado nos próprios preços da pesquisa [Fonte]. O TCU, na página do guia de licitações, só trata de média × mediana e do menor preço em mercado restrito; não fixa critério de descarte [Fonte, leitura parcial].
 - **Com n = 3 nenhum critério automático se sustenta.** Em simulação, todos os critérios testados que detectam algo deixam menos de três preços em 24% a 100% das amostras, mesmo sem nenhum erro de cotação; o IQR não perde amostra porque não detecta nada. Com n ≥ 5 a perda some ou cai a poucos por cento [Inf., seção 6].
@@ -42,7 +44,15 @@ A IN SEGES/ME 65/2021 manda desconsiderar os valores "inexequíveis, inconsisten
 
 **AGU, *Instrumento de padronização dos procedimentos de contratação*, fev. 2024 [Fonte; varrido por palavras, não lido inteiro].** O modelo pede uma tabela com cada preço desconsiderado, a caracterização (inexequível, inconsistente ou excessivamente elevado) e a justificativa, e a fundamentação do critério. Não fixa percentual.
 
-**Compras.gov.br, Caderno de Logística de pesquisa de preços (2023/2024) [não lido].** O download deu 403, e o navegador automatizado não teve acesso ao domínio. Só há o que a busca web devolveu de fontes secundárias (material de um tribunal estadual e de prefeituras): os mesmos 70% e 30%, vindos do Caderno anterior (IN SLTI 5/2014); e um município que usa 75% e 25% por analogia com o art. 59, § 4º, da Lei 14.133 (esse artigo não foi conferido nesta rodada). **Não afirmar nada sobre o Caderno vigente sem lê-lo.** Pendência para o autor: baixar o PDF pelo navegador próprio (seção 9).
+**STJ, *Manual de Orientação: pesquisa de preços*, 4ª edição, sobre a Lei 14.133/2021 [Fonte; cópia em imagem, lida a pergunta XXV e a passagem do coeficiente de variação; o restante só varrido por palavras].** É a edição vigente, posterior à revisão de abril de 2021 (a composição do tribunal que abre o manual é de agosto de 2021). A pergunta XXV repete o raciocínio da XVII da revisão, com a base legal trocada: o art. 59, § 4º, da Lei 14.133/2021 (conferido na fonte) considera inexequível a proposta de obra ou serviço de engenharia abaixo de 75% do valor orçado. Daí o manual tira, por analogia, **inexequível abaixo de 75% da média dos demais e excessivamente elevado acima de 25% sobre ela**, com a mesma ordem (elevados primeiro) e o mesmo aviso de que a regra é exemplificativa. O critério do coeficiente de variação, 25%, não muda.
+
+**Compras.gov.br, *Caderno de Logística: pesquisa de preços*, versão 1.0, março de 2024 [Fonte; lidas as seções de métodos, de valores inexequíveis, inconsistentes e excessivamente elevados, do uso de três preços e o modelo de documento; o restante varrido por palavras].**
+
+- A Lei 14.133/2021 e a IN 65/2021 "deixam a critério do gestor público a definição da metodologia" de descarte; cada órgão pode regulamentar a sua. **Não fixa percentual.**
+- Dá como exemplo a Portaria nº 449/2021 do Ministério da Justiça: excessivamente elevado acima da média mais um desvio-padrão, inexequível abaixo da média menos um desvio-padrão, e inconsistente o preço "incoerente em relação à quantidade e qualidade do item". É o critério de média ± 1 DP da seção 6, agora com fonte oficial.
+- Recomenda ordenar a série e usar o coeficiente de variação para julgar se os dados são homogêneos; o sistema de pesquisa de preços do governo calcula desvio-padrão e coeficiente de variação sozinho. Mediana para dados heterogêneos e poucos; média para homogêneos.
+- O modelo de documento da pesquisa pede, por item, uma tabela dos preços desconsiderados com fonte, preço, caracterização (inexequível, inconsistente ou excessivamente elevado) e justificativa, e outra com o método usado e a justificativa da escolha. É o formato que a memória de cálculo do RF25 deve reproduzir.
+- Não trata de arredondamento.
 
 **Outro critério, de tribunal regional (TRE-MA, modelo de mapa de preços): média ± 1 desvio-padrão** [só resumo da busca web, não lido]. Não é norma.
 
@@ -146,9 +156,9 @@ Sem dado real de licitação.
 ## 9. Fontes e pendências
 
 **Lidas inteiras:** IN SEGES/ME 65/2021 (arts. 3º e 6º, e caput do art. 5º, conferidos na fonte); Leys et al. (2013).
-**Lidas em parte:** manual de pesquisa de preços do STJ, ed. 2021 (perguntas XVII e XVIII); página 4.3.9.3 do portal do TCU; instrumento de padronização da AGU, fev. 2024 (por palavras).
+**Lidas em parte:** manual de pesquisa de preços do STJ, revisão de abril de 2021 (perguntas XVII e XVIII) e 4ª edição (pergunta XXV e coeficiente de variação); Caderno de Logística de pesquisa de preços, versão 1.0 de 2024 (métodos, descarte, três preços, modelo de documento); página 4.3.9.3 do portal do TCU; instrumento de padronização da AGU, fev. 2024 (por palavras); art. 59, § 4º, da Lei 14.133/2021, conferido na fonte.
 **Só resumo:** Ergin et al. (2025), Coucke et al. (2011), Pech et al. (2026, preprint), Popukaylo (2016), Seo (2006), Soares et al. (2024), Silva et al. (2024), Barbato et al. (2011).
-**Não lidos:** Caderno de Logística de pesquisa de preços (Compras.gov.br); Acórdãos do TCU citados pela página (2.637/2015, 1.850/2020, 1.639/2016); art. 59, § 4º, da Lei 14.133; modelo do TRE-MA.
+**Não lidos:** Acórdãos do TCU citados pela página (2.637/2015, 1.850/2020, 1.639/2016); Portaria nº 449/2021 do Ministério da Justiça, só como citada pelo Caderno; modelo do TRE-MA.
 **Busca web:** complementar, declarada; só os resultados oficiais acima foram usados como fonte, os secundários só como pista.
 
-Pendências do autor: baixar pelo navegador o Caderno de Logística de pesquisa de preços vigente e o PDF do manual do STJ para `TCC/papers/`; baixar Ergin et al. (2025), Coucke et al. (2011), Seo (2006) e Silva et al. (2024) pela CAPES, se for citar. Nada foi escrito em `refs.bib`.
+Os PDFs do Caderno e das duas versões do manual do STJ estão em `TCC/papers/` desde 16/12. Pendências do autor: baixar Ergin et al. (2025), Coucke et al. (2011), Seo (2006) e Silva et al. (2024) pela CAPES, se for citar. Nada foi escrito em `refs.bib`.
