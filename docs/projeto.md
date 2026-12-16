@@ -122,6 +122,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 | Modelo do sistema (A2) | Arctic-embed-M v2.0, o finalista da bateria, com o `transformers` fixado em 4.57.1: é a pilha que calculou os vetores avaliados |
 | Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação. Revista em 15/12: quantização binária de 1,5 bit com rescore, medida na coleção real com Recall\@10 de 0,9957 e 43 ms de mediana na consulta inédita |
+| Atualização da base no uso (A3) | Rotina diária no Mac: coleta as compras do dia anterior e indexa só essa fatia; a avaliação usa os vetores gravados e não muda |
 | Hospedagem do teste de campo (A8) | O Mac do autor, exposto pelo Tailscale Funnel, a R$ 0: o TLS termina no Mac, e o orçamento sigiloso não sai dele |
 
 ## Política de dados
@@ -167,6 +168,12 @@ a partir de memória.** Venue, ano, volume, páginas, tipo de trabalho e ordem d
 iniciais dos autores são conferidos na fonte primária — o PDF do artigo, o
 portal oficial da norma. Enquanto não conferida, a entrada em `refs.bib` fica
 marcada com `VERIFICAR` e não pode ser citada no texto.
+
+Toda referência usada no trabalho tem o PDF guardado em `TCC/papers/`, com nome
+`autor-ano-assunto.pdf`, inclusive lei, instrução normativa e página oficial,
+salvas em PDF. Os PDFs não são versionados. Fonte só é citada depois de lida
+inteira: resumo e fichamento não substituem o texto. O que falta baixar fica
+listado no backlog, na seção de pesquisa.
 
 ## Como trabalhar
 
@@ -234,17 +241,20 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 15/12/2026, só para orientar a leitura:
+O caminho crítico em 16/12/2026, só para orientar a leitura:
 
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
    (RF42), com a reescrita da busca (RF43), estão prontos; falta o sorteio dos
    itens cronometrados, que espera a lista pedida à servidora (C34).
-2. Preparar o teste de campo no Mac com Tailscale Funnel (A8): o endurecimento
-   e as decisões da triagem no banco (RF40) estão integrados, e a auditoria
-   de segurança não achou falha explorável; os consertos menores dela também
-   estão integrados. Faltam a migração do RF40 no Mac, a conta da Tailscale e
-   o ensaio da rede da servidora.
+2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
+   triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
+   de segurança não achou falha explorável. A servidora entra pela rede
+   privada da Tailscale, no notebook dela (C35), configurado por volta de
+   24/12. Faltam a conta da Tailscale, essa configuração, a rotina diária de
+   atualização da base (A3) e o ensaio da rede da servidora.
+3. Escrever no texto os resultados já medidos. O texto em andamento é o texto
+   final do TCC, decidido em 16/12, e os resultados entram por inteiro.
 
 O modelo do sistema passou a ser o Arctic (A2), e o índice definitivo, com um
 ponto por item (A7), foi construído em 15/12: são 16,4 milhões de pontos, com
