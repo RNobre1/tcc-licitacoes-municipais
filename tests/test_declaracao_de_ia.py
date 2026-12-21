@@ -115,3 +115,20 @@ def test_sigla_ia_vem_por_extenso_na_primeira_mencao():
     assert re.search(r"inteligência artificial \(IA\)", antes, re.I), (
         f"primeira menção de IA sem a forma por extenso: ...{antes}..."
     )
+
+
+def test_readme_aponta_para_a_declaracao_no_texto() -> None:
+    """Quem chega pelo repositório encontra onde a declaração está.
+
+    O README não repete a declaração, só aponta para ela: o arquivo e o nome
+    da subseção têm de bater com o texto, para o ponteiro não envelhecer
+    quando a subseção mudar de lugar.
+    """
+    readme = (RAIZ / "README.md").read_text(encoding="utf-8")
+    secao = re.search(r"^## Uso de inteligência artificial\n(.*?)(?=^## |\Z)", readme, re.S | re.M)
+    assert secao, "README.md sem a seção '## Uso de inteligência artificial'"
+    corpo = " ".join(secao.group(1).split())
+    assert METODOLOGIA.relative_to(RAIZ).as_posix() in corpo
+    titulo = re.search(r"\\subsection\{([^}]*)\}\s*\\label\{subsec:uso-de-ia\}", METODOLOGIA.read_text(encoding="utf-8"))
+    assert titulo, "subseção de uso de IA sem título reconhecível"
+    assert f"\u201c{titulo.group(1)}\u201d" in corpo or f'"{titulo.group(1)}"' in corpo

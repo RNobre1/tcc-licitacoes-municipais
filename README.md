@@ -140,6 +140,16 @@ de Prainha-PA, no oeste do Pará. Nenhum documento real de processo licitatório
 publicado neste repositório — os exemplos, testes e ilustrações usam versões
 sintéticas, com a mesma estrutura e nenhum dado verdadeiro.
 
+## Uso de inteligência artificial
+
+Este trabalho usou ferramentas de inteligência artificial (IA) generativa na
+redação, na análise de dados, na revisão bibliográfica e na programação. A
+declaração, com as ferramentas, o que fizeram em cada etapa, o que é do autor e
+que dados passaram por elas, está no próprio texto: subseção "Uso de
+inteligência artificial" da metodologia, em `texto/tcc1/secoes/03-metodologia.tex`.
+Ela segue o art. 28 da Resolução CNE/CP nº 1/2026. O histórico do repositório
+não marca quem escreveu cada trecho; a divisão do trabalho está na declaração.
+
 ## Autoria
 
 **Rafael Nobre de Souza** — Bacharelado em Ciência da Computação, UFOPA/IEG
