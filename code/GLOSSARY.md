@@ -98,7 +98,9 @@ the code, not about interface text.
 | preço discrepante | `outlier` | An accepted usable price whose log-distance from the median exceeds the screening threshold |
 | desvio absoluto mediano (MAD) | `mad` | Median absolute deviation scaled by `1.4826` (`1.4826 * median(|x - median(x)|)`) over `x = ln(price)`, following Leys et al. (2013) |
 | limiar | `threshold` | Cutoff distance in MAD units above which an accepted price is treated as an outlier (`3`) |
-| distância (ao limiar) | `distance` | Distance of a price from the median in MAD units: `|ln(price) - median(ln(prices))| / mad` |
+| piso do MAD | `mad_floor` | Minimum dispersion scale `ln(1.25) / 3` (`MAD_FLOOR`, ~0.0744) applied via `max(mad, MAD_FLOOR)` so prices within 80%–125% of the median are never discarded or flagged |
+| origem da escala | `scale_source` | Per-item record in `CalculationMemo` showing whether the distance denominator used `mad` or `floor` (`MadScaleSource`) |
+| distância (ao limiar) | `distance` | Distance of a price from the median in scale units: `|ln(price) - median(ln(prices))| / max(mad, MAD_FLOOR)` |
 | usado | `used` | Status of an accepted usable price included in `mean`, `median`, and `min` (`CalculationPriceStatus.USED`) |
 | desconsiderado | `discarded` | Status of an outlier price automatically excluded from `mean`, `median`, and `min` when `n >= 5` (`CalculationPriceStatus.DISCARDED`) |
 | sinalizado | `flagged` | Status of a possible outlier price marked when `n` is 3 or 4, remaining in the calculation (`CalculationPriceStatus.FLAGGED`) |
