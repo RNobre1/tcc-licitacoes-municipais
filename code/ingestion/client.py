@@ -182,20 +182,22 @@ class PncpClient:
 
             if status != 200:
                 raise PncpResponseError(
-                    f"PNCP publications request failed with status {status}: {payload}",
+                    f"PNCP publications request failed with status {status}",
                     status=status,
                 )
 
             if payload is None or not isinstance(payload, dict):
                 raise PncpResponseError(
-                    f"PNCP publications request returned invalid payload: {payload}",
+                    f"PNCP publications request returned invalid payload type: "
+                    f"{type(payload).__name__} (status {status})",
                     status=status,
                 )
 
             data = payload.get("data")
             if data is not None and not isinstance(data, list):
                 raise PncpResponseError(
-                    f"PNCP publications request returned non-list data: {payload}",
+                    f"PNCP publications request returned non-list data type: "
+                    f"{type(data).__name__} (status {status})",
                     status=status,
                 )
 
@@ -206,7 +208,8 @@ class PncpClient:
                 or isinstance(paginas_restantes, bool)
             ):
                 raise PncpResponseError(
-                    f"Missing or invalid paginasRestantes in payload: {payload}",
+                    "Missing or invalid paginasRestantes in payload "
+                    f"(status {status}, type {type(paginas_restantes).__name__})",
                     status=status,
                 )
 
@@ -217,7 +220,8 @@ class PncpClient:
                 or isinstance(numero_pagina, bool)
             ):
                 raise PncpResponseError(
-                    f"Missing or invalid numeroPagina in payload: {payload}",
+                    "Missing or invalid numeroPagina in payload "
+                    f"(status {status}, type {type(numero_pagina).__name__})",
                     status=status,
                 )
             if numero_pagina != pagina:
@@ -233,7 +237,8 @@ class PncpClient:
                 or isinstance(total_paginas, bool)
             ):
                 raise PncpResponseError(
-                    f"Missing or invalid totalPaginas in payload: {payload}",
+                    "Missing or invalid totalPaginas in payload "
+                    f"(status {status}, type {type(total_paginas).__name__})",
                     status=status,
                 )
             if pagina > total_paginas:
@@ -294,12 +299,13 @@ class PncpClient:
         q_status, q_payload = self.transport(quantity_url, None)
         if q_status != 200:
             raise PncpResponseError(
-                f"PNCP items quantity request failed with status {q_status}: {q_payload}",
+                f"PNCP items quantity request failed with status {q_status}",
                 status=q_status,
             )
         if q_payload is None or not isinstance(q_payload, int) or isinstance(q_payload, bool):
             raise PncpResponseError(
-                f"PNCP items quantity request returned invalid payload: {q_payload}",
+                "PNCP items quantity request returned invalid payload type: "
+                f"{type(q_payload).__name__} (status {q_status})",
                 status=q_status,
             )
         expected_quantity = q_payload
@@ -321,20 +327,21 @@ class PncpClient:
 
             if status != 200:
                 raise PncpResponseError(
-                    f"PNCP items request failed with status {status}: {payload}",
+                    f"PNCP items request failed with status {status}",
                     status=status,
                 )
 
             if payload is None or not isinstance(payload, list):
                 raise PncpResponseError(
-                    f"PNCP items request returned invalid payload: {payload}",
+                    "PNCP items request returned invalid payload type: "
+                    f"{type(payload).__name__} (status {status})",
                     status=status,
                 )
 
             for item in payload:
                 if not isinstance(item, dict):
                     raise PncpResponseError(
-                        f"PNCP item is not a dictionary: {item}",
+                        f"PNCP item is not a dictionary: {type(item).__name__} (status {status})",
                         status=status,
                     )
                 item_num = item.get("numeroItem")
@@ -396,12 +403,13 @@ class PncpClient:
             payload = []
         elif status != 200:
             raise PncpResponseError(
-                f"PNCP item results request failed with status {status}: {payload}",
+                f"PNCP item results request failed with status {status}",
                 status=status,
             )
         elif not isinstance(payload, list):
             raise PncpResponseError(
-                f"PNCP item results request returned invalid payload: {payload}",
+                "PNCP item results request returned invalid payload type: "
+                f"{type(payload).__name__} (status {status})",
                 status=status,
             )
 
@@ -435,12 +443,13 @@ class PncpClient:
 
         if status != 200:
             raise PncpResponseError(
-                f"PNCP purchase request failed with status {status}: {payload}",
+                f"PNCP purchase request failed with status {status}",
                 status=status,
             )
         if not isinstance(payload, dict):
             raise PncpResponseError(
-                f"PNCP purchase request returned invalid payload: {payload}",
+                "PNCP purchase request returned invalid payload type: "
+                f"{type(payload).__name__} (status {status})",
                 status=status,
             )
 

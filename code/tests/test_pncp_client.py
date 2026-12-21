@@ -815,3 +815,95 @@ def test_urllib_transport_handles_429_with_http_date_and_caps_retry_after():
         assert status == 429
         assert data.get("retry_after") is not None
         assert 40.0 <= data["retry_after"] <= 46.0
+
+
+def test_pncp_response_error_never_embeds_response_payload():
+    secret = "SECRET_PNCP_BODY_TOKEN"
+
+    # fetch_publications non-200
+    with pytest.raises(PncpResponseError) as exc_pub_status:
+        fetch_publications(transport=lambda url, params: (500, {"leak": secret}), save=False)
+    assert secret not in str(exc_pub_status.value)
+    assert "500" in str(exc_pub_status.value)
+
+    # fetch_publications invalid payload / field types
+    for bad_payload in (
+        [secret],
+        {"data": secret, "paginasRestantes": 0, "numeroPagina": 1, "totalPaginas": 1},
+        {"data": [], "paginasRestantes": secret, "numeroPagina": 1, "totalPaginas": 1},
+        {"data": [], "paginasRestantes": 0, "numeroPagina": secret, "totalPaginas": 1},
+        {"data": [], "paginasRestantes": 0, "numeroPagina": 1, "totalPaginas": secret},
+    ):
+        with pytest.raises(PncpResponseError) as exc_pub_bad:
+            fetch_publications(transport=lambda url, params, p=bad_payload: (200, p), save=False)
+        assert secret not in str(exc_pub_bad.value)
+
+    # fetch_items quantity & page errors
+    with pytest.raises(PncpResponseError) as exc_qty_status:
+        fetch_items(
+            CNPJ, 2026, 1, transport=lambda url, params: (502, {"leak": secret}), save=False
+        )
+    assert secret not in str(exc_qty_status.value)
+
+    with pytest.raises(PncpResponseError) as exc_qty_bad:
+        fetch_items(CNPJ, 2026, 1, transport=lambda url, params: (200, secret), save=False)
+    assert secret not in str(exc_qty_bad.value)
+
+    with pytest.raises(PncpResponseError) as exc_items_status:
+        fetch_items(
+            CNPJ,
+            2026,
+            1,
+            transport=lambda url, params: (
+                (200, 1) if url.endswith("/quantidade") else (500, {"leak": secret})
+            ),
+            save=False,
+        )
+    assert secret not in str(exc_items_status.value)
+
+    for bad_items in ({"leak": secret}, [secret]):
+        with pytest.raises(PncpResponseError) as exc_items_bad:
+            fetch_items(
+                CNPJ,
+                2026,
+                1,
+                transport=lambda url, params, p=bad_items: (
+                    (200, 1) if url.endswith("/quantidade") else (200, p)
+                ),
+                save=False,
+            )
+        assert secret not in str(exc_items_bad.value)
+
+    # fetch_item_results non-200 and invalid type
+    with pytest.raises(PncpResponseError) as exc_res_status:
+        fetch_item_results(
+            CNPJ,
+            2026,
+            1,
+            1,
+            transport=lambda url, params: (500, {"leak": secret}),
+            save=False,
+        )
+    assert secret not in str(exc_res_status.value)
+
+    with pytest.raises(PncpResponseError) as exc_res_bad:
+        fetch_item_results(
+            CNPJ,
+            2026,
+            1,
+            1,
+            transport=lambda url, params: (200, {"leak": secret}),
+            save=False,
+        )
+    assert secret not in str(exc_res_bad.value)
+
+    # fetch_purchase non-200 and invalid type
+    with pytest.raises(PncpResponseError) as exc_pur_status:
+        fetch_purchase(
+            CNPJ, 2026, 1, transport=lambda url, params: (404, {"leak": secret}), save=False
+        )
+    assert secret not in str(exc_pur_status.value)
+
+    with pytest.raises(PncpResponseError) as exc_pur_bad:
+        fetch_purchase(CNPJ, 2026, 1, transport=lambda url, params: (200, [secret]), save=False)
+    assert secret not in str(exc_pur_bad.value)
