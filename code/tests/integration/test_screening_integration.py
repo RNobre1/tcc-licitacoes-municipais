@@ -12,6 +12,7 @@ from django.utils import timezone
 from ingestion.models import PublicItem, RawRecord
 from ingestion.units import normalize_unit
 from pricing import views
+from procurement.models import Procurement, RequestedItem
 from semantic_index import (
     ScoredPublicItem,
     collection_name_for_model,
@@ -21,9 +22,23 @@ from semantic_index import (
 from tests.fake_embedding_model import FakeEmbeddingModel
 
 
+@pytest.fixture
+def requested_item() -> RequestedItem:
+    procurement = Procurement.objects.create(
+        title="Aquisição de materiais de escritório e expediente",
+    )
+    return RequestedItem.objects.create(
+        procurement=procurement,
+        description="Papel sulfite A4 branco, resma com 500 folhas",
+        quantity=Decimal("100"),
+        unit="CAT:PCT",
+        requesting_department="Secretaria Municipal de Educação",
+    )
+
+
 @pytest.mark.integration
 @pytest.mark.django_db
-def test_screening_page_renders_with_real_semantic_search_pipeline(monkeypatch):
+def test_screening_page_renders_with_real_semantic_search_pipeline(monkeypatch, requested_item):
     client = get_qdrant_client()
     unique_rev = f"test_{uuid4().hex[:8]}"
     model = FakeEmbeddingModel(name="integration-model", revision=unique_rev, dimension=16)
@@ -83,7 +98,7 @@ def test_screening_page_renders_with_real_semantic_search_pipeline(monkeypatch):
         monkeypatch.setattr(views, "search_function", views.default_search_function)
 
         django_client = Client()
-        url = reverse("pricing:screening", args=[1])
+        url = reverse("pricing:screening", args=[requested_item.id])
         response = django_client.get(url)
 
         assert response.status_code == 200
@@ -121,7 +136,9 @@ def _client_backend_connections() -> int:
 
 @pytest.mark.integration
 @pytest.mark.django_db(transaction=True)
-def test_screening_parallel_on_demand_fetch_does_not_leak_db_connections(monkeypatch):
+def test_screening_parallel_on_demand_fetch_does_not_leak_db_connections(
+    monkeypatch, requested_item
+):
     import ingestion.client
 
     today = date.today()
@@ -173,7 +190,7 @@ def test_screening_parallel_on_demand_fetch_does_not_leak_db_connections(monkeyp
     django_client = Client()
     connections_before = _client_backend_connections()
 
-    response = django_client.get(reverse("pricing:screening", args=[1]))
+    response = django_client.get(reverse("pricing:screening", args=[requested_item.id]))
     assert response.status_code == 200
     assert len(response.context["candidates"]) == 20
 
@@ -183,7 +200,9 @@ def test_screening_parallel_on_demand_fetch_does_not_leak_db_connections(monkeyp
 
 @pytest.mark.integration
 @pytest.mark.django_db
-def test_screening_and_decide_preserve_similarity_and_format_decimals_end_to_end(monkeypatch):
+def test_screening_and_decide_preserve_similarity_and_format_decimals_end_to_end(
+    monkeypatch, requested_item
+):
     client = get_qdrant_client()
     unique_rev = f"test_d1_d2_{uuid4().hex[:8]}"
     model = FakeEmbeddingModel(name="integration-d1-d2", revision=unique_rev, dimension=16)
@@ -216,7 +235,7 @@ def test_screening_and_decide_preserve_similarity_and_format_decimals_end_to_end
         monkeypatch.setattr(views, "search_function", views.default_search_function)
 
         django_client = Client()
-        screening_url = reverse("pricing:screening", args=[1])
+        screening_url = reverse("pricing:screening", args=[requested_item.id])
         get_resp = django_client.get(screening_url)
         assert get_resp.status_code == 200
         get_html = get_resp.content.decode()
@@ -232,7 +251,7 @@ def test_screening_and_decide_preserve_similarity_and_format_decimals_end_to_end
 
         post_accept = django_client.post(
             reverse("pricing:decide", args=[item.pk]),
-            {"decision": "accept", "item_id": "1"},
+            {"decision": "accept", "item_id": str(requested_item.id)},
         )
         assert post_accept.status_code == 200
         accept_html = post_accept.content.decode()
@@ -244,7 +263,7 @@ def test_screening_and_decide_preserve_similarity_and_format_decimals_end_to_end
 
         post_reject = django_client.post(
             reverse("pricing:decide", args=[item.pk]),
-            {"decision": "reject", "item_id": "1"},
+            {"decision": "reject", "item_id": str(requested_item.id)},
         )
         assert post_reject.status_code == 200
         reject_html = post_reject.content.decode()
