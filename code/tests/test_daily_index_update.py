@@ -9,8 +9,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import OperationalError
+from django.utils import timezone
 from qdrant_client import models
 
+from ingestion.builder import build_public_items
 from ingestion.models import PublicItem, RawRecord
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 from tests.fake_embedding_model import FakeEmbeddingModel
@@ -42,14 +45,20 @@ def _pub(
     }
 
 
-def _item_payload(num: int, *, desc: str | None = None, secret_budget: bool = False) -> dict:
+def _item_payload(
+    num: int,
+    *,
+    desc: str | None = None,
+    secret_budget: bool = False,
+    has_result: bool = False,
+) -> dict:
     return {
         "numeroItem": num,
         "descricao": desc or f"DEMO-Item sintetico {num}",
         "quantidade": 10.0,
         "unidadeMedida": "UNIDADE",
         "valorUnitarioEstimado": 0.0 if secret_budget else 25.5,
-        "temResultado": False,
+        "temResultado": has_result,
         "orcamentoSigiloso": secret_budget,
         "materialOuServico": "M",
     }
@@ -87,14 +96,28 @@ def test_update_daily_index_invalid_date_raises_command_error():
         call_command("update_daily_index", date="not-a-date", stdout=io.StringIO())
 
 
-def test_update_daily_index_requires_revision_when_model_differs_from_default():
-    with pytest.raises(CommandError, match="--revision is required"):
-        call_command(
-            "update_daily_index",
-            date="2026-12-20",
-            model="intfloat/multilingual-e5-base",
-            stdout=io.StringIO(),
-        )
+@pytest.mark.parametrize(
+    "removed_flag",
+    [
+        "--uf",
+        "--modality",
+        "--concurrency",
+        "--rate-limit",
+        "--request-timeout",
+        "--base-url",
+        "--refetch-listings",
+        "--batch-size",
+        "--model",
+        "--revision",
+    ],
+)
+def test_update_daily_index_omits_unrequested_cli_options(removed_flag: str):
+    from semantic_index.management.commands.update_daily_index import Command
+
+    parser = Command().create_parser("manage.py", "update_daily_index")
+    option_strings = {opt for action in parser._actions for opt in action.option_strings}
+    assert removed_flag not in option_strings
+    assert {"--date", "--dry-run", "--log-file"}.issubset(option_strings)
 
 
 def test_update_daily_index_refuses_log_file_inside_repository():
@@ -146,7 +169,10 @@ def test_update_daily_index_defaults_to_yesterday_brt_and_indexes_only_target_sl
         if url.endswith("/quantidade"):
             return 200, 2
         if url.endswith("/itens"):
-            return 200, [_item_payload(1), _item_payload(2, desc="DEMO-Notebook administrativo")]
+            return 200, [
+                _item_payload(1, has_result=True),
+                _item_payload(2, desc="DEMO-Notebook administrativo", has_result=False),
+            ]
         return 404, {}
 
     fake_model = FakeEmbeddingModel(
@@ -205,6 +231,7 @@ def test_update_daily_index_defaults_to_yesterday_brt_and_indexes_only_target_sl
     assert entry["counts"]["publications_seen"] == 1
     assert entry["counts"]["purchases_fetched"] == 1
     assert entry["counts"]["items_fetched"] == 2
+    assert entry["counts"]["items_with_result"] == 1
     assert entry["counts"]["items_built"] == 2
     assert entry["counts"]["items_in_slice"] == 2
     assert entry["counts"]["points_indexed"] == 2
@@ -250,7 +277,7 @@ def test_update_daily_index_dry_run_collects_and_counts_without_writing_db_or_qd
             return 200, 2 if "/compras/2026/1/" in url else 1
         if url.endswith("/itens"):
             if "/compras/2026/1/" in url:
-                return 200, [_item_payload(1), _item_payload(2)]
+                return 200, [_item_payload(1, has_result=True), _item_payload(2)]
             return 200, [_item_payload(1)]
         return 404, {}
 
@@ -258,6 +285,14 @@ def test_update_daily_index_dry_run_collects_and_counts_without_writing_db_or_qd
     out = io.StringIO()
 
     with (
+        patch(
+            "semantic_index.daily_update.build_public_items",
+            side_effect=AssertionError("build_public_items must not be called during --dry-run"),
+        ),
+        patch(
+            "semantic_index.daily_update.index_public_items",
+            side_effect=AssertionError("index_public_items must not be called during --dry-run"),
+        ),
         patch(
             "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
             side_effect=AssertionError("Model must not be loaded during --dry-run"),
@@ -283,18 +318,127 @@ def test_update_daily_index_dry_run_collects_and_counts_without_writing_db_or_qd
     output = out.getvalue()
     assert "Dry run" in output
     assert "Publications: 2" in output
-    assert "Items: 3" in output
+    assert "Items fetched/stored: 3" in output
+    assert "Built items: n/a (dry run)" in output
+    assert "Points indexed: 0" in output
+
+
+@pytest.mark.django_db
+def test_update_daily_index_dry_run_on_already_collected_and_built_day(tmp_path: Path):
+    t1 = timezone.now()
+    pub_rec = RawRecord.objects.create(
+        endpoint="/api/consulta/v1/contratacoes/publicacao",
+        params={"dataInicial": "20261220", "dataFinal": "20261220", "pagina": 1},
+        fetched_at=t1,
+        payload={"data": [_pub(1, published_at="2026-12-20T09:00:00")], **ENVELOPE},
+        status_code=200,
+    )
+    item_rec = RawRecord.objects.create(
+        endpoint="/api/pncp/v1/orgaos/00000000000001/compras/2026/1/itens",
+        params={"pagina": 1},
+        fetched_at=t1,
+        payload=[_item_payload(1, has_result=True), _item_payload(2)],
+        status_code=200,
+    )
+    PublicItem.objects.create(
+        cnpj="00000000000001",
+        year=2026,
+        purchase_sequence=1,
+        item_number=1,
+        description="DEMO-Item 1",
+        unit="UNIDADE",
+        unit_normalized="unidade",
+        quantity=Decimal("10.0000"),
+        estimated_unit_price=Decimal("25.5000"),
+        has_result=True,
+        secret_budget=False,
+        published_on=date(2026, 12, 20),
+        agency_name="Prefeitura Ficticia 1",
+        agency_cnpj="00000000000001",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    PublicItem.objects.create(
+        cnpj="00000000000001",
+        year=2026,
+        purchase_sequence=1,
+        item_number=2,
+        description="DEMO-Item 2",
+        unit="UNIDADE",
+        unit_normalized="unidade",
+        quantity=Decimal("10.0000"),
+        estimated_unit_price=Decimal("25.5000"),
+        has_result=False,
+        secret_budget=False,
+        published_on=date(2026, 12, 20),
+        agency_name="Prefeitura Ficticia 1",
+        agency_cnpj="00000000000001",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    assert pub_rec.pk and item_rec.pk
+
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [_pub(1, published_at="2026-12-20T09:00:00")],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            return 204, None
+        raise AssertionError(f"Stored purchase should not be fetched on dry-run: {url}")
+
+    log_file = tmp_path / "state" / "daily_runs.jsonl"
+    out = io.StringIO()
+
+    with (
+        patch(
+            "semantic_index.daily_update.build_public_items",
+            side_effect=AssertionError("build_public_items must not be called during --dry-run"),
+        ),
+        patch(
+            "semantic_index.daily_update.index_public_items",
+            side_effect=AssertionError("index_public_items must not be called during --dry-run"),
+        ),
+        patch(
+            "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
+            side_effect=AssertionError("Model must not be loaded during --dry-run"),
+        ),
+        patch(
+            "semantic_index.get_qdrant_client",
+            side_effect=AssertionError("Qdrant client must not be called during --dry-run"),
+        ),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            dry_run=True,
+            transport=transport,
+            log_file=str(log_file),
+            stdout=out,
+        )
+
+    assert RawRecord.objects.count() == 2
+    assert PublicItem.objects.count() == 2
+    assert not log_file.exists()
+
+    output = out.getvalue()
+    assert "Purchases: fetched=0, skipped=1, failed=0" in output
+    assert "Items fetched/stored: 2" in output
+    assert "Built items: n/a (dry run)" in output
     assert "Points indexed: 0" in output
 
 
 @pytest.mark.django_db
 def test_update_daily_index_is_idempotent_across_reruns_on_same_date(tmp_path: Path):
-    listing_calls = 0
+    item_fetch_calls = 0
 
     def transport(url: str, params: dict | None = None):
-        nonlocal listing_calls
+        nonlocal item_fetch_calls
         if "/contratacoes/publicacao" in url:
-            listing_calls += 1
             if (params or {}).get("codigoModalidadeContratacao") == 6:
                 return 200, {
                     "data": [_pub(1, published_at="2026-12-20T09:00:00")],
@@ -305,6 +449,7 @@ def test_update_daily_index_is_idempotent_across_reruns_on_same_date(tmp_path: P
         if url.endswith("/quantidade"):
             return 200, 2
         if url.endswith("/itens"):
+            item_fetch_calls += 1
             return 200, [_item_payload(1), _item_payload(2)]
         return 404, {}
 
@@ -316,39 +461,27 @@ def test_update_daily_index_is_idempotent_across_reruns_on_same_date(tmp_path: P
     mock_qdrant = _make_memory_qdrant()
     log_file = tmp_path / "daily_runs.jsonl"
 
-    # First run happens on the next day (after 2026-12-20 ended in BRT),
-    # so find_complete_listing_counts treats the stored day as complete on rerun.
-    fetched_after_midnight = datetime(2026, 12, 21, 5, 0, tzinfo=UTC)
     with (
-        patch("ingestion.client.timezone.now", return_value=fetched_after_midnight),
-        patch(
-            "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
-            autospec=True,
-            return_value=fake_model,
-        ),
         patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
     ):
         call_command(
             "update_daily_index",
             date="2026-12-20",
-            model="test-a3-model",
-            revision="rev1",
             transport=transport,
+            embedding_model=fake_model,
             log_file=str(log_file),
             stdout=io.StringIO(),
         )
 
-        raw_count_after_first = RawRecord.objects.count()
         items_count_after_first = PublicItem.objects.filter(published_on=date(2026, 12, 20)).count()
         points_count_after_first = len(mock_qdrant._stored_points)
-        listing_calls_after_first = listing_calls
+        item_fetch_calls_after_first = item_fetch_calls
 
         call_command(
             "update_daily_index",
             date="2026-12-20",
-            model="test-a3-model",
-            revision="rev1",
             transport=transport,
+            embedding_model=fake_model,
             log_file=str(log_file),
             stdout=io.StringIO(),
         )
@@ -356,13 +489,218 @@ def test_update_daily_index_is_idempotent_across_reruns_on_same_date(tmp_path: P
     assert items_count_after_first == 2
     assert points_count_after_first == 2
     assert PublicItem.objects.filter(published_on=date(2026, 12, 20)).count() == 2
-    assert RawRecord.objects.count() == raw_count_after_first
     assert len(mock_qdrant._stored_points) == 2
-    assert listing_calls == listing_calls_after_first
+    assert item_fetch_calls == item_fetch_calls_after_first
+
+    entries = [
+        json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines() if line
+    ]
+    assert len(entries) == 2
+    assert entries[1]["counts"]["purchases_fetched"] == 0
+    assert entries[1]["counts"]["purchases_skipped"] == 1
+    assert entries[1]["counts"]["points_indexed"] == 2
 
 
 @pytest.mark.django_db
-def test_update_daily_index_partial_failure_indexes_remaining_items_and_logs_reason(tmp_path: Path):
+def test_update_daily_index_preserves_awarded_price_and_result_provenance(tmp_path: Path):
+    t1 = timezone.now()
+    cnpj = "00000000000001"
+    pub_rec = RawRecord.objects.create(
+        endpoint="/api/consulta/v1/contratacoes/publicacao",
+        params={"pagina": 1},
+        fetched_at=t1,
+        payload={"data": [_pub(1, cnpj=cnpj, published_at="2026-12-20T09:00:00")], **ENVELOPE},
+        status_code=200,
+    )
+    item_rec = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/2026/1/itens",
+        params={"pagina": 1},
+        fetched_at=t1,
+        payload=[_item_payload(1, has_result=True)],
+        status_code=200,
+    )
+    res_rec = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/2026/1/itens/1/resultados",
+        params={},
+        fetched_at=t1,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 18.5,
+            }
+        ],
+        status_code=200,
+    )
+    item = PublicItem.objects.create(
+        cnpj=cnpj,
+        year=2026,
+        purchase_sequence=1,
+        item_number=1,
+        description="DEMO-Item com homologacao",
+        unit="UNIDADE",
+        unit_normalized="unidade",
+        quantity=Decimal("10.0000"),
+        estimated_unit_price=Decimal("25.5000"),
+        awarded_unit_price=Decimal("18.5000"),
+        has_result=True,
+        secret_budget=False,
+        published_on=date(2026, 12, 20),
+        agency_name="Prefeitura Ficticia 1",
+        agency_cnpj=cnpj,
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    item.raw_records.add(pub_rec, item_rec, res_rec)
+
+    build_public_items(
+        start=date(2026, 12, 20),
+        end=date(2026, 12, 20),
+        failed_purchases_file=None,
+        pub_records=[pub_rec],
+        include_results=False,
+    )
+    item.refresh_from_db()
+    assert item.awarded_unit_price == Decimal("18.5000")
+    assert set(item.raw_records.all()) == {pub_rec, item_rec, res_rec}
+
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [_pub(1, cnpj=cnpj, published_at="2026-12-20T09:00:00")],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            return 204, None
+        raise AssertionError(f"Stored purchase should not be fetched: {url}")
+
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
+        for _ in range(2):
+            call_command(
+                "update_daily_index",
+                date="2026-12-20",
+                transport=transport,
+                embedding_model=fake_model,
+                log_file=str(log_file),
+                stdout=io.StringIO(),
+            )
+
+    item.refresh_from_db()
+    assert item.awarded_unit_price == Decimal("18.5000")
+    prov_endpoints = set(item.raw_records.values_list("endpoint", flat=True))
+    assert f"/api/pncp/v1/orgaos/{cnpj}/compras/2026/1/itens/1/resultados" in prov_endpoints
+
+
+@pytest.mark.django_db
+def test_build_public_items_with_start_end_deletes_preexisting_item_having_only_results():
+    t1 = timezone.now()
+    cnpj = "00000000000001"
+    RawRecord.objects.create(
+        endpoint="/api/consulta/v1/contratacoes/publicacao",
+        params={"pagina": 1},
+        fetched_at=t1,
+        payload={"data": [_pub(1, cnpj=cnpj, published_at="2026-10-27T09:00:00")], **ENVELOPE},
+        status_code=200,
+    )
+    RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/2026/1/itens/1/resultados",
+        params={},
+        fetched_at=t1,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 15.0,
+            }
+        ],
+        status_code=200,
+    )
+    PublicItem.objects.create(
+        cnpj=cnpj,
+        year=2026,
+        purchase_sequence=1,
+        item_number=1,
+        description="DEMO-Item obsoleto",
+        unit="UNIDADE",
+        unit_normalized="unidade",
+        quantity=Decimal("1.0000"),
+        estimated_unit_price=Decimal("20.0000"),
+        secret_budget=False,
+        published_on=date(2026, 10, 27),
+        agency_name="Prefeitura Ficticia 1",
+        agency_cnpj=cnpj,
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+    build_public_items(start="2026-10-27", end="2026-10-27", failed_purchases_file=None)
+    assert PublicItem.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_update_daily_index_passes_day_filter_and_include_results_false_to_builder(tmp_path: Path):
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [
+                        _pub(1, published_at="2026-12-20T09:00:00"),
+                        _pub(2, published_at="2026-12-19T23:59:00"),
+                    ],
+                    "totalRegistros": 2,
+                    **ENVELOPE,
+                }
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 1
+        if url.endswith("/itens"):
+            return 200, [_item_payload(1)]
+        return 404, {}
+
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with (
+        patch(
+            "semantic_index.daily_update.build_public_items",
+            wraps=build_public_items,
+        ) as spy_builder,
+        patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+        )
+
+    assert spy_builder.call_count == 1
+    kwargs = spy_builder.call_args.kwargs
+    assert kwargs["start"] == date(2026, 12, 20)
+    assert kwargs["end"] == date(2026, 12, 20)
+    assert kwargs["include_results"] is False
+    assert PublicItem.objects.filter(published_on=date(2026, 12, 19)).count() == 0
+    assert PublicItem.objects.filter(published_on=date(2026, 12, 20)).count() == 1
+
+
+@pytest.mark.django_db
+def test_update_daily_index_partial_failure_indexes_remaining_items_and_omits_payload(
+    tmp_path: Path,
+):
+    payload_marker = "PAYLOAD_LEAK_MARKER_500"
+
     def transport(url: str, params: dict | None = None):
         if "/contratacoes/publicacao" in url:
             if (params or {}).get("codigoModalidadeContratacao") == 6:
@@ -376,54 +714,131 @@ def test_update_daily_index_partial_failure_indexes_remaining_items_and_logs_rea
                 }
             return 204, None
         if "/compras/2026/2/" in url:
-            return 500, {"message": "PNCP upstream timeout"}
+            return 500, {"message": payload_marker}
         if url.endswith("/quantidade"):
             return 200, 2
         if url.endswith("/itens"):
-            return 200, [_item_payload(1), _item_payload(2)]
+            return 200, [_item_payload(1, has_result=True), _item_payload(2)]
         return 404, {}
 
     fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
     mock_qdrant = _make_memory_qdrant()
     log_file = tmp_path / "daily_runs.jsonl"
+    err_buf = io.StringIO()
 
     with (
-        patch(
-            "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
-            autospec=True,
-            return_value=fake_model,
-        ),
         patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
         pytest.raises(CommandError, match="1 failure"),
     ):
         call_command(
             "update_daily_index",
             date="2026-12-20",
-            model="test-a3-model",
-            revision="rev1",
             transport=transport,
+            embedding_model=fake_model,
             log_file=str(log_file),
             stdout=io.StringIO(),
-            stderr=io.StringIO(),
+            stderr=err_buf,
         )
 
     assert PublicItem.objects.filter(published_on=date(2026, 12, 20)).count() == 2
     assert len(mock_qdrant._stored_points) == 2
 
-    entry = json.loads(log_file.read_text(encoding="utf-8").strip())
+    raw_log = log_file.read_text(encoding="utf-8")
+    entry = json.loads(raw_log.strip())
     assert entry["status"] == "partial_failure"
     assert entry["counts"]["purchases_fetched"] == 1
     assert entry["counts"]["purchases_failed"] == 1
     assert entry["counts"]["items_built"] == 2
+    assert entry["counts"]["items_with_result"] == 1
     assert entry["counts"]["points_indexed"] == 2
     assert len(entry["failures"]) == 1
     assert entry["failures"][0]["stage"] == "fetch_items"
     assert "00000000000001/2026/2" in str(entry["failures"][0]["pncp_key"])
-    assert "500" in entry["failures"][0]["reason"]
+    assert entry["failures"][0]["reason"] == "PncpResponseError (HTTP 500)"
+    assert payload_marker not in raw_log
+    assert payload_marker not in err_buf.getvalue()
+
+
+@pytest.mark.django_db
+def test_update_daily_index_writes_404_sentinel_without_payload_and_skips_on_rerun(
+    tmp_path: Path,
+):
+    payload_marker = "PAYLOAD_404_SECRET_MARKER"
+    calls_for_purchase_2 = 0
+
+    def transport(url: str, params: dict | None = None):
+        nonlocal calls_for_purchase_2
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [
+                        _pub(1, published_at="2026-12-20T09:00:00"),
+                        _pub(2, published_at="2026-12-20T10:00:00"),
+                    ],
+                    "totalRegistros": 2,
+                    **ENVELOPE,
+                }
+            return 204, None
+        if "/compras/2026/2/" in url:
+            calls_for_purchase_2 += 1
+            return 404, {"detail": payload_marker}
+        if url.endswith("/quantidade"):
+            return 200, 1
+        if url.endswith("/itens"):
+            return 200, [_item_payload(1)]
+        return 404, {}
+
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+    err_buf = io.StringIO()
+
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
+        pytest.raises(CommandError, match="1 failure"),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+            stderr=err_buf,
+        )
+
+    sentinel = RawRecord.objects.get(
+        endpoint="/api/pncp/v1/orgaos/00000000000001/compras/2026/2/itens",
+        status_code=404,
+    )
+    assert payload_marker not in json.dumps(sentinel.payload)
+    assert payload_marker not in log_file.read_text(encoding="utf-8")
+    assert payload_marker not in err_buf.getvalue()
+    assert calls_for_purchase_2 == 1
+
+    # Rerun must skip purchase 2 via the 404 sentinel and succeed
+    with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+        )
+
+    assert calls_for_purchase_2 == 1
+    entries = [
+        json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines() if line
+    ]
+    assert entries[-1]["status"] == "success"
+    assert entries[-1]["counts"]["purchases_skipped"] == 2
 
 
 @pytest.mark.django_db
 def test_update_daily_index_fatal_qdrant_failure_writes_failed_log_entry(tmp_path: Path):
+    qdrant_marker = "SENSITIVE_QDRANT_ENDPOINT_TOKEN"
+
     def transport(url: str, params: dict | None = None):
         if "/contratacoes/publicacao" in url:
             if (params or {}).get("codigoModalidadeContratacao") == 6:
@@ -441,27 +856,22 @@ def test_update_daily_index_fatal_qdrant_failure_writes_failed_log_entry(tmp_pat
 
     fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
     mock_qdrant = MagicMock()
-    mock_qdrant.collection_exists.side_effect = RuntimeError("Qdrant connection refused")
+    mock_qdrant.collection_exists.side_effect = RuntimeError(qdrant_marker)
     log_file = tmp_path / "daily_runs.jsonl"
+    err_buf = io.StringIO()
 
     with (
-        patch(
-            "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
-            autospec=True,
-            return_value=fake_model,
-        ),
         patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
-        pytest.raises(CommandError, match="Qdrant connection refused"),
+        pytest.raises(CommandError, match="RuntimeError"),
     ):
         call_command(
             "update_daily_index",
             date="2026-12-20",
-            model="test-a3-model",
-            revision="rev1",
             transport=transport,
+            embedding_model=fake_model,
             log_file=str(log_file),
             stdout=io.StringIO(),
-            stderr=io.StringIO(),
+            stderr=err_buf,
         )
 
     raw_text = log_file.read_text(encoding="utf-8")
@@ -472,9 +882,119 @@ def test_update_daily_index_fatal_qdrant_failure_writes_failed_log_entry(tmp_pat
     assert entry["counts"]["items_built"] == 1
     assert entry["counts"]["points_indexed"] == 0
     assert entry["failures"][0]["stage"] == "index_public_items"
-    assert "Qdrant connection refused" in entry["failures"][0]["reason"]
-    assert "expected_price" not in raw_text
-    assert "secret_budget" not in raw_text
+    assert entry["failures"][0]["reason"] == "RuntimeError"
+    assert qdrant_marker not in raw_text
+    assert qdrant_marker not in err_buf.getvalue()
+
+
+@pytest.mark.django_db
+def test_update_daily_index_fatal_build_error_propagates_and_logs_failed(tmp_path: Path):
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [_pub(1, published_at="2026-12-20T09:00:00")],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 1
+        if url.endswith("/itens"):
+            return 200, [_item_payload(1)]
+        return 404, {}
+
+    log_file = tmp_path / "daily_runs.jsonl"
+    err_buf = io.StringIO()
+
+    with (
+        patch(
+            "semantic_index.daily_update.build_public_items",
+            side_effect=RuntimeError("BUILD_INTERNAL_PAYLOAD_MARKER"),
+        ),
+        patch(
+            "semantic_index.get_qdrant_client",
+            side_effect=AssertionError("Qdrant must not be called on fatal build error"),
+        ),
+        pytest.raises(CommandError, match="RuntimeError"),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+            stderr=err_buf,
+        )
+
+    raw_text = log_file.read_text(encoding="utf-8")
+    entry = json.loads(raw_text.strip())
+    assert entry["status"] == "failed"
+    assert entry["failures"][0]["stage"] == "build_public_items"
+    assert entry["failures"][0]["reason"] == "RuntimeError"
+    assert "BUILD_INTERNAL_PAYLOAD_MARKER" not in raw_text
+    assert "BUILD_INTERNAL_PAYLOAD_MARKER" not in err_buf.getvalue()
+
+
+@pytest.mark.django_db
+def test_update_daily_index_unexpected_exception_logs_failed_and_never_masks_original(
+    tmp_path: Path,
+):
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            return 200, {
+                "data": [_pub(1, published_at="2026-12-20T09:00:00")],
+                "totalRegistros": 1,
+                **ENVELOPE,
+            }
+        return 204, None
+
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with (
+        patch(
+            "semantic_index.daily_update._existing_item_endpoints",
+            side_effect=OperationalError("DB_CONNECTION_SECRET"),
+        ),
+        pytest.raises(OperationalError),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+        )
+
+    raw_text = log_file.read_text(encoding="utf-8")
+    entry = json.loads(raw_text.strip())
+    assert entry["status"] == "failed"
+    assert len(entry["failures"]) == 1
+    assert entry["failures"][0]["stage"] == "unexpected"
+    assert entry["failures"][0]["reason"] == "OperationalError"
+    assert "DB_CONNECTION_SECRET" not in raw_text
+
+    # Logging failure in finally must never mask the original OperationalError
+    err_buf = io.StringIO()
+    with (
+        patch(
+            "semantic_index.daily_update._existing_item_endpoints",
+            side_effect=OperationalError("orig"),
+        ),
+        patch(
+            "semantic_index.daily_update.append_daily_log_entry",
+            side_effect=OSError("disk full"),
+        ),
+        pytest.raises(OperationalError, match="orig"),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+            stderr=err_buf,
+        )
 
 
 def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_path: Path):
@@ -487,7 +1007,6 @@ def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_pat
             "duration_seconds": 600.0,
             "status": "success",
             "modalities": [6, 8, 7],
-            "uf": None,
             "collection_name": "items_test",
             "counts": {
                 "publications_seen": 100,
@@ -495,6 +1014,7 @@ def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_pat
                 "purchases_skipped": 0,
                 "purchases_failed": 0,
                 "items_fetched": 500,
+                "items_with_result": 42,
                 "items_built": 500,
                 "build_failed_purchases": 0,
                 "items_in_slice": 500,
@@ -509,7 +1029,6 @@ def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_pat
             "duration_seconds": 750.0,
             "status": "partial_failure",
             "modalities": [6, 8, 7],
-            "uf": None,
             "collection_name": "items_test",
             "counts": {
                 "publications_seen": 120,
@@ -517,6 +1036,7 @@ def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_pat
                 "purchases_skipped": 0,
                 "purchases_failed": 1,
                 "items_fetched": 640,
+                "items_with_result": 55,
                 "items_built": 640,
                 "build_failed_purchases": 0,
                 "items_in_slice": 640,
@@ -527,7 +1047,7 @@ def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_pat
                     "stage": "fetch_items",
                     "pncp_key": "00000000000001/2026/2",
                     "control": "00000000000001-1-000002/2026",
-                    "reason": "HTTP 500",
+                    "reason": "PncpResponseError (HTTP 500)",
                 }
             ],
         },
@@ -543,7 +1063,8 @@ def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_pat
     assert "partial_failure" in text_latest
     assert "119" in text_latest
     assert "640" in text_latest
-    assert "HTTP 500" in text_latest
+    assert "55" in text_latest
+    assert "PncpResponseError (HTTP 500)" in text_latest
     assert "00000000000001/2026/2" in text_latest
 
     # Date filter shows 2026-12-19
@@ -602,3 +1123,6 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "launchctl bootstrap" in readme
     assert "launchctl bootout" in readme
     assert "br.dev.rnobre.tcc-daily-index-update.plist" in readme
+    assert "D17" in readme
+    assert "temResultado" in readme
+    assert "--date" in readme

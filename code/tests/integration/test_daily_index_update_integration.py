@@ -10,7 +10,7 @@ from django.core.management import call_command
 from qdrant_client import models
 
 from ingestion.models import PublicItem, RawRecord
-from semantic_index import collection_name_for_model, get_qdrant_client
+from semantic_index import collection_name_for_model, get_qdrant_client, index_public_items
 from tests.fake_embedding_model import FakeEmbeddingModel
 
 ENVELOPE = {"totalPaginas": 1, "numeroPagina": 1, "paginasRestantes": 0}
@@ -35,8 +35,8 @@ def test_update_daily_index_live_qdrant_slice_a7_config_and_idempotency(
     collection_name = collection_name_for_model(model)
     assert collection_name.startswith("items_test_a3_daily_")
 
-    # Seed an item outside the target date slice to prove only the date slice is indexed.
-    PublicItem.objects.create(
+    # Seed an item and its Qdrant point from another date to prove it stays untouched.
+    other_day_item = PublicItem.objects.create(
         cnpj="00000000000099",
         year=2026,
         purchase_sequence=99,
@@ -130,18 +130,21 @@ def test_update_daily_index_live_qdrant_slice_a7_config_and_idempotency(
         return 404, {}
 
     log_file = tmp_path / "daily_runs.jsonl"
-    monkeypatch.setattr(
-        "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
-        lambda **kwargs: model,
-    )
 
     try:
+        index_public_items(model=model, items=[other_day_item], client=client)
+        other_point_before = client.retrieve(
+            collection_name=collection_name,
+            ids=[other_day_item.pk],
+            with_payload=True,
+            with_vectors=True,
+        )[0]
+
         call_command(
             "update_daily_index",
             date="2026-12-20",
-            model=model.name,
-            revision=model.revision,
             transport=transport,
+            embedding_model=model,
             qdrant_client=client,
             log_file=str(log_file),
             stdout=io.StringIO(),
@@ -158,25 +161,36 @@ def test_update_daily_index_live_qdrant_slice_a7_config_and_idempotency(
         assert vec_quant.binary.encoding == models.BinaryQuantizationEncoding.ONE_AND_HALF_BITS
         assert vec_quant.binary.memory == models.Memory.PINNED
         assert "published_on" in info.payload_schema
-        assert client.count(collection_name=collection_name, exact=True).count == 3
+        assert client.count(collection_name=collection_name, exact=True).count == 4
 
-        raw_before_rerun = RawRecord.objects.count()
+        other_point_after = client.retrieve(
+            collection_name=collection_name,
+            ids=[other_day_item.pk],
+            with_payload=True,
+            with_vectors=True,
+        )[0]
+        assert other_point_after.payload == other_point_before.payload
+        assert other_point_after.vector == other_point_before.vector
+
+        item_count_before_rerun = PublicItem.objects.count()
+        raw_items_before_rerun = RawRecord.objects.filter(endpoint__endswith="/itens").count()
         # Rerun same date -> completely idempotent (no duplicate items or points)
         call_command(
             "update_daily_index",
             date="2026-12-20",
-            model=model.name,
-            revision=model.revision,
             transport=transport,
+            embedding_model=model,
             qdrant_client=client,
             log_file=str(log_file),
             stdout=io.StringIO(),
         )
 
         assert PublicItem.objects.filter(published_on=date(2026, 12, 20)).count() == 3
-        assert PublicItem.objects.count() == 4
-        assert client.count(collection_name=collection_name, exact=True).count == 3
-        assert RawRecord.objects.count() == raw_before_rerun
+        assert PublicItem.objects.count() == item_count_before_rerun
+        assert (
+            RawRecord.objects.filter(endpoint__endswith="/itens").count() == raw_items_before_rerun
+        )
+        assert client.count(collection_name=collection_name, exact=True).count == 4
     finally:
         with contextlib.suppress(Exception):
             if client.collection_exists(collection_name):
