@@ -3141,10 +3141,10 @@ def test_screening_and_decide_render_discarded_mad_outlier_and_panel_parity(clie
     assert "unidade diferente" not in swap_html
     assert "Prefeitura Discrepante" in swap_html
     assert "R$ 100,00" in swap_html
-    assert (
-        "Desconsiderado: a 16,4 MAD da mediana, acima do limiar de 3 (IN 65/2021, art. 6º)"
-        in swap_html
-    )
+    assert "Faixa do critério: de R$ 8,15 a R$ 17,67" in swap_html
+    assert "Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)" in swap_html
+    assert "MAD da mediana" not in swap_html
+    assert "escala:" not in swap_html
 
     page_resp = client.get(reverse("pricing:screening", args=[1]))
     assert page_resp.status_code == 200
@@ -3173,10 +3173,13 @@ def test_screening_and_decide_render_flagged_mad_outlier_for_four_prices(client)
     assert "fora do cálculo" not in swap_html
     assert "Prefeitura Fictícia C" in swap_html
     assert "R$ 49,00" in swap_html
+    assert "Faixa do critério: de R$ 3,62 a R$ 6,89" in swap_html
     assert (
-        "Possível discrepante: a 21,3 MAD da mediana, acima do limiar de 3. "
+        "Possível discrepante: fora da faixa do critério. "
         "Com menos de cinco preços, o sistema não descarta sozinho" in swap_html
     )
+    assert "MAD da mediana" not in swap_html
+    assert "escala:" not in swap_html
 
     page_html = client.get(reverse("pricing:screening", args=[4])).content.decode()
     row_16 = _row(page_html, 16)
@@ -3245,15 +3248,126 @@ def test_screening_and_decide_render_floor_scale_when_mad_below_floor(client, mo
     assert swap_resp.status_code == 200
     swap_html = swap_resp.content.decode()
     assert swap_resp.context["estimate"]["calculation_memo"].scale_source == MadScaleSource.FLOOR
-    assert "escala: piso de 25%" in swap_html
+    assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in swap_html
+    assert "escala:" not in swap_html
     assert "Prefeitura Cinco" in swap_html
-    assert (
-        "Desconsiderado: a 5,5 MAD da mediana, acima do limiar de 3 (IN 65/2021, art. 6º)"
-        in swap_html
-    )
+    assert "Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)" in swap_html
 
     page_resp = client.get(reverse("pricing:screening", args=[1]))
     assert page_resp.status_code == 200
     page_html = page_resp.content.decode()
-    assert "escala: piso de 25%" in page_html
+    assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in page_html
+    assert "escala:" not in page_html
     assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)
+
+
+def test_decide_updates_accepted_rows_oob_when_set_changes_move_price_into_or_out_of_discard(
+    client, monkeypatch
+):
+    from ingestion.models import PublicItem
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    specs = [
+        (8301, "Prefeitura Um", Decimal("10.00")),
+        (8302, "Prefeitura Dois", Decimal("11.00")),
+        (8303, "Prefeitura Três", Decimal("12.00")),
+        (8304, "Prefeitura Quatro", Decimal("13.00")),
+        (8305, "Prefeitura Dezesseis", Decimal("16.00")),
+        (8306, "Prefeitura Seis", Decimal("12.00")),
+        (8307, "Prefeitura Sete", Decimal("12.00")),
+        (8308, "Prefeitura Oito", Decimal("12.00")),
+    ]
+    items = [
+        PublicItem.objects.create(
+            id=pk,
+            cnpj="00000000000007",
+            year=today.year,
+            purchase_sequence=pk,
+            item_number=1,
+            description="Papel sulfite A4",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency_name=agency,
+            published_on=today,
+            awarded_unit_price=price,
+            estimated_unit_price=price,
+            secret_budget=False,
+            modality=6,
+            state="PA",
+            item_kind="product",
+        )
+        for pk, agency, price in specs
+    ]
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(len(items), today, today, is_partial=False, db_items_count=8),
+    )
+
+    # Accept 10, 11, 12, 13, 16 -> 16 stays accepted (d ~ 2.23 <= 3)
+    for pk in (8301, 8302, 8303, 8304, 8305):
+        resp = client.post(
+            reverse("pricing:decide", args=[pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
+        assert resp.status_code == 200
+    assert 8305 in resp.context["estimate"]["counted_candidate_ids"]
+
+    # Accept 2 more 12s -> 16 still stays accepted, and OOB cell for 8305 carries Aceito
+    for pk in (8306, 8307):
+        resp = client.post(
+            reverse("pricing:decide", args=[pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
+        assert resp.status_code == 200
+        oob_8305 = re.search(
+            r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+            resp.content.decode(),
+            re.S,
+        )
+        assert oob_8305 is not None
+        assert "Aceito" in oob_8305.group(1)
+
+    # Accept 3rd extra 12 (n=8) -> MAD drops below floor, 16 becomes discarded!
+    trigger_resp = client.post(
+        reverse("pricing:decide", args=[8308]),
+        {"decision": "accept", "item_id": "1"},
+    )
+    assert trigger_resp.status_code == 200
+    trigger_html = trigger_resp.content.decode()
+    assert 8305 in trigger_resp.context["estimate"]["discarded_candidate_ids"]
+    oob_8305_discarded = re.search(
+        r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+        trigger_html,
+        re.S,
+    )
+    assert oob_8305_discarded is not None
+    assert "fora do cálculo: preço discrepante" in oob_8305_discarded.group(1)
+    assert "Aceito" not in oob_8305_discarded.group(1)
+    assert trigger_html.find('id="candidate-8305-decision"') < trigger_html.find(
+        'id="estimate-panel"'
+    )
+
+    # Rejecting 8308 moves 16 back into the calculation via OOB swap
+    revert_resp = client.post(
+        reverse("pricing:decide", args=[8308]),
+        {"decision": "reject", "item_id": "1"},
+    )
+    assert revert_resp.status_code == 200
+    revert_html = revert_resp.content.decode()
+    assert revert_html.lstrip().startswith('<td id="candidate-8308-decision">')
+    oob_8305_reverted = re.search(
+        r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+        revert_html,
+        re.S,
+    )
+    assert oob_8305_reverted is not None
+    assert "Aceito" in oob_8305_reverted.group(1)
+    assert "fora do cálculo: preço discrepante" not in oob_8305_reverted.group(1)
