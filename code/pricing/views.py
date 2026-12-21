@@ -34,10 +34,8 @@ from .candidates import (
     record_fetch_failure,
 )
 from .estimation import (
-    calculate_mean,
-    calculate_median,
-    calculate_min,
-    get_calculation_prices,
+    CalculationMemo,
+    build_calculation_memo,
     requires_justification,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
@@ -564,26 +562,49 @@ def resolve_screening_outcome(
 
 
 class EstimatePanel(dict):
-    """Estimate panel data dictionary preserving counted candidate IDs for template agreement."""
+    """Estimate panel data dictionary preserving memo and candidate IDs for template agreement."""
 
-    def __init__(self, data: dict, counted_candidate_ids: set[int] | None = None):
+    _EXTRA_KEYS = frozenset(
+        {
+            "counted_candidate_ids",
+            "discarded_candidate_ids",
+            "flagged_candidate_ids",
+            "calculation_memo",
+        }
+    )
+
+    def __init__(
+        self,
+        data: dict,
+        counted_candidate_ids: set[int] | None = None,
+        discarded_candidate_ids: set[int] | None = None,
+        flagged_candidate_ids: set[int] | None = None,
+        calculation_memo: CalculationMemo | None = None,
+    ):
         super().__init__(data)
         self.counted_candidate_ids = (
             counted_candidate_ids if counted_candidate_ids is not None else set()
         )
+        self.discarded_candidate_ids = (
+            discarded_candidate_ids if discarded_candidate_ids is not None else set()
+        )
+        self.flagged_candidate_ids = (
+            flagged_candidate_ids if flagged_candidate_ids is not None else set()
+        )
+        self.calculation_memo = calculation_memo
 
     def __getitem__(self, item):
-        if item == "counted_candidate_ids":
-            return self.counted_candidate_ids
+        if item in self._EXTRA_KEYS:
+            return getattr(self, item)
         return super().__getitem__(item)
 
     def get(self, key, default=None):
-        if key == "counted_candidate_ids":
-            return self.counted_candidate_ids
+        if key in self._EXTRA_KEYS:
+            return getattr(self, key)
         return super().get(key, default)
 
     def __contains__(self, key):
-        if key == "counted_candidate_ids":
+        if key in self._EXTRA_KEYS:
             return True
         return super().__contains__(key)
 
@@ -603,7 +624,11 @@ def build_estimate_panel(
     candidates: list[Any],
 ) -> dict:
     if item is None:
-        return EstimatePanel(EMPTY_PANEL, counted_candidate_ids=set())
+        return EstimatePanel(
+            EMPTY_PANEL,
+            counted_candidate_ids=set(),
+            calculation_memo=build_calculation_memo([]),
+        )
 
     calculation_candidates = []
     for candidate in candidates:
@@ -625,31 +650,37 @@ def build_estimate_panel(
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
 
-    counted_candidate_ids: set[int] = set()
-    for c in calculation_candidates:
+    accepted_candidates = [
+        c
+        for c in calculation_candidates
         if (
             decisions.get(c.id) == ScreeningDecision.Decision.ACCEPT
             and pricing_units_match(c.unit, item.unit)
             and c.usable_calculation_price is not None
-        ):
-            counted_candidate_ids.add(c.id)
+        )
+    ]
+    memo = build_calculation_memo(accepted_candidates)
 
-    counted_candidates = [c for c in calculation_candidates if c.id in counted_candidate_ids]
-    prices = get_calculation_prices(counted_candidates)
+    if memo.remaining_count == 0:
+        return EstimatePanel(
+            EMPTY_PANEL,
+            counted_candidate_ids=set(),
+            calculation_memo=memo,
+        )
 
-    count = len(prices)
-    if count == 0:
-        return EstimatePanel(EMPTY_PANEL, counted_candidate_ids=set())
-
+    remaining_prices = [entry.price for entry in memo.remaining_entries]
     return EstimatePanel(
         {
-            "mean": calculate_mean(prices),
-            "median": calculate_median(prices),
-            "min": calculate_min(prices),
-            "count": count,
-            "requires_justification": requires_justification(prices),
+            "mean": memo.mean,
+            "median": memo.median,
+            "min": memo.min,
+            "count": memo.remaining_count,
+            "requires_justification": requires_justification(remaining_prices),
         },
-        counted_candidate_ids=counted_candidate_ids,
+        counted_candidate_ids=memo.counted_candidate_ids,
+        discarded_candidate_ids=memo.discarded_candidate_ids,
+        flagged_candidate_ids=memo.flagged_candidate_ids,
+        calculation_memo=memo,
     )
 
 

@@ -2932,3 +2932,147 @@ def test_screening_get_handles_many_unclosed_angle_brackets_without_400(
     assert response.status_code == 200
     html = response.content.decode()
     assert f'<div class="cand-desc">{expected_plain}</div>' in html
+
+
+def _make_awarded_candidate(
+    cand_id: int,
+    price: Decimal,
+    *,
+    unit: str = "pacote",
+    agency: str = "Órgão Teste",
+    estimated_price: Decimal | None = None,
+):
+    from pricing.candidates import Candidate
+
+    return Candidate(
+        id=cand_id,
+        description="Papel sulfite A4",
+        unit=unit,
+        quantity=Decimal("10"),
+        agency=agency,
+        date=datetime.date(2026, 3, 1),
+        provenance=f"https://pncp.gov.br/app/editais/00000000000001/2026/{cand_id}",
+        awarded_unit_price=price,
+        estimated_unit_price=estimated_price,
+    )
+
+
+def test_build_estimate_panel_discards_mad_outlier_when_five_or_more_prices():
+    from pricing.estimation import CalculationPriceStatus
+
+    item = get_item(1)  # unit="pacote"
+    assert item is not None
+    cands = [
+        _make_awarded_candidate(101, Decimal("10.00"), agency="Órgão 1"),
+        _make_awarded_candidate(102, Decimal("11.00"), agency="Órgão 2"),
+        _make_awarded_candidate(103, Decimal("12.00"), agency="Órgão 3"),
+        _make_awarded_candidate(104, Decimal("13.00"), agency="Órgão 4"),
+        _make_awarded_candidate(105, Decimal("100.00"), agency="Órgão Discrepante"),
+    ]
+    decisions = {c.id: "accept" for c in cands}
+
+    panel = build_estimate_panel(item, decisions, candidates=cands)
+
+    assert dict(panel) == {
+        "mean": Decimal("11.50"),
+        "median": Decimal("11.50"),
+        "min": Decimal("10.00"),
+        "count": 4,
+        "requires_justification": False,
+    }
+    assert panel["counted_candidate_ids"] == {101, 102, 103, 104}
+    assert panel["discarded_candidate_ids"] == {105}
+    assert panel["flagged_candidate_ids"] == set()
+    memo = panel["calculation_memo"]
+    assert memo.initial_count == 5
+    assert memo.remaining_count == 4
+    assert memo.discarded_entries[0].candidate_id == 105
+    assert memo.discarded_entries[0].status == CalculationPriceStatus.DISCARDED
+
+
+def test_build_estimate_panel_flags_mad_outlier_without_discarding_for_four_prices():
+    from pricing.estimation import CalculationPriceStatus
+
+    item4 = get_item(4)  # unit="caixa", demo prices: 4.50, 4.80, 5.20, 49.00
+    assert item4 is not None
+    decisions = {13: "accept", 14: "accept", 15: "accept", 16: "accept"}
+
+    panel = _demo_estimate(item4, decisions)
+
+    assert dict(panel) == {
+        "mean": Decimal("15.875"),
+        "median": Decimal("5.00"),
+        "min": Decimal("4.50"),
+        "count": 4,
+        "requires_justification": False,
+    }
+    assert panel["counted_candidate_ids"] == {13, 14, 15, 16}
+    assert panel["discarded_candidate_ids"] == set()
+    assert panel["flagged_candidate_ids"] == {16}
+    memo = panel["calculation_memo"]
+    assert memo.initial_count == 4
+    assert memo.remaining_count == 4
+    assert memo.flagged_entries[0].candidate_id == 16
+    assert memo.flagged_entries[0].status == CalculationPriceStatus.FLAGGED
+
+
+def test_build_estimate_panel_excludes_unit_mismatch_and_estimated_before_mad():
+    from pricing.candidates import Candidate
+
+    item = get_item(1)  # unit="pacote"
+    assert item is not None
+    cands = [
+        _make_awarded_candidate(201, Decimal("4.50")),
+        _make_awarded_candidate(202, Decimal("4.80")),
+        _make_awarded_candidate(203, Decimal("5.20")),
+        _make_awarded_candidate(204, Decimal("49.00")),
+        # Must be excluded BEFORE MAD (otherwise n would be 6 >= 5 and 49.00 would discard)
+        _make_awarded_candidate(205, Decimal("1000.00"), unit="unidade"),
+        Candidate(
+            id=206,
+            description="Estimado",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency="Órgão Est",
+            date=datetime.date(2026, 3, 1),
+            awarded_unit_price=None,
+            estimated_unit_price=Decimal("2000.00"),
+        ),
+    ]
+    decisions = {c.id: "accept" for c in cands}
+
+    panel = build_estimate_panel(item, decisions, candidates=cands)
+
+    assert panel["count"] == 4
+    assert panel["counted_candidate_ids"] == {201, 202, 203, 204}
+    assert panel["discarded_candidate_ids"] == set()
+    assert panel["flagged_candidate_ids"] == {204}
+    assert panel["calculation_memo"].initial_count == 4
+
+
+def test_build_estimate_panel_evaluates_rn06_on_remaining_prices(monkeypatch):
+    from pricing import estimation
+
+    captured = []
+    real_req = estimation.requires_justification
+
+    def spy_req(prices):
+        captured.append(list(prices))
+        return real_req(prices)
+
+    monkeypatch.setattr(views, "requires_justification", spy_req)
+    item = get_item(1)
+    assert item is not None
+    cands = [
+        _make_awarded_candidate(301, Decimal("10.00")),
+        _make_awarded_candidate(302, Decimal("11.00")),
+        _make_awarded_candidate(303, Decimal("12.00")),
+        _make_awarded_candidate(304, Decimal("13.00")),
+        _make_awarded_candidate(305, Decimal("100.00")),
+    ]
+    decisions = {c.id: "accept" for c in cands}
+
+    panel = build_estimate_panel(item, decisions, candidates=cands)
+
+    assert panel["requires_justification"] is False
+    assert captured == [[Decimal("10.00"), Decimal("11.00"), Decimal("12.00"), Decimal("13.00")]]
