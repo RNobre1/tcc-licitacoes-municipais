@@ -149,6 +149,10 @@ def test_user_and_query_inputs_are_escaped_across_all_procurement_and_pricing_pa
         ("<img src=x onerror=alert(1)>", "—"),
         ('"><script>alert(1)</script>', "&quot;&gt; alert(1)"),
         ('" autofocus onfocus=alert(1) x="', "&quot; autofocus onfocus=alert(1) x=&quot;"),
+        (
+            "<a " * 400 + "&lt;script&gt;alert(1)&lt;/script&gt;",
+            " ".join(["a"] * 400) + " &lt;script&gt;alert(1)&lt;/script&gt;",
+        ),
     ],
 )
 def test_candidate_description_with_html_and_xss_payloads_is_stripped_and_autoescaped(

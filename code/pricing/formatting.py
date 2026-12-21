@@ -3,6 +3,7 @@ import math
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
 
+from django.core.exceptions import SuspiciousOperation
 from django.utils.html import strip_tags
 
 
@@ -84,7 +85,10 @@ def format_candidate_description(value: Any) -> str:
     text = str(value)
     # Insert spaces at tag boundaries so adjacent tags do not glue words together.
     spaced = text.replace("<", " <").replace(">", "> ")
-    stripped = strip_tags(spaced)
+    try:
+        stripped = strip_tags(spaced)
+    except SuspiciousOperation:
+        stripped = text.replace("<", " ").replace(">", " ")
     unescaped = html.unescape(stripped)
     collapsed = " ".join(unescaped.split())
     return collapsed or "—"

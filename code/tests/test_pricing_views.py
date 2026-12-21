@@ -2901,3 +2901,34 @@ def test_partial_corpus_note_is_omitted_when_search_times_out(client, monkeypatc
     html = response.content.decode()
     assert OUTCOME_SENTENCES[SearchOutcome.TIMED_OUT] in html
     assert "Busca em base parcial" not in html
+
+
+@pytest.mark.parametrize(
+    "raw_description,expected_plain",
+    [
+        ("<a " * 400, " ".join(["a"] * 400)),
+        ("x" + "<b " * 400 + "fim", "x " + " ".join(["b"] * 400) + " fim"),
+        ("<a " * 60000, " ".join(["a"] * 60000)),
+    ],
+)
+def test_screening_get_handles_many_unclosed_angle_brackets_without_400(
+    client, monkeypatch, raw_description, expected_plain
+):
+    from pricing.candidates import Candidate
+
+    candidate = Candidate(
+        id=99099,
+        description=raw_description,
+        unit="unidade",
+        quantity=Decimal("1"),
+        agency="Órgão fictício",
+        date=datetime.date(2026, 11, 24),
+    )
+    monkeypatch.setattr(views, "search_function", lambda **kwargs: [candidate])
+    monkeypatch.setattr(views, "corpus_info_function", lambda: None)
+
+    response = client.get(reverse("pricing:screening", args=[1]))
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert f'<div class="cand-desc">{expected_plain}</div>' in html
