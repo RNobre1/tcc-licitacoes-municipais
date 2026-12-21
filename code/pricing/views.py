@@ -631,21 +631,8 @@ def build_estimate_panel(
         )
 
     calculation_candidates = []
-    for candidate in candidates:
-        if isinstance(candidate, demo_data.PriceCandidate):
-            candidate = Candidate(
-                id=candidate.id,
-                description=candidate.description,
-                unit=candidate.unit,
-                quantity=candidate.quantity,
-                agency=candidate.agency,
-                date=candidate.date,
-                source=candidate.source,
-                provenance=candidate.provenance,
-                similarity=candidate.similarity,
-                awarded_unit_price=candidate.price,
-                item_id=candidate.item_id,
-            )
+    for raw_candidate in candidates:
+        candidate = _as_candidate(raw_candidate)
         if not isinstance(candidate, Candidate):
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
