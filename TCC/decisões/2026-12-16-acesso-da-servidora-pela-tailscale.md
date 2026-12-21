@@ -72,7 +72,8 @@ Na documentação da Tailscale, lida em 16/12:
 - **Na A8, a confirmar pelo autor:** com o notebook dela na rede privada, o
   Funnel deixa de ser necessário também no teste de campo, e a decisão firme
   passa de Funnel para Serve. Fica registrada como proposta até ele confirmar,
-  porque altera a tabela de decisões firmes.
+  porque altera a tabela de decisões firmes. Confirmada pelo autor em 21/12:
+  [[2026-12-21-serve-no-lugar-do-funnel]].
 - O ensaio de um dia na rede da prefeitura continua necessário.
 
 ## Critério de revisão
