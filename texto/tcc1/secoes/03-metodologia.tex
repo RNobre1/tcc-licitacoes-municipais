@@ -148,6 +148,7 @@ critério de seleção do conjunto de documentos analisados, e explicitar que el
 de conveniência.}
 
 \subsection{Tratamento dos dados de domínio}
+\label{subsec:dados-de-dominio}
 
 Documentos reais de processos licitatórios não são versionados nem reproduzidos
 no texto. Cada documento recebido é mantido fora do repositório e dele se deriva
@@ -581,3 +582,71 @@ consentimento dela, e a tela não é gravada.
 obrigatório por decisão da orientação em 19/08/2026: o tempo de resposta do
 órgão não é previsível e não cabe em planejamento. Reaproveitável no fim, se
 houver tempo.}
+
+\subsection{Uso de inteligência artificial}
+\label{subsec:uso-de-ia}
+
+Este trabalho usou ferramentas de inteligência artificial (IA) generativa desde
+o seu início, em agosto de 2026. Esta subseção declara esse uso segundo o
+art.~28 da Resolução nº~1/2026 do Conselho Pleno do Conselho Nacional de
+Educação \cite{brasil2026resolucaocnecp1}, que pede a declaração sempre que a
+contribuição da IA for relevante para a elaboração de textos, a análise de
+dados, a revisão bibliográfica, a programação ou outras etapas da pesquisa, e
+mantém com quem pesquisa a autoria e a responsabilidade pelos resultados.
+
+As ferramentas foram assistentes baseados em grandes modelos de linguagem, das
+famílias Claude, da Anthropic, Gemini, do Google, e GPT, da OpenAI. Eles foram
+usados como agentes de programação e de escrita nos ambientes Claude Code,
+Antigravity e Codex, coordenados pela plataforma de agentes Traycer. Também foi
+usado o buscador de literatura científica Consensus, que tem IA embutida. As
+versões dos modelos mudaram ao longo do período, e o modelo de cada agente fica
+registrado no histórico do projeto.
+
+Na elaboração de textos, a IA redigiu rascunhos de trechos a partir das
+decisões, das notas e dos fichamentos do autor, e revisou forma e formatação. O
+autor revisa o texto, pede ajustes ou reescreve trechos ele mesmo e aprova a
+versão que fica, com uma leitura integral antes da versão final. Na
+programação, agentes implementaram a maior parte do sistema e dos scripts a
+partir de requisitos, testes automatizados e critérios de aceite definidos pelo
+autor, e o autor implementou à mão parte do código, com um agente no papel de
+tutor, que escrevia os testes antes. Desde o início do código do sistema, em outubro de 2026, a regra do
+projeto é que cada mudança passe pela suíte de testes e pela revisão de um
+segundo agente, que não a escreveu, antes de ser integrada. Na análise de dados, agentes escreveram e
+executaram os scripts de coleta, de medição e de estatística sob critérios de
+aceitação fixados pelo autor antes de cada medição, como descreve a
+subseção~\ref{subsec:avaliacao}. Na revisão bibliográfica, a IA buscou e
+triou a literatura, leu por inteiro cada fonte antes de ela ser citada e
+rascunhou fichamentos. Os metadados de cada referência foram conferidos na fonte
+primária, e o autor lê por inteiro cada fonte citada antes da versão final. Em outras
+etapas, a IA apoiou a organização do projeto, o cronograma, os roteiros das
+sessões com a servidora e o levantamento de alternativas para as decisões de
+método. Cada decisão ficou registrada numa nota datada, com as opções
+consideradas e a escolha do autor.
+
+Documentos reais da fase preparatória da prefeitura, entre eles relatórios de
+pesquisas de preços já realizadas, foram lidos e processados por essas
+ferramentas no levantamento de requisitos e na construção do conjunto de
+avaliação. Eles não são versionados nem reproduzidos neste texto, e testes,
+exemplos e figuras usam versões sintéticas, como descreve a
+subseção~\ref{subsec:dados-de-dominio}. A regra do projeto é que o orçamento
+sigiloso que o teste de campo pode receber fique só no banco local do sistema e
+não seja enviado a essas ferramentas.
+
+A IA não tomou as decisões do trabalho nem conduziu as sessões com a servidora.
+São do autor a escolha do tema e do problema, o levantamento de requisitos com a
+servidora, as decisões de escopo, de arquitetura e de método, entre elas o
+protocolo de avaliação e os critérios de aceitação, o julgamento às cegas que
+decide o R1, a interpretação dos resultados e a aprovação de cada versão do
+texto e do código. Os modelos de representação avaliados no trabalho são objeto
+de estudo, e não assistentes, e por isso não entram nesta declaração.
+
+O autor revisou o que foi produzido com apoio dessas ferramentas e responde
+integralmente pelo conteúdo, pela correção e pela autoria do trabalho. O
+repositório do projeto guarda o histórico de cada mudança e as notas de decisão
+e de sessão, o que permite reconstituir o que foi feito em cada etapa.
+
+\pendente{Na versão final: (1) passar para o passado a leitura integral das
+fontes e do texto pelo autor, depois de feita; (2) conferir se outro modelo foi
+usado no começo de agosto; (3) dizer se os documentos reais processados
+continham dado pessoal de terceiros, depois da conferência aberta no backlog;
+(4) seguir o modelo da UFOPA, se ele surgir.}
