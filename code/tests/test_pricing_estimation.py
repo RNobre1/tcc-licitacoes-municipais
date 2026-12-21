@@ -1,3 +1,5 @@
+import math
+import statistics
 from collections.abc import Sequence  # noqa: F401
 from datetime import date
 from decimal import Decimal
@@ -7,10 +9,12 @@ import pytest
 from pricing.candidates import Candidate
 from pricing.estimation import (
     MAD_CRITERION_LABEL,
+    MAD_FLOOR,
     MAD_OUTLIER_THRESHOLD,
     CalculationMemo,
     CalculationMemoEntry,
     CalculationPriceStatus,
+    MadScaleSource,
     build_calculation_memo,
     calculate_mean,
     calculate_median,
@@ -618,3 +622,139 @@ class TestCalculationMemoAndMadScreening:
 
         with pytest.raises(TypeError, match="Candidate"):
             build_calculation_memo([DuckCandidate()])  # type: ignore[list-item]
+
+    def test_mad_floor_constant_equals_ln_1_25_over_3(self):
+        assert math.isclose(MAD_FLOOR, math.log(1.25) / 3.0, rel_tol=1e-12)
+
+    def test_scale_source_is_none_for_fewer_than_three_prices(self):
+        assert build_calculation_memo([]).scale_source is None
+        memo_one = build_calculation_memo(self._candidates_from_prices([Decimal("10.00")]))
+        assert memo_one.scale_source is None
+        memo_two = build_calculation_memo(
+            self._candidates_from_prices([Decimal("10.00"), Decimal("100.00")])
+        )
+        assert memo_two.scale_source is None
+
+    def test_scale_source_is_mad_when_mad_exceeds_floor(self):
+        cands = self._candidates_from_prices(
+            [
+                Decimal("10.00"),
+                Decimal("11.00"),
+                Decimal("12.00"),
+                Decimal("13.00"),
+                Decimal("100.00"),
+            ]
+        )
+        memo = build_calculation_memo(cands)
+        assert memo.scale_source == MadScaleSource.MAD
+
+    def test_floor_case_10_10_10_12_15_keeps_12_and_discards_15(self):
+        """Hand-checked [10, 10, 10, 12, 15]: MAD=0 -> floor; 12 at 2.45 stays, 15 at 5.45 out."""
+        cands = self._candidates_from_prices(
+            [
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("12.00"),
+                Decimal("15.00"),
+            ]
+        )
+        memo = build_calculation_memo(cands)
+
+        assert memo.scale_source == MadScaleSource.FLOOR
+        assert memo.scale == pytest.approx(MAD_FLOOR)
+        assert memo.initial_count == 5
+        assert memo.remaining_count == 4
+        assert [e.status for e in memo.entries] == [
+            CalculationPriceStatus.USED,
+            CalculationPriceStatus.USED,
+            CalculationPriceStatus.USED,
+            CalculationPriceStatus.USED,
+            CalculationPriceStatus.DISCARDED,
+        ]
+        dist_12 = abs(math.log(12.0) - math.log(10.0)) / memo.scale
+        assert dist_12 == pytest.approx(2.45, abs=0.01)
+        assert memo.entries[4].distance == pytest.approx(5.45, abs=0.01)
+        assert memo.mean == Decimal("10.50")
+        assert memo.median == Decimal("10.00")
+        assert memo.min == Decimal("10.00")
+
+    def test_floor_case_10_10_10_10_30_discards_30(self):
+        """Hand-checked [10, 10, 10, 10, 30]: MAD=0 -> floor; 30 at 14.77 discarded."""
+        cands = self._candidates_from_prices(
+            [
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("30.00"),
+            ]
+        )
+        memo = build_calculation_memo(cands)
+
+        assert memo.scale_source == MadScaleSource.FLOOR
+        assert memo.initial_count == 5
+        assert memo.remaining_count == 4
+        assert memo.entries[4].status == CalculationPriceStatus.DISCARDED
+        assert memo.entries[4].distance == pytest.approx(14.77, abs=0.01)
+        assert memo.mean == Decimal("10.00")
+        assert memo.median == Decimal("10.00")
+        assert memo.min == Decimal("10.00")
+
+    def test_floor_case_10_10_10_10_10_10_50_discards_nothing(self):
+        """Hand-checked [10, 10, 10, 10, 10, 10.5]: MAD=0 -> floor; 10.5 at 0.66 stays."""
+        cands = self._candidates_from_prices(
+            [
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.50"),
+            ]
+        )
+        memo = build_calculation_memo(cands)
+
+        assert memo.scale_source == MadScaleSource.FLOOR
+        assert memo.scale == pytest.approx(MAD_FLOOR)
+        assert memo.initial_count == 6
+        assert memo.remaining_count == 6
+        assert all(e.status == CalculationPriceStatus.USED for e in memo.entries)
+        dist_10_5 = abs(math.log(10.5) - math.log(10.0)) / memo.scale
+        assert dist_10_5 == pytest.approx(0.66, abs=0.01)
+
+    def test_floor_case_near_zero_mad_10_10_10_10_1_10_2_12_discards_nothing(self):
+        """Hand-checked [10, 10, 10, 10.1, 10.2, 12]: small nonzero MAD < floor; 12 at 2.38."""
+        prices = [
+            Decimal("10.00"),
+            Decimal("10.00"),
+            Decimal("10.00"),
+            Decimal("10.10"),
+            Decimal("10.20"),
+            Decimal("12.00"),
+        ]
+        memo = build_calculation_memo(self._candidates_from_prices(prices))
+
+        assert memo.scale_source == MadScaleSource.FLOOR
+        assert memo.scale == pytest.approx(MAD_FLOOR)
+        assert memo.initial_count == 6
+        assert memo.remaining_count == 6
+        assert all(e.status == CalculationPriceStatus.USED for e in memo.entries)
+        med_log = statistics.median(math.log(float(p)) for p in prices)
+        dist_12 = abs(math.log(12.0) - med_log) / memo.scale
+        assert dist_12 == pytest.approx(2.38, abs=0.01)
+
+    def test_floor_applies_for_n_3_with_mad_zero(self):
+        """With n=3 and MAD=0: [10, 10, 10.5] stays USED; [10, 10, 30] flags 30 using floor."""
+        memo_clean = build_calculation_memo(
+            self._candidates_from_prices([Decimal("10.00"), Decimal("10.00"), Decimal("10.50")])
+        )
+        assert memo_clean.scale_source == MadScaleSource.FLOOR
+        assert all(e.status == CalculationPriceStatus.USED for e in memo_clean.entries)
+
+        memo_flagged = build_calculation_memo(
+            self._candidates_from_prices([Decimal("10.00"), Decimal("10.00"), Decimal("30.00")])
+        )
+        assert memo_flagged.scale_source == MadScaleSource.FLOOR
+        assert memo_flagged.entries[2].status == CalculationPriceStatus.FLAGGED
+        assert memo_flagged.entries[2].distance == pytest.approx(14.77, abs=0.01)

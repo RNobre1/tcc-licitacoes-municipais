@@ -11,6 +11,7 @@ from .candidates import Candidate
 
 MAD_SCALE_CONSTANT = 1.4826
 MAD_OUTLIER_THRESHOLD = 3
+MAD_FLOOR = math.log(1.25) / MAD_OUTLIER_THRESHOLD
 MAD_MIN_AUTO_DISCARD_COUNT = 5
 MAD_MIN_SCREENING_COUNT = 3
 MAD_CRITERION_LABEL = "MAD sobre o logaritmo do preço"
@@ -20,6 +21,11 @@ class CalculationPriceStatus(StrEnum):
     USED = "used"
     DISCARDED = "discarded"
     FLAGGED = "flagged"
+
+
+class MadScaleSource(StrEnum):
+    MAD = "mad"
+    FLOOR = "floor"
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,8 @@ class CalculationMemo:
     mean: Decimal | None
     median: Decimal | None
     min: Decimal | None
+    scale_source: MadScaleSource | None = None
+    scale: float | None = None
 
     @property
     def remaining_entries(self) -> tuple[CalculationMemoEntry, ...]:
@@ -136,9 +144,13 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
             mean=None,
             median=None,
             min=None,
+            scale_source=None,
+            scale=None,
         )
 
     entries: list[CalculationMemoEntry] = []
+    scale_source: MadScaleSource | None = None
+    scale: float | None = None
     if initial_count < MAD_MIN_SCREENING_COUNT:
         for candidate, price in usable:
             entries.append(
@@ -155,9 +167,15 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
         log_prices = [math.log(float(price)) for _, price in usable]
         median_log = statistics.median(log_prices)
         mad = MAD_SCALE_CONSTANT * statistics.median(abs(x - median_log) for x in log_prices)
+        if mad < MAD_FLOOR:
+            scale = MAD_FLOOR
+            scale_source = MadScaleSource.FLOOR
+        else:
+            scale = mad
+            scale_source = MadScaleSource.MAD
 
         for (candidate, price), log_price in zip(usable, log_prices, strict=True):
-            distance = abs(log_price - median_log) / mad
+            distance = abs(log_price - median_log) / scale
             if distance > MAD_OUTLIER_THRESHOLD:
                 status = (
                     CalculationPriceStatus.DISCARDED
@@ -199,4 +217,6 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
         mean=calculate_mean(remaining_prices),
         median=calculate_median(remaining_prices),
         min=calculate_min(remaining_prices),
+        scale_source=scale_source,
+        scale=scale,
     )
