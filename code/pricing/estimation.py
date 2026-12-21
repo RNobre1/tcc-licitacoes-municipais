@@ -5,12 +5,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
 
 from .candidates import Candidate
 
 MAD_SCALE_CONSTANT = 1.4826
 MAD_OUTLIER_THRESHOLD = 3
+MAD_DISTANCE_TOLERANCE = 1e-9
 MAD_FLOOR = math.log(1.25) / MAD_OUTLIER_THRESHOLD
 MAD_MIN_AUTO_DISCARD_COUNT = 5
 MAD_MIN_SCREENING_COUNT = 3
@@ -26,6 +26,12 @@ class CalculationPriceStatus(StrEnum):
 class MadScaleSource(StrEnum):
     MAD = "mad"
     FLOOR = "floor"
+
+
+@dataclass(frozen=True)
+class CriterionRange:
+    lower: float
+    upper: float
 
 
 @dataclass(frozen=True)
@@ -51,6 +57,7 @@ class CalculationMemo:
     min: Decimal | None
     scale_source: MadScaleSource | None = None
     scale: float | None = None
+    criterion_range: CriterionRange | None = None
 
     @property
     def remaining_entries(self) -> tuple[CalculationMemoEntry, ...]:
@@ -109,22 +116,6 @@ def requires_justification(prices: Sequence[Decimal]) -> bool:
     return len(prices) < 3
 
 
-def get_calculation_prices(candidates: Sequence[Any]) -> list[Decimal]:
-    """Return the awarded prices usable for calculation from Candidate objects.
-
-    Duck-typed objects and bare Decimals raise TypeError. Zero prices,
-    estimated prices, and secret-budget items are excluded.
-    """
-    usable: list[Decimal] = []
-    for candidate in candidates:
-        if not isinstance(candidate, Candidate):
-            raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
-        price = candidate.usable_calculation_price
-        if price is not None and price > Decimal("0.00"):
-            usable.append(price)
-    return usable
-
-
 def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
     """Screen usable awarded prices with single-pass log-MAD and build the calculation memo."""
     usable: list[tuple[Candidate, Decimal]] = []
@@ -146,11 +137,13 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
             min=None,
             scale_source=None,
             scale=None,
+            criterion_range=None,
         )
 
     entries: list[CalculationMemoEntry] = []
     scale_source: MadScaleSource | None = None
     scale: float | None = None
+    criterion_range: CriterionRange | None = None
     if initial_count < MAD_MIN_SCREENING_COUNT:
         for candidate, price in usable:
             entries.append(
@@ -174,38 +167,35 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
             scale = mad
             scale_source = MadScaleSource.MAD
 
+        median_price = math.exp(median_log)
+        criterion_range = CriterionRange(
+            lower=median_price * math.exp(-MAD_OUTLIER_THRESHOLD * scale),
+            upper=median_price * math.exp(MAD_OUTLIER_THRESHOLD * scale),
+        )
+
         for (candidate, price), log_price in zip(usable, log_prices, strict=True):
             distance = abs(log_price - median_log) / scale
-            if distance > MAD_OUTLIER_THRESHOLD:
+            if distance > MAD_OUTLIER_THRESHOLD + MAD_DISTANCE_TOLERANCE:
                 status = (
                     CalculationPriceStatus.DISCARDED
                     if initial_count >= MAD_MIN_AUTO_DISCARD_COUNT
                     else CalculationPriceStatus.FLAGGED
                 )
-                entries.append(
-                    CalculationMemoEntry(
-                        candidate_id=candidate.id,
-                        agency=candidate.agency,
-                        date=candidate.date,
-                        provenance=candidate.provenance,
-                        price=price,
-                        status=status,
-                        criterion=MAD_CRITERION_LABEL,
-                        threshold=MAD_OUTLIER_THRESHOLD,
-                        distance=distance,
-                    )
-                )
             else:
-                entries.append(
-                    CalculationMemoEntry(
-                        candidate_id=candidate.id,
-                        agency=candidate.agency,
-                        date=candidate.date,
-                        provenance=candidate.provenance,
-                        price=price,
-                        status=CalculationPriceStatus.USED,
-                    )
+                status = CalculationPriceStatus.USED
+            entries.append(
+                CalculationMemoEntry(
+                    candidate_id=candidate.id,
+                    agency=candidate.agency,
+                    date=candidate.date,
+                    provenance=candidate.provenance,
+                    price=price,
+                    status=status,
+                    criterion=MAD_CRITERION_LABEL,
+                    threshold=MAD_OUTLIER_THRESHOLD,
+                    distance=distance,
                 )
+            )
 
     remaining_prices = [
         entry.price for entry in entries if entry.status != CalculationPriceStatus.DISCARDED
@@ -219,4 +209,5 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
         min=calculate_min(remaining_prices),
         scale_source=scale_source,
         scale=scale,
+        criterion_range=criterion_range,
     )
