@@ -382,7 +382,10 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
     )
     assert '<form method="get" action="/items/3/screening/">' in flat
     assert '<label for="expected_price">Preço esperado</label>' in flat
-    assert '<input type="text" id="expected_price" name="expected_price" value="12,50">' in flat
+    assert (
+        '<input type="text" id="expected_price" name="expected_price" '
+        'value="12,50" autocomplete="off">'
+    ) in flat
     form_match = re.search(r'<form method="get" action="/items/3/screening/">.*?</form>', flat)
     assert form_match is not None
     form_html = form_match.group(0)
@@ -390,6 +393,23 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
         '<button type="submit">Buscar</button>'
     ]
     assert "Atualizar" not in form_html
+
+
+def test_screening_expected_price_input_disables_autocomplete_only():
+    flat = _flat(
+        _render_screening(
+            _make_item(id=3),
+            candidates=[_make_candidate(id=1)],
+            expected_price=Decimal("12.50"),
+        )
+    )
+    inputs = re.findall(r"<input\b[^>]*>", flat)
+    expected_price_inputs = [tag for tag in inputs if 'id="expected_price"' in tag]
+    assert len(expected_price_inputs) == 1
+    assert 'autocomplete="off"' in expected_price_inputs[0]
+    other_inputs = [tag for tag in inputs if 'id="expected_price"' not in tag]
+    assert other_inputs, "expected other <input> elements (query and candidate hidden fields)"
+    assert all("autocomplete=" not in tag for tag in other_inputs), other_inputs
 
 
 def test_candidate_fragment_renders_hidden_expected_price_field():
@@ -960,7 +980,7 @@ def test_screening_renders_expected_css_class_for_each_outcome_level(outcome):
     )
 
     assert re.search(
-        rf'<p class="[^\"]*\b{re.escape(expected_class)}\b[^\"]*">(?:<small>)?{re.escape(message)}',
+        rf'<p class="[^"]*\b{re.escape(expected_class)}\b[^"]*">(?:<small>)?{re.escape(message)}',
         rendered,
     )
 
