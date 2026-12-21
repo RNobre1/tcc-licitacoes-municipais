@@ -340,7 +340,9 @@ class TestCalculationMemoAndMadScreening:
 
     def test_n_3_flags_outlier_without_discarding(self):
         """Hand-calculated n=3: 10, 11, 100 -> 100 at ~15.62 MAD is flagged and kept."""
-        cands = self._candidates_from_prices([Decimal("10.00"), Decimal("11.00"), Decimal("100.00")])
+        cands = self._candidates_from_prices(
+            [Decimal("10.00"), Decimal("11.00"), Decimal("100.00")]
+        )
         memo = build_calculation_memo(cands)
 
         assert memo.initial_count == 3
@@ -363,7 +365,7 @@ class TestCalculationMemoAndMadScreening:
         assert memo.discarded_entries == ()
 
     def test_n_4_flags_outlier_without_discarding(self):
-        """Hand-calculated n=4: 4.50, 4.80, 5.20, 49.00 -> 49.00 at ~21.30 MAD is flagged and kept."""
+        """Hand-calculated n=4: 4.50, 4.80, 5.20, 49.00 -> 49.00 (~21.30 MAD) is flagged."""
         cands = self._candidates_from_prices(
             [Decimal("4.50"), Decimal("4.80"), Decimal("5.20"), Decimal("49.00")]
         )

@@ -3125,7 +3125,10 @@ def test_screening_and_decide_render_discarded_mad_outlier_and_panel_parity(clie
     )
 
     for pi in items[:4]:
-        resp = client.post(reverse("pricing:decide", args=[pi.pk]), {"decision": "accept", "item_id": "1"})
+        resp = client.post(
+            reverse("pricing:decide", args=[pi.pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
         assert resp.status_code == 200
 
     swap_resp = client.post(
@@ -3172,8 +3175,7 @@ def test_screening_and_decide_render_flagged_mad_outlier_for_four_prices(client)
     assert "R$ 49,00" in swap_html
     assert (
         "Possível discrepante: a 21,3 MAD da mediana, acima do limiar de 3. "
-        "Com menos de cinco preços, o sistema não descarta sozinho"
-        in swap_html
+        "Com menos de cinco preços, o sistema não descarta sozinho" in swap_html
     )
 
     page_html = client.get(reverse("pricing:screening", args=[4])).content.decode()

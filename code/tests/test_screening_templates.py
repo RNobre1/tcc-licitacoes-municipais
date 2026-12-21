@@ -1151,8 +1151,7 @@ def test_estimate_panel_renders_flagged_outlier_with_exact_portuguese_text():
     assert "R$ 49,00" in rendered
     assert (
         "Possível discrepante: a 4,2 MAD da mediana, acima do limiar de 3. "
-        "Com menos de cinco preços, o sistema não descarta sozinho"
-        in rendered
+        "Com menos de cinco preços, o sistema não descarta sozinho" in rendered
     )
 
 
