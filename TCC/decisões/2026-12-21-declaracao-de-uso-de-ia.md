@@ -84,6 +84,13 @@ redigido em rascunho pela IA e revisado, ajustado e aprovado por ele. A pedido
 dele, a declaração também diz que documentos reais da prefeitura passaram por
 essas ferramentas.
 
+**Revisão do mesmo dia, depois de o autor ler o PDF:** ele pediu que o texto
+não mencionasse o tutor e dissesse só que ele escreve à mão parte do código. Os
+testes que o tutor escrevia continuam declarados, porque a frase da programação
+passou a dizer que agentes implementaram a maior parte dos testes automatizados;
+antes ela dizia que os testes eram definidos pelo autor, o que descrevia de mais
+a parte dele.
+
 ## Justificativa
 
 A Resolução é a norma vigente e cobre exatamente os usos que o trabalho tem. A
