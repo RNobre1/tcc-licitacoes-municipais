@@ -7,6 +7,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+import httpx
+
 FETCH_FAILURE_CACHE_TIMEOUT_SECONDS = 300
 ON_DEMAND_FETCH_TIMEOUT_SECONDS = 2.0
 PNCP_HTTP_MAX_CONNECTIONS = 2
@@ -25,8 +27,6 @@ def get_pncp_http_client() -> Any:
     if _PNCP_HTTP_CLIENT is None:
         with _PNCP_HTTP_CLIENT_LOCK:
             if _PNCP_HTTP_CLIENT is None:
-                import httpx
-
                 limits = httpx.Limits(
                     max_connections=PNCP_HTTP_MAX_CONNECTIONS,
                     max_keepalive_connections=PNCP_HTTP_MAX_KEEPALIVE_CONNECTIONS,
@@ -220,6 +220,44 @@ def has_pending_result(public_item: Any) -> bool:
     return False
 
 
+def pncp_httpx_transport(
+    url: str,
+    params: dict[str, Any] | None = None,
+    *,
+    timeout: float = ON_DEMAND_FETCH_TIMEOUT_SECONDS,
+) -> tuple[int, Any]:
+    """HTTP transport using the shared pooled httpx.Client for PncpClient."""
+    from ingestion.client import PncpResponseError
+
+    client = get_pncp_http_client()
+    headers = {"Accept": "application/json"}
+
+    for attempt in range(2):
+        try:
+            response = client.get(url, params=params, headers=headers, timeout=timeout)
+        except httpx.RemoteProtocolError, httpx.ReadError:
+            if attempt == 1:
+                raise
+            # Reused keep-alive socket closed by upstream; retry once without touching timeouts.
+            continue
+
+        status = response.status_code
+        if status == 204:
+            return 204, None
+        if status != 200:
+            # Never decode or pass response bodies into errors or logs on non-200 paths.
+            return status, None
+        try:
+            return status, response.json()
+        except Exception as exc:
+            raise PncpResponseError(
+                f"Failed to decode PNCP response as JSON (status {status})",
+                status=status,
+            ) from exc
+
+    raise httpx.ReadError("PNCP request failed without a response")  # pragma: no cover
+
+
 def fetch_item_results_network(
     public_item: Any,
     timeout: float = ON_DEMAND_FETCH_TIMEOUT_SECONDS,
@@ -234,66 +272,22 @@ def fetch_item_results_network(
             numero_item=public_item.item_number,
         )
 
-    import httpx
-    from django.utils import timezone
+    from ingestion import client as pncp_client_module
 
-    from ingestion.client import DEFAULT_PNCP_BASE_URL, PncpResponseError
-    from ingestion.models import RawRecord
-
-    cnpj = str(public_item.cnpj)
-    ano = int(public_item.year)
-    sequencial = int(public_item.purchase_sequence)
-    numero_item = int(public_item.item_number)
-    endpoint = (
-        f"/api/pncp/v1/orgaos/{cnpj}/compras/{ano}/{sequencial}/itens/{numero_item}/resultados"
+    transport = (
+        pncp_httpx_transport
+        if timeout == ON_DEMAND_FETCH_TIMEOUT_SECONDS
+        else lambda url, params=None: pncp_httpx_transport(url, params, timeout=timeout)
     )
-    url = f"{DEFAULT_PNCP_BASE_URL.rstrip('/')}{endpoint}"
-
-    client = get_pncp_http_client()
-    headers = {"Accept": "application/json"}
-
-    response = None
-    for attempt in range(2):
-        try:
-            response = client.get(url, headers=headers, timeout=timeout)
-            break
-        except (httpx.RemoteProtocolError, httpx.ReadError) as exc:
-            if isinstance(exc, httpx.TimeoutException) or attempt == 1:
-                raise
-            # Reused keep-alive socket closed by upstream; retry once without touching timeouts.
-
-    assert response is not None
-    status = response.status_code
-
-    if status == 204:
-        payload: Any = []
-    elif status != 200:
-        # Never embed response bodies or headers in exceptions or logs.
-        raise PncpResponseError(
-            f"PNCP item results request failed with status {status}",
-            status=status,
-        )
-    else:
-        try:
-            payload = response.json()
-        except Exception as exc:
-            raise PncpResponseError(
-                f"Failed to decode PNCP item results response as JSON (status {status})",
-                status=status,
-            ) from exc
-        if not isinstance(payload, list):
-            raise PncpResponseError(
-                "PNCP item results request returned invalid payload type: "
-                f"{type(payload).__name__}",
-                status=status,
-            )
-
-    return RawRecord(
-        endpoint=endpoint,
-        params={},
-        fetched_at=timezone.now(),
-        payload=payload,
-        status_code=status,
+    return pncp_client_module.PncpClient(
+        base_url=pncp_client_module.DEFAULT_PNCP_BASE_URL,
+        transport=transport,
+    ).fetch_item_results(
+        cnpj=str(public_item.cnpj),
+        ano=int(public_item.year),
+        sequencial=int(public_item.purchase_sequence),
+        numero_item=int(public_item.item_number),
+        save=False,
     )
 
 
@@ -337,6 +331,9 @@ def fetch_awarded_price_on_demand(
 
     try:
         record = fetch_item_results_network(public_item, timeout=timeout, fetch_fn=fetch_fn)
+    except httpx.PoolTimeout:
+        # Local connection-pool contention is not a PNCP outage; retry on next open.
+        return
     except Exception:
         record_fetch_failure(public_item)
         return

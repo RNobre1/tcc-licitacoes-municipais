@@ -2,6 +2,8 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import MagicMock
 
+import pytest
+
 from pricing.candidates import (
     Candidate,
     build_provenance_url,
@@ -434,25 +436,88 @@ def test_fetch_awarded_price_on_demand_selects_valid_result_skipping_cancelled()
 
 
 def test_pncp_http_client_is_thread_safe_singleton_with_bounded_pool(monkeypatch):
+    import http.server
+    import threading
     from concurrent.futures import ThreadPoolExecutor
+
+    import httpx
 
     from pricing import candidates
 
+    recorded_limits: list[httpx.Limits] = []
+    real_limits = httpx.Limits
+
+    def spy_limits(*args, **kwargs):
+        lim = real_limits(*args, **kwargs)
+        recorded_limits.append(lim)
+        return lim
+
+    monkeypatch.setattr(httpx, "Limits", spy_limits)
     monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", None)
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         clients = list(executor.map(lambda _: candidates.get_pncp_http_client(), range(12)))
 
     first = clients[0]
+    lock = threading.Lock()
+    server_hits = 0
+    two_held = threading.Event()
+    release = threading.Event()
+
+    class HoldingHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            nonlocal server_hits
+            with lock:
+                server_hits += 1
+                if server_hits == 2:
+                    two_held.set()
+            if self.path == "/hold":
+                release.wait(timeout=5.0)
+            body = b"[]"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), HoldingHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         assert all(c is first for c in clients)
-        pool = first._transport._pool
-        assert pool._max_connections == 2
-        assert pool._max_keepalive_connections == 2
-        assert pool._keepalive_expiry == candidates.PNCP_HTTP_KEEPALIVE_EXPIRY_SECONDS
+        assert len(recorded_limits) == 1
+        assert recorded_limits[0].max_connections == 2
+        assert recorded_limits[0].max_keepalive_connections == 2
+        assert recorded_limits[0].keepalive_expiry == candidates.PNCP_HTTP_KEEPALIVE_EXPIRY_SECONDS
         assert 5.0 < candidates.PNCP_HTTP_KEEPALIVE_EXPIRY_SECONDS <= 30.0
+
+        # Behavioral check: hold 2 real connections on the singleton pool; 3rd must hit PoolTimeout.
+        with ThreadPoolExecutor(max_workers=2) as holders:
+            f1 = holders.submit(first.get, f"{base_url}/hold", timeout=5.0)
+            f2 = holders.submit(first.get, f"{base_url}/hold", timeout=5.0)
+            assert two_held.wait(timeout=2.0)
+
+            import pytest
+
+            with pytest.raises(httpx.PoolTimeout):
+                first.get(f"{base_url}/overflow", timeout=httpx.Timeout(2.0, pool=0.05))
+            assert server_hits == 2
+
+            release.set()
+            assert f1.result(timeout=2.0).status_code == 200
+            assert f2.result(timeout=2.0).status_code == 200
+
+        # Pool slots are reusable once released.
+        assert first.get(f"{base_url}/after", timeout=2.0).status_code == 200
+        assert server_hits == 3
     finally:
+        release.set()
         candidates._reset_pncp_http_client()
+        server.shutdown()
+        server.server_close()
 
 
 def test_fetch_item_results_network_reuses_client_and_parses_payload(monkeypatch):
@@ -629,4 +694,155 @@ def test_fetch_awarded_price_on_demand_does_not_log_response_bodies(monkeypatch,
         assert cache.get(f"pncp_fetch_failed_{item_pk}") is True
     finally:
         cache.delete(f"pncp_fetch_failed_{item_pk}")
+        mock_client.close()
+
+
+@pytest.mark.django_db
+def test_fetch_awarded_price_on_demand_pool_timeout_with_real_server_is_not_cached(
+    monkeypatch,
+):
+    import http.server
+    import json
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import httpx
+    from django.core.cache import cache
+
+    import ingestion.client
+    from pricing import candidates
+
+    item_pk = 98300
+    cache.delete(f"pncp_fetch_failed_{item_pk}")
+
+    lock = threading.Lock()
+    held_hits = 0
+    two_held = threading.Event()
+    release = threading.Event()
+
+    class PoolContentionHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            nonlocal held_hits
+            if self.path == "/hold":
+                with lock:
+                    held_hits += 1
+                    if held_hits == 2:
+                        two_held.set()
+                release.wait(timeout=5.0)
+                body = b"[]"
+            else:
+                body = json.dumps(
+                    [
+                        {
+                            "numeroItem": 1,
+                            "situacaoCompraItemResultadoNome": "Informado",
+                            "dataCancelamento": None,
+                            "valorUnitarioHomologado": 44.00,
+                        }
+                    ]
+                ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PoolContentionHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    real_client = httpx.Client(
+        limits=httpx.Limits(max_connections=2, max_keepalive_connections=2, keepalive_expiry=15.0),
+        timeout=2.0,
+        http2=False,
+    )
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", real_client)
+    monkeypatch.setattr(ingestion.client, "DEFAULT_PNCP_BASE_URL", base_url)
+
+    mock_item = MagicMock()
+    mock_item.pk = item_pk
+    mock_item.cnpj = "00000000000007"
+    mock_item.year = 2026
+    mock_item.purchase_sequence = 50
+    mock_item.item_number = 1
+    mock_item.awarded_unit_price = None
+    raw_rec = MagicMock()
+    raw_rec.endpoint = "/compras/2026/50/itens"
+    raw_rec.payload = [{"numeroItem": 1, "temResultado": True}]
+    mock_item.raw_records.all.return_value = [raw_rec]
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as holders:
+            f1 = holders.submit(real_client.get, f"{base_url}/hold", timeout=5.0)
+            f2 = holders.submit(real_client.get, f"{base_url}/hold", timeout=5.0)
+            assert two_held.wait(timeout=2.0)
+
+            candidates.fetch_awarded_price_on_demand(mock_item, timeout=0.05)
+
+            assert mock_item.awarded_unit_price is None
+            assert candidates.is_fetch_failure_cached(mock_item) is False
+
+            release.set()
+            assert f1.result(timeout=2.0).status_code == 200
+            assert f2.result(timeout=2.0).status_code == 200
+
+        # Subsequent open succeeds immediately because no 5-min failure was cached.
+        candidates.fetch_awarded_price_on_demand(mock_item, timeout=2.0)
+        assert mock_item.awarded_unit_price == Decimal("44")
+    finally:
+        release.set()
+        cache.delete(f"pncp_fetch_failed_{item_pk}")
+        real_client.close()
+        server.shutdown()
+        server.server_close()
+
+
+def test_fetch_item_results_network_delegates_to_pncp_client_contract(monkeypatch):
+    import httpx
+    import pytest
+
+    from ingestion.client import PncpClient, PncpResponseError
+    from pricing import candidates
+
+    delegated_calls: list[tuple[tuple, dict]] = []
+    original_fetch_item_results = PncpClient.fetch_item_results
+
+    def spy_fetch_item_results(self, *args, **kwargs):
+        delegated_calls.append((args, kwargs))
+        return original_fetch_item_results(self, *args, **kwargs)
+
+    monkeypatch.setattr(PncpClient, "fetch_item_results", spy_fetch_item_results)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/1/resultados"):
+            return httpx.Response(204)
+        if request.url.path.endswith("/2/resultados"):
+            return httpx.Response(200, text="{not-json")
+        return httpx.Response(500, text="SECRET_BODY_SHOULD_NOT_LEAK")
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+    try:
+        item_204 = MagicMock(cnpj="00000000000007", year=2026, purchase_sequence=60, item_number=1)
+        rec = candidates.fetch_item_results_network(item_204, timeout=2.0)
+        assert rec.status_code == 204
+        assert rec.payload == []
+        assert len(delegated_calls) == 1
+        assert delegated_calls[0][1]["save"] is False
+
+        item_bad_json = MagicMock(
+            cnpj="00000000000007", year=2026, purchase_sequence=60, item_number=2
+        )
+        with pytest.raises(PncpResponseError) as exc_json:
+            candidates.fetch_item_results_network(item_bad_json, timeout=2.0)
+        assert exc_json.value.status == 200
+
+        item_500 = MagicMock(cnpj="00000000000007", year=2026, purchase_sequence=60, item_number=3)
+        with pytest.raises(PncpResponseError) as exc_500:
+            candidates.fetch_item_results_network(item_500, timeout=2.0)
+        assert exc_500.value.status == 500
+        assert "SECRET_BODY_SHOULD_NOT_LEAK" not in str(exc_500.value)
+    finally:
         mock_client.close()
