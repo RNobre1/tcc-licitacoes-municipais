@@ -800,7 +800,7 @@ def screening(request, item_id):
     )
     long_description_warning = (
         LONG_DESCRIPTION_WARNING_MESSAGE
-        if not query_truncated and is_long_description(item.description)
+        if is_item_text and is_long_description(item.description)
         else None
     )
 

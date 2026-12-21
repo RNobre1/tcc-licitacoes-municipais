@@ -205,6 +205,32 @@ def test_screening_renders_long_description_warning_only_above_threshold(client,
     assert LONG_DESCRIPTION_WARNING_MESSAGE not in rewritten_html
 
 
+def test_long_item_hides_warning_on_short_rewritten_query_and_keeps_it_on_item_text(
+    client, monkeypatch
+):
+    monkeypatch.setattr(views, "search_function", lambda **kwargs: [])
+    monkeypatch.setattr(views, "corpus_info_function", lambda: None)
+
+    long_item = _make_item(description="a" * (LONG_DESCRIPTION_WARNING_LENGTH + 100))
+
+    rewritten_resp = client.get(
+        reverse("pricing:screening", args=[long_item.id]),
+        {"query": "papel sulfite"},
+    )
+    assert rewritten_resp.status_code == 200
+    rewritten_html = rewritten_resp.content.decode()
+    assert rewritten_resp.context["is_item_text"] is False
+    assert rewritten_resp.context["query_truncated"] is False
+    assert not _has_rendered_long_description_warning(rewritten_html)
+    assert LONG_DESCRIPTION_WARNING_MESSAGE not in rewritten_html
+
+    item_text_resp = client.get(reverse("pricing:screening", args=[long_item.id]))
+    assert item_text_resp.status_code == 200
+    item_text_html = item_text_resp.content.decode()
+    assert item_text_resp.context["is_item_text"] is True
+    assert _has_rendered_long_description_warning(item_text_html)
+
+
 def test_screening_buscar_get_preserves_long_item_text_and_expected_price_without_500_cut(
     client, monkeypatch
 ):
