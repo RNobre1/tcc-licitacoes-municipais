@@ -118,6 +118,54 @@ uv run --env-file .env python manage.py prune_index
 
 - `prune_index` derives the collection name from `--model` and `--revision` (matching `index_public_items` defaults) without loading the embedding model, scrolls point IDs in batches (`--batch-size`, default `1000`), and deletes points absent from PostgreSQL.
 
+## Daily Index Update (A3)
+
+Collect the previous day's national PNCP publications (`modalities 6, 8, 7`, date in `America/Sao_Paulo`), build `PublicItem` records for that date slice only, and upsert only that slice into the system Qdrant collection (`SYSTEM_EMBEDDING_MODEL` + A7 storage config):
+
+```bash
+uv run --env-file .env python manage.py update_daily_index --dry-run
+uv run --env-file .env python manage.py update_daily_index
+uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
+```
+
+- **Idempotency & slice isolation:** Re-running `update_daily_index --date YYYY-MM-DD` skips purchases already stored in `RawRecord`, updates `PublicItem` rows idempotently within the target day without overwriting existing awarded prices or `/resultados` provenance, and upserts Qdrant points by `PublicItem.pk` without touching other dates.
+- **Estimated price only until D17:** Items entering through `update_daily_index` carry only the estimated price (`estimated_unit_price`) until D17 (awarded-price collection), because `temResultado` is captured the next day (`items_with_result` in the log) and never refreshed by this routine.
+- **Recovery after failure:** If a night fails or a modality stops partway through, re-run that date safely with `update_daily_index --date YYYY-MM-DD`.
+- **Dry run (`--dry-run`):** Fetches and counts the target day's publications, purchases, and items without writing to PostgreSQL, Qdrant, or the nightly log.
+- **Nightly log (`show_daily_index_log`):** Each non-dry run appends one JSON line to `~/.local/state/preparatory-phase-support/daily_index_runs.jsonl` (outside the repository; override with `--log-file`) recording `started_at`, `finished_at`, `duration_seconds`, public counts (purchases, items, `items_with_result`, points), and failure reasons (exception class and HTTP status, never raw payloads). No confidential prices (`expected_price` / `secret_budget` estimates) or user data are ever logged. Inspect the previous night's run with:
+  ```bash
+  uv run --env-file .env python manage.py show_daily_index_log
+  uv run --env-file .env python manage.py show_daily_index_log --date 2026-12-20
+  uv run --env-file .env python manage.py show_daily_index_log --last 5 --json
+  ```
+
+### Scheduling on macOS (`launchd`)
+
+A template LaunchAgent plist is provided at [`deploy/br.dev.rnobre.tcc-daily-index-update.plist`](deploy/br.dev.rnobre.tcc-daily-index-update.plist), configured to run daily at `02:00` local time (`America/Sao_Paulo`):
+
+1. Ensure PostgreSQL and Qdrant are running (`make up`) and `.env` is configured in `code/`.
+2. Copy the template to `~/Library/LaunchAgents/` and replace `/REPLACE_WITH_PATH_TO_REPO` and `/REPLACE_WITH_HOME` with your local paths:
+   ```bash
+   cp deploy/br.dev.rnobre.tcc-daily-index-update.plist ~/Library/LaunchAgents/
+   # Edit WorkingDirectory, StandardOutPath, and StandardErrorPath, then validate:
+   plutil -lint ~/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist
+   ```
+3. Load and verify the LaunchAgent:
+   ```bash
+   launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist
+   launchctl print "gui/$(id -u)/br.dev.rnobre.tcc-daily-index-update"
+   ```
+4. Check the nightly log after a run:
+   ```bash
+   uv run --env-file .env python manage.py show_daily_index_log
+   tail -n 50 ~/Library/Logs/tcc-daily-index-update.out.log ~/Library/Logs/tcc-daily-index-update.err.log
+   ```
+5. Uninstall the LaunchAgent when field testing ends:
+   ```bash
+   launchctl bootout "gui/$(id -u)" ~/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist
+   rm ~/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist
+   ```
+
 ## Testing
 
 Run the test suite:

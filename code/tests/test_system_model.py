@@ -308,7 +308,11 @@ def test_system_collection_storage_single_source_of_truth_and_reasons():
 
 def test_views_and_commands_derive_model_defaults_from_single_source():
     from pricing import views
-    from semantic_index.management.commands import index_public_items, prune_index
+    from semantic_index.management.commands import (
+        index_public_items,
+        prune_index,
+        update_daily_index,
+    )
     from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
     expected_name = SYSTEM_EMBEDDING_MODEL.name
@@ -320,6 +324,8 @@ def test_views_and_commands_derive_model_defaults_from_single_source():
     assert expected_revision == index_public_items.DEFAULT_REVISION
     assert expected_name == prune_index.DEFAULT_MODEL
     assert expected_revision == prune_index.DEFAULT_REVISION
+    assert expected_name == update_daily_index.DEFAULT_MODEL
+    assert expected_revision == update_daily_index.DEFAULT_REVISION
 
 
 def test_get_embedding_model_passes_full_system_model_spec(monkeypatch):

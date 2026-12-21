@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -85,12 +85,111 @@ def _parse_date(val: date | str | None) -> date | None:
     return date.fromisoformat(val_str[:10])
 
 
+def _register_listing_publications(
+    pub_lookup: dict[tuple[str, int, int], _PubMetadata],
+    rec_id: int,
+    fetched_at: datetime,
+    payload: Any,
+    start_date: date | None,
+    end_date: date | None,
+) -> None:
+    if not isinstance(payload, dict):
+        return
+    data = payload.get("data", [])
+    if not isinstance(data, list):
+        return
+    for pub in data:
+        if not isinstance(pub, dict):
+            continue
+        orgao = pub.get("orgaoEntidade") or {}
+        cnpj = orgao.get("cnpj") if isinstance(orgao, dict) else None
+        ano = pub.get("anoCompra")
+        seq = pub.get("sequencialCompra")
+        if not cnpj or ano is None or seq is None:
+            continue
+        key = (str(cnpj), int(ano), int(seq))
+        pub_date_str = pub.get("dataPublicacaoPncp")
+        if not pub_date_str:
+            continue
+        try:
+            pub_date = datetime.fromisoformat(str(pub_date_str)[:10]).date()
+        except Exception:
+            continue
+
+        if start_date and pub_date < start_date:
+            continue
+        if end_date and pub_date > end_date:
+            continue
+
+        agency_name = (orgao.get("razaoSocial") or "") if isinstance(orgao, dict) else ""
+        agency_cnpj = str(cnpj)
+        unidade = pub.get("unidadeOrgao") or {}
+        state = str(unidade.get("ufSigla") or "").strip() if isinstance(unidade, dict) else ""
+        try:
+            modality = int(pub.get("modalidadeId", 0) or 0)
+        except Exception:
+            modality = 0
+        if not state or modality <= 0:
+            continue
+
+        prev = pub_lookup.get(key)
+        if prev is None or (fetched_at, rec_id) > (prev.fetched_at, prev.raw_record_id):
+            pub_lookup[key] = _PubMetadata(
+                pub_date, agency_name, agency_cnpj, state, modality, rec_id, fetched_at
+            )
+
+
+def _register_single_purchase_publication(
+    pub_lookup: dict[tuple[str, int, int], _PubMetadata],
+    rec_id: int,
+    endpoint: str,
+    fetched_at: datetime,
+    payload: Any,
+    start_date: date | None,
+    end_date: date | None,
+) -> None:
+    m = PURCHASE_ENDPOINT_PATTERN.match(endpoint)
+    if not m or not isinstance(payload, dict):
+        return
+    key = (str(m.group("cnpj")), int(m.group("ano")), int(m.group("seq")))
+    pub_date_str = payload.get("dataPublicacaoPncp")
+    if not pub_date_str:
+        return
+    try:
+        pub_date = datetime.fromisoformat(str(pub_date_str)[:10]).date()
+    except Exception:
+        return
+
+    if (start_date and pub_date < start_date) or (end_date and pub_date > end_date):
+        return
+
+    orgao = payload.get("orgaoEntidade") or {}
+    agency_name = (orgao.get("razaoSocial") or "") if isinstance(orgao, dict) else ""
+    agency_cnpj = str(key[0])
+    unidade = payload.get("unidadeOrgao") or {}
+    state = str(unidade.get("ufSigla") or "").strip() if isinstance(unidade, dict) else ""
+    try:
+        modality = int(payload.get("modalidadeId", 0) or 0)
+    except Exception:
+        modality = 0
+    if not state or modality <= 0:
+        return
+
+    prev = pub_lookup.get(key)
+    if prev is None or (fetched_at, rec_id) > (prev.fetched_at, prev.raw_record_id):
+        pub_lookup[key] = _PubMetadata(
+            pub_date, agency_name, agency_cnpj, state, modality, rec_id, fetched_at
+        )
+
+
 def build_public_items(
     start: date | str | None = None,
     end: date | str | None = None,
     *,
     failed_purchases_file: str | Path | None = DEFAULT_FAILED_PURCHASES_FILE,
     on_error: Callable[[str], None] | None = None,
+    pub_records: Sequence[RawRecord] | None = None,
+    include_results: bool = True,
 ) -> BuildResult:
     """Build or update PublicItem records from latest RawRecords idempotently in streaming mode."""
     failed_path = Path(failed_purchases_file) if failed_purchases_file else None
@@ -106,102 +205,43 @@ def build_public_items(
 
         pub_lookup: dict[tuple[str, int, int], _PubMetadata] = {}
 
-        # 1. Deduplicate publication records and index by (cnpj, ano, seq)
-        pub_qs = (
-            RawRecord.objects.filter(endpoint__startswith=PUB_ENDPOINT)
-            .values_list("id", "fetched_at", "payload")
-            .iterator(chunk_size=500)
-        )
-        for rec_id, fetched_at, payload in pub_qs:
-            if not isinstance(payload, dict):
-                continue
-            data = payload.get("data", [])
-            if not isinstance(data, list):
-                continue
-            for pub in data:
-                if not isinstance(pub, dict):
-                    continue
-                orgao = pub.get("orgaoEntidade") or {}
-                cnpj = orgao.get("cnpj") if isinstance(orgao, dict) else None
-                ano = pub.get("anoCompra")
-                seq = pub.get("sequencialCompra")
-                if not cnpj or ano is None or seq is None:
-                    continue
-                key = (str(cnpj), int(ano), int(seq))
-                pub_date_str = pub.get("dataPublicacaoPncp")
-                if not pub_date_str:
-                    continue
-                try:
-                    pub_date = datetime.fromisoformat(str(pub_date_str)[:10]).date()
-                except Exception:
-                    continue
-
-                if start_date and pub_date < start_date:
-                    continue
-                if end_date and pub_date > end_date:
-                    continue
-
-                agency_name = (orgao.get("razaoSocial") or "") if isinstance(orgao, dict) else ""
-                agency_cnpj = str(cnpj)
-                unidade = pub.get("unidadeOrgao") or {}
-                state = (
-                    str(unidade.get("ufSigla") or "").strip() if isinstance(unidade, dict) else ""
-                )
-                try:
-                    modality = int(pub.get("modalidadeId", 0) or 0)
-                except Exception:
-                    modality = 0
-                if not state or modality <= 0:
-                    continue
-
-                prev = pub_lookup.get(key)
-                if prev is None or (fetched_at, rec_id) > (prev.fetched_at, prev.raw_record_id):
-                    pub_lookup[key] = _PubMetadata(
-                        pub_date, agency_name, agency_cnpj, state, modality, rec_id, fetched_at
+        if pub_records is not None:
+            for rec in pub_records:
+                if rec.endpoint.startswith(PUB_ENDPOINT):
+                    _register_listing_publications(
+                        pub_lookup, rec.id, rec.fetched_at, rec.payload, start_date, end_date
                     )
+                elif rec.endpoint.startswith("/api/consulta/v1/orgaos/"):
+                    _register_single_purchase_publication(
+                        pub_lookup,
+                        rec.id,
+                        rec.endpoint,
+                        rec.fetched_at,
+                        rec.payload,
+                        start_date,
+                        end_date,
+                    )
+        else:
+            # 1. Deduplicate publication records and index by (cnpj, ano, seq)
+            pub_qs = (
+                RawRecord.objects.filter(endpoint__startswith=PUB_ENDPOINT)
+                .values_list("id", "fetched_at", "payload")
+                .iterator(chunk_size=500)
+            )
+            for rec_id, fetched_at, payload in pub_qs:
+                _register_listing_publications(
+                    pub_lookup, rec_id, fetched_at, payload, start_date, end_date
+                )
 
-        # 1b. Support single purchase endpoint records: /orgaos/{cnpj}/compras/{ano}/{seq}
-        single_pub_qs = (
-            RawRecord.objects.filter(endpoint__startswith="/api/consulta/v1/orgaos/")
-            .values_list("id", "endpoint", "fetched_at", "payload")
-            .iterator(chunk_size=500)
-        )
-        for rec_id, endpoint, fetched_at, payload in single_pub_qs:
-            m = PURCHASE_ENDPOINT_PATTERN.match(endpoint)
-            if not m:
-                continue
-            if not isinstance(payload, dict):
-                continue
-            key = (str(m.group("cnpj")), int(m.group("ano")), int(m.group("seq")))
-            pub_date_str = payload.get("dataPublicacaoPncp")
-            if not pub_date_str:
-                continue
-            try:
-                pub_date = datetime.fromisoformat(str(pub_date_str)[:10]).date()
-            except Exception:
-                continue
-
-            if start_date and pub_date < start_date:
-                continue
-            if end_date and pub_date > end_date:
-                continue
-
-            orgao = payload.get("orgaoEntidade") or {}
-            agency_name = (orgao.get("razaoSocial") or "") if isinstance(orgao, dict) else ""
-            agency_cnpj = str(key[0])
-            unidade = payload.get("unidadeOrgao") or {}
-            state = str(unidade.get("ufSigla") or "").strip() if isinstance(unidade, dict) else ""
-            try:
-                modality = int(payload.get("modalidadeId", 0) or 0)
-            except Exception:
-                modality = 0
-            if not state or modality <= 0:
-                continue
-
-            prev = pub_lookup.get(key)
-            if prev is None or (fetched_at, rec_id) > (prev.fetched_at, prev.raw_record_id):
-                pub_lookup[key] = _PubMetadata(
-                    pub_date, agency_name, agency_cnpj, state, modality, rec_id, fetched_at
+            # 1b. Support single purchase endpoint records: /orgaos/{cnpj}/compras/{ano}/{seq}
+            single_pub_qs = (
+                RawRecord.objects.filter(endpoint__startswith="/api/consulta/v1/orgaos/")
+                .values_list("id", "endpoint", "fetched_at", "payload")
+                .iterator(chunk_size=500)
+            )
+            for rec_id, endpoint, fetched_at, payload in single_pub_qs:
+                _register_single_purchase_publication(
+                    pub_lookup, rec_id, endpoint, fetched_at, payload, start_date, end_date
                 )
 
         built_count = 0
@@ -283,16 +323,15 @@ def build_public_items(
 
                     awarded_price, res_rec = result_lookup.get(num_item, (None, None))
                     provenance_ids = [r.id, pub.raw_record_id]
-                    if res_rec is not None and res_rec.id:
+                    if include_results and res_rec is not None and res_rec.id:
                         provenance_ids.append(res_rec.id)
 
-                    defaults = {
+                    defaults: dict[str, Any] = {
                         "description": description,
                         "unit": unit,
                         "unit_normalized": unit_normalized,
                         "quantity": quantity,
                         "estimated_unit_price": estimated_price,
-                        "awarded_unit_price": awarded_price,
                         "has_result": has_result,
                         "secret_budget": secret_budget,
                         "published_on": pub.published_on,
@@ -302,6 +341,8 @@ def build_public_items(
                         "modality": pub.modality,
                         "item_kind": item_kind,
                     }
+                    if include_results:
+                        defaults["awarded_unit_price"] = awarded_price
                     parsed_items[num_item] = (defaults, provenance_ids)
 
             if not parsed_items:
@@ -337,30 +378,35 @@ def build_public_items(
                 if to_create:
                     PublicItem.objects.bulk_create(to_create)
                 if to_update:
+                    update_fields = [
+                        "description",
+                        "unit",
+                        "unit_normalized",
+                        "quantity",
+                        "estimated_unit_price",
+                        "has_result",
+                        "secret_budget",
+                        "published_on",
+                        "agency_name",
+                        "agency_cnpj",
+                        "state",
+                        "modality",
+                        "item_kind",
+                    ]
+                    if include_results:
+                        update_fields.insert(5, "awarded_unit_price")
                     PublicItem.objects.bulk_update(
                         to_update,
-                        fields=[
-                            "description",
-                            "unit",
-                            "unit_normalized",
-                            "quantity",
-                            "estimated_unit_price",
-                            "awarded_unit_price",
-                            "has_result",
-                            "secret_budget",
-                            "published_on",
-                            "agency_name",
-                            "agency_cnpj",
-                            "state",
-                            "modality",
-                            "item_kind",
-                        ],
+                        fields=update_fields,
                     )
 
                 Through = PublicItem.raw_records.through
                 all_items = to_create + to_update
                 all_pks = [it.pk for it in all_items]
-                Through.objects.filter(publicitem_id__in=all_pks).delete()
+                through_qs = Through.objects.filter(publicitem_id__in=all_pks)
+                if not include_results:
+                    through_qs = through_qs.exclude(rawrecord__endpoint__endswith="/resultados")
+                through_qs.delete()
 
                 through_rows = []
                 for it in all_items:
@@ -405,36 +451,79 @@ def build_public_items(
                     failed_handle.write(json.dumps(failed_rec) + "\n")
                     failed_handle.flush()
 
-        records_qs = (
-            RawRecord.objects.filter(endpoint__startswith=RAW_ITEM_PREFIX)
-            .order_by("endpoint")
-            .iterator(chunk_size=1000)
-        )
+        if pub_records is not None:
+            if not pub_lookup:
+                return BuildResult(0, 0, 0, None)
 
-        current_key: tuple[str, int, int] | None = None
-        current_item_records: list[RawRecord] = []
-        current_result_records: list[tuple[int, RawRecord]] = []
+            target_endpoints = [
+                f"/api/pncp/v1/orgaos/{cnpj}/compras/{ano}/{seq}/itens"
+                for cnpj, ano, seq in pub_lookup
+            ]
+            item_records_by_key: dict[tuple[str, int, int], list[RawRecord]] = defaultdict(list)
+            result_records_by_key: dict[tuple[str, int, int], list[tuple[int, RawRecord]]] = (
+                defaultdict(list)
+            )
+            chunk_size = 2000
+            for idx in range(0, len(target_endpoints), chunk_size):
+                chunk = target_endpoints[idx : idx + chunk_size]
+                for r in RawRecord.objects.filter(endpoint__in=chunk).iterator(chunk_size=1000):
+                    m = ITEM_ENDPOINT_PATTERN.match(r.endpoint)
+                    if not m:
+                        continue
+                    pkey = (str(m.group("cnpj")), int(m.group("ano")), int(m.group("seq")))
+                    if pkey in pub_lookup:
+                        item_records_by_key[pkey].append(r)
 
-        for r in records_qs:
-            m = PURCHASE_KEY_PATTERN.match(r.endpoint)
-            if not m:
-                continue
-            purchase_key = (str(m.group("cnpj")), int(m.group("ano")), int(m.group("seq")))
-            if purchase_key != current_key:
-                if current_key is not None:
-                    _run_purchase(current_key, current_item_records, current_result_records)
-                    current_item_records.clear()
-                    current_result_records.clear()
-                current_key = purchase_key
+            if include_results:
+                res_qs = RawRecord.objects.filter(
+                    endpoint__startswith=RAW_ITEM_PREFIX,
+                    endpoint__endswith="/resultados",
+                ).iterator(chunk_size=1000)
+                for r in res_qs:
+                    m = RESULT_ENDPOINT_PATTERN.match(r.endpoint)
+                    if not m:
+                        continue
+                    pkey = (str(m.group("cnpj")), int(m.group("ano")), int(m.group("seq")))
+                    if pkey in pub_lookup:
+                        result_records_by_key[pkey].append((int(m.group("item")), r))
 
-            item_str = m.group("item")
-            if item_str is None:
-                current_item_records.append(r)
-            else:
-                current_result_records.append((int(item_str), r))
+            for pkey in sorted(item_records_by_key.keys()):
+                _run_purchase(
+                    pkey,
+                    item_records_by_key[pkey],
+                    result_records_by_key.get(pkey, []),
+                )
+        else:
+            records_qs = (
+                RawRecord.objects.filter(endpoint__startswith=RAW_ITEM_PREFIX)
+                .order_by("endpoint")
+                .iterator(chunk_size=1000)
+            )
 
-        if current_key is not None:
-            _run_purchase(current_key, current_item_records, current_result_records)
+            current_key: tuple[str, int, int] | None = None
+            current_item_records: list[RawRecord] = []
+            current_result_records: list[tuple[int, RawRecord]] = []
+
+            for r in records_qs:
+                m = PURCHASE_KEY_PATTERN.match(r.endpoint)
+                if not m:
+                    continue
+                purchase_key = (str(m.group("cnpj")), int(m.group("ano")), int(m.group("seq")))
+                if purchase_key != current_key:
+                    if current_key is not None:
+                        _run_purchase(current_key, current_item_records, current_result_records)
+                        current_item_records.clear()
+                        current_result_records.clear()
+                    current_key = purchase_key
+
+                item_str = m.group("item")
+                if item_str is None:
+                    current_item_records.append(r)
+                else:
+                    current_result_records.append((int(item_str), r))
+
+            if current_key is not None:
+                _run_purchase(current_key, current_item_records, current_result_records)
 
         recorded_file = str(failed_path) if failed_count > 0 and failed_path is not None else None
         return BuildResult(
