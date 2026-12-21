@@ -359,20 +359,19 @@ def test_candidate_without_price_and_not_secret_budget_is_no_price():
 
 def test_fetch_awarded_price_on_demand_uses_short_timeout(monkeypatch):
     """Mutant killer 4: fetch_awarded_price_on_demand passes timeout=2.0 (not 20.0)."""
+    import httpx
+
+    from pricing import candidates
     from pricing.candidates import fetch_awarded_price_on_demand
 
-    recorded_timeout = None
+    recorded_timeouts: list[dict[str, float] | None] = []
 
-    def fake_fetch_item_results(**kwargs):
-        nonlocal recorded_timeout
-        transport = kwargs.get("transport")
-        if transport and hasattr(transport, "keywords"):
-            recorded_timeout = transport.keywords.get("timeout")
-        return None
+    def handler(request: httpx.Request) -> httpx.Response:
+        recorded_timeouts.append(request.extensions.get("timeout"))
+        return httpx.Response(204)
 
-    import ingestion.client
-
-    monkeypatch.setattr(ingestion.client, "fetch_item_results", fake_fetch_item_results)
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
 
     mock_pi = MagicMock()
     mock_pi.cnpj = "00000000000001"
@@ -386,8 +385,11 @@ def test_fetch_awarded_price_on_demand_uses_short_timeout(monkeypatch):
     raw_rec.payload = [{"numeroItem": 1, "temResultado": True}]
     mock_pi.raw_records.all.return_value = [raw_rec]
 
-    fetch_awarded_price_on_demand(mock_pi)
-    assert recorded_timeout == 2.0
+    try:
+        fetch_awarded_price_on_demand(mock_pi)
+        assert recorded_timeouts == [{"connect": 2.0, "read": 2.0, "write": 2.0, "pool": 2.0}]
+    finally:
+        mock_client.close()
 
 
 def test_fetch_awarded_price_on_demand_selects_valid_result_skipping_cancelled():
@@ -429,3 +431,202 @@ def test_fetch_awarded_price_on_demand_selects_valid_result_skipping_cancelled()
 
     fetch_awarded_price_on_demand(mock_item, fetch_fn=fake_fetch)
     assert mock_item.awarded_unit_price == Decimal("10")
+
+
+def test_pncp_http_client_is_thread_safe_singleton_with_bounded_pool(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from pricing import candidates
+
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", None)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        clients = list(executor.map(lambda _: candidates.get_pncp_http_client(), range(12)))
+
+    first = clients[0]
+    try:
+        assert all(c is first for c in clients)
+        pool = first._transport._pool
+        assert pool._max_connections == 2
+        assert pool._max_keepalive_connections == 2
+        assert pool._keepalive_expiry == candidates.PNCP_HTTP_KEEPALIVE_EXPIRY_SECONDS
+        assert 5.0 < candidates.PNCP_HTTP_KEEPALIVE_EXPIRY_SECONDS <= 30.0
+    finally:
+        candidates._reset_pncp_http_client()
+
+
+def test_fetch_item_results_network_reuses_client_and_parses_payload(monkeypatch):
+    import httpx
+
+    from pricing import candidates
+
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        assert request.headers.get("Accept") == "application/json"
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "numeroItem": 1,
+                    "situacaoCompraItemResultadoNome": "Informado",
+                    "dataCancelamento": None,
+                    "valorUnitarioHomologado": 12.34,
+                }
+            ],
+        )
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+
+    try:
+        item1 = MagicMock(cnpj="00000000000007", year=2026, purchase_sequence=10, item_number=1)
+        item2 = MagicMock(cnpj="00000000000007", year=2026, purchase_sequence=11, item_number=2)
+
+        r1 = candidates.fetch_item_results_network(item1, timeout=2.0)
+        r2 = candidates.fetch_item_results_network(item2, timeout=2.0)
+
+        assert len(requested_urls) == 2
+        assert r1.status_code == 200 and r1.payload[0]["valorUnitarioHomologado"] == 12.34
+        assert r2.status_code == 200 and r2.payload[0]["valorUnitarioHomologado"] == 12.34
+        assert candidates.get_pncp_http_client() is mock_client
+    finally:
+        mock_client.close()
+
+
+def test_fetch_item_results_network_retries_once_on_stale_socket_error(monkeypatch):
+    import httpx
+    import pytest
+
+    from pricing import candidates
+
+    for exc_cls in (httpx.RemoteProtocolError, httpx.ReadError):
+        attempts = 0
+
+        def handler(request: httpx.Request, cls=exc_cls) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise cls("stale keep-alive socket", request=request)
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "numeroItem": 1,
+                        "situacaoCompraItemResultadoNome": "Informado",
+                        "dataCancelamento": None,
+                        "valorUnitarioHomologado": 42.10,
+                    }
+                ],
+            )
+
+        mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+        monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+        try:
+            item = MagicMock(cnpj="00000000000007", year=2026, purchase_sequence=20, item_number=1)
+            rec = candidates.fetch_item_results_network(item, timeout=2.0)
+            assert attempts == 2
+            assert rec.payload[0]["valorUnitarioHomologado"] == 42.10
+        finally:
+            mock_client.close()
+
+        attempts_always_fail = 0
+
+        def always_fail(request: httpx.Request, cls=exc_cls) -> httpx.Response:
+            nonlocal attempts_always_fail
+            attempts_always_fail += 1
+            raise cls("broken socket", request=request)
+
+        failing_client = httpx.Client(transport=httpx.MockTransport(always_fail))
+        monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", failing_client)
+        try:
+            item = MagicMock(cnpj="00000000000007", year=2026, purchase_sequence=21, item_number=1)
+            with pytest.raises(exc_cls):
+                candidates.fetch_item_results_network(item, timeout=2.0)
+            assert attempts_always_fail == 2
+        finally:
+            failing_client.close()
+
+
+def test_fetch_awarded_price_on_demand_never_retries_timeout_and_caches_failure(monkeypatch):
+    import httpx
+    from django.core.cache import cache
+
+    from pricing import candidates
+
+    for idx, exc_cls in enumerate((httpx.ReadTimeout, httpx.ConnectTimeout)):
+        item_pk = 98100 + idx
+        cache.delete(f"pncp_fetch_failed_{item_pk}")
+        attempts = 0
+
+        def handler(request: httpx.Request, cls=exc_cls) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            raise cls("timed out", request=request)
+
+        mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+        monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+        try:
+            mock_item = MagicMock()
+            mock_item.pk = item_pk
+            mock_item.cnpj = "00000000000007"
+            mock_item.year = 2026
+            mock_item.purchase_sequence = 30 + idx
+            mock_item.item_number = 1
+            mock_item.awarded_unit_price = None
+
+            raw_rec = MagicMock()
+            raw_rec.endpoint = "/compras/2026/30/itens"
+            raw_rec.payload = [{"numeroItem": 1, "temResultado": True}]
+            mock_item.raw_records.all.return_value = [raw_rec]
+
+            candidates.fetch_awarded_price_on_demand(mock_item, timeout=2.0)
+
+            assert attempts == 1
+            assert mock_item.awarded_unit_price is None
+            assert cache.get(f"pncp_fetch_failed_{item_pk}") is True
+        finally:
+            cache.delete(f"pncp_fetch_failed_{item_pk}")
+            mock_client.close()
+
+
+def test_fetch_awarded_price_on_demand_does_not_log_response_bodies(monkeypatch, caplog):
+    import logging
+
+    import httpx
+    from django.core.cache import cache
+
+    from pricing import candidates
+
+    item_pk = 98200
+    cache.delete(f"pncp_fetch_failed_{item_pk}")
+    secret_sentinel = "SENSITIVE_PNCP_BODY_TOKEN_98765"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text=secret_sentinel)
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+    try:
+        mock_item = MagicMock()
+        mock_item.pk = item_pk
+        mock_item.cnpj = "00000000000007"
+        mock_item.year = 2026
+        mock_item.purchase_sequence = 40
+        mock_item.item_number = 1
+        mock_item.awarded_unit_price = None
+
+        raw_rec = MagicMock()
+        raw_rec.endpoint = "/compras/2026/40/itens"
+        raw_rec.payload = [{"numeroItem": 1, "temResultado": True}]
+        mock_item.raw_records.all.return_value = [raw_rec]
+
+        with caplog.at_level(logging.DEBUG):
+            candidates.fetch_awarded_price_on_demand(mock_item, timeout=2.0)
+
+        assert secret_sentinel not in caplog.text
+        assert cache.get(f"pncp_fetch_failed_{item_pk}") is True
+    finally:
+        cache.delete(f"pncp_fetch_failed_{item_pk}")
+        mock_client.close()

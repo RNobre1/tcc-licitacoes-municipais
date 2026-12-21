@@ -139,7 +139,9 @@ def _client_backend_connections() -> int:
 def test_screening_parallel_on_demand_fetch_does_not_leak_db_connections(
     monkeypatch, requested_item
 ):
-    import ingestion.client
+    import httpx
+
+    from pricing import candidates
 
     today = date.today()
     items = []
@@ -172,10 +174,11 @@ def test_screening_parallel_on_demand_fetch_does_not_leak_db_connections(
         items.append(pi)
         cache.delete(f"pncp_fetch_failed_{pi.pk}")
 
-    def failing_fetch(**kwargs):
-        raise TimeoutError("Simulated PNCP failure")
+    def failing_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Simulated PNCP failure", request=request)
 
-    monkeypatch.setattr(ingestion.client, "fetch_item_results", failing_fetch)
+    mock_client = httpx.Client(transport=httpx.MockTransport(failing_handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
     monkeypatch.setattr(
         views,
         "search_function",
@@ -190,7 +193,10 @@ def test_screening_parallel_on_demand_fetch_does_not_leak_db_connections(
     django_client = Client()
     connections_before = _client_backend_connections()
 
-    response = django_client.get(reverse("pricing:screening", args=[requested_item.id]))
+    try:
+        response = django_client.get(reverse("pricing:screening", args=[requested_item.id]))
+    finally:
+        mock_client.close()
     assert response.status_code == 200
     assert len(response.context["candidates"]) == 20
 

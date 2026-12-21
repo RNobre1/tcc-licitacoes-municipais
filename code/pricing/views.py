@@ -24,6 +24,7 @@ from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 from . import demo_data
 from .candidates import (
+    ON_DEMAND_FETCH_TIMEOUT_SECONDS,
     Candidate,
     apply_fetched_item_result_record,
     candidate_from_public_item,
@@ -56,7 +57,7 @@ DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
 DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 MAX_SCREENING_CANDIDATES = 20
 MAX_SCREENING_QUERY_LENGTH = 500
-ON_DEMAND_FETCH_TIMEOUT_SECONDS = 2.0
+ON_DEMAND_FETCH_MAX_WORKERS = 2
 PAGE_FETCH_BUDGET_SECONDS = 3.0
 _NON_WHITESPACE_C0_TRANS = str.maketrans(
     "", "", "".join(chr(code) for code in range(0x20) if not chr(code).isspace())
@@ -436,7 +437,9 @@ def run_screening_search(
                 finally:
                     connections.close_all()
 
-            executor = ThreadPoolExecutor(max_workers=len(items_to_fetch))
+            executor = ThreadPoolExecutor(
+                max_workers=min(ON_DEMAND_FETCH_MAX_WORKERS, len(items_to_fetch))
+            )
             future_to_item = {
                 executor.submit(_fetch_network_only, public_item): public_item
                 for public_item in items_to_fetch
@@ -472,7 +475,9 @@ def run_screening_search(
                 finally:
                     connections.close_all()
 
-            executor = ThreadPoolExecutor(max_workers=len(items_to_fetch))
+            executor = ThreadPoolExecutor(
+                max_workers=min(ON_DEMAND_FETCH_MAX_WORKERS, len(items_to_fetch))
+            )
             future_to_item = {
                 executor.submit(_run_custom_fetch, public_item): public_item
                 for public_item in items_to_fetch

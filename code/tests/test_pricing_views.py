@@ -1809,7 +1809,7 @@ def test_screening_page_with_20_hanging_fetches_renders_within_budget(client, mo
 
     assert response.status_code == 200
     assert len(response.context["candidates"]) == 20
-    assert len(started_ids) == 20
+    assert 1 <= len(started_ids) <= 2
     assert elapsed < 4.0
 
 
@@ -1957,11 +1957,12 @@ def test_estimate_panel_parity_and_notice_when_accepted_candidate_is_out_of_curr
 
 def test_get_screening_candidates_allows_retry_after_empty_pncp_response(monkeypatch):
     """N2: Empty PNCP response does not cache failure; next view retries and succeeds."""
+    import httpx
     from django.core.cache import cache
     from django.utils import timezone
 
-    import ingestion.client
     from ingestion.models import PublicItem, RawRecord
+    from pricing import candidates
     from semantic_index.search import ScoredPublicItem
 
     today = datetime.date.today()
@@ -1992,55 +1993,47 @@ def test_get_screening_candidates_allows_retry_after_empty_pncp_response(monkeyp
     pi.raw_records.add(raw_items)
     cache.delete(f"pncp_fetch_failed_{pi.pk}")
 
-    responses = [
-        RawRecord(
-            endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/{today.year}/7201/itens/1/resultados",
-            params={},
-            fetched_at=timezone.now(),
-            payload=[],
-            status_code=200,
-        ),
-        RawRecord(
-            endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/{today.year}/7201/itens/1/resultados",
-            params={},
-            fetched_at=timezone.now(),
-            payload=[
-                {
-                    "numeroItem": 1,
-                    "situacaoCompraItemResultadoNome": "Informado",
-                    "dataCancelamento": None,
-                    "valorUnitarioHomologado": 19.50,
-                }
-            ],
-            status_code=200,
-        ),
+    payloads = [
+        [],
+        [
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 19.50,
+            }
+        ],
     ]
     call_count = 0
 
-    def fake_fetch_item_results(**kwargs):
+    def handler(request: httpx.Request) -> httpx.Response:
         nonlocal call_count
         call_count += 1
-        return responses[call_count - 1]
+        return httpx.Response(200, json=payloads[call_count - 1])
 
-    monkeypatch.setattr(ingestion.client, "fetch_item_results", fake_fetch_item_results)
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
     item = get_item(1)
 
-    first = views.get_screening_candidates(
-        item,
-        search_fn=lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
-    )
-    assert call_count == 1
-    assert first[0].is_estimated is True
-    assert cache.get(f"pncp_fetch_failed_{pi.pk}") is None
+    try:
+        first = views.get_screening_candidates(
+            item,
+            search_fn=lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
+        )
+        assert call_count == 1
+        assert first[0].is_estimated is True
+        assert cache.get(f"pncp_fetch_failed_{pi.pk}") is None
 
-    pi.refresh_from_db()
-    second = views.get_screening_candidates(
-        item,
-        search_fn=lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
-    )
-    assert call_count == 2
-    assert second[0].is_estimated is False
-    assert second[0].price == Decimal("19.5000")
+        pi.refresh_from_db()
+        second = views.get_screening_candidates(
+            item,
+            search_fn=lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
+        )
+        assert call_count == 2
+        assert second[0].is_estimated is False
+        assert second[0].price == Decimal("19.5000")
+    finally:
+        mock_client.close()
 
 
 @pytest.mark.parametrize("bad_item_id", ["abc", "2.5", "999999999999", "-1"])
@@ -2153,11 +2146,12 @@ def test_max_screening_candidates_constant_is_pinned_at_20(client, monkeypatch):
 
 def test_get_screening_candidates_passes_2s_per_candidate_timeout(monkeypatch):
     """N6: On-demand fetch inside get_screening_candidates uses 2.0 s per-candidate timeout."""
+    import httpx
     from django.core.cache import cache
     from django.utils import timezone
 
-    import ingestion.client
     from ingestion.models import PublicItem, RawRecord
+    from pricing import candidates
     from semantic_index.search import ScoredPublicItem
 
     assert views.ON_DEMAND_FETCH_TIMEOUT_SECONDS == 2.0
@@ -2192,19 +2186,20 @@ def test_get_screening_candidates_passes_2s_per_candidate_timeout(monkeypatch):
 
     recorded_timeouts = []
 
-    def fake_fetch_item_results(**kwargs):
-        transport = kwargs.get("transport")
-        if transport and hasattr(transport, "keywords"):
-            recorded_timeouts.append(transport.keywords.get("timeout"))
-        return None
+    def handler(request: httpx.Request) -> httpx.Response:
+        recorded_timeouts.append(request.extensions.get("timeout"))
+        return httpx.Response(204)
 
-    monkeypatch.setattr(ingestion.client, "fetch_item_results", fake_fetch_item_results)
-    views.get_screening_candidates(
-        get_item(1),
-        search_fn=lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
-    )
-
-    assert recorded_timeouts == [2.0]
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+    try:
+        views.get_screening_candidates(
+            get_item(1),
+            search_fn=lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
+        )
+        assert recorded_timeouts == [{"connect": 2.0, "read": 2.0, "write": 2.0, "pool": 2.0}]
+    finally:
+        mock_client.close()
 
 
 def test_get_corpus_info_does_not_load_model_when_search_function_is_injected(monkeypatch):
@@ -2324,11 +2319,12 @@ def test_decide_preserves_semantic_similarity_and_never_renders_zero_for_public_
 
 
 def test_screening_formats_db_and_on_demand_prices_and_quantities_identically(client, monkeypatch):
+    import httpx
     from django.core.cache import cache
     from django.utils import timezone
 
-    import ingestion.client
     from ingestion.models import PublicItem, RawRecord
+    from pricing import candidates
     from semantic_index.search import ScoredPublicItem
 
     today = datetime.date.today()
@@ -2377,12 +2373,10 @@ def test_screening_formats_db_and_on_demand_prices_and_quantities_identically(cl
     pi_on_demand.raw_records.add(raw_items)
     cache.delete(f"pncp_fetch_failed_{pi_on_demand.pk}")
 
-    def fake_fetch_item_results(**kwargs):
-        return RawRecord(
-            endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/{today.year}/84003/itens/1/resultados",
-            params={},
-            fetched_at=timezone.now(),
-            payload=[
+    def fake_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
                 {
                     "numeroItem": 1,
                     "situacaoCompraItemResultadoNome": "Informado",
@@ -2390,10 +2384,10 @@ def test_screening_formats_db_and_on_demand_prices_and_quantities_identically(cl
                     "valorUnitarioHomologado": 17.55,
                 }
             ],
-            status_code=200,
         )
 
-    monkeypatch.setattr(ingestion.client, "fetch_item_results", fake_fetch_item_results)
+    mock_client = httpx.Client(transport=httpx.MockTransport(fake_handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
     monkeypatch.setattr(
         views,
         "search_function",
@@ -2408,7 +2402,10 @@ def test_screening_formats_db_and_on_demand_prices_and_quantities_identically(cl
         lambda: views.CorpusInfo(2, today, today, is_partial=False, db_items_count=2),
     )
 
-    response = client.get(reverse("pricing:screening", args=[1]))
+    try:
+        response = client.get(reverse("pricing:screening", args=[1]))
+    finally:
+        mock_client.close()
     assert response.status_code == 200
     html = response.content.decode()
 
@@ -2932,3 +2929,184 @@ def test_screening_get_handles_many_unclosed_angle_brackets_without_400(
     assert response.status_code == 200
     html = response.content.decode()
     assert f'<div class="cand-desc">{expected_plain}</div>' in html
+
+
+def test_screening_on_demand_fetch_caps_concurrency_at_two_and_reuses_client(client, monkeypatch):
+    """D23: Default on-demand PNCP path uses max_workers=2 and reuses one httpx.Client."""
+    import threading
+    import time
+
+    import httpx
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from ingestion.models import PublicItem, RawRecord
+    from pricing import candidates
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    items = []
+    for i in range(6):
+        raw_items = RawRecord.objects.create(
+            endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/{today.year}/{85000 + i}/itens",
+            params={"pagina": 1},
+            fetched_at=timezone.now(),
+            payload=[{"numeroItem": 1, "temResultado": True}],
+            status_code=200,
+        )
+        pi = PublicItem.objects.create(
+            cnpj="00000000000007",
+            year=today.year,
+            purchase_sequence=85000 + i,
+            item_number=1,
+            description=f"Item concorrencia D23 {i}",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency_name="Órgão Teste",
+            published_on=today,
+            awarded_unit_price=None,
+            estimated_unit_price=Decimal("30.00"),
+            secret_budget=False,
+            modality=6,
+            state="PA",
+            item_kind="product",
+        )
+        pi.raw_records.add(raw_items)
+        cache.delete(f"pncp_fetch_failed_{pi.pk}")
+        items.append(pi)
+
+    lock = threading.Lock()
+    active = 0
+    max_active = 0
+    request_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal active, max_active, request_count
+        with lock:
+            active += 1
+            request_count += 1
+            if active > max_active:
+                max_active = active
+        try:
+            time.sleep(0.05)
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "numeroItem": 1,
+                        "situacaoCompraItemResultadoNome": "Informado",
+                        "dataCancelamento": None,
+                        "valorUnitarioHomologado": 21.50,
+                    }
+                ],
+            )
+        finally:
+            with lock:
+                active -= 1
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(6, today, today, is_partial=False, db_items_count=6),
+    )
+
+    try:
+        assert views.ON_DEMAND_FETCH_MAX_WORKERS == 2
+        response = client.get(reverse("pricing:screening", args=[1]))
+        assert response.status_code == 200
+        assert request_count == 6
+        assert max_active == 2
+        assert candidates.get_pncp_http_client() is mock_client
+        assert all(c.is_estimated is False for c in response.context["candidates"])
+    finally:
+        for pi in items:
+            cache.delete(f"pncp_fetch_failed_{pi.pk}")
+        mock_client.close()
+
+
+def test_screening_on_demand_fetch_respects_page_budget_with_httpx_mock(client, monkeypatch):
+    """D23: PAGE_FETCH_BUDGET_SECONDS cuts hanging pooled requests and caches failures."""
+    import threading
+    import time
+
+    import httpx
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from ingestion.models import PublicItem, RawRecord
+    from pricing import candidates
+    from pricing.candidates import is_fetch_failure_cached
+    from pricing.search_outcome import format_pncp_failure_notice
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    items = []
+    for i in range(4):
+        raw_items = RawRecord.objects.create(
+            endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/{today.year}/{86000 + i}/itens",
+            params={"pagina": 1},
+            fetched_at=timezone.now(),
+            payload=[{"numeroItem": 1, "temResultado": True}],
+            status_code=200,
+        )
+        pi = PublicItem.objects.create(
+            cnpj="00000000000007",
+            year=today.year,
+            purchase_sequence=86000 + i,
+            item_number=1,
+            description=f"Item budget D23 {i}",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency_name="Órgão Budget",
+            published_on=today,
+            awarded_unit_price=None,
+            estimated_unit_price=Decimal("30.00"),
+            secret_budget=False,
+            modality=6,
+            state="PA",
+            item_kind="product",
+        )
+        pi.raw_records.add(raw_items)
+        cache.delete(f"pncp_fetch_failed_{pi.pk}")
+        items.append(pi)
+
+    release = threading.Event()
+
+    def hanging_handler(request: httpx.Request) -> httpx.Response:
+        release.wait(timeout=2.0)
+        return httpx.Response(200, json=[])
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(hanging_handler))
+    monkeypatch.setattr(candidates, "_PNCP_HTTP_CLIENT", mock_client)
+    monkeypatch.setattr(views, "PAGE_FETCH_BUDGET_SECONDS", 0.08)
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(4, today, today, is_partial=False, db_items_count=4),
+    )
+
+    started_at = time.monotonic()
+    try:
+        response = client.get(reverse("pricing:screening", args=[1]))
+        elapsed = time.monotonic() - started_at
+        assert response.status_code == 200
+        assert elapsed < 0.6
+        assert all(is_fetch_failure_cached(pi) for pi in items)
+        assert format_pncp_failure_notice(4) in response.content.decode()
+    finally:
+        release.set()
+        for pi in items:
+            cache.delete(f"pncp_fetch_failed_{pi.pk}")
+        mock_client.close()
