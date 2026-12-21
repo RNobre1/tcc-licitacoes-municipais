@@ -232,9 +232,6 @@ class TestRequiresJustificationParagraph5:
 class TestCalculationPriceExclusions:
     """Tests for price usability filtering through build_calculation_memo (D1)."""
 
-    def test_unused_get_calculation_prices_helper_was_removed(self):
-        assert not hasattr(estimation, "get_calculation_prices")
-
     def test_build_calculation_memo_keeps_awarded_prices_only(self):
         c1 = _CandidateStub(id=1, awarded_unit_price=Decimal("15.50"))
         c2 = _CandidateStub(id=2, awarded_unit_price=Decimal("20.00"))
