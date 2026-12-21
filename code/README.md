@@ -120,7 +120,7 @@ uv run --env-file .env python manage.py prune_index
 
 ## Daily Index Update (A3)
 
-Collect the previous day's national PNCP publications (`modalities 6, 8, 7` by default, date in `America/Sao_Paulo`), build `PublicItem` records for that date slice only, and upsert only that slice into the system Qdrant collection (`SYSTEM_EMBEDDING_MODEL` + A7 storage config):
+Collect the previous day's national PNCP publications (`modalities 6, 8, 7`, date in `America/Sao_Paulo`), build `PublicItem` records for that date slice only, and upsert only that slice into the system Qdrant collection (`SYSTEM_EMBEDDING_MODEL` + A7 storage config):
 
 ```bash
 uv run --env-file .env python manage.py update_daily_index --dry-run
@@ -128,9 +128,11 @@ uv run --env-file .env python manage.py update_daily_index
 uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
 ```
 
-- **Idempotency & slice isolation:** Re-running `update_daily_index --date YYYY-MM-DD` skips purchases already stored in `RawRecord`, skips re-fetching complete stored listing pages unless `--refetch-listings` is passed, updates `PublicItem` rows idempotently within the target day, and upserts Qdrant points by `PublicItem.pk` without touching other dates.
+- **Idempotency & slice isolation:** Re-running `update_daily_index --date YYYY-MM-DD` skips purchases already stored in `RawRecord`, updates `PublicItem` rows idempotently within the target day without overwriting existing awarded prices or `/resultados` provenance, and upserts Qdrant points by `PublicItem.pk` without touching other dates.
+- **Estimated price only until D17:** Items entering through `update_daily_index` carry only the estimated price (`estimated_unit_price`) until D17 (awarded-price collection), because `temResultado` is captured the next day (`items_with_result` in the log) and never refreshed by this routine.
+- **Recovery after failure:** If a night fails or a modality stops partway through, re-run that date safely with `update_daily_index --date YYYY-MM-DD`.
 - **Dry run (`--dry-run`):** Fetches and counts the target day's publications, purchases, and items without writing to PostgreSQL, Qdrant, or the nightly log.
-- **Nightly log (`show_daily_index_log`):** Each non-dry run appends one JSON line to `~/.local/state/preparatory-phase-support/daily_index_runs.jsonl` (outside the repository; override with `--log-file`) recording `started_at`, `finished_at`, `duration_seconds`, public counts (purchases, items, points), and failure reasons. No confidential prices (`expected_price` / `secret_budget` estimates) or user data are ever logged. Inspect the previous night's run with:
+- **Nightly log (`show_daily_index_log`):** Each non-dry run appends one JSON line to `~/.local/state/preparatory-phase-support/daily_index_runs.jsonl` (outside the repository; override with `--log-file`) recording `started_at`, `finished_at`, `duration_seconds`, public counts (purchases, items, `items_with_result`, points), and failure reasons (exception class and HTTP status, never raw payloads). No confidential prices (`expected_price` / `secret_budget` estimates) or user data are ever logged. Inspect the previous night's run with:
   ```bash
   uv run --env-file .env python manage.py show_daily_index_log
   uv run --env-file .env python manage.py show_daily_index_log --date 2026-12-20
