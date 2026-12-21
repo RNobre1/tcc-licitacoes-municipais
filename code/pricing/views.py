@@ -690,35 +690,49 @@ def get_item_decisions(item) -> dict[int, str]:
     return dict(ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision"))
 
 
-def build_item_estimate_panel(
+def _as_candidate(candidate: Any) -> Candidate:
+    if isinstance(candidate, demo_data.PriceCandidate):
+        return Candidate(
+            id=candidate.id,
+            description=candidate.description,
+            unit=candidate.unit,
+            quantity=candidate.quantity,
+            agency=candidate.agency,
+            date=candidate.date,
+            source=candidate.source,
+            provenance=candidate.provenance,
+            similarity=candidate.similarity,
+            awarded_unit_price=candidate.price,
+            item_id=candidate.item_id,
+        )
+    return candidate
+
+
+def _load_accepted_candidates(
     item,
     current_candidates: list[Any] | None = None,
     *,
     item_decisions: dict[int, str] | None = None,
-) -> tuple[dict, int]:
-    """Build the estimate panel from all accepted candidates of an item."""
+) -> tuple[dict[int, str], list[Candidate], int]:
     from ingestion.models import PublicItem
-
-    if item is None:
-        return build_estimate_panel(None, {}, candidates=[]), 0
 
     if item_decisions is None:
         item_decisions = get_item_decisions(item)
 
     current_by_id = {c.id: c for c in (current_candidates or [])}
-    accepted_ids = [
+    accepted_ids = sorted(
         accepted_id
         for accepted_id, value in item_decisions.items()
         if value == ScreeningDecision.Decision.ACCEPT
-    ]
+    )
     missing_ids = [accepted_id for accepted_id in accepted_ids if accepted_id not in current_by_id]
     public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
 
-    panel_candidates: list[Any] = []
+    panel_candidates: list[Candidate] = []
     out_of_list_accepted_count = 0
     for accepted_id in accepted_ids:
         if accepted_id in current_by_id:
-            panel_candidates.append(current_by_id[accepted_id])
+            panel_candidates.append(_as_candidate(current_by_id[accepted_id]))
             continue
 
         public_item = public_items.get(accepted_id)
@@ -729,9 +743,25 @@ def build_item_estimate_panel(
 
         demo_candidate = demo_data.get_candidate(accepted_id)
         if demo_candidate is not None and demo_candidate.item_id == item.id:
-            panel_candidates.append(demo_candidate)
+            panel_candidates.append(_as_candidate(demo_candidate))
             out_of_list_accepted_count += 1
 
+    return item_decisions, panel_candidates, out_of_list_accepted_count
+
+
+def build_item_estimate_panel(
+    item,
+    current_candidates: list[Any] | None = None,
+    *,
+    item_decisions: dict[int, str] | None = None,
+) -> tuple[dict, int]:
+    """Build the estimate panel from all accepted candidates of an item."""
+    if item is None:
+        return build_estimate_panel(None, {}, candidates=[]), 0
+
+    item_decisions, panel_candidates, out_of_list_accepted_count = _load_accepted_candidates(
+        item, current_candidates=current_candidates, item_decisions=item_decisions
+    )
     estimate = build_estimate_panel(item, item_decisions, candidates=panel_candidates)
     return estimate, out_of_list_accepted_count
 
@@ -792,7 +822,11 @@ def decide(request, candidate_id):
     )
     proximity = format_proximity(cand_price, expected_price, prox, candidate.unit, item_unit)
 
-    estimate, _ = build_item_estimate_panel(item, current_candidates=[candidate])
+    item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+        item, current_candidates=[candidate]
+    )
+    estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
+    oob_candidates = [c for c in accepted_candidates if c.id != candidate.id]
 
     return render(
         request,
@@ -808,6 +842,7 @@ def decide(request, candidate_id):
             "item_id": item.id,
             "estimate": estimate,
             "oob_estimate": estimate,
+            "oob_candidates": oob_candidates,
         },
     )
 

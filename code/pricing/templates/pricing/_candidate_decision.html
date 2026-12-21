@@ -1,5 +1,5 @@
 {% load pricing_extras %}
-<td id="candidate-{{ candidate.id }}-decision">
+<td id="candidate-{{ candidate.id }}-decision"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
     {% if decision == "accept" %}
         {% if estimate %}
             {% if candidate.id in estimate.counted_candidate_ids %}
@@ -58,6 +58,9 @@
         <button type="submit" id="candidate-{{ candidate.id }}-reject" name="decision" value="reject">Descartar</button>
     </form>
 </td>
+{% for oob_candidate in oob_candidates %}
+    {% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True %}
+{% endfor %}
 {% if oob_estimate %}
     {% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}
 {% endif %}

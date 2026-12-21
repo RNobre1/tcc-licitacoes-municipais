@@ -801,7 +801,8 @@ def test_candidate_calculation_label_agrees_with_builder_counted_candidates(clie
     assert "fora do cálculo: unidade diferente" in row_4 and "Aceito" not in row_4
 
     swap_4 = _decide(client, 4, "accept").content.decode()
-    assert "fora do cálculo: unidade diferente" in swap_4 and "Aceito" not in swap_4
+    cell_4 = re.search(r'<td id="candidate-4-decision">.*?</td>', swap_4, re.S).group(0)
+    assert "fora do cálculo: unidade diferente" in cell_4 and "Aceito" not in cell_4
 
 
 def test_the_page_has_no_justification_notice_with_three_accepted_prices(client):
