@@ -3183,3 +3183,77 @@ def test_screening_and_decide_render_flagged_mad_outlier_for_four_prices(client)
     assert "Aceito" in row_16
     assert "fora do cálculo" not in row_16
     assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)
+
+
+def test_screening_and_decide_render_floor_scale_when_mad_below_floor(client, monkeypatch):
+    from ingestion.models import PublicItem
+    from pricing.estimation import MadScaleSource
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    specs = [
+        (8201, "Prefeitura Um", Decimal("10.00")),
+        (8202, "Prefeitura Dois", Decimal("10.00")),
+        (8203, "Prefeitura Três", Decimal("10.00")),
+        (8204, "Prefeitura Quatro", Decimal("12.00")),
+        (8205, "Prefeitura Cinco", Decimal("15.00")),
+    ]
+    items = [
+        PublicItem.objects.create(
+            id=pk,
+            cnpj="00000000000007",
+            year=today.year,
+            purchase_sequence=pk,
+            item_number=1,
+            description="Papel sulfite A4",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency_name=agency,
+            published_on=today,
+            awarded_unit_price=price,
+            estimated_unit_price=price,
+            secret_budget=False,
+            modality=6,
+            state="PA",
+            item_kind="product",
+        )
+        for pk, agency, price in specs
+    ]
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(5, today, today, is_partial=False, db_items_count=5),
+    )
+
+    for pi in items[:4]:
+        resp = client.post(
+            reverse("pricing:decide", args=[pi.pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
+        assert resp.status_code == 200
+
+    swap_resp = client.post(
+        reverse("pricing:decide", args=[8205]),
+        {"decision": "accept", "item_id": "1"},
+    )
+    assert swap_resp.status_code == 200
+    swap_html = swap_resp.content.decode()
+    assert swap_resp.context["estimate"]["calculation_memo"].scale_source == MadScaleSource.FLOOR
+    assert "escala: piso de 25%" in swap_html
+    assert "Prefeitura Cinco" in swap_html
+    assert (
+        "Desconsiderado: a 5,5 MAD da mediana, acima do limiar de 3 (IN 65/2021, art. 6º)"
+        in swap_html
+    )
+
+    page_resp = client.get(reverse("pricing:screening", args=[1]))
+    assert page_resp.status_code == 200
+    page_html = page_resp.content.decode()
+    assert "escala: piso de 25%" in page_html
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)

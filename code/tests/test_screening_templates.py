@@ -1223,3 +1223,59 @@ def test_candidate_fragment_renders_aceito_for_flagged_accepted_candidate():
     )
     assert "Aceito" in rendered
     assert "fora do cálculo" not in rendered
+
+
+def test_estimate_panel_renders_mad_scale_label_when_mad_used():
+    from pricing.estimation import CalculationMemo, MadScaleSource
+
+    memo = CalculationMemo(
+        entries=(),
+        initial_count=5,
+        remaining_count=5,
+        mean=Decimal("12.00"),
+        median=Decimal("12.00"),
+        min=Decimal("10.00"),
+        scale_source=MadScaleSource.MAD,
+        scale=0.15,
+    )
+    estimate = {
+        "mean": Decimal("12.00"),
+        "median": Decimal("12.00"),
+        "min": Decimal("10.00"),
+        "count": 5,
+        "requires_justification": False,
+        "calculation_memo": memo,
+    }
+
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    assert "escala: MAD" in rendered
+    assert "escala: piso de 25%" not in rendered
+
+
+def test_estimate_panel_renders_floor_scale_label_when_floor_used():
+    from pricing.estimation import CalculationMemo, MadScaleSource
+
+    memo = CalculationMemo(
+        entries=(),
+        initial_count=6,
+        remaining_count=6,
+        mean=Decimal("10.08"),
+        median=Decimal("10.00"),
+        min=Decimal("10.00"),
+        scale_source=MadScaleSource.FLOOR,
+        scale=0.07438118377140325,
+    )
+    estimate = {
+        "mean": Decimal("10.08"),
+        "median": Decimal("10.00"),
+        "min": Decimal("10.00"),
+        "count": 6,
+        "requires_justification": False,
+        "calculation_memo": memo,
+    }
+
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    assert "escala: piso de 25%" in rendered
+    assert "escala: MAD" not in rendered
