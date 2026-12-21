@@ -330,6 +330,46 @@ def test_index_public_items_refuses_non_blank_unit_with_blank_unit_normalized():
     assert not client.collection_exists(collection_name_for_model(model))
 
 
+def test_index_public_items_closes_iterator_in_finally_on_error():
+    closed = False
+
+    def _item_stream():
+        nonlocal closed
+        try:
+            yield SimpleNamespace(
+                pk=301,
+                description="DEMO-Item 1",
+                unit="UN",
+                unit_normalized="un",
+                state="PA",
+                published_on=date(2026, 12, 20),
+                item_kind="product",
+                modality=6,
+            )
+            yield SimpleNamespace(
+                pk=302,
+                description="DEMO-Item 2",
+                unit="UN",
+                unit_normalized="un",
+                state="PA",
+                published_on=date(2026, 12, 20),
+                item_kind="product",
+                modality=6,
+            )
+        finally:
+            closed = True
+
+    stream = _item_stream()
+    failing_client = MagicMock()
+    failing_client.collection_exists.side_effect = RuntimeError("qdrant unavailable")
+    model = FakeEmbeddingModel(dimension=16)
+
+    with pytest.raises(RuntimeError, match="qdrant unavailable"):
+        index_public_items(model=model, items=stream, client=failing_client)
+
+    assert closed is True
+
+
 @pytest.mark.integration
 @pytest.mark.django_db
 def test_index_public_items_queryset_refuses_unnormalized_rows_and_reports_count():
