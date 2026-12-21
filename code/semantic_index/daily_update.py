@@ -504,6 +504,7 @@ def run_daily_index_update(
             # Stage 3: Index ONLY target_dt's PublicItem slice in Qdrant
             items_qs = PublicItem.objects.filter(published_on=target_dt).order_by("pk")
             items_in_slice = items_qs.count()
+            items_with_result = items_qs.filter(has_result=True).count()
 
             if items_in_slice > 0:
                 try:

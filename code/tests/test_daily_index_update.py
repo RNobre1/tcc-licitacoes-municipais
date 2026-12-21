@@ -502,6 +502,75 @@ def test_update_daily_index_is_idempotent_across_reruns_on_same_date(tmp_path: P
 
 
 @pytest.mark.django_db
+def test_update_daily_index_recovery_run_logs_day_total_items_with_result(tmp_path: Path):
+    fail_mod_8 = True
+
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            mod = (params or {}).get("codigoModalidadeContratacao")
+            if mod == 6:
+                return 200, {
+                    "data": [_pub(1, published_at="2026-12-20T09:00:00", modality=6)],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            if mod == 8 and fail_mod_8:
+                return 500, {"error": "temporarily unavailable"}
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 2
+        if url.endswith("/itens"):
+            return 200, [
+                _item_payload(1, has_result=True),
+                _item_payload(2, has_result=True),
+            ]
+        return 404, {}
+
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    # First run succeeds on modality 6 (saving 2 items with temResultado=True)
+    # and fails on modality 8
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
+        pytest.raises(CommandError, match="Failed to fetch publications"),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    # Recovery --date run fetches nothing new (mod 6 skipped as already stored, mod 8 empty)
+    fail_mod_8 = False
+    with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+        )
+
+    entries = [
+        json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines() if line
+    ]
+    assert len(entries) == 2
+    recovery = entries[-1]
+    assert recovery["status"] == "success"
+    assert recovery["counts"]["purchases_fetched"] == 0
+    assert recovery["counts"]["purchases_skipped"] == 1
+    assert recovery["counts"]["items_in_slice"] == 2
+    assert recovery["counts"]["items_with_result"] == 2
+
+
+@pytest.mark.django_db
 def test_update_daily_index_preserves_awarded_price_and_result_provenance(tmp_path: Path):
     t1 = timezone.now()
     cnpj = "00000000000001"
@@ -836,6 +905,48 @@ def test_update_daily_index_writes_404_sentinel_without_payload_and_skips_on_rer
 
 
 @pytest.mark.django_db
+def test_update_daily_index_skips_old_format_404_sentinel_on_rerun(tmp_path: Path):
+    # fetch_pncp.py stores legacy 404 sentinels as {"status": 404, "message": ...}
+    RawRecord.objects.create(
+        endpoint="/api/pncp/v1/orgaos/00000000000001/compras/2026/2/itens",
+        params={},
+        fetched_at=timezone.now(),
+        payload={"status": 404, "message": "PNCP returned 404 for legacy sentinel"},
+        status_code=404,
+    )
+
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [_pub(2, published_at="2026-12-20T10:00:00")],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            return 204, None
+        raise AssertionError(f"Old-format 404 sentinel purchase must be skipped: {url}")
+
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+        )
+
+    entry = json.loads(log_file.read_text(encoding="utf-8").strip())
+    assert entry["status"] == "success"
+    assert entry["counts"]["purchases_skipped"] == 1
+    assert entry["counts"]["purchases_fetched"] == 0
+
+
+@pytest.mark.django_db
 def test_update_daily_index_fatal_qdrant_failure_writes_failed_log_entry(tmp_path: Path):
     qdrant_marker = "SENSITIVE_QDRANT_ENDPOINT_TOKEN"
 
@@ -997,6 +1108,63 @@ def test_update_daily_index_unexpected_exception_logs_failed_and_never_masks_ori
         )
 
 
+@pytest.mark.parametrize("exc_type", [KeyboardInterrupt, SystemExit])
+@pytest.mark.django_db
+def test_update_daily_index_propagates_base_exceptions_and_logs_failed(
+    tmp_path: Path, exc_type: type[BaseException]
+):
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            return 200, {
+                "data": [_pub(1, published_at="2026-12-20T09:00:00")],
+                "totalRegistros": 1,
+                **ENVELOPE,
+            }
+        return 204, None
+
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with (
+        patch(
+            "semantic_index.daily_update._existing_item_endpoints",
+            side_effect=exc_type(),
+        ),
+        pytest.raises(exc_type),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+        )
+
+    entry = json.loads(log_file.read_text(encoding="utf-8").strip())
+    assert entry["status"] == "failed"
+    assert entry["failures"][0]["stage"] == "unexpected"
+    assert entry["failures"][0]["reason"] == exc_type.__name__
+
+
+@pytest.mark.django_db
+def test_update_daily_index_success_path_raises_on_log_write_failure(tmp_path: Path):
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with (
+        patch(
+            "semantic_index.daily_update.append_daily_log_entry",
+            side_effect=OSError("disk full"),
+        ),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=lambda u, p=None: (204, None),
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+        )
+
+
 def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_path: Path):
     log_file = tmp_path / "daily_runs.jsonl"
     records = [
@@ -1126,3 +1294,4 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "D17" in readme
     assert "temResultado" in readme
     assert "--date" in readme
+    assert "stderr" in readme

@@ -1,10 +1,6 @@
 from django.core.management.base import BaseCommand
 
 from semantic_index.daily_update import run_daily_index_update
-from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
-
-DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
-DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 
 
 class Command(BaseCommand):
