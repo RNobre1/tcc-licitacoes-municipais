@@ -3076,3 +3076,108 @@ def test_build_estimate_panel_evaluates_rn06_on_remaining_prices(monkeypatch):
 
     assert panel["requires_justification"] is False
     assert captured == [[Decimal("10.00"), Decimal("11.00"), Decimal("12.00"), Decimal("13.00")]]
+
+
+def test_screening_and_decide_render_discarded_mad_outlier_and_panel_parity(client, monkeypatch):
+    from ingestion.models import PublicItem
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    items = []
+    specs = [
+        (8101, "Prefeitura Um", Decimal("10.00")),
+        (8102, "Prefeitura Dois", Decimal("11.00")),
+        (8103, "Prefeitura Três", Decimal("12.00")),
+        (8104, "Prefeitura Quatro", Decimal("13.00")),
+        (8105, "Prefeitura Discrepante", Decimal("100.00")),
+    ]
+    for pk, agency, price in specs:
+        items.append(
+            PublicItem.objects.create(
+                id=pk,
+                cnpj="00000000000007",
+                year=today.year,
+                purchase_sequence=pk,
+                item_number=1,
+                description="Papel sulfite A4",
+                unit="pacote",
+                quantity=Decimal("10"),
+                agency_name=agency,
+                published_on=today,
+                awarded_unit_price=price,
+                estimated_unit_price=price,
+                secret_budget=False,
+                modality=6,
+                state="PA",
+                item_kind="product",
+            )
+        )
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(5, today, today, is_partial=False, db_items_count=5),
+    )
+
+    for pi in items[:4]:
+        resp = client.post(reverse("pricing:decide", args=[pi.pk]), {"decision": "accept", "item_id": "1"})
+        assert resp.status_code == 200
+
+    swap_resp = client.post(
+        reverse("pricing:decide", args=[8105]),
+        {"decision": "accept", "item_id": "1"},
+    )
+    assert swap_resp.status_code == 200
+    swap_html = swap_resp.content.decode()
+    assert "fora do cálculo: preço discrepante" in swap_html
+    assert "unidade diferente" not in swap_html
+    assert "Prefeitura Discrepante" in swap_html
+    assert "R$ 100,00" in swap_html
+    assert (
+        "Desconsiderado: a 16,4 MAD da mediana, acima do limiar de 3 (IN 65/2021, art. 6º)"
+        in swap_html
+    )
+
+    page_resp = client.get(reverse("pricing:screening", args=[1]))
+    assert page_resp.status_code == 200
+    page_html = page_resp.content.decode()
+    row_outlier = _row(page_html, 8105)
+    assert "fora do cálculo: preço discrepante" in row_outlier
+    assert "unidade diferente" not in row_outlier
+    assert "Aceito" not in row_outlier
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)
+
+    swap_panel = re.search(r'<section id="estimate-panel".*?</section>', swap_html, re.S).group(0)
+    page_panel = re.search(r'<section id="estimate-panel".*?</section>', page_html, re.S).group(0)
+    swap_panel_clean = re.sub(r'\s+hx-swap-oob="true"', "", swap_panel)
+    assert _flat(swap_panel_clean) == _flat(page_panel)
+
+
+def test_screening_and_decide_render_flagged_mad_outlier_for_four_prices(client):
+    for cand_id in (13, 14, 15):
+        resp = client.post(reverse("pricing:decide", args=[cand_id]), {"decision": "accept"})
+        assert resp.status_code == 200
+
+    swap_resp = client.post(reverse("pricing:decide", args=[16]), {"decision": "accept"})
+    assert swap_resp.status_code == 200
+    swap_html = swap_resp.content.decode()
+    assert "Aceito" in swap_html
+    assert "fora do cálculo" not in swap_html
+    assert "Prefeitura Fictícia C" in swap_html
+    assert "R$ 49,00" in swap_html
+    assert (
+        "Possível discrepante: a 21,3 MAD da mediana, acima do limiar de 3. "
+        "Com menos de cinco preços, o sistema não descarta sozinho"
+        in swap_html
+    )
+
+    page_html = client.get(reverse("pricing:screening", args=[4])).content.decode()
+    row_16 = _row(page_html, 16)
+    assert "Aceito" in row_16
+    assert "fora do cálculo" not in row_16
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)
