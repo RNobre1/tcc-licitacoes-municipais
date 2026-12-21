@@ -43,6 +43,13 @@ que obrigaria a trocar a instalação recomendada.
 - No Mac: instalar a variante autônoma do aplicativo, entrar com a conta do
   autor, ligar os certificados HTTPS da rede e pôr o nome da máquina na rede em
   `ALLOWED_HOSTS` e `CSRF_TRUSTED_ORIGINS`.
+  **Feito em 21/12.** A variante autônoma, versão 1.106.7, publica pelo Serve
+  com proxy para a porta local, o que a documentação não garantia. O endereço
+  responde com certificado válido só dentro da rede privada, e um login pela
+  rede passou pela proteção contra falsificação de requisição sem erro. A
+  checagem de implantação do Django exigiu trocar a chave secreta do `.env`,
+  que era fraca. A chave do Mac na rede expira em 19/06/2027, depois do teste
+  de campo; desligar a expiração fica a critério do autor.
 - O endurecimento de 15/12 continua valendo inteiro: o login do Django segue
   como barreira, agora atrás da rede privada.
 - A tabela de decisões firmes de `docs/projeto.md` troca o Funnel pelo Serve.
