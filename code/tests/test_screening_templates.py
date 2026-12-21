@@ -1334,3 +1334,80 @@ def test_candidate_decision_renders_oob_cells_for_other_accepted_candidates_befo
     assert '<input type="hidden" name="item_id" value="1">' in oob_16_html
 
     assert rendered.find('id="candidate-16-decision"') < rendered.find('id="estimate-panel"')
+
+
+def test_estimate_panel_renders_inward_rounded_criterion_range_matching_included_prices():
+    from pricing.candidates import Candidate
+    from pricing.estimation import build_calculation_memo, requires_justification
+
+    def _cands(prices: list[Decimal]) -> list[Candidate]:
+        return [
+            Candidate(
+                id=idx + 1,
+                description="Item",
+                unit="unidade",
+                quantity=Decimal("1"),
+                agency=f"Órgão {idx + 1}",
+                date=datetime.date(2026, 5, idx + 1),
+                provenance=f"DEMO-{idx + 1}",
+                awarded_unit_price=price,
+            )
+            for idx, price in enumerate(prices)
+        ]
+
+    def _panel_for(prices: list[Decimal]) -> str:
+        memo = build_calculation_memo(_cands(prices))
+        remaining = [e.price for e in memo.remaining_entries]
+        estimate = {
+            "mean": memo.mean,
+            "median": memo.median,
+            "min": memo.min,
+            "count": memo.remaining_count,
+            "requires_justification": requires_justification(remaining),
+            "calculation_memo": memo,
+        }
+        return render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    html_out = _panel_for(
+        [
+            Decimal("16.17"),
+            Decimal("23.26"),
+            Decimal("26.17"),
+            Decimal("48.82"),
+            Decimal("222.75"),
+        ]
+    )
+    assert "Faixa do critério: de R$ 3,08 a R$ 222,74" in html_out
+    assert "de R$ 3,07 a R$ 222,75" not in html_out
+    assert "R$ 222,75" in html_out
+    assert "Desconsiderado: fora da faixa do critério" in html_out
+
+    html_in = _panel_for(
+        [
+            Decimal("16.17"),
+            Decimal("23.26"),
+            Decimal("26.17"),
+            Decimal("48.82"),
+            Decimal("222.74"),
+        ]
+    )
+    assert "Faixa do critério: de R$ 3,08 a R$ 222,74" in html_in
+    assert "Desconsiderado" not in html_in
+
+    html_low_in = _panel_for(
+        [Decimal("5.34"), Decimal("10.00"), Decimal("12.00"), Decimal("14.00"), Decimal("16.00")]
+    )
+    assert "Faixa do critério: de R$ 5,34 a R$ 26,99" in html_low_in
+    assert "Desconsiderado" not in html_low_in
+
+    html_low_out = _panel_for(
+        [Decimal("5.33"), Decimal("10.00"), Decimal("12.00"), Decimal("14.00"), Decimal("16.00")]
+    )
+    assert "Faixa do critério: de R$ 5,34 a R$ 26,99" in html_low_out
+    assert "R$ 5,33" in html_low_out
+    assert "Desconsiderado: fora da faixa do critério" in html_low_out
+
+    html_floor = _panel_for(
+        [Decimal("10.00"), Decimal("10.00"), Decimal("10.00"), Decimal("12.00"), Decimal("15.00")]
+    )
+    assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in html_floor

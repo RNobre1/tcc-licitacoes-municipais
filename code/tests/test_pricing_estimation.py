@@ -893,3 +893,120 @@ class TestCalculationMemoAndMadScreening:
         assert memo_mad.criterion_range is not None
         assert memo_mad.criterion_range.lower == pytest.approx(12.0 * math.exp(-3 * memo_mad.scale))
         assert memo_mad.criterion_range.upper == pytest.approx(12.0 * math.exp(3 * memo_mad.scale))
+
+    def test_criterion_range_exposes_inward_centavo_display_bounds_for_real_case(self):
+        cands_out = self._candidates_from_prices(
+            [
+                Decimal("16.17"),
+                Decimal("23.26"),
+                Decimal("26.17"),
+                Decimal("48.82"),
+                Decimal("222.75"),
+            ]
+        )
+        memo_out = build_calculation_memo(cands_out)
+        assert memo_out.criterion_range is not None
+        assert memo_out.criterion_range.display_lower == Decimal("3.08")
+        assert memo_out.criterion_range.display_upper == Decimal("222.74")
+        assert memo_out.entries[4].status == CalculationPriceStatus.DISCARDED
+        assert memo_out.remaining_count == 4
+
+        cands_in = self._candidates_from_prices(
+            [
+                Decimal("16.17"),
+                Decimal("23.26"),
+                Decimal("26.17"),
+                Decimal("48.82"),
+                Decimal("222.74"),
+            ]
+        )
+        memo_in = build_calculation_memo(cands_in)
+        assert memo_in.criterion_range is not None
+        assert memo_in.criterion_range.display_lower == Decimal("3.08")
+        assert memo_in.criterion_range.display_upper == Decimal("222.74")
+        assert memo_in.entries[4].status == CalculationPriceStatus.USED
+        assert memo_in.remaining_count == 5
+
+    def test_criterion_range_inward_lower_display_bound_matches_inclusion_rule(self):
+        cands_in = self._candidates_from_prices(
+            [
+                Decimal("5.34"),
+                Decimal("10.00"),
+                Decimal("12.00"),
+                Decimal("14.00"),
+                Decimal("16.00"),
+            ]
+        )
+        memo_in = build_calculation_memo(cands_in)
+        assert memo_in.criterion_range is not None
+        assert memo_in.criterion_range.display_lower == Decimal("5.34")
+        assert memo_in.criterion_range.display_upper == Decimal("26.99")
+        assert memo_in.entries[0].status == CalculationPriceStatus.USED
+        assert memo_in.remaining_count == 5
+
+        cands_out = self._candidates_from_prices(
+            [
+                Decimal("5.33"),
+                Decimal("10.00"),
+                Decimal("12.00"),
+                Decimal("14.00"),
+                Decimal("16.00"),
+            ]
+        )
+        memo_out = build_calculation_memo(cands_out)
+        assert memo_out.criterion_range is not None
+        assert memo_out.criterion_range.display_lower == Decimal("5.34")
+        assert memo_out.criterion_range.display_upper == Decimal("26.99")
+        assert memo_out.entries[0].status == CalculationPriceStatus.DISCARDED
+        assert memo_out.remaining_count == 4
+
+    def test_criterion_range_display_bounds_preserve_exact_floor_regime_bounds(self):
+        memo_12_15 = build_calculation_memo(
+            self._candidates_from_prices(
+                [
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("12.00"),
+                    Decimal("15.00"),
+                ]
+            )
+        )
+        assert memo_12_15.scale_source == MadScaleSource.FLOOR
+        assert memo_12_15.criterion_range is not None
+        assert memo_12_15.criterion_range.display_lower == Decimal("8.00")
+        assert memo_12_15.criterion_range.display_upper == Decimal("12.50")
+
+        memo_floor_low = build_calculation_memo(
+            self._candidates_from_prices(
+                [
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("8.00"),
+                ]
+            )
+        )
+        assert memo_floor_low.scale_source == MadScaleSource.FLOOR
+        assert memo_floor_low.criterion_range is not None
+        assert memo_floor_low.criterion_range.display_lower == Decimal("8.00")
+        assert memo_floor_low.criterion_range.display_upper == Decimal("12.50")
+        assert all(e.status == CalculationPriceStatus.USED for e in memo_floor_low.entries)
+
+        memo_floor_high = build_calculation_memo(
+            self._candidates_from_prices(
+                [
+                    Decimal("8.00"),
+                    Decimal("8.00"),
+                    Decimal("8.00"),
+                    Decimal("8.00"),
+                    Decimal("10.00"),
+                ]
+            )
+        )
+        assert memo_floor_high.scale_source == MadScaleSource.FLOOR
+        assert memo_floor_high.criterion_range is not None
+        assert memo_floor_high.criterion_range.display_lower == Decimal("6.40")
+        assert memo_floor_high.criterion_range.display_upper == Decimal("10.00")
+        assert all(e.status == CalculationPriceStatus.USED for e in memo_floor_high.entries)
