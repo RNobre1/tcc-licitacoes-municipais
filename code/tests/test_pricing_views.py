@@ -3174,7 +3174,7 @@ def test_screening_and_decide_render_flagged_mad_outlier_for_four_prices(client)
     assert "fora do cálculo" not in swap_html
     assert "Prefeitura Fictícia C" in swap_html
     assert "R$ 49,00" in swap_html
-    assert "Faixa do critério: de R$ 3,62 a R$ 6,89" in swap_html
+    assert "Faixa do critério: de R$ 3,63 a R$ 6,89" in swap_html
     assert (
         "Possível discrepante: fora da faixa do critério. "
         "Com menos de cinco preços, o sistema não descarta sozinho" in swap_html

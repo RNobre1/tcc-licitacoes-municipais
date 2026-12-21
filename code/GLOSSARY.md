@@ -101,7 +101,7 @@ the code, not about interface text.
 | tolerância de distância | `distance_tolerance` | Float-comparison tolerance (`MAD_DISTANCE_TOLERANCE = 1e-9`) added to `threshold` so exact boundary ratios (80%–125% of median) are never discarded or flagged |
 | piso do MAD | `mad_floor` | Minimum dispersion scale `ln(1.25) / 3` (`MAD_FLOOR`, ~0.0744) applied via `max(mad, MAD_FLOOR)` so prices within 80%–125% of the median are never discarded or flagged |
 | origem da escala | `scale_source` | Per-item record in `CalculationMemo` showing whether the distance denominator used `mad` or `floor` (`MadScaleSource`) |
-| faixa do critério | `criterion_range` | Acceptable price interval `[median * exp(-3 * scale), median * exp(3 * scale)]` computed when `n >= 3` (`CriterionRange` with `lower` and `upper` bounds on `CalculationMemo`) |
+| faixa do critério | `criterion_range` | Acceptable price interval `[median * exp(-3 * scale), median * exp(3 * scale)]` computed when `n >= 3` (`CriterionRange` with exact `lower`/`upper` floats and inward centavo `display_lower`/`display_upper` `Decimal` bounds via `ROUND_CEILING`/`ROUND_FLOOR` on `CalculationMemo`) |
 | distância (ao limiar) | `distance` | Distance of each evaluated price (`n >= 3`) from the median in scale units: `\|ln(price) - median(ln(prices))\| / max(mad, MAD_FLOOR)` |
 | usado | `used` | Status of an accepted usable price included in `mean`, `median`, and `min` (`CalculationPriceStatus.USED`) |
 | desconsiderado | `discarded` | Status of an outlier price automatically excluded from `mean`, `median`, and `min` when `n >= 5` (`CalculationPriceStatus.DISCARDED`) |

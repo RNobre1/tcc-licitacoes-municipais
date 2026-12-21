@@ -3,7 +3,7 @@ import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from enum import StrEnum
 
 from .candidates import Candidate
@@ -15,6 +15,15 @@ MAD_FLOOR = math.log(1.25) / MAD_OUTLIER_THRESHOLD
 MAD_MIN_AUTO_DISCARD_COUNT = 5
 MAD_MIN_SCREENING_COUNT = 3
 MAD_CRITERION_LABEL = "MAD sobre o logaritmo do preço"
+_CENTAVO = Decimal("0.01")
+
+
+def _quantize_displayed_lower(bound: float) -> Decimal:
+    return Decimal(str(bound)).quantize(_CENTAVO, rounding=ROUND_CEILING)
+
+
+def _quantize_displayed_upper(bound: float) -> Decimal:
+    return Decimal(str(bound)).quantize(_CENTAVO, rounding=ROUND_FLOOR)
 
 
 class CalculationPriceStatus(StrEnum):
@@ -32,6 +41,14 @@ class MadScaleSource(StrEnum):
 class CriterionRange:
     lower: float
     upper: float
+    display_lower: Decimal | None = None
+    display_upper: Decimal | None = None
+
+    def __post_init__(self) -> None:
+        if self.display_lower is None:
+            object.__setattr__(self, "display_lower", _quantize_displayed_lower(self.lower))
+        if self.display_upper is None:
+            object.__setattr__(self, "display_upper", _quantize_displayed_upper(self.upper))
 
 
 @dataclass(frozen=True)
@@ -168,14 +185,34 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
             scale_source = MadScaleSource.MAD
 
         median_price = math.exp(median_log)
+        tolerance_threshold = MAD_OUTLIER_THRESHOLD + MAD_DISTANCE_TOLERANCE
+        display_lower = _quantize_displayed_lower(
+            math.exp(median_log - tolerance_threshold * scale)
+        )
+        display_upper = _quantize_displayed_upper(
+            math.exp(median_log + tolerance_threshold * scale)
+        )
+        if (
+            display_lower < display_upper
+            and abs(math.log(float(display_lower)) - median_log) / scale > tolerance_threshold
+        ):
+            display_lower += _CENTAVO
+        if (
+            display_upper > display_lower
+            and abs(math.log(float(display_upper)) - median_log) / scale > tolerance_threshold
+        ):
+            display_upper -= _CENTAVO
+
         criterion_range = CriterionRange(
             lower=median_price * math.exp(-MAD_OUTLIER_THRESHOLD * scale),
             upper=median_price * math.exp(MAD_OUTLIER_THRESHOLD * scale),
+            display_lower=display_lower,
+            display_upper=display_upper,
         )
 
         for (candidate, price), log_price in zip(usable, log_prices, strict=True):
             distance = abs(log_price - median_log) / scale
-            if distance > MAD_OUTLIER_THRESHOLD + MAD_DISTANCE_TOLERANCE:
+            if distance > tolerance_threshold:
                 status = (
                     CalculationPriceStatus.DISCARDED
                     if initial_count >= MAD_MIN_AUTO_DISCARD_COUNT
