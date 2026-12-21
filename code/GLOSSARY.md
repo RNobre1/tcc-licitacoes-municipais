@@ -94,7 +94,14 @@ the code, not about interface text.
 | mediana | `median` | The middle price; with an even count, the mean of the two middle prices. One of the three methods of art. 6 |
 | menor valor | `min` | The lowest of the prices. One of the three methods of art. 6 |
 | justificativa | `justification` | The written reason the process needs when the estimated value rests on fewer than three prices (RN06, IN 65/2021, art. 6, § 5) |
-| memória de cálculo | `calculation_memo` | The record of how the estimated value was reached |
+| memória de cálculo | `calculation_memo` | The record of how the estimated value was reached (`CalculationMemo` and `CalculationMemoEntry`) |
+| preço discrepante | `outlier` | An accepted usable price whose log-distance from the median exceeds the screening threshold |
+| desvio absoluto mediano (MAD) | `mad` | Median absolute deviation scaled by `1.4826` (`1.4826 * median(|x - median(x)|)`) over `x = ln(price)`, following Leys et al. (2013) |
+| limiar | `threshold` | Cutoff distance in MAD units above which an accepted price is treated as an outlier (`3`) |
+| distância (ao limiar) | `distance` | Distance of a price from the median in MAD units: `|ln(price) - median(ln(prices))| / mad` |
+| usado | `used` | Status of an accepted usable price included in `mean`, `median`, and `min` (`CalculationPriceStatus.USED`) |
+| desconsiderado | `discarded` | Status of an outlier price automatically excluded from `mean`, `median`, and `min` when `n >= 5` (`CalculationPriceStatus.DISCARDED`) |
+| sinalizado | `flagged` | Status of a possible outlier price marked when `n` is 3 or 4, remaining in the calculation (`CalculationPriceStatus.FLAGGED`) |
 | mapa de cotação | `QuotationMap` | The comparison sheet listing each accepted price and where it came from |
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |
