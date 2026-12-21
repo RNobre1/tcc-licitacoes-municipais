@@ -4,7 +4,13 @@ from django import template
 
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import pricing_units_match
+from pricing.formatting import (
+    format_candidate_description as _format_candidate_description,
+)
 from pricing.formatting import format_decimal as _format_decimal
+from pricing.formatting import (
+    format_partial_corpus_note as _format_partial_corpus_note,
+)
 from pricing.formatting import format_similarity as _format_similarity
 from pricing.search_outcome import (
     SearchOutcome,
@@ -42,6 +48,16 @@ def format_decimal(value: Any) -> str:
 @register.filter
 def format_similarity(value: Any) -> str:
     return _format_similarity(value)
+
+
+@register.filter
+def format_candidate_description(value: Any) -> str:
+    return _format_candidate_description(value)
+
+
+@register.simple_tag
+def partial_corpus_note(corpus_info: Any) -> str:
+    return _format_partial_corpus_note(corpus_info)
 
 
 @register.simple_tag

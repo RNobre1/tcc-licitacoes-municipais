@@ -334,7 +334,7 @@ def test_a_search_that_really_found_nothing_says_so_and_raises_no_alarm(env):
     assert _rows(html) == 0
     for notice in ALL_FAILURE_NOTICES:
         assert notice not in html
-    assert "corpus parcial" not in html
+    assert "Busca em base parcial" not in html
 
 
 def test_a_healthy_search_with_candidates_raises_no_alarm_and_no_empty_sentence(env):

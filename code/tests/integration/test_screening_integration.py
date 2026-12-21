@@ -118,8 +118,8 @@ def test_screening_page_renders_with_real_semantic_search_pipeline(monkeypatch, 
         assert "18,00" not in html
 
         # Partial corpus note is rendered end-to-end
-        assert "Busca realizada em corpus parcial" in html
-        assert "2 de 2 itens do banco indexados" in html
+        assert "Busca em base parcial: o índice cobre compras publicadas de" in html
+        assert "2 de 2" not in html
     finally:
         if client.collection_exists(coll_name):
             client.delete_collection(coll_name)

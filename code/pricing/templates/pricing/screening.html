@@ -74,7 +74,7 @@
         {% endif %}
         {% should_show_partial_corpus_note show_partial_corpus_note as show_partial_note %}
         {% if show_partial_note %}
-            <p class="corpus-note"><small>Busca realizada em corpus parcial: {{ corpus_info.indexed_items_count }} de {{ corpus_info.db_items_count }} itens do banco indexados{% if corpus_info.start_date and corpus_info.end_date %}, cobrindo o período de {{ corpus_info.start_date|date:"d/m/Y" }} a {{ corpus_info.end_date|date:"d/m/Y" }}{% else %}; período de publicação do índice indisponível{% endif %}.</small></p>
+            <p class="corpus-note"><small>{% partial_corpus_note corpus_info %}</small></p>
         {% endif %}
         {% if candidates %}
         <div class="paper-sheet screening-sheet">

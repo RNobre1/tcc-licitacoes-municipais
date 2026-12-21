@@ -2,7 +2,7 @@
 {% load pricing_extras %}
 <tr id="candidate-{{ candidate.id }}">
     <td class="col-description">
-        <div class="cand-desc">{{ candidate.description }}</div>
+        <div class="cand-desc">{{ candidate.description|format_candidate_description }}</div>
         <div class="cand-meta">
             <span>{{ candidate.agency }}</span>
             <span>{{ candidate.date|date:"d/m/Y" }}</span>

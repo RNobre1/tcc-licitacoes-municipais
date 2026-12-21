@@ -676,13 +676,15 @@ def test_screening_renders_partial_corpus_notice_when_partial():
         start_date=datetime.date(2026, 10, 26),
         end_date=datetime.date(2026, 10, 30),
         is_partial=True,
+        db_items_count=16498819,
     )
     rendered = _render_screening(
         item, candidates=[], corpus_info=corpus_info, show_partial_corpus_note=True
     )
-    assert "Busca realizada em corpus parcial" in rendered
-    assert "5111 de" in rendered
-    assert "26/10/2026 a 30/10/2026" in rendered
+    assert (
+        "Busca em base parcial: o índice cobre compras publicadas de "
+        "26/10/2026 a 30/10/2026, e tem 5.111 de 16.498.819 itens do banco."
+    ) in rendered
 
 
 def test_screening_omits_partial_corpus_notice_when_not_partial():
@@ -696,7 +698,7 @@ def test_screening_omits_partial_corpus_notice_when_not_partial():
         is_partial=False,
     )
     rendered = _render_screening(item, candidates=[], corpus_info=corpus_info)
-    assert "Busca realizada em corpus parcial" not in rendered
+    assert "Busca em base parcial" not in rendered
 
 
 def test_candidate_fragment_renders_fora_do_calculo_sem_preco_when_not_secret():
@@ -763,23 +765,43 @@ def test_screening_renders_empty_index_notice_when_indexed_is_zero_and_no_error(
     assert "Índice de busca semântica vazio" in rendered
 
 
-def test_screening_renders_both_counts_and_indexed_date_range():
-    """N1: Shows X de Y itens do banco indexados and date range."""
+def test_screening_omits_counts_when_indexed_matches_db_count():
+    from pricing.views import CorpusInfo
+
+    item = _make_item()
+    corpus_info = CorpusInfo(
+        indexed_items_count=16498819,
+        start_date=datetime.date(2025, 6, 1),
+        end_date=datetime.date(2026, 10, 30),
+        is_partial=True,
+        db_items_count=16498819,
+    )
+    rendered = _render_screening(
+        item, candidates=[], corpus_info=corpus_info, show_partial_corpus_note=True
+    )
+    assert (
+        "Busca em base parcial: o índice cobre compras publicadas de 01/06/2025 a 30/10/2026."
+    ) in rendered
+    assert "16.498.819" not in rendered
+    assert "itens do banco" not in rendered
+
+
+def test_screening_partial_corpus_unavailable_period_omits_equal_counts():
     from pricing.views import CorpusInfo
 
     item = _make_item()
     corpus_info = CorpusInfo(
         indexed_items_count=5111,
-        start_date=datetime.date(2026, 10, 26),
-        end_date=datetime.date(2026, 10, 30),
+        start_date=None,
+        end_date=None,
         is_partial=True,
         db_items_count=5111,
     )
     rendered = _render_screening(
         item, candidates=[], corpus_info=corpus_info, show_partial_corpus_note=True
     )
-    assert "5111 de 5111 itens do banco indexados" in rendered
-    assert "26/10/2026 a 30/10/2026" in rendered
+    assert ("Busca em base parcial: o período coberto pelo índice está indisponível.") in rendered
+    assert "5.111" not in rendered
 
 
 def test_candidate_fragment_renders_decision_cell_id_and_targets_only_decision_cell():
@@ -994,3 +1016,44 @@ def test_screening_candidate_list_container_serializes_decision_posts_with_hx_sy
     )
     assert tbody_match is not None
     assert 'hx-post="/candidates/1/decision/"' in tbody_match.group(1)
+
+
+def test_candidate_fragment_strips_html_tags_and_unescapes_entities():
+    candidate = _make_candidate(
+        description=(
+            "GRAMPEADOR DE METAL PARA 30 FOLHAS. "
+            "<p>GRAMPEADOR DE METAL PARA 30 FOLHAS (PAPEL DE 75 g/m&sup2;)"
+            "<br /> &bull; Descri&ccedil;&atilde;o:   cabo  met&aacute;lico</p>"
+        )
+    )
+    rendered = _render_candidate_fragment(candidate)
+    assert (
+        '<div class="cand-desc">'
+        "GRAMPEADOR DE METAL PARA 30 FOLHAS. GRAMPEADOR DE METAL PARA 30 FOLHAS "
+        "(PAPEL DE 75 g/m²) • Descrição: cabo metálico"
+        "</div>"
+    ) in rendered
+
+
+def test_candidate_fragment_separates_tag_boundaries_and_collapses_whitespace():
+    candidate = _make_candidate(description="folhas<br/>Descrição\n\t <p>Linha 1</p><p>Linha 2</p>")
+    rendered = _render_candidate_fragment(candidate)
+    assert '<div class="cand-desc">folhas Descrição Linha 1 Linha 2</div>' in rendered
+
+
+@pytest.mark.parametrize(
+    "raw_description",
+    [
+        "",
+        "   \n\t  ",
+        "<p>&nbsp;</p>",
+        "<br />",
+        "<img src=x onerror=alert(1)>",
+    ],
+)
+def test_candidate_fragment_renders_em_dash_when_description_becomes_empty_after_stripping(
+    raw_description,
+):
+    candidate = _make_candidate(description=raw_description)
+    rendered = _render_candidate_fragment(candidate)
+    assert '<div class="cand-desc">—</div>' in rendered

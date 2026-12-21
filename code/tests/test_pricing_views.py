@@ -1202,9 +1202,10 @@ def test_screening_view_passes_corpus_info_and_renders_notice_when_partial(clien
     assert response.status_code == 200
     assert response.context["corpus_info"] == partial_info
     html = response.content.decode()
-    assert "Busca realizada em corpus parcial" in html
-    assert "5111 de 6000" in html
-    assert "26/10/2026 a 30/10/2026" in html
+    assert (
+        "Busca em base parcial: o índice cobre compras publicadas de "
+        "26/10/2026 a 30/10/2026, e tem 5.111 de 6.000 itens do banco."
+    ) in html
 
 
 def test_get_embedding_model_thread_safe_concurrent_first_calls(monkeypatch):
@@ -1618,8 +1619,10 @@ def test_partial_corpus_notice_says_when_index_dates_are_unavailable(client, mon
 
     assert response.status_code == 200
     html = response.content.decode()
-    assert "1 de 2 itens do banco indexados" in html
-    assert "período de publicação do índice indisponível" in html
+    assert (
+        "Busca em base parcial: o período coberto pelo índice está indisponível, "
+        "e o índice tem 1 de 2 itens do banco."
+    ) in html
 
 
 def test_screening_does_not_label_a_nonsecret_item_without_price_as_secret(client, monkeypatch):
@@ -2897,4 +2900,4 @@ def test_partial_corpus_note_is_omitted_when_search_times_out(client, monkeypatc
     assert response.context["search_outcome"] == SearchOutcome.TIMED_OUT
     html = response.content.decode()
     assert OUTCOME_SENTENCES[SearchOutcome.TIMED_OUT] in html
-    assert "Busca realizada em corpus parcial" not in html
+    assert "Busca em base parcial" not in html
