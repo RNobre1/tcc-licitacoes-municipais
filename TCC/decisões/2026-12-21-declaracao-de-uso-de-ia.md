@@ -120,6 +120,24 @@ mesmo fato.
 - A Capes editar o modelo de declaração previsto no art. 39 da Portaria 494.
 - O fim do prazo de adequação das instituições, por volta de 12/11/2027.
 
+## Documentos reais lidos pelas ferramentas, decidido na noite de 21/12
+
+O autor decidiu só declarar, sem anonimizar antes. Documento real novo continua
+podendo passar pelas ferramentas como está, e a declaração do texto já diz que
+os documentos da prefeitura passaram por elas. O orçamento sigiloso continua
+nunca passando. O ponto não vai à orientação.
+
+- **Alternativas recusadas:**
+  - anonimizar à mão antes, apagando nome, CPF, assinatura, telefone e e-mail
+    de pessoas e mantendo o conteúdo técnico;
+  - não passar mais documento real, só versão sintética.
+- **Risco aceito:** alguém apontar a vedação do glossário da Resolução CNE/CP
+  nº 1/2026, que no uso individual de IA veda pôr dado pessoal de terceiros em
+  plataforma externa.
+- **Critério de revisão:**
+  - a UFOPA publicar política própria;
+  - a orientação levantar o ponto.
+
 ## Backlinks
 
 - [[2026-10-15-veiculos-de-publicacao]]
