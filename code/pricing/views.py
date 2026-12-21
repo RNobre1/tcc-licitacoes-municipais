@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+import httpx
 from django.db import connections
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponseBadRequest
@@ -449,13 +450,16 @@ def run_screening_search(
 
             for future in not_done:
                 public_item = future_to_item[future]
-                record_fetch_failure(public_item)
+                if not future.cancelled():
+                    record_fetch_failure(public_item)
                 pncp_failed_keys.add(_pncp_item_key(public_item))
 
             for future in done:
                 public_item = future_to_item[future]
                 try:
                     record = future.result()
+                except httpx.PoolTimeout:
+                    pncp_failed_keys.add(_pncp_item_key(public_item))
                 except Exception:
                     record_fetch_failure(public_item)
                     pncp_failed_keys.add(_pncp_item_key(public_item))
@@ -486,7 +490,8 @@ def run_screening_search(
             executor.shutdown(wait=False, cancel_futures=True)
             for future in not_done:
                 public_item = future_to_item[future]
-                record_fetch_failure(public_item)
+                if not future.cancelled():
+                    record_fetch_failure(public_item)
                 if has_pending_result(public_item):
                     pncp_failed_keys.add(_pncp_item_key(public_item))
             for future in done:
@@ -494,6 +499,8 @@ def run_screening_search(
                 if has_pending_result(public_item):
                     try:
                         future.result()
+                    except httpx.PoolTimeout:
+                        pncp_failed_keys.add(_pncp_item_key(public_item))
                     except Exception:
                         record_fetch_failure(public_item)
                         pncp_failed_keys.add(_pncp_item_key(public_item))
