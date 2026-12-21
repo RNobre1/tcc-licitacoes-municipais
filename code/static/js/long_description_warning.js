@@ -1,18 +1,11 @@
 (function () {
-    function buildWarningMessage(limit) {
-        return (
-            "Descrição longa (acima de " +
-            limit +
-            " caracteres): o envio continua permitido, mas textos muito longos podem dificultar a busca."
-        );
-    }
-
     function syncWarning(field) {
         var limit = Number.parseInt(field.dataset.longDescriptionLimit || "", 10);
-        if (!Number.isFinite(limit) || limit <= 0) {
+        var message = field.dataset.longDescriptionMessage || "";
+        if (!Number.isFinite(limit) || limit <= 0 || !message) {
             return;
         }
-        var container = field.closest(".form-field") || field.closest("form");
+        var container = field.closest(".form-field");
         if (!container) {
             return;
         }
@@ -22,18 +15,12 @@
         if (isLong) {
             if (!existing) {
                 var warning = document.createElement("p");
-                warning.className = field.closest(".form-field")
-                    ? "notice notice-warning field-warning"
-                    : "notice notice-warning";
+                warning.className = "notice notice-warning field-warning";
                 warning.setAttribute("data-long-description-warning", "");
                 var small = document.createElement("small");
-                small.textContent = buildWarningMessage(limit);
+                small.textContent = message;
                 warning.appendChild(small);
-                var anchor =
-                    container.querySelector(".query-reset-link") ||
-                    field.closest(".input-row") ||
-                    field;
-                anchor.insertAdjacentElement("afterend", warning);
+                field.insertAdjacentElement("afterend", warning);
             }
         } else if (existing) {
             existing.remove();

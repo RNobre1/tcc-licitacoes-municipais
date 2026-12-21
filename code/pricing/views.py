@@ -15,7 +15,6 @@ from django.views.decorators.http import require_POST
 from ingestion.units import pricing_units_match
 from pricing.models import ScreeningDecision, ScreeningQuery
 from procurement.forms import (
-    LONG_DESCRIPTION_WARNING_LENGTH,
     LONG_DESCRIPTION_WARNING_MESSAGE,
     is_long_description,
 )
@@ -801,7 +800,7 @@ def screening(request, item_id):
     )
     long_description_warning = (
         LONG_DESCRIPTION_WARNING_MESSAGE
-        if not query_truncated and is_long_description(current_query)
+        if not query_truncated and is_long_description(item.description)
         else None
     )
 
@@ -881,7 +880,6 @@ def screening(request, item_id):
             "is_item_text": is_item_text,
             "query_truncated": query_truncated,
             "long_description_warning": long_description_warning,
-            "long_description_warning_length": LONG_DESCRIPTION_WARNING_LENGTH,
             "estimate": estimate,
             "out_of_list_accepted_count": out_of_list_accepted_count,
             "corpus_info": corpus_info,

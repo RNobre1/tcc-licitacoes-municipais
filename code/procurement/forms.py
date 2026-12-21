@@ -106,6 +106,7 @@ class RequestedItemForm(forms.ModelForm):
             attrs={
                 "rows": 3,
                 "data-long-description-limit": str(LONG_DESCRIPTION_WARNING_LENGTH),
+                "data-long-description-message": LONG_DESCRIPTION_WARNING_MESSAGE,
             }
         ),
     )

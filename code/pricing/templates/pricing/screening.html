@@ -9,7 +9,6 @@
 
 {% block content %}
 <script src="{% static 'vendor/htmx-2.0.4/htmx.min.js' %}"></script>
-<script src="{% static 'js/long_description_warning.js' %}" defer></script>
 
 {% if procurement %}
 <p class="back-link">
@@ -36,7 +35,7 @@
             <form method="get" action="{% url 'pricing:screening' item.id %}">
                 <label for="query">Consulta da busca</label>
                 <div class="input-row">
-                    <input type="text" id="query" name="query" value="{{ current_query|default:'' }}" data-long-description-limit="{{ long_description_warning_length|default:600 }}">
+                    <input type="text" id="query" name="query" value="{{ current_query|default:'' }}">
                     <button type="submit">Buscar</button>
                 </div>
                 <p class="query-reset-link">
