@@ -37,6 +37,17 @@ def _assert_has_csrf_and_labels(html: str, expected_labels: list[str]) -> None:
         )
 
 
+def _has_rendered_long_description_warning(html: str, message: str) -> bool:
+    return (
+        re.search(
+            rf'<p class="notice notice-warning[^"]*" data-long-description-warning>\s*'
+            rf"<small>{re.escape(escape(message))}</small>\s*</p>",
+            html,
+        )
+        is not None
+    )
+
+
 def test_procurement_list_shows_new_process_action_and_demo_tag_only_on_demo(client):
     call_command("load_demo_procurements")
     real_proc = Procurement.objects.create(title="Processo real de limpeza", is_demo=False)
@@ -440,3 +451,185 @@ def test_create_procurement_ignores_mass_assigned_demo_id_and_created_at(client)
     assert proc.is_demo is False
     assert proc.id != 9999
     assert proc.created_at.year != 2020
+
+
+def test_requested_item_form_warns_only_above_long_description_threshold():
+    from procurement.forms import (
+        LONG_DESCRIPTION_WARNING_LENGTH,
+        LONG_DESCRIPTION_WARNING_MESSAGE,
+        RequestedItemForm,
+    )
+
+    assert LONG_DESCRIPTION_WARNING_LENGTH == 600
+    assert RequestedItemForm().long_description_warning is None
+
+    at_limit = RequestedItemForm(
+        data={
+            "description": "a" * LONG_DESCRIPTION_WARNING_LENGTH,
+            "quantity": "1",
+            "unit": "CAT:UN",
+        }
+    )
+    assert at_limit.is_valid()
+    assert at_limit.long_description_warning is None
+
+    above_limit = RequestedItemForm(
+        data={
+            "description": "a" * (LONG_DESCRIPTION_WARNING_LENGTH + 1),
+            "quantity": "1",
+            "unit": "CAT:UN",
+        }
+    )
+    assert above_limit.is_valid()
+    assert above_limit.long_description_warning == LONG_DESCRIPTION_WARNING_MESSAGE
+
+
+def test_requested_item_form_exposes_single_source_data_attributes():
+    from procurement.forms import (
+        LONG_DESCRIPTION_WARNING_LENGTH,
+        LONG_DESCRIPTION_WARNING_MESSAGE,
+        RequestedItemForm,
+    )
+
+    rendered_textarea = str(RequestedItemForm()["description"])
+    assert f'data-long-description-limit="{LONG_DESCRIPTION_WARNING_LENGTH}"' in rendered_textarea
+    assert (
+        f'data-long-description-message="{escape(LONG_DESCRIPTION_WARNING_MESSAGE)}"'
+        in rendered_textarea
+    )
+
+
+def test_procurement_detail_renders_long_description_warning_only_above_threshold(client):
+    from procurement.forms import LONG_DESCRIPTION_WARNING_LENGTH, LONG_DESCRIPTION_WARNING_MESSAGE
+
+    proc = Procurement.objects.create(title="Processo descrição longa")
+    detail_url = reverse("procurement:detail", args=[proc.id])
+
+    clean_html = client.get(detail_url).content.decode()
+    assert f'data-long-description-limit="{LONG_DESCRIPTION_WARNING_LENGTH}"' in clean_html
+    assert (
+        f'data-long-description-message="{escape(LONG_DESCRIPTION_WARNING_MESSAGE)}"' in clean_html
+    )
+    assert "data-long-description-warning" not in clean_html
+    assert not _has_rendered_long_description_warning(clean_html, LONG_DESCRIPTION_WARNING_MESSAGE)
+
+    at_limit_rerender = client.post(
+        detail_url,
+        {
+            "description": "a" * LONG_DESCRIPTION_WARNING_LENGTH,
+            "quantity": "0",
+            "unit": "CAT:UN",
+        },
+    )
+    assert at_limit_rerender.status_code == 200
+    at_limit_html = at_limit_rerender.content.decode()
+    assert "data-long-description-warning" not in at_limit_html
+    assert not _has_rendered_long_description_warning(
+        at_limit_html, LONG_DESCRIPTION_WARNING_MESSAGE
+    )
+
+    above_limit_rerender = client.post(
+        detail_url,
+        {
+            "description": "a" * (LONG_DESCRIPTION_WARNING_LENGTH + 1),
+            "quantity": "0",
+            "unit": "CAT:UN",
+        },
+    )
+    assert above_limit_rerender.status_code == 200
+    above_limit_html = above_limit_rerender.content.decode()
+    assert _has_rendered_long_description_warning(
+        above_limit_html, LONG_DESCRIPTION_WARNING_MESSAGE
+    )
+
+
+def test_add_item_accepts_description_above_threshold_without_error(client):
+    from procurement.forms import LONG_DESCRIPTION_WARNING_LENGTH
+
+    proc = Procurement.objects.create(title="Processo aceita descrição longa")
+    detail_url = reverse("procurement:detail", args=[proc.id])
+    long_text = "x" * (LONG_DESCRIPTION_WARNING_LENGTH + 1)
+
+    accepted_resp = client.post(
+        detail_url,
+        {
+            "description": long_text,
+            "quantity": "5",
+            "unit": "CAT:UN",
+        },
+    )
+    assert accepted_resp.status_code == 302
+    item = RequestedItem.objects.get(procurement=proc)
+    assert item.description == long_text
+
+
+def test_item_edit_renders_long_description_warning_only_above_threshold(client):
+    from procurement.forms import LONG_DESCRIPTION_WARNING_LENGTH, LONG_DESCRIPTION_WARNING_MESSAGE
+
+    proc = Procurement.objects.create(title="Processo edição descrição longa")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        description="x" * (LONG_DESCRIPTION_WARNING_LENGTH + 1),
+        quantity=Decimal("5"),
+        unit="CAT:UN",
+    )
+
+    edit_url = reverse("procurement:item_edit", args=[item.id])
+    edit_long_html = client.get(edit_url).content.decode()
+    assert _has_rendered_long_description_warning(edit_long_html, LONG_DESCRIPTION_WARNING_MESSAGE)
+    assert f'data-long-description-limit="{LONG_DESCRIPTION_WARNING_LENGTH}"' in edit_long_html
+    assert (
+        f'data-long-description-message="{escape(LONG_DESCRIPTION_WARNING_MESSAGE)}"'
+        in edit_long_html
+    )
+
+    item.description = "y" * LONG_DESCRIPTION_WARNING_LENGTH
+    item.save()
+    edit_ok_html = client.get(edit_url).content.decode()
+    assert "data-long-description-warning" not in edit_ok_html
+    assert not _has_rendered_long_description_warning(
+        edit_ok_html, LONG_DESCRIPTION_WARNING_MESSAGE
+    )
+
+
+def test_item_edit_accepts_20000_char_synthetic_description(client):
+    proc = Procurement.objects.create(title="Processo edição 20k")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        description="Descrição curta inicial",
+        quantity=Decimal("5"),
+        unit="CAT:UN",
+    )
+    very_long = "z" * 20_000
+
+    edit_post_resp = client.post(
+        reverse("procurement:item_edit", args=[item.id]),
+        {
+            "description": very_long,
+            "quantity": "5",
+            "unit": "CAT:UN",
+        },
+    )
+    assert edit_post_resp.status_code == 302
+    item.refresh_from_db()
+    assert len(item.description) == 20_000
+
+
+def test_add_item_accepts_20000_char_synthetic_description(client):
+    proc = Procurement.objects.create(title="Processo 20k")
+    detail_url = reverse("procurement:detail", args=[proc.id])
+    very_long = " ".join(["item"] * 4005)
+    assert len(very_long) >= 20_000
+
+    response = client.post(
+        detail_url,
+        {
+            "short_description": "Item sintético extenso",
+            "description": very_long,
+            "quantity": "10",
+            "unit": "CAT:PCT",
+        },
+    )
+    assert response.status_code == 302
+    item = RequestedItem.objects.get(procurement=proc)
+    assert item.description == very_long

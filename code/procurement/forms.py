@@ -9,6 +9,18 @@ from ingestion.units import unit_label_sort_key
 from pricing.formatting import format_decimal
 from procurement.models import Procurement, RequestedItem
 
+# Derived from the maximum item description length in the evaluation set's ground truth,
+# rounded up to the next multiple of 100. Advises without blocking submission.
+LONG_DESCRIPTION_WARNING_LENGTH = 600
+LONG_DESCRIPTION_WARNING_MESSAGE = (
+    f"Descrição longa (acima de {LONG_DESCRIPTION_WARNING_LENGTH} caracteres): "
+    "o envio continua permitido, mas textos muito longos podem dificultar a busca."
+)
+
+
+def is_long_description(text: str | None) -> bool:
+    return len((text or "").strip()) > LONG_DESCRIPTION_WARNING_LENGTH
+
 
 def get_unit_choices() -> list[tuple[str, str]]:
     return [
@@ -90,7 +102,13 @@ class RequestedItemForm(forms.ModelForm):
         label="Descrição completa",
         required=True,
         error_messages={"required": "Informe a descrição completa do item."},
-        widget=forms.Textarea(attrs={"rows": 3}),
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "data-long-description-limit": str(LONG_DESCRIPTION_WARNING_LENGTH),
+                "data-long-description-message": LONG_DESCRIPTION_WARNING_MESSAGE,
+            }
+        ),
     )
     quantity = PtBrQuantityField(label="Quantidade", required=True)
     unit = forms.ChoiceField(
@@ -122,6 +140,12 @@ class RequestedItemForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["unit"].choices = [("", "Selecione a unidade"), *get_unit_choices()]
+
+    @property
+    def long_description_warning(self) -> str | None:
+        if is_long_description(self["description"].value()):
+            return LONG_DESCRIPTION_WARNING_MESSAGE
+        return None
 
     def clean_short_description(self) -> str:
         return (self.cleaned_data.get("short_description") or "").strip()

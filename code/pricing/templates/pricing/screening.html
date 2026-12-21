@@ -43,11 +43,13 @@
                 </p>
                 {% if query_truncated %}
                     <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
+                {% elif long_description_warning %}
+                    <p class="notice notice-warning" data-long-description-warning><small>{{ long_description_warning }}</small></p>
                 {% endif %}
 
                 <label for="expected_price">Preço esperado</label>
                 <div class="input-row">
-                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}">
+                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}" autocomplete="off">
                 </div>
                 {% if expected_price_ignored %}
                     <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>

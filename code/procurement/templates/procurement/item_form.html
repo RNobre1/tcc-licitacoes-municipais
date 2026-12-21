@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Editar item — {{ block.super }}{% endblock %}
 
@@ -16,6 +17,9 @@
             <div class="form-field">
                 <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                 {{ field }}
+                {% if field.name == "description" and form.long_description_warning %}
+                    <p class="notice notice-warning field-warning" data-long-description-warning><small>{{ form.long_description_warning }}</small></p>
+                {% endif %}
                 {% for error in field.errors %}
                     <p class="notice notice-error field-error"><small>{{ error }}</small></p>
                 {% endfor %}
@@ -27,4 +31,5 @@
         </div>
     </form>
 </section>
+<script src="{% static 'js/long_description_warning.js' %}" defer></script>
 {% endblock %}
