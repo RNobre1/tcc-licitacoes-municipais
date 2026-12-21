@@ -70,10 +70,19 @@ O que a norma diz, nos artigos lidos:
   coautoria; os arquivos de configuração de assistentes seguem fora do
   versionamento; o código não marca quem escreveu o quê.
 
-**Local da declaração no texto: proposta, a confirmar.** O guia da UFOPA não
-prevê elemento próprio para isso. A proposta é uma subseção na metodologia,
-porque descreve como o trabalho foi feito e não cria elemento novo fora da
-norma. Se a UFOPA ou o curso tiverem modelo, segue-se o da instituição.
+**Local da declaração no texto: subseção da metodologia, confirmada pelo autor
+em 21/12.** O guia da UFOPA não prevê elemento próprio para isso, e a subseção
+descreve como o trabalho foi feito sem criar elemento novo fora da norma. Se a
+UFOPA ou o curso tiverem modelo, segue-se o da instituição.
+
+**Quando entra: antes da reunião de 22/12, decidido pelo autor em 21/12**, para
+a orientadora já ver a declaração no PDF de entrega. Os fatos vieram do
+histórico e das respostas do autor no mesmo dia: parte do código foi escrita à
+mão por ele, com um agente no papel de tutor; a leitura integral das fontes foi
+feita com apoio da IA, e a dele acontece antes da versão final; o texto é
+redigido em rascunho pela IA e revisado, ajustado e aprovado por ele. A pedido
+dele, a declaração também diz que documentos reais da prefeitura passaram por
+essas ferramentas.
 
 ## Justificativa
 
@@ -88,8 +97,9 @@ mesmo fato.
 
 - O registro do uso de IA fica público no repositório, em troca de coerência
   entre o texto, o repositório e o que o autor diz à orientação.
-- A declaração entra no texto depois da reunião de 22/12, para refletir o que o
-  autor disser à orientação e o que ela responder.
+- A declaração entrou no texto em 21/12, na subseção "Uso de inteligência
+  artificial" da metodologia, com teste em `tests/test_declaracao_de_ia.py`. O
+  que a orientadora disser em 22/12 entra como revisão.
 - O `README.md` ganha uma seção curta que aponta para a declaração.
 - A tabela de decisões firmes de `docs/projeto.md` ganha uma linha.
 - Ficam abertos no backlog: conferir a norma da UFOPA, a literatura sobre
