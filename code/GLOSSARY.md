@@ -123,6 +123,13 @@ the code, not about interface text.
 | orçamento sigiloso | `secret_budget` | An item whose estimated value is withheld. It is flagged per item, and its estimated price comes as zero, which is not a price and never enters a calculation |
 | unidade da federação (UF) | `state` | The Brazilian state where the buying agency is |
 
+### Daily index update
+
+| Portuguese | Identifier | Meaning |
+| --- | --- | --- |
+| atualização diária do índice | `daily_index_update` | Scheduled daily pipeline (`update_daily_index`) that fetches a target day's PNCP purchases, builds their `PublicItem` rows, and indexes only that date slice in Qdrant |
+| registro da atualização diária | `daily_index_log` | Append-only JSONL record per daily index update run stored outside the repository, recording target date, start/end timestamps, purchases/items/points counts, and failures without sensitive data |
+
 ### Semantic search and its evaluation
 
 | Portuguese | Identifier | Meaning |
