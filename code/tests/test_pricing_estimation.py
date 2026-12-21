@@ -1,11 +1,11 @@
 import math
-import statistics
 from collections.abc import Sequence  # noqa: F401
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
+from pricing import estimation
 from pricing.candidates import Candidate
 from pricing.estimation import (
     MAD_CRITERION_LABEL,
@@ -19,7 +19,6 @@ from pricing.estimation import (
     calculate_mean,
     calculate_median,
     calculate_min,
-    get_calculation_prices,
     requires_justification,
 )
 
@@ -230,52 +229,68 @@ class TestRequiresJustificationParagraph5:
         assert requires_justification(prices) is False
 
 
-class TestGetCalculationPrices:
-    """Tests for get_calculation_prices query method under Rafael's decision 1."""
+class TestCalculationPriceExclusions:
+    """Tests for price usability filtering through build_calculation_memo (D1)."""
 
-    def test_get_calculation_prices_returns_awarded_prices_only(self):
-        c1 = _CandidateStub(awarded_unit_price=Decimal("15.50"))
-        c2 = _CandidateStub(awarded_unit_price=Decimal("20.00"))
-        assert get_calculation_prices([c1, c2]) == [Decimal("15.50"), Decimal("20.00")]
+    def test_unused_get_calculation_prices_helper_was_removed(self):
+        assert not hasattr(estimation, "get_calculation_prices")
 
-    def test_get_calculation_prices_excludes_estimated_prices(self):
-        c_awarded = _CandidateStub(awarded_unit_price=Decimal("15.50"))
-        c_estimated = _CandidateStub(awarded_unit_price=None, estimated_unit_price=Decimal("18.00"))
-        assert get_calculation_prices([c_awarded, c_estimated]) == [Decimal("15.50")]
+    def test_build_calculation_memo_keeps_awarded_prices_only(self):
+        c1 = _CandidateStub(id=1, awarded_unit_price=Decimal("15.50"))
+        c2 = _CandidateStub(id=2, awarded_unit_price=Decimal("20.00"))
+        memo = build_calculation_memo([c1, c2])
+        assert [entry.price for entry in memo.entries] == [Decimal("15.50"), Decimal("20.00")]
 
-    def test_get_calculation_prices_excludes_secret_budget(self):
+    def test_build_calculation_memo_excludes_estimated_prices(self):
+        c_awarded = _CandidateStub(id=1, awarded_unit_price=Decimal("15.50"))
+        c_estimated = _CandidateStub(
+            id=2, awarded_unit_price=None, estimated_unit_price=Decimal("18.00")
+        )
+        memo = build_calculation_memo([c_awarded, c_estimated])
+        assert [entry.price for entry in memo.entries] == [Decimal("15.50")]
+
+    def test_build_calculation_memo_excludes_secret_budget(self):
         c_secret = _CandidateStub(
             awarded_unit_price=None,
             estimated_unit_price=Decimal("0.00"),
             secret_budget=True,
         )
-        assert get_calculation_prices([c_secret]) == []
+        memo = build_calculation_memo([c_secret])
+        assert memo.entries == ()
+        assert memo.mean is None
 
-    def test_get_calculation_prices_excludes_zero_or_negative_prices(self):
-        c_zero = _CandidateStub(awarded_unit_price=Decimal("0.00"))
-        c_neg = _CandidateStub(awarded_unit_price=Decimal("-5.00"))
-        assert get_calculation_prices([c_zero, c_neg]) == []
+    def test_build_calculation_memo_excludes_zero_or_negative_prices(self):
+        c_zero = _CandidateStub(id=1, awarded_unit_price=Decimal("0.00"))
+        c_neg = _CandidateStub(id=2, awarded_unit_price=Decimal("-5.00"))
+        memo = build_calculation_memo([c_zero, c_neg])
+        assert memo.entries == ()
+        assert memo.mean is None
 
-    def test_zero_or_estimated_prices_never_reach_calculation_functions(self):
+    def test_zero_or_estimated_prices_never_reach_estimate_calculations(self):
         candidates = [
-            _CandidateStub(awarded_unit_price=Decimal("10.00")),
-            _CandidateStub(awarded_unit_price=Decimal("20.00")),
-            _CandidateStub(awarded_unit_price=Decimal("30.00")),
-            _CandidateStub(awarded_unit_price=None, estimated_unit_price=Decimal("999.00")),
+            _CandidateStub(id=1, awarded_unit_price=Decimal("10.00")),
+            _CandidateStub(id=2, awarded_unit_price=Decimal("20.00")),
+            _CandidateStub(id=3, awarded_unit_price=Decimal("30.00")),
+            _CandidateStub(id=4, awarded_unit_price=None, estimated_unit_price=Decimal("999.00")),
             _CandidateStub(
+                id=5,
                 awarded_unit_price=None,
                 estimated_unit_price=Decimal("0.00"),
                 secret_budget=True,
             ),
-            _CandidateStub(awarded_unit_price=Decimal("0.00")),
+            _CandidateStub(id=6, awarded_unit_price=Decimal("0.00")),
         ]
-        prices = get_calculation_prices(candidates)
-        assert prices == [Decimal("10.00"), Decimal("20.00"), Decimal("30.00")]
-        assert calculate_mean(prices) == Decimal("20.00")
-        assert calculate_median(prices) == Decimal("20.00")
-        assert calculate_min(prices) == Decimal("10.00")
+        memo = build_calculation_memo(candidates)
+        assert [entry.price for entry in memo.entries] == [
+            Decimal("10.00"),
+            Decimal("20.00"),
+            Decimal("30.00"),
+        ]
+        assert memo.mean == Decimal("20.00")
+        assert memo.median == Decimal("20.00")
+        assert memo.min == Decimal("10.00")
 
-    def test_get_calculation_prices_rejects_non_candidate_objects(self):
+    def test_build_calculation_memo_rejects_non_candidate_objects(self):
         """N2: Only Candidate instances may contribute a calculation price."""
 
         class DuckCandidate:
@@ -285,13 +300,13 @@ class TestGetCalculationPrices:
             usable_calculation_price = Decimal("88.00")
 
         with pytest.raises(TypeError, match="Candidate"):
-            get_calculation_prices([DuckCandidate()])
+            build_calculation_memo([DuckCandidate()])  # type: ignore[list-item]
 
         with pytest.raises(TypeError, match="Candidate"):
-            get_calculation_prices([DuckCandidateWithPriceContract()])
+            build_calculation_memo([DuckCandidateWithPriceContract()])  # type: ignore[list-item]
 
         with pytest.raises(TypeError, match="Candidate"):
-            get_calculation_prices([Decimal("50.00")])
+            build_calculation_memo([Decimal("50.00")])  # type: ignore[list-item]
 
 
 class TestCalculationMemoAndMadScreening:
@@ -474,35 +489,97 @@ class TestCalculationMemoAndMadScreening:
         assert high_memo.entries[4].status == CalculationPriceStatus.DISCARDED
         assert low_memo.entries[0].distance == pytest.approx(high_memo.entries[4].distance)
 
-    def test_price_exactly_at_threshold_3_stays_used(self):
-        """Boundary: distance == 3.0 stays; strictly greater than 3 is discarded."""
-        at_threshold = self._candidates_from_prices(
+    @pytest.mark.parametrize(
+        "prices",
+        [
             [
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
                 Decimal("8.00"),
-                Decimal("8.00"),
-                Decimal("16.00"),
-                Decimal("32.00"),
-                Decimal("349.17343665710183"),
-            ]
-        )
-        memo_at = build_calculation_memo(at_threshold)
-        assert memo_at.initial_count == 5
-        assert memo_at.remaining_count == 5
-        assert all(e.status == CalculationPriceStatus.USED for e in memo_at.entries)
+            ],
+            [
+                Decimal("100.00"),
+                Decimal("100.00"),
+                Decimal("100.00"),
+                Decimal("100.00"),
+                Decimal("80.00"),
+            ],
+            [Decimal("8.00"), Decimal("8.00"), Decimal("8.00"), Decimal("8.00"), Decimal("10.00")],
+            [
+                Decimal("80.00"),
+                Decimal("80.00"),
+                Decimal("80.00"),
+                Decimal("80.00"),
+                Decimal("100.00"),
+            ],
+        ],
+    )
+    def test_exact_80_and_125_percent_boundaries_with_n_5_stay_used(self, prices):
+        """Float boundary: 80%-125% of median hits ~3.0000000000000115 and must stay USED."""
+        assert estimation.MAD_DISTANCE_TOLERANCE == 1e-9
+        memo = build_calculation_memo(self._candidates_from_prices(prices))
 
-        above_threshold = self._candidates_from_prices(
-            [
-                Decimal("8.00"),
-                Decimal("8.00"),
-                Decimal("16.00"),
-                Decimal("32.00"),
-                Decimal("349.18"),
-            ]
+        assert memo.initial_count == 5
+        assert memo.remaining_count == 5
+        assert memo.discarded_entries == ()
+        assert all(e.status == CalculationPriceStatus.USED for e in memo.entries)
+        assert memo.entries[4].distance == pytest.approx(3.0, abs=1e-9)
+
+    @pytest.mark.parametrize(
+        "prices",
+        [
+            [Decimal("10.00"), Decimal("10.00"), Decimal("10.00"), Decimal("8.00")],
+            [Decimal("80.00"), Decimal("80.00"), Decimal("80.00"), Decimal("100.00")],
+        ],
+    )
+    def test_exact_80_and_125_percent_boundaries_with_n_4_are_not_flagged(self, prices):
+        """Float boundary: with n=4, 80%-125% of median must not be flagged."""
+        memo = build_calculation_memo(self._candidates_from_prices(prices))
+
+        assert memo.initial_count == 4
+        assert memo.remaining_count == 4
+        assert memo.flagged_entries == ()
+        assert all(e.status == CalculationPriceStatus.USED for e in memo.entries)
+        assert memo.entries[3].distance == pytest.approx(3.0, abs=1e-9)
+
+    def test_prices_strictly_outside_boundary_are_discarded_for_n_5_and_flagged_for_n_4(self):
+        memo_low = build_calculation_memo(
+            self._candidates_from_prices(
+                [
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("7.99"),
+                ]
+            )
         )
-        memo_above = build_calculation_memo(above_threshold)
-        assert memo_above.initial_count == 5
-        assert memo_above.remaining_count == 4
-        assert memo_above.entries[4].status == CalculationPriceStatus.DISCARDED
+        assert memo_low.remaining_count == 4
+        assert memo_low.entries[4].status == CalculationPriceStatus.DISCARDED
+
+        memo_high = build_calculation_memo(
+            self._candidates_from_prices(
+                [
+                    Decimal("80.00"),
+                    Decimal("80.00"),
+                    Decimal("80.00"),
+                    Decimal("80.00"),
+                    Decimal("100.01"),
+                ]
+            )
+        )
+        assert memo_high.remaining_count == 4
+        assert memo_high.entries[4].status == CalculationPriceStatus.DISCARDED
+
+        memo_n4 = build_calculation_memo(
+            self._candidates_from_prices(
+                [Decimal("10.00"), Decimal("10.00"), Decimal("10.00"), Decimal("7.99")]
+            )
+        )
+        assert memo_n4.remaining_count == 4
+        assert memo_n4.entries[3].status == CalculationPriceStatus.FLAGGED
 
     def test_single_pass_does_not_recalculate_median_and_mad_after_discard(self):
         """Single pass: [10, 11, 12, 24, 200] discards only 200; 24 (~2.56 MAD) stays."""
@@ -586,9 +663,9 @@ class TestCalculationMemoAndMadScreening:
         assert first.provenance == "https://pncp.gov.br/app/editais/11111111000100/2026/12"
         assert first.price == Decimal("10.00")
         assert first.status == CalculationPriceStatus.USED
-        assert first.criterion is None
-        assert first.threshold is None
-        assert first.distance is None
+        assert first.criterion == MAD_CRITERION_LABEL
+        assert first.threshold == 3
+        assert first.distance is not None
 
         flagged = memo.entries[2]
         assert flagged.candidate_id == 103
@@ -672,8 +749,7 @@ class TestCalculationMemoAndMadScreening:
             CalculationPriceStatus.USED,
             CalculationPriceStatus.DISCARDED,
         ]
-        dist_12 = abs(math.log(12.0) - math.log(10.0)) / memo.scale
-        assert dist_12 == pytest.approx(2.45, abs=0.01)
+        assert memo.entries[3].distance == pytest.approx(2.45, abs=0.01)
         assert memo.entries[4].distance == pytest.approx(5.45, abs=0.01)
         assert memo.mean == Decimal("10.50")
         assert memo.median == Decimal("10.00")
@@ -720,8 +796,7 @@ class TestCalculationMemoAndMadScreening:
         assert memo.initial_count == 6
         assert memo.remaining_count == 6
         assert all(e.status == CalculationPriceStatus.USED for e in memo.entries)
-        dist_10_5 = abs(math.log(10.5) - math.log(10.0)) / memo.scale
-        assert dist_10_5 == pytest.approx(0.66, abs=0.01)
+        assert memo.entries[5].distance == pytest.approx(0.66, abs=0.01)
 
     def test_floor_case_near_zero_mad_10_10_10_10_1_10_2_12_discards_nothing(self):
         """Hand-checked [10, 10, 10, 10.1, 10.2, 12]: small nonzero MAD < floor; 12 at 2.38."""
@@ -740,9 +815,7 @@ class TestCalculationMemoAndMadScreening:
         assert memo.initial_count == 6
         assert memo.remaining_count == 6
         assert all(e.status == CalculationPriceStatus.USED for e in memo.entries)
-        med_log = statistics.median(math.log(float(p)) for p in prices)
-        dist_12 = abs(math.log(12.0) - med_log) / memo.scale
-        assert dist_12 == pytest.approx(2.38, abs=0.01)
+        assert memo.entries[5].distance == pytest.approx(2.38, abs=0.01)
 
     def test_floor_applies_for_n_3_with_mad_zero(self):
         """With n=3 and MAD=0: [10, 10, 10.5] stays USED; [10, 10, 30] flags 30 using floor."""
@@ -758,3 +831,65 @@ class TestCalculationMemoAndMadScreening:
         assert memo_flagged.scale_source == MadScaleSource.FLOOR
         assert memo_flagged.entries[2].status == CalculationPriceStatus.FLAGGED
         assert memo_flagged.entries[2].distance == pytest.approx(14.77, abs=0.01)
+
+    def test_memo_records_distance_for_every_evaluated_entry_including_used(self):
+        cands = self._candidates_from_prices(
+            [
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("10.00"),
+                Decimal("12.00"),
+                Decimal("15.00"),
+            ]
+        )
+        memo = build_calculation_memo(cands)
+        assert all(entry.distance is not None for entry in memo.entries)
+        assert [entry.distance for entry in memo.entries[:3]] == [0.0, 0.0, 0.0]
+        assert memo.entries[3].status == CalculationPriceStatus.USED
+        assert memo.entries[3].distance == pytest.approx(2.45, abs=0.01)
+        assert memo.entries[4].status == CalculationPriceStatus.DISCARDED
+        assert memo.entries[4].distance == pytest.approx(5.45, abs=0.01)
+
+    def test_criterion_range_is_none_below_three_and_computed_from_median_and_scale_from_three(
+        self,
+    ):
+        assert build_calculation_memo([]).criterion_range is None
+        assert (
+            build_calculation_memo(
+                self._candidates_from_prices([Decimal("10.00"), Decimal("100.00")])
+            ).criterion_range
+            is None
+        )
+
+        # Floor case: median = 10, 3 * scale = ln(1.25) -> [8.00, 12.50]
+        memo_floor = build_calculation_memo(
+            self._candidates_from_prices(
+                [
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("10.00"),
+                    Decimal("12.00"),
+                    Decimal("15.00"),
+                ]
+            )
+        )
+        assert isinstance(memo_floor.criterion_range, estimation.CriterionRange)
+        assert memo_floor.criterion_range.lower == pytest.approx(8.00, rel=1e-9)
+        assert memo_floor.criterion_range.upper == pytest.approx(12.50, rel=1e-9)
+
+        # MAD case: [10, 11, 12, 13, 100] -> median=12, scale=MAD > floor
+        memo_mad = build_calculation_memo(
+            self._candidates_from_prices(
+                [
+                    Decimal("10.00"),
+                    Decimal("11.00"),
+                    Decimal("12.00"),
+                    Decimal("13.00"),
+                    Decimal("100.00"),
+                ]
+            )
+        )
+        assert memo_mad.scale_source == MadScaleSource.MAD
+        assert memo_mad.criterion_range is not None
+        assert memo_mad.criterion_range.lower == pytest.approx(12.0 * math.exp(-3 * memo_mad.scale))
+        assert memo_mad.criterion_range.upper == pytest.approx(12.0 * math.exp(3 * memo_mad.scale))
