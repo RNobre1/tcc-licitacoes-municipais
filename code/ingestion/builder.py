@@ -202,7 +202,6 @@ def build_public_items(
         start_date = _parse_date(start)
         end_date = _parse_date(end)
         has_date_filter = start_date is not None or end_date is not None
-        scoped_slice = has_date_filter or pub_records is not None
 
         pub_lookup: dict[tuple[str, int, int], _PubMetadata] = {}
 
@@ -258,7 +257,7 @@ def build_public_items(
 
             pub = pub_lookup.get(purchase_key)
             if pub is None:
-                if scoped_slice:
+                if has_date_filter:
                     return
                 deduped_items = latest_copies(p_item_records)
                 total_skipped = sum(
@@ -324,16 +323,15 @@ def build_public_items(
 
                     awarded_price, res_rec = result_lookup.get(num_item, (None, None))
                     provenance_ids = [r.id, pub.raw_record_id]
-                    if res_rec is not None and res_rec.id:
+                    if include_results and res_rec is not None and res_rec.id:
                         provenance_ids.append(res_rec.id)
 
-                    defaults = {
+                    defaults: dict[str, Any] = {
                         "description": description,
                         "unit": unit,
                         "unit_normalized": unit_normalized,
                         "quantity": quantity,
                         "estimated_unit_price": estimated_price,
-                        "awarded_unit_price": awarded_price,
                         "has_result": has_result,
                         "secret_budget": secret_budget,
                         "published_on": pub.published_on,
@@ -343,6 +341,8 @@ def build_public_items(
                         "modality": pub.modality,
                         "item_kind": item_kind,
                     }
+                    if include_results:
+                        defaults["awarded_unit_price"] = awarded_price
                     parsed_items[num_item] = (defaults, provenance_ids)
 
             if not parsed_items:
@@ -378,30 +378,35 @@ def build_public_items(
                 if to_create:
                     PublicItem.objects.bulk_create(to_create)
                 if to_update:
+                    update_fields = [
+                        "description",
+                        "unit",
+                        "unit_normalized",
+                        "quantity",
+                        "estimated_unit_price",
+                        "has_result",
+                        "secret_budget",
+                        "published_on",
+                        "agency_name",
+                        "agency_cnpj",
+                        "state",
+                        "modality",
+                        "item_kind",
+                    ]
+                    if include_results:
+                        update_fields.insert(5, "awarded_unit_price")
                     PublicItem.objects.bulk_update(
                         to_update,
-                        fields=[
-                            "description",
-                            "unit",
-                            "unit_normalized",
-                            "quantity",
-                            "estimated_unit_price",
-                            "awarded_unit_price",
-                            "has_result",
-                            "secret_budget",
-                            "published_on",
-                            "agency_name",
-                            "agency_cnpj",
-                            "state",
-                            "modality",
-                            "item_kind",
-                        ],
+                        fields=update_fields,
                     )
 
                 Through = PublicItem.raw_records.through
                 all_items = to_create + to_update
                 all_pks = [it.pk for it in all_items]
-                Through.objects.filter(publicitem_id__in=all_pks).delete()
+                through_qs = Through.objects.filter(publicitem_id__in=all_pks)
+                if not include_results:
+                    through_qs = through_qs.exclude(rawrecord__endpoint__endswith="/resultados")
+                through_qs.delete()
 
                 through_rows = []
                 for it in all_items:
@@ -446,7 +451,7 @@ def build_public_items(
                     failed_handle.write(json.dumps(failed_rec) + "\n")
                     failed_handle.flush()
 
-        if scoped_slice:
+        if pub_records is not None:
             if not pub_lookup:
                 return BuildResult(0, 0, 0, None)
 
