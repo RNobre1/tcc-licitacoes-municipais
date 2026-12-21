@@ -1,6 +1,10 @@
+import html
 import math
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
+
+from django.core.exceptions import SuspiciousOperation
+from django.utils.html import strip_tags
 
 
 def format_decimal(value: Any) -> str:
@@ -72,3 +76,54 @@ def format_similarity(value: Any) -> str:
     if rounded == 0:
         return "0,00"
     return f"{rounded:.2f}".replace(".", ",")
+
+
+def format_candidate_description(value: Any) -> str:
+    """Strip HTML tags, unescape entities, and collapse whitespace for display."""
+    if value is None:
+        return "—"
+    text = str(value)
+    # Insert spaces at tag boundaries so adjacent tags do not glue words together.
+    spaced = text.replace("<", " <").replace(">", "> ")
+    try:
+        stripped = strip_tags(spaced)
+    except SuspiciousOperation:
+        stripped = text.replace("<", " ").replace(">", " ")
+    unescaped = html.unescape(stripped)
+    collapsed = " ".join(unescaped.split())
+    return collapsed or "—"
+
+
+def _format_br_integer(value: int) -> str:
+    return f"{int(value):,}".replace(",", ".")
+
+
+def format_partial_corpus_note(corpus_info: Any) -> str:
+    """Format the user-facing partial-corpus note in Portuguese."""
+    if corpus_info is None:
+        return ""
+    indexed = getattr(corpus_info, "indexed_items_count", 0)
+    db_count = getattr(corpus_info, "db_items_count", 0)
+    start_date = getattr(corpus_info, "start_date", None)
+    end_date = getattr(corpus_info, "end_date", None)
+    counts_differ = indexed != db_count
+
+    if start_date and end_date:
+        base = (
+            "Busca em base parcial: o índice cobre compras publicadas de "
+            f"{start_date:%d/%m/%Y} a {end_date:%d/%m/%Y}"
+        )
+        if counts_differ:
+            return (
+                f"{base}, e tem {_format_br_integer(indexed)} "
+                f"de {_format_br_integer(db_count)} itens do banco."
+            )
+        return f"{base}."
+
+    base = "Busca em base parcial: o período coberto pelo índice está indisponível"
+    if counts_differ:
+        return (
+            f"{base}, e o índice tem {_format_br_integer(indexed)} "
+            f"de {_format_br_integer(db_count)} itens do banco."
+        )
+    return f"{base}."
