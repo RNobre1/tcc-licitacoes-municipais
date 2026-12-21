@@ -83,53 +83,58 @@ def index_public_items(
 
     iterator = items.iterator(chunk_size=batch_size) if hasattr(items, "iterator") else iter(items)
     try:
-        first_item = next(iterator)
-    except StopIteration:
-        return 0
+        try:
+            first_item = next(iterator)
+        except StopIteration:
+            return 0
 
-    from semantic_index import create_collection, get_qdrant_client
+        from semantic_index import create_collection, get_qdrant_client
 
-    qdrant_client = client if client is not None else get_qdrant_client()
-    collection_name = collection_name_for_model(model)
+        qdrant_client = client if client is not None else get_qdrant_client()
+        collection_name = collection_name_for_model(model)
 
-    create_collection(
-        client=qdrant_client,
-        collection_name=collection_name,
-        vector_size=model.dimension,
-        distance=models.Distance.COSINE,
-    )
-
-    total_indexed = 0
-    batch = [first_item]
-
-    def _flush_batch(current_batch: list[Any]) -> int:
-        validate_normalized_units(current_batch)
-        descriptions = [getattr(it, "description", "") for it in current_batch]
-        vectors = model.embed_passages(descriptions)
-
-        points = [
-            models.PointStruct(
-                id=int(it.pk),
-                vector=vec,
-                payload=build_public_item_payload(it),
-            )
-            for it, vec in zip(current_batch, vectors, strict=True)
-        ]
-
-        qdrant_client.upsert(
+        create_collection(
+            client=qdrant_client,
             collection_name=collection_name,
-            points=points,
+            vector_size=model.dimension,
+            distance=models.Distance.COSINE,
         )
-        return len(points)
 
-    for it in iterator:
-        batch.append(it)
-        if len(batch) >= batch_size:
+        total_indexed = 0
+        batch = [first_item]
+
+        def _flush_batch(current_batch: list[Any]) -> int:
+            validate_normalized_units(current_batch)
+            descriptions = [getattr(it, "description", "") for it in current_batch]
+            vectors = model.embed_passages(descriptions)
+
+            points = [
+                models.PointStruct(
+                    id=int(it.pk),
+                    vector=vec,
+                    payload=build_public_item_payload(it),
+                )
+                for it, vec in zip(current_batch, vectors, strict=True)
+            ]
+
+            qdrant_client.upsert(
+                collection_name=collection_name,
+                points=points,
+            )
+            return len(points)
+
+        for it in iterator:
+            batch.append(it)
+            if len(batch) >= batch_size:
+                total_indexed += _flush_batch(batch)
+                batch.clear()
+
+        if batch:
             total_indexed += _flush_batch(batch)
             batch.clear()
 
-    if batch:
-        total_indexed += _flush_batch(batch)
-        batch.clear()
-
-    return total_indexed
+        return total_indexed
+    finally:
+        close_iter = getattr(iterator, "close", None)
+        if close_iter is not None:
+            close_iter()

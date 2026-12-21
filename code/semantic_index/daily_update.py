@@ -5,14 +5,11 @@ from __future__ import annotations
 import concurrent.futures
 import functools
 import json
-import math
 import re
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from django.conf import settings
@@ -21,7 +18,7 @@ from django.db import transaction
 from django.utils import timezone
 
 import semantic_index
-from ingestion.builder import PUB_ENDPOINT, build_public_items
+from ingestion.builder import build_public_items
 from ingestion.client import (
     DEFAULT_PNCP_BASE_URL,
     PncpResponseError,
@@ -45,11 +42,11 @@ from semantic_index.indexing import index_public_items
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 DEFAULT_MODALITIES: tuple[int, ...] = (6, 8, 7)
+DEFAULT_CONCURRENCY = 3
+DEFAULT_RATE_LIMIT = 2.0
+DEFAULT_REQUEST_TIMEOUT = 30.0
 DEFAULT_BATCH_SIZE = 256
-_MAX_REASON_CHARS = 500
-_BUILD_FAIL_RE = re.compile(
-    r"^Failed building purchase (?P<key>[^\s]+)\s+\([^)]+\):\s*(?P<err>.*)$"
-)
+_BUILD_FAIL_RE = re.compile(r"^Failed building purchase (?P<key>[^\s]+)\s+\((?P<exc>[^)]+)\):")
 
 
 def default_target_date(now: datetime | None = None) -> date:
@@ -101,11 +98,13 @@ def resolve_daily_log_path(
     return resolved
 
 
-def _truncate_reason(value: Any) -> str:
-    text = str(value).strip()
-    if len(text) <= _MAX_REASON_CHARS:
-        return text
-    return f"{text[: _MAX_REASON_CHARS - 3]}..."
+def _format_exception_reason(exc: BaseException) -> str:
+    """Return exception class name and optional HTTP status without embedding payload text."""
+    cls_name = exc.__class__.__name__
+    status = getattr(exc, "status", None)
+    if isinstance(status, int) and not isinstance(status, bool):
+        return f"{cls_name} (HTTP {status})"
+    return cls_name
 
 
 def _chunked(items: Sequence[str], size: int = 2000) -> list[list[str]]:
@@ -128,144 +127,10 @@ def _existing_item_endpoints(candidate_endpoints: Sequence[str]) -> set[str]:
     return found
 
 
-@dataclass(slots=True)
-class _StoredListingSlice:
-    seen_count: int
-    records: list[RawRecord]
-
-
-def _find_complete_day_slices(
-    target_dt: date,
-    modalities: Sequence[int],
-    uf: str | None,
-) -> dict[int, _StoredListingSlice]:
-    """Return complete stored listing pages for (target_dt, modality) without full scan."""
-    day_str = target_dt.strftime("%Y%m%d")
-    mod_set = set(modalities)
-    target_uf = uf or None
-
-    latest_by_mod_page: dict[int, dict[int, tuple[tuple[datetime, int], RawRecord, list[str]]]] = {}
-    listing_qs = RawRecord.objects.filter(
-        endpoint=PUB_ENDPOINT,
-        status_code=200,
-        params__dataInicial=day_str,
-        params__dataFinal=day_str,
-    ).iterator(chunk_size=200)
-
-    for rec in listing_qs:
-        params = rec.params
-        payload = rec.payload
-        if not isinstance(params, dict) or not isinstance(payload, dict):
-            continue
-        if (params.get("uf") or None) != target_uf:
-            continue
-        mod_raw = params.get("codigoModalidadeContratacao")
-        if isinstance(mod_raw, bool) or mod_raw is None:
-            continue
-        try:
-            mod = int(mod_raw)
-        except TypeError, ValueError:
-            continue
-        if mod not in mod_set:
-            continue
-
-        pagina = params.get("pagina", payload.get("numeroPagina"))
-        total_paginas = payload.get("totalPaginas")
-        if (
-            not isinstance(pagina, int)
-            or isinstance(pagina, bool)
-            or pagina < 1
-            or not isinstance(total_paginas, int)
-            or isinstance(total_paginas, bool)
-            or total_paginas < 1
-        ):
-            continue
-
-        data = payload.get("data")
-        if not isinstance(data, list):
-            continue
-
-        endpoints: list[str] = []
-        valid = True
-        for pub in data:
-            if not isinstance(pub, dict):
-                valid = False
-                break
-            orgao = pub.get("orgaoEntidade")
-            cnpj = orgao.get("cnpj") if isinstance(orgao, dict) else None
-            ano = pub.get("anoCompra")
-            seq = pub.get("sequencialCompra")
-            if not cnpj or not ano or seq is None:
-                valid = False
-                break
-            try:
-                endpoints.append(_item_endpoint(str(cnpj), int(ano), int(seq)))
-            except TypeError, ValueError:
-                valid = False
-                break
-        if not valid:
-            continue
-
-        mod_pages = latest_by_mod_page.setdefault(mod, {})
-        order_key = (rec.fetched_at, rec.id)
-        prev = mod_pages.get(pagina)
-        if prev is None or order_key > prev[0]:
-            mod_pages[pagina] = (order_key, rec, endpoints)
-
-    if not latest_by_mod_page:
-        return {}
-
-    all_candidate_endpoints: list[str] = []
-    for mod_pages in latest_by_mod_page.values():
-        for _, _, eps in mod_pages.values():
-            all_candidate_endpoints.extend(eps)
-    existing_eps = _existing_item_endpoints(all_candidate_endpoints)
-
-    next_day = target_dt + timedelta(days=1)
-    day_end_brt = datetime(next_day.year, next_day.month, next_day.day, 0, 0, tzinfo=PNCP_TIMEZONE)
-
-    complete: dict[int, _StoredListingSlice] = {}
-    for mod, pages in latest_by_mod_page.items():
-        first = pages.get(1)
-        if first is None:
-            continue
-        total_pages = first[1].payload.get("totalPaginas")
-        if not isinstance(total_pages, int) or total_pages < 1:
-            continue
-        is_complete = True
-        seen_count = 0
-        slice_records: list[RawRecord] = []
-        for p_num in range(1, total_pages + 1):
-            entry = pages.get(p_num)
-            if entry is None:
-                is_complete = False
-                break
-            order_key, rec, eps = entry
-            if rec.payload.get("totalPaginas") != total_pages:
-                is_complete = False
-                break
-            page_fetched_at = order_key[0]
-            if timezone.is_naive(page_fetched_at):
-                page_fetched_at = timezone.make_aware(page_fetched_at, UTC)
-            if page_fetched_at < day_end_brt:
-                is_complete = False
-                break
-            if any(ep not in existing_eps for ep in eps):
-                is_complete = False
-                break
-            seen_count += len(eps)
-            slice_records.append(rec)
-
-        if is_complete:
-            complete[mod] = _StoredListingSlice(seen_count=seen_count, records=slice_records)
-
-    return complete
-
-
-def _count_stored_items_for_endpoints(endpoints: Sequence[str]) -> int:
-    """Count deduplicated PNCP items stored in RawRecord for the given endpoints (read-only)."""
+def _count_stored_items_for_endpoints(endpoints: Sequence[str]) -> tuple[int, int]:
+    """Count deduplicated PNCP items and items with temResultado=True in RawRecord (read-only)."""
     if not endpoints:
-        return 0
+        return 0, 0
     unique_eps = list(dict.fromkeys(endpoints))
     by_ep: dict[str, list[RawRecord]] = {}
     for chunk in _chunked(unique_eps, 2000):
@@ -275,32 +140,17 @@ def _count_stored_items_for_endpoints(endpoints: Sequence[str]) -> int:
             by_ep.setdefault(rec.endpoint, []).append(rec)
 
     total = 0
+    with_result = 0
     for recs in by_ep.values():
         for rec in latest_copies(recs):
             if isinstance(rec.payload, list):
                 total += len(rec.payload)
-    return total
-
-
-def _parse_modalities(raw_mod: Any) -> list[int]:
-    if raw_mod is None:
-        return list(DEFAULT_MODALITIES)
-    if isinstance(raw_mod, int):
-        return [raw_mod]
-    if isinstance(raw_mod, str):
-        parsed = [int(p) for p in raw_mod.replace(",", " ").split() if p]
-        return parsed or list(DEFAULT_MODALITIES)
-    if isinstance(raw_mod, (list, tuple)):
-        modalities: list[int] = []
-        for item in raw_mod:
-            if isinstance(item, int):
-                modalities.append(item)
-            elif isinstance(item, str):
-                for part in item.replace(",", " ").split():
-                    if part:
-                        modalities.append(int(part))
-        return modalities or list(DEFAULT_MODALITIES)
-    return list(DEFAULT_MODALITIES)
+                with_result += sum(
+                    1
+                    for item in rec.payload
+                    if isinstance(item, dict) and bool(item.get("temResultado", False))
+                )
+    return total, with_result
 
 
 def append_daily_log_entry(log_path: Path, entry: dict[str, Any]) -> None:
@@ -352,6 +202,7 @@ def format_daily_log_entry(entry: dict[str, Any]) -> str:
         ),
         (
             f"Items: fetched={counts.get('items_fetched', 0)}, "
+            f"with_result={counts.get('items_with_result', 0)}, "
             f"built={counts.get('items_built', 0)}, "
             f"in_slice={counts.get('items_in_slice', 0)}, "
             f"build_failed_purchases={counts.get('build_failed_purchases', 0)}"
@@ -372,16 +223,6 @@ def run_daily_index_update(
     *,
     target_date_raw: str | date | None = None,
     dry_run: bool = False,
-    model_name: str = SYSTEM_EMBEDDING_MODEL.name,
-    revision: str | None = None,
-    uf: str | None = None,
-    modality: Any = None,
-    concurrency: int = 3,
-    rate_limit: float = 2.0,
-    request_timeout: float = 30.0,
-    base_url: str = DEFAULT_PNCP_BASE_URL,
-    refetch_listings: bool = False,
-    batch_size: int = DEFAULT_BATCH_SIZE,
     log_file: str | Path | None = None,
     transport: TransportCallable | None = None,
     embedding_model: EmbeddingModel | None = None,
@@ -394,36 +235,21 @@ def run_daily_index_update(
     err_out = stderr_write or (lambda _msg: None)
 
     target_dt = parse_target_date(target_date_raw)
-    if model_name != SYSTEM_EMBEDDING_MODEL.name and not revision:
-        raise CommandError(
-            f"--revision is required when --model differs from {SYSTEM_EMBEDDING_MODEL.name}."
-        )
-    effective_revision = revision or SYSTEM_EMBEDDING_MODEL.revision
-
-    if not math.isfinite(request_timeout) or request_timeout <= 0:
-        raise CommandError("--request-timeout must be a positive, finite number of seconds")
-    if batch_size <= 0:
-        raise CommandError("--batch-size must be a positive integer.")
-
-    modalities = _parse_modalities(modality)
-    clamped_concurrency = max(1, min(4, int(concurrency or 3)))
+    modalities = list(DEFAULT_MODALITIES)
     resolved_log_path = resolve_daily_log_path(log_file)
 
     active_transport = transport
     if active_transport is None:
         active_transport = create_retrying_transport(
-            base_transport=functools.partial(urllib_transport, timeout=request_timeout),
-            rate_limit=rate_limit,
+            base_transport=functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT),
+            rate_limit=DEFAULT_RATE_LIMIT,
             log_func=out,
         )
     elif hasattr(active_transport, "log_func") and active_transport.log_func is None:
         active_transport.log_func = out
 
-    collection_name = collection_name_for_model(
-        embedding_model
-        if embedding_model is not None
-        else SimpleNamespace(name=model_name, revision=effective_revision)
-    )
+    active_model_spec = embedding_model if embedding_model is not None else SYSTEM_EMBEDDING_MODEL
+    collection_name = collection_name_for_model(active_model_spec)
 
     started_at = timezone.now().astimezone(PNCP_TIMEZONE)
     start_mono = time.monotonic()
@@ -433,66 +259,42 @@ def run_daily_index_update(
     purchases_skipped = 0
     purchases_failed = 0
     items_fetched = 0
+    items_with_result = 0
     items_built = 0
     build_failed_purchases = 0
     items_in_slice = 0
     points_indexed = 0
     failures: list[dict[str, Any]] = []
-    fatal_error: Exception | None = None
+    fatal_error: BaseException | None = None
 
     day_str = target_dt.strftime("%Y%m%d")
     day_dash = target_dt.isoformat()
 
     out(
-        f"Running daily index update for {day_dash} "
-        f"(UF={uf or 'ALL'}, modalities={modalities}, dry_run={dry_run})..."
+        f"Running daily index update for {day_dash} (modalities={modalities}, dry_run={dry_run})..."
     )
 
     try:
         day_pub_records: list[RawRecord] = []
-        complete_slices = (
-            {} if refetch_listings else _find_complete_day_slices(target_dt, modalities, uf)
-        )
 
         # Stage 1: Fetch PNCP publications and items for target_dt
         for mod in modalities:
-            if mod in complete_slices:
-                stored_slice = complete_slices[mod]
-                publications_seen += stored_slice.seen_count
-                purchases_skipped += stored_slice.seen_count
-                day_pub_records.extend(stored_slice.records)
-                if dry_run:
-                    stored_eps: list[str] = []
-                    for rec in stored_slice.records:
-                        for pub in rec.payload.get("data", []):
-                            cnpj = str(pub["orgaoEntidade"]["cnpj"])
-                            ano = int(pub["anoCompra"])
-                            seq = int(pub["sequencialCompra"])
-                            stored_eps.append(_item_endpoint(cnpj, ano, seq))
-                    items_fetched += _count_stored_items_for_endpoints(stored_eps)
-                out(
-                    f"[{day_dash} modality {mod}] seen: {stored_slice.seen_count}, "
-                    f"fetched: 0, skipped: {stored_slice.seen_count}, failed: 0 (complete)"
-                )
-                continue
-
             pub_params: dict[str, Any] = {
                 "dataInicial": day_str,
                 "dataFinal": day_str,
                 "codigoModalidadeContratacao": mod,
             }
-            if uf:
-                pub_params["uf"] = uf
 
             try:
                 pub_records = fetch_publications(
                     params=pub_params,
                     transport=active_transport,
-                    base_url=base_url,
+                    base_url=DEFAULT_PNCP_BASE_URL,
                     save=not dry_run,
                 )
             except Exception as exc:
-                reason = _truncate_reason(exc)
+                reason = _format_exception_reason(exc)
+                err_out(f"Failed to fetch publications for modality {mod}: {reason}")
                 failures.append(
                     {
                         "stage": "fetch_publications",
@@ -501,7 +303,7 @@ def run_daily_index_update(
                         "reason": reason,
                     }
                 )
-                fatal_error = CommandError(f"Failed to fetch publications from PNCP: {exc}")
+                fatal_error = CommandError(f"Failed to fetch publications from PNCP ({reason})")
                 raise fatal_error from exc
 
             day_pub_records.extend(pub_records)
@@ -565,7 +367,9 @@ def run_daily_index_update(
                     pending_pubs.append((pkey[0], pkey[1], pkey[2], controle))
 
             if dry_run and already_stored_eps:
-                items_fetched += _count_stored_items_for_endpoints(already_stored_eps)
+                stored_cnt, stored_with_res = _count_stored_items_for_endpoints(already_stored_eps)
+                items_fetched += stored_cnt
+                items_with_result += stored_with_res
 
             def _fetch_single(entry: tuple[str, int, int, str]):
                 c, a, s, ctrl = entry
@@ -575,31 +379,36 @@ def run_daily_index_update(
                         ano=a,
                         sequencial=s,
                         transport=active_transport,
-                        base_url=base_url,
+                        base_url=DEFAULT_PNCP_BASE_URL,
                         save=False,
                     )
                     it_count = sum(
                         len(r.payload) for r in it_records if isinstance(r.payload, list)
                     )
-                    return (c, a, s, it_records, it_count, None, ctrl, False)
+                    res_count = sum(
+                        1
+                        for r in it_records
+                        if isinstance(r.payload, list)
+                        for item in r.payload
+                        if isinstance(item, dict) and bool(item.get("temResultado", False))
+                    )
+                    return (c, a, s, it_records, it_count, res_count, None, ctrl, False)
                 except PncpResponseError as exc:
-                    return (c, a, s, [], 0, exc, ctrl, exc.status == 404)
+                    return (c, a, s, [], 0, 0, exc, ctrl, exc.status == 404)
                 except Exception as exc:
-                    return (c, a, s, [], 0, exc, ctrl, False)
+                    return (c, a, s, [], 0, 0, exc, ctrl, False)
 
             if pending_pubs:
-                if clamped_concurrency == 1:
-                    results = [_fetch_single(p) for p in pending_pubs]
-                else:
-                    with concurrent.futures.ThreadPoolExecutor(
-                        max_workers=clamped_concurrency
-                    ) as executor:
-                        results = list(executor.map(_fetch_single, pending_pubs))
+                with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=DEFAULT_CONCURRENCY
+                ) as executor:
+                    results = list(executor.map(_fetch_single, pending_pubs))
 
                 records_to_save: list[RawRecord] = []
-                for c, a, s, it_recs, it_cnt, err, ctrl, is_404 in results:
+                for c, a, s, it_recs, it_cnt, res_cnt, err, ctrl, is_404 in results:
                     if err is not None:
-                        err_out(f"Skipping publication {ctrl} due to items error: {err}")
+                        reason = _format_exception_reason(err)
+                        err_out(f"Skipping publication {ctrl} due to items error: {reason}")
                         purchases_failed += 1
                         mod_failed += 1
                         failures.append(
@@ -607,7 +416,7 @@ def run_daily_index_update(
                                 "stage": "fetch_items",
                                 "pncp_key": f"{c}/{a}/{s}",
                                 "control": ctrl,
-                                "reason": _truncate_reason(err),
+                                "reason": reason,
                             }
                         )
                         if is_404 and not dry_run:
@@ -616,7 +425,7 @@ def run_daily_index_update(
                                     endpoint=_item_endpoint(c, a, s),
                                     params={},
                                     fetched_at=timezone.now(),
-                                    payload={"status": 404, "message": str(err)},
+                                    payload={"status": 404, "error": reason},
                                     status_code=404,
                                 )
                             )
@@ -624,6 +433,7 @@ def run_daily_index_update(
                         if not dry_run:
                             records_to_save.extend(it_recs)
                         items_fetched += it_cnt
+                        items_with_result += res_cnt
                         purchases_fetched += 1
                         mod_fetched += 1
 
@@ -641,24 +451,27 @@ def run_daily_index_update(
         else:
             # Stage 2: Build PublicItem records strictly for target_dt
             def _on_build_error(msg: str) -> None:
-                err_out(msg)
                 match = _BUILD_FAIL_RE.match(msg)
                 if match:
+                    key = match.group("key")
+                    reason = match.group("exc")
+                    err_out(f"Failed building purchase {key}: {reason}")
                     failures.append(
                         {
                             "stage": "build_public_items",
-                            "pncp_key": match.group("key"),
+                            "pncp_key": key,
                             "control": None,
-                            "reason": _truncate_reason(match.group("err")),
+                            "reason": reason,
                         }
                     )
                 else:
+                    err_out("Failed building purchase in daily slice")
                     failures.append(
                         {
                             "stage": "build_public_items",
                             "pncp_key": None,
                             "control": None,
-                            "reason": _truncate_reason(msg),
+                            "reason": "BuildError",
                         }
                     )
 
@@ -672,15 +485,17 @@ def run_daily_index_update(
                     include_results=False,
                 )
             except Exception as exc:
+                reason = _format_exception_reason(exc)
+                err_out(f"Failed to build public items: {reason}")
                 failures.append(
                     {
                         "stage": "build_public_items",
                         "pncp_key": None,
                         "control": None,
-                        "reason": _truncate_reason(exc),
+                        "reason": reason,
                     }
                 )
-                fatal_error = CommandError(f"Failed to build public items: {exc}")
+                fatal_error = CommandError(f"Failed to build public items ({reason})")
                 raise fatal_error from exc
 
             items_built = build_res.built_count
@@ -694,18 +509,9 @@ def run_daily_index_update(
                 try:
                     model = embedding_model
                     if model is None:
-                        if model_name == SYSTEM_EMBEDDING_MODEL.name:
-                            model = SentenceTransformerEmbeddingModel(
-                                **{
-                                    **SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs(),
-                                    "revision": effective_revision,
-                                }
-                            )
-                        else:
-                            model = SentenceTransformerEmbeddingModel(
-                                model_name=model_name,
-                                revision=effective_revision,
-                            )
+                        model = SentenceTransformerEmbeddingModel(
+                            **SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs()
+                        )
 
                     client = (
                         qdrant_client
@@ -716,20 +522,37 @@ def run_daily_index_update(
                         model=model,
                         items=items_qs,
                         client=client,
-                        batch_size=batch_size,
+                        batch_size=DEFAULT_BATCH_SIZE,
                     )
                 except Exception as exc:
+                    reason = _format_exception_reason(exc)
+                    err_out(f"Failed to index public items into Qdrant: {reason}")
                     failures.append(
                         {
                             "stage": "index_public_items",
                             "pncp_key": None,
                             "control": None,
-                            "reason": _truncate_reason(exc),
+                            "reason": reason,
                         }
                     )
-                    fatal_error = CommandError(f"Failed to index public items into Qdrant: {exc}")
+                    fatal_error = CommandError(
+                        f"Failed to index public items into Qdrant ({reason})"
+                    )
                     raise fatal_error from exc
-
+    except BaseException as exc:
+        if fatal_error is None:
+            reason = _format_exception_reason(exc)
+            err_out(f"Unexpected daily index update failure: {reason}")
+            failures.append(
+                {
+                    "stage": "unexpected",
+                    "pncp_key": None,
+                    "control": None,
+                    "reason": reason,
+                }
+            )
+            fatal_error = exc
+        raise
     finally:
         finished_at = timezone.now().astimezone(PNCP_TIMEZONE)
         duration_seconds = round(time.monotonic() - start_mono, 2)
@@ -747,7 +570,6 @@ def run_daily_index_update(
             "duration_seconds": duration_seconds,
             "status": status,
             "modalities": modalities,
-            "uf": uf,
             "collection_name": collection_name,
             "counts": {
                 "publications_seen": publications_seen,
@@ -755,6 +577,7 @@ def run_daily_index_update(
                 "purchases_skipped": purchases_skipped,
                 "purchases_failed": purchases_failed,
                 "items_fetched": items_fetched,
+                "items_with_result": items_with_result,
                 "items_built": items_built,
                 "build_failed_purchases": build_failed_purchases,
                 "items_in_slice": items_in_slice,
@@ -763,7 +586,12 @@ def run_daily_index_update(
             "failures": failures,
         }
         if not dry_run:
-            append_daily_log_entry(resolved_log_path, log_entry)
+            try:
+                append_daily_log_entry(resolved_log_path, log_entry)
+            except Exception as log_exc:
+                if fatal_error is None:
+                    raise
+                err_out(f"Failed to write daily index log: {_format_exception_reason(log_exc)}")
 
     out("\n--- Daily Index Update Summary ---")
     if dry_run:
@@ -774,8 +602,14 @@ def run_daily_index_update(
         f"Purchases: fetched={purchases_fetched}, skipped={purchases_skipped}, "
         f"failed={purchases_failed}"
     )
-    out(f"Items: {items_fetched if dry_run else items_in_slice}")
-    out(f"Built items: {items_built}")
+    if dry_run:
+        out(f"Items fetched/stored: {items_fetched}")
+        out(f"Items with result (temResultado=True): {items_with_result}")
+        out("Built items: n/a (dry run)")
+    else:
+        out(f"Items in slice: {items_in_slice}")
+        out(f"Items with result (temResultado=True): {items_with_result}")
+        out(f"Built items: {items_built}")
     out(f"Points indexed: {points_indexed}")
     out(f"Failures: {len(failures)}")
     out(f"Elapsed: {duration_seconds:.2f}s")
