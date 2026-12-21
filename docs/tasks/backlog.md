@@ -375,7 +375,7 @@ texto.
 
 | O que | Dono | Estado | Observação |
 |---|---|---|---|
-| Titulação da orientadora, para a folha de rosto | Orientação | aberto | Pedido mais de uma vez |
+| Titulação da orientadora, para a folha de rosto | Autor | aguarda o autor — informada pelo autor em 21/12; por decisão dele, fica fora do texto até ele pedir, e não se pergunta mais à orientação. A orientação também já disse que a defesa pode ser marcada quando o autor quiser | Pedido mais de uma vez |
 | ~~Parecer sobre o texto atualizado, em especial a classificação da pesquisa~~ | Orientação | **fechado em 08/12** — a reunião prevista para 07/11 aconteceu em 10/11, e na de 01/12 a orientação viu o texto atualizado, aprovou o caminho e disse considerar o trabalho de nota máxima. Não houve parecer escrito à parte, e as notas das duas reuniões não registram objeção à classificação da pesquisa | Prometido até 07/11 |
 | ~~Informar a orientação da decisão de ordenação do RF23 e das emendas P1 a P3 ao protocolo de avaliação~~ | Autor | **fechado em 08/12, por decisão do autor** — não há registro de aviso à parte, e não haverá: a orientação lê a decisão no texto, que a C16 cobre | Reunião de 07/11 |
 | Texto da natureza do trabalho conforme o colegiado | Instituição | aberto | |
