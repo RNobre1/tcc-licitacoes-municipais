@@ -9,6 +9,7 @@
 
 {% block content %}
 <script src="{% static 'vendor/htmx-2.0.4/htmx.min.js' %}"></script>
+<script src="{% static 'js/long_description_warning.js' %}" defer></script>
 
 {% if procurement %}
 <p class="back-link">
@@ -35,7 +36,7 @@
             <form method="get" action="{% url 'pricing:screening' item.id %}">
                 <label for="query">Consulta da busca</label>
                 <div class="input-row">
-                    <input type="text" id="query" name="query" value="{{ current_query|default:'' }}">
+                    <input type="text" id="query" name="query" value="{{ current_query|default:'' }}" data-long-description-limit="{{ long_description_warning_length|default:600 }}">
                     <button type="submit">Buscar</button>
                 </div>
                 <p class="query-reset-link">
@@ -43,6 +44,8 @@
                 </p>
                 {% if query_truncated %}
                     <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
+                {% elif long_description_warning %}
+                    <p class="notice notice-warning" data-long-description-warning><small>{{ long_description_warning }}</small></p>
                 {% endif %}
 
                 <label for="expected_price">Preço esperado</label>

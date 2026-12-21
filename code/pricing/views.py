@@ -14,6 +14,11 @@ from django.views.decorators.http import require_POST
 
 from ingestion.units import pricing_units_match
 from pricing.models import ScreeningDecision, ScreeningQuery
+from procurement.forms import (
+    LONG_DESCRIPTION_WARNING_LENGTH,
+    LONG_DESCRIPTION_WARNING_MESSAGE,
+    is_long_description,
+)
 from procurement.repository import get_item, get_procurement_for_item
 from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -794,6 +799,11 @@ def screening(request, item_id):
     current_query, is_item_text, query_truncated = resolve_screening_query(
         item, request.GET.get("query")
     )
+    long_description_warning = (
+        LONG_DESCRIPTION_WARNING_MESSAGE
+        if not query_truncated and is_long_description(current_query)
+        else None
+    )
 
     date_window = get_screening_date_window()
     searched_period = format_searched_period(*date_window)
@@ -870,6 +880,8 @@ def screening(request, item_id):
             "current_query": current_query,
             "is_item_text": is_item_text,
             "query_truncated": query_truncated,
+            "long_description_warning": long_description_warning,
+            "long_description_warning_length": LONG_DESCRIPTION_WARNING_LENGTH,
             "estimate": estimate,
             "out_of_list_accepted_count": out_of_list_accepted_count,
             "corpus_info": corpus_info,
