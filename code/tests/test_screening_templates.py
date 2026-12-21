@@ -980,7 +980,7 @@ def test_screening_renders_expected_css_class_for_each_outcome_level(outcome):
     )
 
     assert re.search(
-        rf'<p class="[^"]*\b{re.escape(expected_class)}\b[^"]*">(?:<small>)?{re.escape(message)}',
+        rf'<p class="[^\"]*\b{re.escape(expected_class)}\b[^\"]*">(?:<small>)?{re.escape(message)}',
         rendered,
     )
 
