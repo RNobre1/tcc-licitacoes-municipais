@@ -320,3 +320,333 @@ def test_close_survey_succeeds_when_ready_renders_closed_state_and_is_idempotent
     reclose_resp = client.post(close_url)
     assert reclose_resp.status_code == 302
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+
+def test_post_closing_price_inclusion_changes_advance_closed_at(client, monkeypatch):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+    _mock_empty_screening(monkeypatch)
+
+    proc, [item] = _make_procurement_with_items(1)
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    pi1 = _make_public_item(9201, price="10.00")
+    pi2 = _make_public_item(9202, price="10.00")
+    pi3 = _make_public_item(9203, price="10.00")
+    pi_out = _make_public_item(9204, price="50.00")
+    pi_new = _make_public_item(9205, price="12.00")
+    pi_rej = _make_public_item(9206, price="14.00")
+    for pi in (pi1, pi2, pi3, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi_rej.id, decision="reject")
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+    # 1. Accept new candidate
+    t1 = datetime.datetime(2026, 12, 22, 14, 0, tzinfo=datetime.UTC)
+    now[0] = t1
+    ScreeningDecision.record(item=item, candidate_id=pi_new.id, decision="accept")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t1
+
+    # 2. Accept previously rejected candidate
+    t2 = datetime.datetime(2026, 12, 22, 14, 10, tzinfo=datetime.UTC)
+    now[0] = t2
+    ScreeningDecision.record(item=item, candidate_id=pi_rej.id, decision="accept")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t2
+
+    # 3. Reject previously accepted (non-disregarded) candidate
+    t3 = datetime.datetime(2026, 12, 22, 14, 20, tzinfo=datetime.UTC)
+    now[0] = t3
+    ScreeningDecision.record(item=item, candidate_id=pi_rej.id, decision="reject")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t3
+
+    # 4. Manually disregard an accepted candidate
+    t4 = datetime.datetime(2026, 12, 22, 14, 30, tzinfo=datetime.UTC)
+    now[0] = t4
+    ScreeningDecision.disregard(item=item, candidate_id=pi_out.id, justification="Discrepante.")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t4
+
+    # 5. Restore manually disregarded candidate
+    t5 = datetime.datetime(2026, 12, 22, 14, 40, tzinfo=datetime.UTC)
+    now[0] = t5
+    ScreeningDecision.restore_disregarded(item=item, candidate_id=pi_out.id)
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t5
+
+
+def test_post_closing_effective_method_changes_advance_closed_at(client, monkeypatch):
+    from pricing.models import ItemEstimation
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+    _mock_empty_screening(monkeypatch)
+
+    proc, [item] = _make_procurement_with_items(1)
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    for pk in (9211, 9212, 9213):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    # 1. Changing survey method when item inherits it moves closed_at
+    t1 = datetime.datetime(2026, 12, 22, 14, 0, tzinfo=datetime.UTC)
+    now[0] = t1
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        methodology_justification="Mediana.",
+    )
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t1
+
+    # 2. Overriding item method to a different effective method moves closed_at
+    t2 = datetime.datetime(2026, 12, 22, 14, 15, tzinfo=datetime.UTC)
+    now[0] = t2
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method=EstimationMethod.MIN.value,
+        method_justification="Menor valor para este item.",
+    )
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t2
+
+    # 3. Resetting item method back to survey method (when different) moves closed_at
+    t3 = datetime.datetime(2026, 12, 22, 14, 30, tzinfo=datetime.UTC)
+    now[0] = t3
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method="",
+        method_justification="",
+    )
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t3
+
+
+def test_post_closing_non_moving_changes_preserve_closed_at(client, monkeypatch):
+    from pricing.models import ItemEstimation
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_later = datetime.datetime(2026, 12, 22, 16, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+    _mock_empty_screening(monkeypatch)
+
+    proc, [item] = _make_procurement_with_items(1)
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pi1 = _make_public_item(9221, price="10.00")
+    pi2 = _make_public_item(9222, price="10.00")
+    pi_out = _make_public_item(9223, price="50.00")
+    pi_rej = _make_public_item(9224, price="15.00")
+    pi_never = _make_public_item(9225, price="18.00")
+    for pi in (pi1, pi2, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi_rej.id, decision="reject")
+    ScreeningDecision.disregard(item=item, candidate_id=pi_out.id, justification="Discrepante.")
+    ItemEstimation.record_sample_justification(
+        item=item,
+        sample_justification="Justificativa inicial.",
+    )
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+    now[0] = t_later
+
+    # Same decision / no-op inclusion transitions
+    ScreeningDecision.record(item=item, candidate_id=pi1.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi_out.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi_never.id, decision="reject")
+    ScreeningDecision.record(item=item, candidate_id=pi_rej.id, decision="reject")
+    ScreeningDecision.record(item=item, candidate_id=pi_out.id, decision="reject")
+    ScreeningDecision.restore_disregarded(item=item, candidate_id=pi1.id)
+
+    # Updating methodology justification with the same survey method does not move
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Nova justificativa da metodologia.",
+    )
+
+    # Item method set to same effective method ("mean" == survey "mean") then reset back
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method=EstimationMethod.MEAN.value,
+        method_justification="Explicita média.",
+    )
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method="",
+        method_justification="",
+    )
+
+    # Sample justification edit
+    ItemEstimation.record_sample_justification(
+        item=item,
+        sample_justification="Justificativa atualizada.",
+    )
+
+    # Editing item description, short_description, quantity, unit
+    edit_resp = client.post(
+        reverse("procurement:item_edit", args=[item.id]),
+        {
+            "short_description": "Item editado",
+            "description": "Descrição editada",
+            "quantity": "99",
+            "unit": "CAT:CX",
+            "requesting_department": "Saúde",
+        },
+    )
+    assert edit_resp.status_code == 302
+
+    # Adding and deleting an item
+    add_resp = client.post(
+        reverse("procurement:detail", args=[proc.id]),
+        {
+            "short_description": "Item extra",
+            "description": "Descrição extra",
+            "quantity": "5",
+            "unit": "CAT:UN",
+            "requesting_department": "Obras",
+        },
+    )
+    assert add_resp.status_code == 302
+    extra_item = RequestedItem.objects.get(procurement=proc, short_description="Item extra")
+    del_resp = client.post(reverse("procurement:item_delete", args=[extra_item.id]))
+    assert del_resp.status_code == 302
+
+    # Opening screening again
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+
+def test_post_closing_no_op_disregard_same_override_and_all_overridden_survey(monkeypatch):
+    from pricing.models import ItemEstimation
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_later = datetime.datetime(2026, 12, 22, 17, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    # Survey with an item that overrides the method and an already-disregarded candidate
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method=EstimationMethod.MIN.value,
+        method_justification="Menor valor.",
+    )
+    pi1 = _make_public_item(9231, price="10.00")
+    pi2 = _make_public_item(9232, price="10.00")
+    pi_out = _make_public_item(9233, price="50.00")
+    for pi in (pi1, pi2, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    ScreeningDecision.disregard(item=item, candidate_id=pi_out.id, justification="Motivo 1.")
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    now[0] = t_later
+    # Changing survey method when every item has an override does not change any effective method
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        methodology_justification="Mediana.",
+    )
+    # Saving same item override with updated justification does not move
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method=EstimationMethod.MIN.value,
+        method_justification="Menor valor atualizado.",
+    )
+    # Disregarding an already-disregarded candidate with new justification does not move
+    ScreeningDecision.disregard(item=item, candidate_id=pi_out.id, justification="Motivo 2.")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+    # Survey with 0 items: changing survey method after closing does not move closed_at
+    proc_empty, [temp_item] = _make_procurement_with_items(1)
+    now[0] = t_start
+    PriceSurvey.record_started(proc_empty)
+    PriceSurvey.record(
+        proc_empty,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    now[0] = t_close
+    PriceSurvey.close(proc_empty)
+    temp_item.delete()
+
+    now[0] = t_later
+    PriceSurvey.record(
+        proc_empty,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        methodology_justification="Mediana sem itens.",
+    )
+    assert PriceSurvey.objects.get(procurement=proc_empty).closed_at == t_close
+
+
+def test_pre_closing_changes_keep_closed_at_none_and_closing_never_moves_backwards(monkeypatch):
+    from pricing.models import ItemEstimation
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_pre = datetime.datetime(2026, 12, 22, 12, 30, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 15, 0, tzinfo=datetime.UTC)
+    t_earlier = datetime.datetime(2026, 12, 22, 14, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+
+    now[0] = t_pre
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        method_justification="Mediana.",
+    )
+    pi1 = _make_public_item(9241, price="10.00")
+    pi2 = _make_public_item(9242, price="20.00")
+    ScreeningDecision.record(item=item, candidate_id=pi1.id, decision="accept")
+    ScreeningDecision.disregard(item=item, candidate_id=pi1.id, justification="Teste.")
+    ScreeningDecision.restore_disregarded(item=item, candidate_id=pi1.id)
+    assert PriceSurvey.objects.get(procurement=proc).closed_at is None
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+    # Clock behind closed_at -> GREATEST preserves t_close
+    now[0] = t_earlier
+    ScreeningDecision.record(item=item, candidate_id=pi2.id, decision="accept")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close

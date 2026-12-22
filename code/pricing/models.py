@@ -1,9 +1,13 @@
+import datetime
+
 from django.db import models, transaction
+from django.db.models import F, Value
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from procurement.models import Procurement, RequestedItem
 
-from .estimation import EstimationMethod
+from .estimation import EstimationMethod, resolve_estimation_method
 
 ESTIMATION_METHOD_CHOICES = [
     (EstimationMethod.MEAN.value, "Média"),
@@ -11,6 +15,35 @@ ESTIMATION_METHOD_CHOICES = [
     (EstimationMethod.MIN.value, "Menor valor"),
 ]
 _VALID_ESTIMATION_METHOD_VALUES = ["", *(m.value for m in EstimationMethod)]
+
+
+def _is_effectively_included(decision: str | None, *, manually_disregarded: bool) -> bool:
+    """Return whether a candidate decision currently contributes to item price calculation."""
+    return decision == _ScreeningDecisionChoice.ACCEPT and not manually_disregarded
+
+
+def _effective_price_inclusion_changed(
+    before_decision: str | None,
+    before_disregarded: bool,
+    after_decision: str | None,
+    after_disregarded: bool,
+) -> bool:
+    """Single rule: whether a decision write changes the calculation price set."""
+    return _is_effectively_included(
+        before_decision, manually_disregarded=before_disregarded
+    ) != _is_effectively_included(after_decision, manually_disregarded=after_disregarded)
+
+
+def _effective_method_changed(
+    before_survey_method: str,
+    before_item_method: str,
+    after_survey_method: str,
+    after_item_method: str,
+) -> bool:
+    """Single rule: whether a survey or item method write changes an item's effective method."""
+    before_effective, _ = resolve_estimation_method(before_survey_method, before_item_method)
+    after_effective, _ = resolve_estimation_method(after_survey_method, after_item_method)
+    return before_effective != after_effective
 
 
 class PriceSurvey(models.Model):
@@ -44,6 +77,24 @@ class PriceSurvey(models.Model):
         return f"PriceSurvey procurement={self.procurement_id}: {self.estimation_method or '-'}"
 
     @classmethod
+    def advance_closing(
+        cls,
+        procurement_id: int,
+        *,
+        at: datetime.datetime | None = None,
+    ) -> None:
+        """Move closed_at forward monotonically when an already-closed survey changes."""
+        target = timezone.now() if at is None else at
+        target_value = Value(target, output_field=models.DateTimeField())
+        cls.objects.filter(
+            procurement_id=procurement_id,
+            closed_at__isnull=False,
+        ).update(
+            closed_at=Greatest(F("closed_at"), target_value),
+            updated_at=Greatest(F("updated_at"), target_value),
+        )
+
+    @classmethod
     def record(
         cls,
         procurement: Procurement,
@@ -52,24 +103,54 @@ class PriceSurvey(models.Model):
         methodology_justification: str,
     ) -> PriceSurvey:
         now = timezone.now()
-        rows = cls.objects.bulk_create(
-            [
-                cls(
-                    procurement=procurement,
-                    estimation_method=estimation_method,
-                    methodology_justification=methodology_justification,
-                    created_at=now,
-                    updated_at=now,
+        with transaction.atomic():
+            existing = (
+                cls.objects.select_for_update()
+                .filter(procurement=procurement)
+                .values("estimation_method", "closed_at")
+                .first()
+            )
+            rows = cls.objects.bulk_create(
+                [
+                    cls(
+                        procurement=procurement,
+                        estimation_method=estimation_method,
+                        methodology_justification=methodology_justification,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                ],
+                update_conflicts=True,
+                unique_fields=["procurement"],
+                update_fields=[
+                    "estimation_method",
+                    "methodology_justification",
+                    "updated_at",
+                ],
+            )
+            if (
+                existing is not None
+                and existing["closed_at"] is not None
+                and existing["estimation_method"] != estimation_method
+            ):
+                item_methods = list(
+                    RequestedItem.objects.filter(procurement=procurement).values_list(
+                        "item_estimation__estimation_method",
+                        flat=True,
+                    )
                 )
-            ],
-            update_conflicts=True,
-            unique_fields=["procurement"],
-            update_fields=[
-                "estimation_method",
-                "methodology_justification",
-                "updated_at",
-            ],
-        )
+                if any(
+                    _effective_method_changed(
+                        existing["estimation_method"],
+                        item_method or "",
+                        estimation_method,
+                        item_method or "",
+                    )
+                    for item_method in item_methods
+                ):
+                    cls.advance_closing(procurement.pk, at=now)
+            if existing is not None:
+                rows[0].refresh_from_db()
         return rows[0]
 
     @classmethod
@@ -153,30 +234,54 @@ class ItemEstimation(models.Model):
         method_justification: str,
     ) -> ItemEstimation:
         now = timezone.now()
-        rows = cls.objects.bulk_create(
-            [
-                cls(
-                    item=item,
-                    recorded_item_id=item.id,
-                    item_short_description=item.short_description,
-                    item_description=item.description,
-                    estimation_method=estimation_method,
-                    method_justification=method_justification,
-                    created_at=now,
-                    updated_at=now,
+        with transaction.atomic():
+            survey = (
+                PriceSurvey.objects.select_for_update()
+                .filter(procurement_id=item.procurement_id)
+                .values("estimation_method", "closed_at")
+                .first()
+            )
+            before_item_method = (
+                cls.objects.select_for_update()
+                .filter(item=item)
+                .values_list("estimation_method", flat=True)
+                .first()
+            ) or ""
+            rows = cls.objects.bulk_create(
+                [
+                    cls(
+                        item=item,
+                        recorded_item_id=item.id,
+                        item_short_description=item.short_description,
+                        item_description=item.description,
+                        estimation_method=estimation_method,
+                        method_justification=method_justification,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                ],
+                update_conflicts=True,
+                unique_fields=["item"],
+                update_fields=[
+                    "estimation_method",
+                    "method_justification",
+                    "recorded_item_id",
+                    "item_short_description",
+                    "item_description",
+                    "updated_at",
+                ],
+            )
+            if (
+                survey is not None
+                and survey["closed_at"] is not None
+                and _effective_method_changed(
+                    survey["estimation_method"],
+                    before_item_method,
+                    survey["estimation_method"],
+                    estimation_method,
                 )
-            ],
-            update_conflicts=True,
-            unique_fields=["item"],
-            update_fields=[
-                "estimation_method",
-                "method_justification",
-                "recorded_item_id",
-                "item_short_description",
-                "item_description",
-                "updated_at",
-            ],
-        )
+            ):
+                PriceSurvey.advance_closing(item.procurement_id, at=now)
         return rows[0]
 
     @classmethod
@@ -302,27 +407,61 @@ class ScreeningDecision(models.Model):
         ]
         if decision != cls.Decision.ACCEPT:
             update_fields.extend(["manually_disregarded", "disregard_justification"])
-        rows = cls.objects.bulk_create(
-            [
-                cls(
-                    item=item,
-                    recorded_item_id=item.id,
-                    item_short_description=item.short_description,
-                    item_description=item.description,
-                    candidate_id=candidate_id,
-                    decision=decision,
-                    manually_disregarded=False,
-                    disregard_justification="",
-                    created_at=now,
-                    updated_at=now,
+
+        with transaction.atomic():
+            survey = (
+                PriceSurvey.objects.select_for_update()
+                .filter(procurement_id=item.procurement_id)
+                .values("closed_at")
+                .first()
+            )
+            prior = (
+                cls.objects.select_for_update()
+                .filter(item=item, candidate_id=candidate_id)
+                .values("decision", "manually_disregarded")
+                .first()
+            )
+            before_decision = prior["decision"] if prior is not None else None
+            before_disregarded = prior["manually_disregarded"] if prior is not None else False
+            after_disregarded = (
+                before_disregarded
+                if (decision == cls.Decision.ACCEPT and prior is not None)
+                else False
+            )
+
+            rows = cls.objects.bulk_create(
+                [
+                    cls(
+                        item=item,
+                        recorded_item_id=item.id,
+                        item_short_description=item.short_description,
+                        item_description=item.description,
+                        candidate_id=candidate_id,
+                        decision=decision,
+                        manually_disregarded=False,
+                        disregard_justification="",
+                        created_at=now,
+                        updated_at=now,
+                    )
+                ],
+                update_conflicts=True,
+                unique_fields=["item", "candidate_id"],
+                update_fields=update_fields,
+            )
+            if decision == cls.Decision.ACCEPT:
+                rows[0].refresh_from_db()
+
+            if (
+                survey is not None
+                and survey["closed_at"] is not None
+                and _effective_price_inclusion_changed(
+                    before_decision,
+                    before_disregarded,
+                    decision,
+                    after_disregarded,
                 )
-            ],
-            update_conflicts=True,
-            unique_fields=["item", "candidate_id"],
-            update_fields=update_fields,
-        )
-        if decision == cls.Decision.ACCEPT:
-            rows[0].refresh_from_db()
+            ):
+                PriceSurvey.advance_closing(item.procurement_id, at=now)
         return rows[0]
 
     @classmethod
@@ -336,17 +475,45 @@ class ScreeningDecision(models.Model):
         if not cleaned:
             raise ValueError("Disregard justification is required.")
         now = timezone.now()
-        updated = cls.objects.filter(
-            item=item,
-            candidate_id=candidate_id,
-            decision=cls.Decision.ACCEPT,
-        ).update(
-            manually_disregarded=True,
-            disregard_justification=cleaned,
-            updated_at=now,
-        )
-        if not updated:
-            raise ValueError("Only accepted candidates can be manually disregarded.")
+        with transaction.atomic():
+            survey = (
+                PriceSurvey.objects.select_for_update()
+                .filter(procurement_id=item.procurement_id)
+                .values("closed_at")
+                .first()
+            )
+            prior = (
+                cls.objects.select_for_update()
+                .filter(
+                    item=item,
+                    candidate_id=candidate_id,
+                    decision=cls.Decision.ACCEPT,
+                )
+                .values("manually_disregarded")
+                .first()
+            )
+            if prior is None:
+                raise ValueError("Only accepted candidates can be manually disregarded.")
+            cls.objects.filter(
+                item=item,
+                candidate_id=candidate_id,
+                decision=cls.Decision.ACCEPT,
+            ).update(
+                manually_disregarded=True,
+                disregard_justification=cleaned,
+                updated_at=now,
+            )
+            if (
+                survey is not None
+                and survey["closed_at"] is not None
+                and _effective_price_inclusion_changed(
+                    cls.Decision.ACCEPT,
+                    prior["manually_disregarded"],
+                    cls.Decision.ACCEPT,
+                    True,
+                )
+            ):
+                PriceSurvey.advance_closing(item.procurement_id, at=now)
         return cls.objects.get(item=item, candidate_id=candidate_id)
 
     @classmethod
@@ -356,15 +523,43 @@ class ScreeningDecision(models.Model):
         candidate_id: int,
     ) -> ScreeningDecision:
         now = timezone.now()
-        updated = cls.objects.filter(
-            item=item,
-            candidate_id=candidate_id,
-            decision=cls.Decision.ACCEPT,
-        ).update(
-            manually_disregarded=False,
-            disregard_justification="",
-            updated_at=now,
-        )
-        if not updated:
-            raise ValueError("Only accepted candidates can be restored.")
+        with transaction.atomic():
+            survey = (
+                PriceSurvey.objects.select_for_update()
+                .filter(procurement_id=item.procurement_id)
+                .values("closed_at")
+                .first()
+            )
+            prior = (
+                cls.objects.select_for_update()
+                .filter(
+                    item=item,
+                    candidate_id=candidate_id,
+                    decision=cls.Decision.ACCEPT,
+                )
+                .values("manually_disregarded")
+                .first()
+            )
+            if prior is None:
+                raise ValueError("Only accepted candidates can be restored.")
+            cls.objects.filter(
+                item=item,
+                candidate_id=candidate_id,
+                decision=cls.Decision.ACCEPT,
+            ).update(
+                manually_disregarded=False,
+                disregard_justification="",
+                updated_at=now,
+            )
+            if (
+                survey is not None
+                and survey["closed_at"] is not None
+                and _effective_price_inclusion_changed(
+                    cls.Decision.ACCEPT,
+                    prior["manually_disregarded"],
+                    cls.Decision.ACCEPT,
+                    False,
+                )
+            ):
+                PriceSurvey.advance_closing(item.procurement_id, at=now)
         return cls.objects.get(item=item, candidate_id=candidate_id)
