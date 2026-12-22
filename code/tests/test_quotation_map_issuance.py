@@ -8,9 +8,10 @@ from quotation_map_factories import closed_procurement
 
 from ingestion.models import PublicItem
 from pricing import issuance
+from pricing.canonical_form import CANONICAL_KEYS
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, EstimationMethod, PendingRequirement
 from pricing.issuance import QuotationMapIssuanceRefused
-from pricing.models import IssuedQuotationMap, PriceSurvey
+from pricing.models import IssuedQuotationMap, ItemEstimation, PriceSurvey, ScreeningDecision
 from pricing.views import summarize_procurement_estimation
 from procurement.models import Procurement, RequestedItem
 
@@ -98,13 +99,49 @@ def test_issue_refuses_blank_research_responsible(issuer):
     assert IssuedQuotationMap.objects.count() == 0
 
 
-def test_issue_refuses_demonstration_procurement_because_it_has_no_pncp_record(issuer):
-    proc = Procurement.objects.create(title="Processo de demonstração", is_demo=True)
+def test_issue_accepts_demonstration_procurement_whose_candidates_are_public_items(issuer):
+    proc = closed_procurement(demonstration=True)
+
+    record = _issue(proc, issuer)
+
+    payload = json.loads(record.canonical_text)
+    assert payload[CANONICAL_KEYS.PROCESSO][CANONICAL_KEYS.DEMONSTRACAO] is True
+    assert record.version == 1
+
+
+def test_issue_refuses_demonstration_candidate_that_exists_only_in_demo_data_and_lists_it(issuer):
+    # Candidate 4 (unit unidade, price 0.25) exists only in the demonstration data
+    # (pricing/demo_data.py); item 1 is its demonstration item. The calculation resolves a
+    # candidate id to a PublicItem first, so an id without a PublicItem row is a demonstration
+    # candidate with no PNCP record.
+    proc = Procurement.objects.create(title="Processo de demonstração fictício", is_demo=True)
+    item = RequestedItem.objects.create(
+        id=1,
+        procurement=proc,
+        short_description="Item de demonstração",
+        description="Descrição fictícia de demonstração",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+    candidate_id = 4
+    assert not PublicItem.objects.filter(pk=candidate_id).exists()
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série fictícia.",
+    )
+    ScreeningDecision.record(item=item, candidate_id=candidate_id, decision="accept")
+    ItemEstimation.record_sample_justification(
+        item, sample_justification="Amostra única da demonstração."
+    )
+    PriceSurvey.close(proc)
 
     with pytest.raises(QuotationMapIssuanceRefused) as refused:
         _issue(proc, issuer)
 
-    assert any("demonstração" in reason for reason in refused.value.reasons)
+    assert [gap.candidate_id for gap in refused.value.gaps] == [candidate_id]
+    assert refused.value.gaps[0].reason_code == "demo_candidate"
     assert IssuedQuotationMap.objects.count() == 0
 
 

@@ -34,7 +34,6 @@ NOT_CLOSED = "Só emite pesquisa encerrada."
 NO_ITEMS = "Nenhum item cadastrado."
 NOT_READY = "Pesquisa fora da regra de encerramento."
 NO_RESPONSIBLE = "Informe o responsável pela pesquisa."
-DEMONSTRATION = "Processo de demonstração não tem registro no PNCP: o mapa não é emitido."
 MISSING_PROVENANCE = "Há preço sem procedência: o mapa inteiro não foi emitido."
 
 
@@ -137,8 +136,6 @@ def issue_quotation_map(
         )
 
     procurement = Procurement.objects.get(pk=procurement_id)
-    if procurement.is_demo:
-        raise QuotationMapIssuanceRefused([DEMONSTRATION])
 
     issued_at = now or timezone.now()
     with transaction.atomic():

@@ -158,12 +158,17 @@ def results_payload(cnpj: str, seq: int, price: str) -> list[dict]:
     ]
 
 
-def closed_procurement(*, prices=PRICES, incomplete_candidate: int | None = None) -> Procurement:
+def closed_procurement(
+    *,
+    prices=PRICES,
+    incomplete_candidate: int | None = None,
+    demonstration: bool = False,
+) -> Procurement:
     """Closed synthetic survey: one item, accepted candidates with PNCP records.
 
     `incomplete_candidate` (1-based) drops that candidate's publication record.
     """
-    proc = Procurement.objects.create(title="Processo fictício de emissão")
+    proc = Procurement.objects.create(title="Processo fictício de emissão", is_demo=demonstration)
     item = RequestedItem.objects.create(
         procurement=proc,
         short_description="Item fictício 1",
