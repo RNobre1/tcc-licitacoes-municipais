@@ -14,8 +14,11 @@ from pricing.estimation import (
     CalculationMemo,
     CalculationMemoEntry,
     CalculationPriceStatus,
+    EstimationMethod,
+    EstimationMethodSource,
     MadScaleSource,
     build_calculation_memo,
+    resolve_estimation_method,
     calculate_mean,
     calculate_median,
     calculate_min,
@@ -1027,3 +1030,164 @@ class TestCalculationMemoAndMadScreening:
         assert memo.criterion_range.display_lower == Decimal("0.01")
         assert memo.criterion_range.display_upper == Decimal("0.00")
         assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
+
+
+
+class TestEstimationMethodAndManualDisregard:
+    """Tests for C37b estimation method resolution, estimated_value, and manual disregard."""
+
+    def _candidates_from_prices(self, prices: Sequence[Decimal]) -> list[Candidate]:
+        return [
+            _CandidateStub(
+                id=idx + 1,
+                agency=f"Órgão {idx + 1}",
+                published_date=date(2026, 2, idx + 1),
+                provenance=f"https://pncp.gov.br/app/editais/00000000000001/2026/{idx + 1}",
+                awarded_unit_price=price,
+            )
+            for idx, price in enumerate(prices)
+        ]
+
+    def test_resolve_estimation_method_precedence_and_unset_default(self):
+        assert resolve_estimation_method(None, None) == (None, None)
+        assert resolve_estimation_method("", "") == (None, None)
+        assert resolve_estimation_method(EstimationMethod.MEAN, "") == (
+            EstimationMethod.MEAN,
+            EstimationMethodSource.SURVEY,
+        )
+        assert resolve_estimation_method(EstimationMethod.MEAN, EstimationMethod.MIN) == (
+            EstimationMethod.MIN,
+            EstimationMethodSource.ITEM,
+        )
+        assert resolve_estimation_method(None, EstimationMethod.MEDIAN) == (
+            EstimationMethod.MEDIAN,
+            EstimationMethodSource.ITEM,
+        )
+
+    @pytest.mark.parametrize(
+        ("method", "expected"),
+        [
+            (None, None),
+            (EstimationMethod.MEAN, Decimal("32.00") / Decimal("3")),
+            (EstimationMethod.MEDIAN, Decimal("11.00")),
+            (EstimationMethod.MIN, Decimal("10.00")),
+        ],
+    )
+    def test_build_calculation_memo_records_method_source_and_exact_decimal_estimated_value(
+        self, method, expected
+    ):
+        cands = self._candidates_from_prices(
+            [Decimal("10.00"), Decimal("11.00"), Decimal("11.00")]
+        )
+        source = EstimationMethodSource.SURVEY if method is not None else None
+        memo = build_calculation_memo(
+            cands,
+            estimation_method=method,
+            method_source=source,
+        )
+
+        assert memo.estimation_method == method
+        assert memo.method_source == source
+        assert memo.estimated_value == expected
+        if expected is not None:
+            assert isinstance(memo.estimated_value, Decimal)
+
+    def test_manual_disregard_excludes_flagged_price_without_recalculating_mad(self):
+        # n=4: [4.50, 4.80, 5.20, 49.00] -> 49.00 (id=4) flagged; manual disregard excludes it
+        cands = self._candidates_from_prices(
+            [Decimal("4.50"), Decimal("4.80"), Decimal("5.20"), Decimal("49.00")]
+        )
+        baseline_memo = build_calculation_memo(cands)
+        memo = build_calculation_memo(
+            cands,
+            estimation_method=EstimationMethod.MEAN,
+            method_source=EstimationMethodSource.ITEM,
+            manual_disregards={4: "  Fornecedor em outra região com frete incluso.  "},
+        )
+
+        assert memo.initial_count == 4
+        assert memo.remaining_count == 3
+        assert memo.scale_source == baseline_memo.scale_source
+        assert memo.scale == baseline_memo.scale
+        assert memo.criterion_range == baseline_memo.criterion_range
+        assert [e.distance for e in memo.entries] == [e.distance for e in baseline_memo.entries]
+
+        disregarded = memo.entries[3]
+        assert disregarded.status == CalculationPriceStatus.MANUALLY_DISREGARDED
+        assert disregarded.disregard_justification == "Fornecedor em outra região com frete incluso."
+        assert memo.manually_disregarded_entries == (disregarded,)
+        assert memo.manually_disregarded_candidate_ids == {4}
+        assert memo.flagged_entries == ()
+        assert memo.counted_candidate_ids == {1, 2, 3}
+        assert memo.mean == Decimal("14.50") / Decimal("3")
+        assert memo.median == Decimal("4.80")
+        assert memo.min == Decimal("4.50")
+        assert memo.estimated_value == memo.mean
+        assert memo.method_source == EstimationMethodSource.ITEM
+
+    def test_manual_disregard_reduces_three_prices_to_two_requiring_sample_justification(self):
+        cands = self._candidates_from_prices(
+            [Decimal("10.00"), Decimal("11.00"), Decimal("100.00")]
+        )
+        memo = build_calculation_memo(
+            cands,
+            estimation_method=EstimationMethod.MEDIAN,
+            method_source=EstimationMethodSource.SURVEY,
+            manual_disregards={3: "Preço atípico de urgência."},
+        )
+
+        assert memo.remaining_count == 2
+        assert requires_justification([e.price for e in memo.remaining_entries]) is True
+        assert memo.estimated_value == Decimal("10.50")
+
+    def test_manual_disregard_persists_when_candidate_set_changes_and_price_is_no_longer_flagged(
+        self,
+    ):
+        # Candidate 3 is now close to median when the set changes (or n=2 with no MAD)
+        cands_shifted = self._candidates_from_prices(
+            [Decimal("10.00"), Decimal("95.00"), Decimal("100.00"), Decimal("105.00")]
+        )
+        memo_shifted = build_calculation_memo(
+            cands_shifted,
+            estimation_method=EstimationMethod.MIN,
+            method_source=EstimationMethodSource.SURVEY,
+            manual_disregards={3: "Desconsiderado anteriormente na triagem."},
+        )
+
+        assert memo_shifted.entries[2].status == CalculationPriceStatus.MANUALLY_DISREGARDED
+        assert (
+            memo_shifted.entries[2].disregard_justification
+            == "Desconsiderado anteriormente na triagem."
+        )
+        assert memo_shifted.counted_candidate_ids == {1, 2, 4}
+        assert memo_shifted.estimated_value == Decimal("10.00")
+
+        # Even below n=3 (where MAD does not run), persisted manual disregard still applies
+        cands_two = self._candidates_from_prices([Decimal("10.00"), Decimal("11.00"), Decimal("100.00")])[1:]
+        memo_two = build_calculation_memo(
+            cands_two,
+            estimation_method=EstimationMethod.MEAN,
+            method_source=EstimationMethodSource.SURVEY,
+            manual_disregards={3: "Mantido mesmo com apenas dois preços restantes."},
+        )
+        assert memo_two.entries[1].status == CalculationPriceStatus.MANUALLY_DISREGARDED
+        assert memo_two.remaining_count == 1
+        assert memo_two.estimated_value == Decimal("11.00")
+
+    def test_all_prices_manually_disregarded_yields_none_statistics_and_estimated_value(self):
+        cands = self._candidates_from_prices([Decimal("10.00")])
+        memo = build_calculation_memo(
+            cands,
+            estimation_method=EstimationMethod.MEAN,
+            method_source=EstimationMethodSource.SURVEY,
+            manual_disregards={1: "Único preço não representa o mercado."},
+        )
+
+        assert memo.initial_count == 1
+        assert memo.remaining_count == 0
+        assert memo.mean is None
+        assert memo.median is None
+        assert memo.min is None
+        assert memo.estimated_value is None
+        assert memo.estimation_method == EstimationMethod.MEAN
+        assert memo.method_source == EstimationMethodSource.SURVEY
