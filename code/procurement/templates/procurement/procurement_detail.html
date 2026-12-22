@@ -17,6 +17,24 @@
 
 <section id="price-survey" class="paper-card survey-card">
     <h2>Pesquisa de preços</h2>
+    {% if price_survey and price_survey.started_at %}
+        <p class="survey-status">Iniciada em {{ price_survey.started_at|format_survey_instant }}.</p>
+        {% if price_survey.closed_at %}
+            <p class="survey-status">Encerrada em {{ price_survey.closed_at|format_survey_instant }}.</p>
+        {% else %}
+            <p class="survey-status">Em andamento</p>
+            {% if not item_summaries %}
+                <p class="notice notice-warning"><small>Nenhum item cadastrado.</small></p>
+            {% elif can_close_survey %}
+                <form method="post" action="{% url 'pricing:close_survey' procurement.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn-primary">Encerrar pesquisa</button>
+                </form>
+            {% endif %}
+        {% endif %}
+    {% else %}
+        <p class="survey-status">Pesquisa ainda não iniciada</p>
+    {% endif %}
     <form method="post" action="{% url 'pricing:survey' procurement.id %}">
         {% csrf_token %}
         <div class="form-field">

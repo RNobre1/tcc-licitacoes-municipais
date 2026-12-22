@@ -75,7 +75,16 @@ the code, not about interface text.
 
 | Portuguese | Identifier | Meaning |
 | --- | --- | --- |
-| pesquisa de preços | `PriceSurvey` | Per-procurement price survey record storing the chosen statistical `estimation_method` (blank until chosen) and free-text `methodology_justification` (`created_at`, `updated_at`) |
+| pesquisa de preços | `PriceSurvey` | Per-procurement price survey record storing the chosen statistical `estimation_method` (blank until chosen), free-text `methodology_justification`, `started_at`, and `closed_at` (`created_at`, `updated_at`) |
+| início da pesquisa | `started_at` | UTC timestamp recorded on `PriceSurvey` when item screening is first opened for the procurement; immutable once set |
+| encerramento da pesquisa | `closed_at` | UTC timestamp recorded on `PriceSurvey` when the operator closes the survey; moves to the change timestamp on post-closing price or effective-method changes |
+| fuso horário do órgão | `ORGANIZATION_TIMEZONE` | IANA timezone (`America/Santarem`, labeled `ORGANIZATION_TIMEZONE_LABEL`) used to display survey instants without altering stored UTC timestamps or `PNCP_TIMEZONE` |
+| rótulo do fuso horário do órgão | `ORGANIZATION_TIMEZONE_LABEL` | Portuguese timezone label (`"hora legal do Pará"`) paired with `ORGANIZATION_TIMEZONE` when formatting survey instants |
+| formatar instante da pesquisa | `format_survey_instant` | Helper that converts a UTC survey timestamp to `ORGANIZATION_TIMEZONE` with its dynamic `UTC` offset and Portuguese wording |
+| pode encerrar pesquisa | `can_close_price_survey` | Single predicate checking that a `PriceSurvey` is started, has at least one item, and has zero survey or item pending requirements |
+| preço elegível para cálculo | `eligible_calculation_price` | Pure helper returning a candidate's usable awarded price when its unit matches the requested item's unit, or `None` |
+| preço que entra no cálculo | `candidate_calculation_price` | Single pure predicate returning the price a candidate brings to an item's calculation (accepted, not `manually_disregarded`, matching unit, usable awarded price), or `None` |
+| registrar preço homologado do candidato | `record_candidate_awarded_price` | Model-layer method persisting an on-demand `awarded_unit_price` update and advancing `closed_at` on affected closed surveys when a candidate's calculation price changes |
 | estimação do item | `ItemEstimation` | Per-item estimation record (`item` nullable `SET_NULL` + snapshot copies): optional item-level `estimation_method` override, `method_justification`, `sample_justification`, `created_at`, and `updated_at` |
 | método do valor estimado | `EstimationMethod` | Closed vocabulary of regulated statistical estimation methods (`mean`, `median`, `min` — IN 65/2021, art. 6) |
 | origem do método | `EstimationMethodSource` | Origin of an item's effective `estimation_method` (`survey` for the procurement's `PriceSurvey`, `item` for an item-level override), stored as `method_source` |

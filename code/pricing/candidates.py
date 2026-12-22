@@ -159,6 +159,27 @@ def candidate_from_public_item(
     )
 
 
+def as_candidate(candidate: Any) -> Candidate:
+    """Normalize a Candidate or demo PriceCandidate to Candidate."""
+    from . import demo_data
+
+    if isinstance(candidate, demo_data.PriceCandidate):
+        return Candidate(
+            id=candidate.id,
+            description=candidate.description,
+            unit=candidate.unit,
+            quantity=candidate.quantity,
+            agency=candidate.agency,
+            date=candidate.date,
+            source=candidate.source,
+            provenance=candidate.provenance,
+            similarity=candidate.similarity,
+            awarded_unit_price=candidate.price,
+            item_id=candidate.item_id,
+        )
+    return candidate
+
+
 def _failure_cache_key(public_item: Any) -> str | None:
     item_pk = getattr(public_item, "pk", None)
     if isinstance(item_pk, (int, str)) and str(item_pk).isalnum():
@@ -295,23 +316,36 @@ def apply_fetched_item_result_record(public_item: Any, record: Any) -> None:
     """Persist fetched RawRecord and awarded price on the main thread."""
     from django.db import transaction
 
-    from ingestion.models import RawRecord
+    from ingestion.models import PublicItem, RawRecord
     from ingestion.results import select_valid_result
+    from pricing.models import PriceSurvey
 
-    if isinstance(record, RawRecord) and record.pk is None:
-        with transaction.atomic():
-            record.save()
-
+    new_price: Decimal | None = None
     if record and isinstance(getattr(record, "payload", None), list) and record.payload:
         valid_res = select_valid_result(record.payload)
         if valid_res and isinstance(valid_res, dict):
             val = valid_res.get("valorUnitarioHomologado")
             if val is not None:
-                public_item.awarded_unit_price = Decimal(str(val))
-                if hasattr(public_item, "save"):
-                    public_item.save(update_fields=["awarded_unit_price"])
-                if hasattr(public_item.raw_records, "add"):
-                    public_item.raw_records.add(record)
+                new_price = Decimal(str(val))
+
+    if new_price is not None and isinstance(public_item, PublicItem) and public_item.pk is not None:
+        PriceSurvey.record_candidate_awarded_price(
+            public_item,
+            awarded_unit_price=new_price,
+            raw_record=record if isinstance(record, RawRecord) else None,
+        )
+        return
+
+    if isinstance(record, RawRecord) and record.pk is None:
+        with transaction.atomic():
+            record.save()
+
+    if new_price is not None:
+        public_item.awarded_unit_price = new_price
+        if hasattr(public_item, "save"):
+            public_item.save(update_fields=["awarded_unit_price"])
+        if hasattr(public_item.raw_records, "add"):
+            public_item.raw_records.add(record)
 
 
 def fetch_awarded_price_on_demand(

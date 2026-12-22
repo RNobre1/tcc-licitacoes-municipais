@@ -12,6 +12,7 @@ from pricing.formatting import (
     format_partial_corpus_note as _format_partial_corpus_note,
 )
 from pricing.formatting import format_similarity as _format_similarity
+from pricing.formatting import format_survey_instant as _format_survey_instant
 from pricing.search_outcome import (
     SearchOutcome,
     format_outcome_message,
@@ -48,6 +49,11 @@ def format_decimal(value: Any) -> str:
 @register.filter
 def format_similarity(value: Any) -> str:
     return _format_similarity(value)
+
+
+@register.filter
+def format_survey_instant(value: Any) -> str:
+    return _format_survey_instant(value)
 
 
 @register.filter
