@@ -1,10 +1,11 @@
 ---
 tipo: pesquisa
 titulo: "O intervalo do R3 cobre menos do que diz, e o tamanho do bloco pesa mais que o método (C42)"
-status: concluída em 22/12 — medição e literatura; as escolhas são do autor, antes da sessão
+status: concluída em 22/12; decidida pelo autor no mesmo dia (só o intervalo t, blocos de três, 40 itens)
 criado: 2026-12-22
 autor: Rafael Nobre de Souza
 relacionado:
+  - TCC/decisões/2026-12-22-intervalo-blocos-e-amostra-do-r3.md
   - TCC/decisões/2026-12-14-limiar-do-r3.md
   - TCC/decisões/2026-12-08-protocolo-do-teste-de-tempo.md
   - TCC/decisões/2026-12-16-itens-da-sessao-do-r3.md
@@ -17,6 +18,8 @@ tags: [pesquisa, avaliação, r3, c42, intervalo, reamostragem, cobertura, bloco
 # O intervalo do R3 cobre menos do que diz
 
 > **Como ler.** \[Sim.] é resultado de simulação feita para esta nota; \[Inf.] é inferência; na seção 5, os números entre colchetes são as referências dela. Esta nota mede e recomenda; não decide.
+>
+> **Decidido em 22/12 pelo autor:** o intervalo t, sem a análise de sensibilidade; blocos de até três itens, e não de dois; e 40 itens na sessão. A recomendação da seção 4 fica como foi apresentada. Ver `TCC/decisões/2026-12-22-intervalo-blocos-e-amostra-do-r3.md`.
 >
 > **Correção no mesmo dia.** A primeira versão desta nota, de 22/12 às 17h30, dizia que o intervalo cobre de 84% a 89%. Ela herdou da simulação de 14/12 a suposição de 6 processos. Desde 16/12 a sessão sorteia dentro dos relatórios, e são dois na prática. Com o desenho verdadeiro, o defeito existe e é menor. Os números abaixo são os do desenho verdadeiro.
 
