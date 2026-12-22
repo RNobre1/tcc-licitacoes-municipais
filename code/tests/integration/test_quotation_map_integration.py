@@ -1,6 +1,7 @@
 import datetime
 import json
 import threading
+from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -8,9 +9,16 @@ from django.db import connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from quotation_map_factories import closed_procurement
 
+from ingestion.models import PublicItem
 from pricing import issuance
 from pricing.estimation import EstimationMethod
-from pricing.models import IssuedQuotationMap, PriceSurvey
+from pricing.models import (
+    IssuedQuotationMap,
+    ItemEstimation,
+    PriceSurvey,
+    ScreeningDecision,
+)
+from procurement.models import RequestedItem
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
 
@@ -63,13 +71,58 @@ def test_concurrent_issuance_on_the_same_survey_creates_two_versions_without_err
     assert list(stored.values_list("version", flat=True)) == [1, 2]
 
 
-def test_issuance_holds_the_survey_lock_until_the_version_is_written(monkeypatch):
+def _writes_the_survey(proc, item) -> None:
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Outra justificativa fictícia.",
+    )
+
+
+def _writes_the_requested_item(proc, item) -> None:
+    RequestedItem.objects.filter(pk=item.pk).update(short_description="Item fictício alterado")
+
+
+def _writes_the_item_estimation(proc, item) -> None:
+    ItemEstimation.objects.filter(item_id=item.pk).update(sample_justification="Amostra alterada.")
+
+
+def _writes_the_screening_decision(proc, item) -> None:
+    ScreeningDecision.objects.filter(item_id=item.pk).update(
+        manually_disregarded=True,
+        disregard_justification="Descartado depois da emissão.",
+    )
+
+
+def _writes_the_public_item(proc, item) -> None:
+    PublicItem.objects.update(awarded_unit_price=Decimal("29.00"))
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        pytest.param(_writes_the_survey, id="pesquisa"),
+        pytest.param(_writes_the_requested_item, id="item-solicitado"),
+        pytest.param(_writes_the_item_estimation, id="estimativa-do-item"),
+        pytest.param(_writes_the_screening_decision, id="decisao-de-triagem"),
+        pytest.param(_writes_the_public_item, id="registro-publico"),
+    ],
+)
+def test_issuance_holds_every_locked_table_until_the_version_is_written(monkeypatch, write):
+    # Each writer goes straight to its own table, from another connection, while the issuance is
+    # paused after its locks. The writer must wait; the version must record the rows it locked.
     proc = closed_procurement()
-    user = get_user_model().objects.create(username="emissor-trava")
+    item = proc.items[0]
+    ItemEstimation.objects.create(
+        item=item,
+        recorded_item_id=item.id,
+        sample_justification="Amostra fictícia.",
+    )
+    user = get_user_model().objects.create(username=f"emissor-trava-{write.__name__}")
     inside = threading.Event()
     release = threading.Event()
     errors: list[BaseException] = []
-    real_summarize = issuance.summarize_procurement_estimation
+    real_summarize = issuance.summarize_loaded_procurement_estimation
 
     def paused_summarize(*args, **kwargs):
         summary = real_summarize(*args, **kwargs)
@@ -77,7 +130,7 @@ def test_issuance_holds_the_survey_lock_until_the_version_is_written(monkeypatch
         assert release.wait(timeout=10)
         return summary
 
-    monkeypatch.setattr(issuance, "summarize_procurement_estimation", paused_summarize)
+    monkeypatch.setattr(issuance, "summarize_loaded_procurement_estimation", paused_summarize)
 
     def issue() -> None:
         try:
@@ -94,13 +147,9 @@ def test_issuance_holds_the_survey_lock_until_the_version_is_written(monkeypatch
 
     writer_done = threading.Event()
 
-    def write_survey() -> None:
+    def write_from_another_connection() -> None:
         try:
-            PriceSurvey.record(
-                proc,
-                estimation_method=EstimationMethod.MEAN.value,
-                methodology_justification="Outra justificativa fictícia.",
-            )
+            write(proc, item)
         except BaseException as exc:
             errors.append(exc)
         finally:
@@ -110,14 +159,14 @@ def test_issuance_holds_the_survey_lock_until_the_version_is_written(monkeypatch
     issuer_thread = threading.Thread(target=issue)
     issuer_thread.start()
     assert inside.wait(timeout=10)
-    writer_thread = threading.Thread(target=write_survey)
+    writer_thread = threading.Thread(target=write_from_another_connection)
     writer_thread.start()
     blocked = not writer_done.wait(timeout=1)
     release.set()
     issuer_thread.join(timeout=10)
     writer_thread.join(timeout=10)
 
-    assert blocked, "a escrita da pesquisa passou pela emissão em andamento"
+    assert blocked, "a escrita passou pela emissão em andamento"
     assert not errors
     assert IssuedQuotationMap.objects.filter(procurement=proc).count() == 1
 

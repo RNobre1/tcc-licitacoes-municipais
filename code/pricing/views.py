@@ -926,19 +926,27 @@ def summarize_loaded_procurement_estimation(
     )
 
 
-def summarize_procurement_estimation(
-    procurement,
-    *,
-    price_survey: PriceSurvey | None = None,
-) -> ProcurementEstimationSummary:
-    """Batch-compute item estimated values and survey/item pending requirements."""
+@dataclass(frozen=True)
+class EstimationRows:
+    """Rows the estimation summary reads, each table loaded once."""
+
+    items: list[RequestedItem]
+    item_estimations: dict[int, ItemEstimation]
+    accepted_ids_by_item: dict[int, list[int]]
+    manual_disregards_by_item: dict[int, dict[int, str]]
+    public_items: dict[int, Any]
+
+
+def load_estimation_rows(procurement, *, lock: bool = False) -> EstimationRows:
+    """Read the summary's rows, each table once. With lock, take them FOR UPDATE in RF28 order:
+    requested items, item estimations, screening decisions, public items."""
     from ingestion.models import PublicItem
 
-    items = list(procurement.items)
+    items_query = procurement.requested_items.order_by("id")
+    items = list(items_query.select_for_update() if lock else items_query)
     if not items:
-        return summarize_loaded_procurement_estimation(
-            [],
-            price_survey=price_survey,
+        return EstimationRows(
+            items=[],
             item_estimations={},
             accepted_ids_by_item={},
             manual_disregards_by_item={},
@@ -946,41 +954,68 @@ def summarize_procurement_estimation(
         )
 
     item_ids = [item.id for item in items]
+    estimations_query = ItemEstimation.objects.filter(item_id__in=item_ids).order_by("pk")
     item_estimations = {
-        est.item_id: est for est in ItemEstimation.objects.filter(item_id__in=item_ids)
+        est.item_id: est
+        for est in (estimations_query.select_for_update() if lock else estimations_query)
     }
 
+    decisions_query = ScreeningDecision.objects.filter(
+        item_id__in=item_ids,
+        decision=ScreeningDecision.Decision.ACCEPT,
+    ).order_by("pk")
+    if lock:
+        decisions_query = decisions_query.select_for_update()
     accepted_ids_by_item: dict[int, list[int]] = {item_id: [] for item_id in item_ids}
     manual_disregards_by_item: dict[int, dict[int, str]] = {item_id: {} for item_id in item_ids}
-    all_candidate_ids: set[int] = set()
-    for row_item_id, candidate_id, manually_disregarded, disregard_justification in (
-        ScreeningDecision.objects.filter(
-            item_id__in=item_ids,
-            decision=ScreeningDecision.Decision.ACCEPT,
-        )
-        .order_by("candidate_id")
-        .values_list(
-            "item_id",
-            "candidate_id",
-            "manually_disregarded",
-            "disregard_justification",
-        )
+    for (
+        row_item_id,
+        candidate_id,
+        manually_disregarded,
+        disregard_justification,
+    ) in decisions_query.values_list(
+        "item_id",
+        "candidate_id",
+        "manually_disregarded",
+        "disregard_justification",
     ):
         accepted_ids_by_item[row_item_id].append(candidate_id)
-        all_candidate_ids.add(candidate_id)
         if manually_disregarded:
             manual_disregards_by_item[row_item_id][candidate_id] = disregard_justification
+    for accepted_ids in accepted_ids_by_item.values():
+        accepted_ids.sort()
 
-    public_items = (
-        PublicItem.objects.in_bulk(sorted(all_candidate_ids)) if all_candidate_ids else {}
-    )
-    return summarize_loaded_procurement_estimation(
-        items,
-        price_survey=price_survey,
+    candidate_ids = sorted({cid for ids in accepted_ids_by_item.values() for cid in ids})
+    public_items: dict[int, Any] = {}
+    if candidate_ids:
+        public_query = PublicItem.objects.filter(pk__in=candidate_ids).order_by("pk")
+        public_items = {
+            pi.pk: pi for pi in (public_query.select_for_update() if lock else public_query)
+        }
+
+    return EstimationRows(
+        items=items,
         item_estimations=item_estimations,
         accepted_ids_by_item=accepted_ids_by_item,
         manual_disregards_by_item=manual_disregards_by_item,
         public_items=public_items,
+    )
+
+
+def summarize_procurement_estimation(
+    procurement,
+    *,
+    price_survey: PriceSurvey | None = None,
+) -> ProcurementEstimationSummary:
+    """Batch-compute item estimated values and survey/item pending requirements."""
+    rows = load_estimation_rows(procurement)
+    return summarize_loaded_procurement_estimation(
+        rows.items,
+        price_survey=price_survey,
+        item_estimations=rows.item_estimations,
+        accepted_ids_by_item=rows.accepted_ids_by_item,
+        manual_disregards_by_item=rows.manual_disregards_by_item,
+        public_items=rows.public_items,
     )
 
 

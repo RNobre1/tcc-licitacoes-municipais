@@ -4,6 +4,8 @@ import json
 from decimal import Decimal
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from quotation_map_factories import closed_procurement
 
 from ingestion.models import PublicItem
@@ -175,6 +177,29 @@ def test_issue_refuses_whole_document_when_one_price_lacks_provenance_and_lists_
     assert gap.reason_code == "missing_publication_record"
     assert gap.action_hint == ACTION_HINT
     assert IssuedQuotationMap.objects.count() == 0
+
+
+ESTIMATION_TABLES = (
+    "procurement_requesteditem",
+    "pricing_itemestimation",
+    "pricing_screeningdecision",
+    "ingestion_publicitem",
+)
+
+
+def test_issue_reads_each_estimation_table_once_so_the_locked_rows_are_the_summarized_rows(issuer):
+    proc = closed_procurement()
+
+    with CaptureQueriesContext(connection) as captured:
+        _issue(proc, issuer)
+
+    selects = [
+        query["sql"]
+        for query in captured.captured_queries
+        if query["sql"].lstrip().upper().startswith("SELECT")
+    ]
+    reads = {table: sum(f'"{table}"' in sql for sql in selects) for table in ESTIMATION_TABLES}
+    assert reads == dict.fromkeys(ESTIMATION_TABLES, 1)
 
 
 def test_renderer_failure_saves_nothing(issuer):

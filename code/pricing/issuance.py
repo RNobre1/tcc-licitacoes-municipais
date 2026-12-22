@@ -12,7 +12,6 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
-from ingestion.models import PublicItem
 from pricing.canonical_form import (
     CANONICAL_FORM_NAME,
     CANONICAL_FORM_VERSION,
@@ -20,12 +19,13 @@ from pricing.canonical_form import (
     build_canonical_document,
     compute_calculation_fingerprint,
 )
-from pricing.models import IssuedQuotationMap, ItemEstimation, PriceSurvey, ScreeningDecision
+from pricing.models import IssuedQuotationMap, PriceSurvey
 from pricing.provenance import ProvenanceRequest, resolve_prices_provenance
 from pricing.views import (
     ProcurementEstimationSummary,
     can_close_price_survey,
-    summarize_procurement_estimation,
+    load_estimation_rows,
+    summarize_loaded_procurement_estimation,
 )
 from procurement.models import Procurement
 
@@ -145,39 +145,24 @@ def issue_quotation_map(
     procurement = Procurement.objects.get(pk=procurement_id)
 
     with transaction.atomic():
-        # Lock order follows RF28: survey, item estimations, screening decisions, public items.
-        # Writers of the decisions and estimations take the survey row first, so the reread
-        # below sees exactly what the locks hold.
+        # RF28 lock order: survey, requested items, item estimations, screening decisions,
+        # public items. Writers take the survey row first, so the rows loaded under these locks
+        # are the rows the version records.
         price_survey = (
             PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
         )
-        item_ids = [item.id for item in procurement.items]
-        public_items: dict[int, PublicItem] = {}
-        if item_ids:
-            list(
-                ItemEstimation.objects.select_for_update()
-                .filter(item_id__in=item_ids)
-                .order_by("pk")
-            )
-            candidate_ids = sorted(
-                {
-                    decision.candidate_id
-                    for decision in ScreeningDecision.objects.select_for_update()
-                    .filter(item_id__in=item_ids, decision=ScreeningDecision.Decision.ACCEPT)
-                    .order_by("pk")
-                }
-            )
-            if candidate_ids:
-                public_items = {
-                    pi.pk: pi
-                    for pi in PublicItem.objects.select_for_update()
-                    .filter(pk__in=candidate_ids)
-                    .order_by("pk")
-                }
-
+        rows = load_estimation_rows(procurement, lock=True)
+        public_items = rows.public_items
         # Read the clock under the locks: a close committed before them is then never later.
         issued_at = now or timezone.now()
-        summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
+        summary = summarize_loaded_procurement_estimation(
+            rows.items,
+            price_survey=price_survey,
+            item_estimations=rows.item_estimations,
+            accepted_ids_by_item=rows.accepted_ids_by_item,
+            manual_disregards_by_item=rows.manual_disregards_by_item,
+            public_items=rows.public_items,
+        )
         blockers = _issue_blockers(price_survey, summary)
         if blockers:
             raise QuotationMapIssuanceRefused(blockers)
