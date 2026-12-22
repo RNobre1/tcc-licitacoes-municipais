@@ -312,6 +312,7 @@ def format_daily_log_entry(entry: dict[str, Any]) -> str:
             f"build_failed_purchases={counts.get('build_failed_purchases', 0)}"
         ),
         f"Points indexed: {counts.get('points_indexed', 0)}",
+        f"Points skipped (already indexed): {counts.get('points_skipped', 0)}",
     ]
     if not failures:
         lines.append("Failures: none")
@@ -375,6 +376,7 @@ def run_daily_index_update(
     build_failed_purchases = 0
     items_in_slice = 0
     points_indexed = 0
+    points_skipped = 0
     failures: list[dict[str, Any]] = []
     fatal_error: BaseException | None = None
     interrupted = False
@@ -650,8 +652,10 @@ def run_daily_index_update(
                         client=client,
                         batch_size=DEFAULT_BATCH_SIZE,
                         should_stop=lambda: stop_flag.requested,
+                        skip_unchanged=True,
                     )
                     points_indexed = outcome.indexed
+                    points_skipped = outcome.skipped
                     if outcome.interrupted:
                         interrupted = True
                 except Exception as exc:
@@ -714,6 +718,7 @@ def run_daily_index_update(
                 "build_failed_purchases": build_failed_purchases,
                 "items_in_slice": items_in_slice,
                 "points_indexed": points_indexed,
+                "points_skipped": points_skipped,
             },
             "failures": failures,
         }
@@ -743,6 +748,7 @@ def run_daily_index_update(
         out(f"Items with result (temResultado=True): {items_with_result}")
         out(f"Built items: {items_built}")
     out(f"Points indexed: {points_indexed}")
+    out(f"Points skipped (already indexed): {points_skipped}")
     out(f"Failures: {len(failures)}")
     out(f"Elapsed: {duration_seconds:.2f}s")
 

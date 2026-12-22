@@ -506,7 +506,9 @@ def test_update_daily_index_is_idempotent_across_reruns_on_same_date(tmp_path: P
     assert len(entries) == 2
     assert entries[1]["counts"]["purchases_fetched"] == 0
     assert entries[1]["counts"]["purchases_skipped"] == 1
-    assert entries[1]["counts"]["points_indexed"] == 2
+    # The rerun finds the same points with the same payload in Qdrant and skips them.
+    assert entries[1]["counts"]["points_indexed"] == 0
+    assert entries[1]["counts"]["points_skipped"] == 2
 
 
 @pytest.mark.django_db
@@ -1620,3 +1622,66 @@ def test_stop_during_indexing_finishes_batch_in_flight_and_records_interrupted(t
     assert entry["counts"]["points_indexed"] == 2
     assert len(model.embedded_passages) == 2
     assert len(qdrant._stored_points) == 2
+
+
+def _point_snapshot(client) -> dict:
+    return {pid: (point.payload, point.vector) for pid, point in client._stored_points.items()}
+
+
+@pytest.mark.django_db
+def test_resumed_indexing_embeds_only_remaining_items_and_matches_clean_collection(
+    tmp_path: Path,
+):
+    from semantic_index.daily_update import StopFlag
+
+    with patch("semantic_index.daily_update.DEFAULT_BATCH_SIZE", 2):
+        clean_qdrant = _make_memory_qdrant()
+        clean = _run_day(
+            tmp_path,
+            qdrant=clean_qdrant,
+            model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+        )
+        assert clean["status"] == "success"
+        clean_points = _point_snapshot(clean_qdrant)
+        assert len(clean_points) == 5
+        descriptions = list(
+            PublicItem.objects.filter(published_on=date(2026, 12, 20))
+            .order_by("pk")
+            .values_list("description", flat=True)
+        )
+
+        stop = StopFlag()
+        qdrant = _make_memory_qdrant()
+        first = _StopAfterFirstEmbedding(stop, name="test-a3-model", revision="rev1", dimension=16)
+        interrupted = _run_day(tmp_path, qdrant=qdrant, model=first, stop=stop)
+        assert interrupted["status"] == "interrupted"
+
+        second_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+        resumed = _run_day(tmp_path, qdrant=qdrant, model=second_model)
+
+    assert second_model.embedded_passages == descriptions[2:]
+    assert resumed["status"] == "success"
+    assert resumed["counts"]["points_indexed"] == 3
+    assert resumed["counts"]["points_skipped"] == 2
+    assert _point_snapshot(qdrant) == clean_points
+
+
+@pytest.mark.django_db
+def test_indexing_embeds_again_only_points_whose_stored_payload_differs(tmp_path: Path):
+    with patch("semantic_index.daily_update.DEFAULT_BATCH_SIZE", 2):
+        qdrant = _make_memory_qdrant()
+        _run_day(
+            tmp_path,
+            qdrant=qdrant,
+            model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+        )
+        changed_id = min(qdrant._stored_points)
+        qdrant._stored_points[changed_id].payload["state"] = "XX"
+
+        model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+        entry = _run_day(tmp_path, qdrant=qdrant, model=model)
+
+    assert len(model.embedded_passages) == 1
+    assert entry["counts"]["points_indexed"] == 1
+    assert entry["counts"]["points_skipped"] == 4
+    assert qdrant._stored_points[changed_id].payload["state"] == "PA"
