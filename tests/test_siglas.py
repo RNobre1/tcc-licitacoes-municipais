@@ -72,9 +72,8 @@ COMANDOS_PREAMBULO_VISIVEIS = (
 )
 
 # Comandos cujos argumentos não aparecem como prosa visível na leitura final
-# (rótulos, referências cruzadas, citações bibliográficas e comandos de inclusão)
-# ou são bilhetes editoriais suprimidos no modo limpo (\pendente).
-# Nota: `\url` NÃO entra aqui porque imprime o endereço visivelmente no PDF.
+# (rótulos, referências cruzadas, citações bibliográficas, URLs e comandos de
+# inclusão) ou são bilhetes editoriais suprimidos no modo limpo (\pendente).
 COMANDOS_ARGUMENTO_OPACO = (
     "pendente",
     "label",
@@ -87,6 +86,7 @@ COMANDOS_ARGUMENTO_OPACO = (
     "citaautor",
     "parencite",
     "citeonline",
+    "url",
     "input",
     "include",
     "includegraphics",
@@ -855,7 +855,7 @@ def test_contraprova_extrator_ignora_comentarios_comandos_opacos_e_pendente():
     )
     visivel = _limpar_para_texto_visivel(amostra)
     achados = [tok for tok, _ in _extrair_ocorrencias_siglas(visivel)]
-    assert achados == ["README", "GET", "API", "PNCP", "PNCP"]
+    assert achados == ["GET", "API", "PNCP", "PNCP"]
 
 
 def test_contraprova_extrator_pega_plural_forma_mista_e_preambulo(tmp_path: Path):
