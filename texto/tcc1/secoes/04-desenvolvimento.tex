@@ -612,11 +612,11 @@ dimensões sem dizer como, e a regra foi decidida pelo autor em 28/10/2026: a
 ordem é lexicográfica sobre faixas de comparabilidade. A faixa vem da
 semelhança entre a descrição do candidato e a do item, o cosseno entre os
 vetores dos dois textos. É alta de 0,80 em diante, média de 0,60 até menos de
-0,80 e baixa abaixo de 0,60. Os candidatos se ordenam pela faixa, da mais alta
-para a mais baixa; dentro dela, pela proximidade de valor, da menor para a
-maior distância, quando há preço esperado; depois, pela semelhança, da maior
-para a menor; e, por fim, pelo identificador, para que a ordem seja estável. A
-estimativa de preço só reordena dentro de uma faixa e nunca põe um candidato
+0,80 e baixa abaixo de 0,60. Os candidatos se ordenam, nesta sequência, pela
+faixa, da mais alta para a mais baixa, e dentro dela pela proximidade de valor,
+da menor para a maior distância, quando há preço esperado. Em seguida vêm a
+semelhança, da maior para a menor, e o identificador, para que a ordem seja
+estável. A estimativa de preço só reordena dentro de uma faixa e nunca põe um candidato
 de faixa inferior à frente de um de faixa superior. Sem preço esperado, a ordem
 é a da semelhança. Disso decorre a propriedade de que a avaliação do resultado
 esperado R2 (Tabela~\ref{tab:resultados-esperados}) se serve: a lista com a
@@ -642,9 +642,9 @@ candidatos comparáveis, e que o vocabulário fechado da regra RN16
 Fundir as duas dimensões num escore único foi descartado por três razões. A
 primeira é de projeto: com dois números separados, o operador vê qual das
 dimensões puxou cada candidato, e o escore único esconderia isso. A segunda é
-de avaliação: num escore que compensa uma dimensão com a outra, um candidato
+de avaliação. Num escore que compensa uma dimensão com a outra, um candidato
 pouco comparável e muito próximo do preço pode passar à frente de outro mais
-comparável, o ganho atribuível ao preço deixa de ter limite, e R2 perde a
+comparável. O ganho atribuível ao preço deixa de ter limite, e R2 perde a
 interpretação que a ordenação por faixa lhe dá. A terceira é que o escore
 exigiria um peso entre as dimensões, uma taxa de troca entre semelhança e
 distância de preço para a qual não há fonte nem medição, e que teria de ser
@@ -693,17 +693,17 @@ a ordenação. As propriedades da razão logarítmica estão demonstradas na
 literatura de acurácia de previsão \pendente{citar Tofallis (2015) e Morley et
 al. (2018), lidos e resumidos na nota de pesquisa de 28/10/2026; falta incluir
 as entradas em refs.bib}, e aqui são transferidas para preço de
-compra pública por inferência: nenhuma das duas fontes trata de preço de
-mercado. Que a dispersão do preço cresça com o nível dele, caso em que a
+compra pública por inferência: nenhum dos trabalhos lidos de acurácia de
+previsão trata de preço de mercado. Que a dispersão do preço cresça com o nível dele, caso em que a
 medida é preferível, é hipótese ainda não verificada nos dados públicos.
 
 Três situações não têm proximidade. Sem preço esperado, a coluna mostra um
 traço, e a ordem é a da faixa e da semelhança. Nada é imputado no lugar da
-estimativa, nem a mediana dos candidatos, porque imputá-la a partir dos
-candidatos premiaria o consenso entre os preços e mostraria ao operador um
-número que ele não informou, e porque o sinal de preço discrepante é outro
-recurso do sistema. É inferência de projeto. Quando a unidade do candidato
-difere da do item, ou o preço do candidato é nulo ou negativo, a proximidade é
+estimativa, nem a mediana dos candidatos. Imputá-la a partir dos candidatos
+premiaria o consenso entre os preços e mostraria ao operador um número que ele
+não informou, e o sinal de preço discrepante já é outro recurso do sistema. É
+inferência de projeto. Quando a unidade do candidato
+difere da do item, ou o preço do candidato é igual a zero ou negativo, a proximidade é
 indefinida, a tela diz ``unidade diferente'' ou ``preço inválido'', e o
 candidato vai para o fim da sua faixa. O valor indefinido nunca é tratado como
 zero, que daria ao candidato sem comparação a melhor posição da faixa, nem como
