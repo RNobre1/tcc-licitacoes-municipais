@@ -90,6 +90,12 @@ cotações.
 - **Dado real do PNCP mostrar distribuição muito mais assimétrica que a
   lognormal:** refazer a simulação com amostras reais, como medição.
 
+## Adendo de 22/12: a orientação viu o critério
+
+Na reunião de 22/12, o autor apresentou o critério à orientação. Mostrou a regra
+exemplificativa do manual do STJ, com as duas edições, e a regra do sistema, com
+a faixa e o piso de 21/12. Ela não fez objeção.
+
 ## Backlinks
 
 - [[2026-12-16-fechar-a-pesquisa-antes-do-teste-de-campo]]

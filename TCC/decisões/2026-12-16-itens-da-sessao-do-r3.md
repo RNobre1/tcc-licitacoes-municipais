@@ -100,6 +100,12 @@ a lembrança fica como limitação declarada.
   condição com o sistema,** a decisão é reaberta antes do sorteio.
 - **Depois do sorteio,** nada muda nos itens.
 
+## Adendo de 22/12: a orientação aceitou
+
+Na reunião de 22/12, o autor explicou à orientação como será a sessão, e ela
+não fez objeção. Não volta a lista de processos antigos, e o sorteio dos itens
+pode ser feito.
+
 ## Backlinks
 
 - [[2026-12-08-protocolo-do-teste-de-tempo]]

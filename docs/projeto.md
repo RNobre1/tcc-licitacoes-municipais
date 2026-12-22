@@ -125,6 +125,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Atualização da base no uso (A3) | Rotina diária no Mac: coleta as compras do dia anterior e indexa só essa fatia; a avaliação usa os vetores gravados e não muda |
 | Uso de IA | Declarado no texto, com a ferramenta, as finalidades e o que é do autor (Resolução CNE/CP nº 1/2026, art. 28); o repositório pode mencioná-lo, e os commits seguem com autoria única. Decidido em 21/12 |
 | Versão no teste de campo (C38) | Congelada numa tag durante todo o campo; só defeito que impeça a servidora de trabalhar entra, registrado com data e processo |
+| Resumo do teste de campo (C40) | Média geométrica do tempo por item em cada condição e a razão entre as duas, ao lado dos pontos de cada cotação; só descreve, sem limiar. Decidido em 22/12 |
 | Hospedagem do teste de campo (A8) | O Mac do autor, a R$ 0, publicado pelo Tailscale Serve só na rede privada, onde entra o notebook da servidora: nenhum endereço público, e o orçamento sigiloso não sai do Mac. O Funnel saiu em 21/12 |
 
 ## Política de dados
@@ -243,13 +244,15 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 16/12/2026, só para orientar a leitura:
+O caminho crítico em 22/12/2026, só para orientar a leitura:
 
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
    (RF42), com a reescrita da busca (RF43), estão prontos; falta o sorteio dos
-   itens cronometrados, que sai dos relatórios do conjunto de avaliação e espera o
-   de acordo da orientação em 22/12 (C34).
+   itens cronometrados, que sai dos relatórios do conjunto de avaliação e foi
+   aceito pela orientação em 22/12 (C34). Falta também reforçar a
+   fundamentação da margem de 20%, por literatura ou por consulta a
+   especialistas (C41).
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede

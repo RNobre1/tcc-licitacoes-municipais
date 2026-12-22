@@ -101,6 +101,16 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
 - **Se não houver processos encerrados com itens suficientes fora do conjunto de avaliação,** a sessão usa itens de uma demanda real ainda não cotada.
 - **Depois da sessão,** nada muda no que decide o R3.
 
+## Adendo de 22/12: a orientação e o resumo do campo
+
+O autor explicou à orientação, na reunião de 22/12, as duas partes da medição:
+a sessão e o teste de campo. Ela não fez objeção. O teste de campo ganhou um
+resumo descritivo, a média geométrica do tempo por item em cada condição e a
+razão entre as duas, ao lado dos pontos. A decisão está em
+[[2026-12-22-media-geometrica-no-teste-de-campo]] (C40). A fundamentação da
+margem do R3 segue aberta na C41 (adendo de 22/12 em
+[[2026-12-14-limiar-do-r3]]).
+
 ## Backlinks
 
 - [[2026-11-24-limiares-de-aceitacao-r1-r2]]

@@ -138,6 +138,22 @@ nunca passando. O ponto não vai à orientação.
   - a UFOPA publicar política própria;
   - a orientação levantar o ponto.
 
+## Adendo de 22/12: a orientação viu a declaração
+
+O autor mostrou a declaração na reunião de 22/12. A orientação considerou o
+tamanho adequado, cerca de uma página, e o conteúdo suficiente: a declaração
+diz o que foi usado e de que forma, que é o que a resolução pede.
+
+- **Posição.** A declaração fica por ora na última seção da metodologia. A
+  resolução não diz onde ela vai, e o autor não achou orientação da UFOPA. Para
+  a orientação, a metodologia é o lugar mais lógico. Um capítulo próprio ou a
+  introdução não caberiam.
+- **A instituição.** A UFOPA ainda não tem política de uso de IA. Segundo a
+  orientação, fazer essa política é meta da Pró-Reitoria de Planejamento
+  (Proplan) para 2027.
+- **Critério de revisão acrescentado:** mudar a posição se, até a defesa, a
+  instituição publicar orientação sobre ela.
+
 ## Backlinks
 
 - [[2026-10-15-veiculos-de-publicacao]]
