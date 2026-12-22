@@ -216,6 +216,7 @@ aceitar cada resultado. Fixar antes
 deixa de testar alguma coisa.
 
 \subsubsection{Espaço de busca}
+\label{subsec:espaco-de-busca}
 
 Para cada item pedido, o espaço de busca é o conjunto dos itens publicados no
 Portal Nacional de Contratações Públicas (PNCP) nos doze meses que terminam no
@@ -260,9 +261,12 @@ medição. A lista e o seu resumo criptográfico SHA-256 foram gravados antes de
 rodar sobre itens rotulados, e o programa de avaliação recusa medir se o resumo
 não bater. No ajuste se fixam no máximo quatro parâmetros: os dois limites de
 faixa da ordenação dos candidatos, definida no requisito funcional RF23
-(Tabela~\ref{tab:rf-essenciais}), e os dois
+(Tabela~\ref{tab:rf-essenciais}) e descrita na
+subseção~\ref{subsec:arquitetura}, e os dois
 parâmetros da busca por palavra. O resto
-usa valor padrão declarado.
+usa valor padrão declarado. Os limites de faixa em uso, 0,80 e 0,60, são
+provisórios e só valem para o protótipo, e usá-los numa medição seria escolher o
+limiar olhando o resultado.
 
 \subsubsection{Critério de aceitação de R1}
 
@@ -276,6 +280,9 @@ que aparece entre os dez primeiros, é relatada como diagnóstico. O corte em de
 foi fixado antes da medição, e não depois da observação de uso, descrita junto
 do critério de R3. Se ela mostrar que a servidora examina outro número de
 candidatos, isso será declarado como limitação, e não como mudança do corte.
+A ordem em que R1 conta as dez posições é a do escore de cada método, sem preço
+esperado. Nesse caso a ordenação do RF23 é a da semelhança, e a ordem por faixa
+e por proximidade de valor só se distingue dela no R2.
 
 A métrica que decide mudou antes de qualquer medição no subconjunto de medição,
 depois de um ensaio no subconjunto de ajuste. Nele, o \textit{Recall}@10 dos dois
@@ -390,9 +397,24 @@ log-normal em níveis fixos, com desvio $\sigma \in \{0;\, 0{,}10;\, 0{,}25;\,
 como limite superior, porque usa o próprio gabarito. Cada método entrega os 20
 primeiros candidatos, a profundidade da tela de triagem, e o RF23 os reordena
 com a âncora. Uma linha de base só-preço ordena o mesmo espaço de busca pela
-distância logarítmica entre o preço e a âncora, sem olhar o texto. E os itens se dividem em fáceis, em que o
+distância logarítmica $d$ (equação~\ref{eq:proximidade}) entre o preço e a
+âncora, sem olhar o texto. E os itens se dividem em fáceis, em que o
 só-preço com a âncora exata tem alguma chance de pôr um relevante entre os dez
 primeiros, e difíceis, em que não tem.
+
+O resultado é uma curva, porque o contraste único entre as condições com e sem
+estimativa mistura dois efeitos. Um é o do sistema, o quanto
+o preço ajuda a achar o que a servidora usou. O outro é o do gabarito. Os preços
+dele foram escolhidos por quem descarta pelo valor antes de ler a descrição, de
+modo que o candidato próximo do preço que ela tinha em mente está
+super-representado, e a condição com estimativa favorece justamente esse
+candidato. Essa leitura do gabarito é inferência do autor, apoiada no que a
+servidora fez na demonstração de tela, e nenhuma fonte consultada a mede. Ela
+leva a duas providências. A âncora derivada do próprio gabarito vira oráculo e
+infla a condição favorável, e a curva mostra o quanto esse ganho cai quando a
+âncora deixa de ser exata. E o nível de referência do ruído precisa vir de dado
+real, e não de suposição do autor. É o que a observação do banco de preços,
+descrita adiante junto do critério de R3, faz.
 
 R2 é aceito se as três condições valerem: R1 aceito; com o nível de referência
 $\sigma = 0{,}25$, o sistema supera a linha de base só-preço, com o limite
@@ -401,11 +423,30 @@ persiste nos itens difíceis, também com o limite inferior acima de zero. As tr
 condições usam o \textit{Recall}@10 contra os preços escolhidos. A âncora só age
 sobre os candidatos com a mesma unidade de fornecimento do item, e por isso R2
 só é medido depois do vocabulário fechado de unidades da regra de negócio RN16
-(Tabela~\ref{tab:regras-de-negocio}). A
-grade de ruído é escolha de projeto, porque nenhuma fonte prescreve níveis, e a
-sessão com a servidora no início da segunda etapa do Trabalho de Conclusão de
-Curso (TCC II) confere se o nível de referência é
-realista.
+(Tabela~\ref{tab:regras-de-negocio}). Também só é medido depois de os limites
+de faixa do RF23 serem fixados no ajuste. A grade de ruído é escolha de
+projeto, porque nenhuma fonte prescreve níveis, e o palpite de preço da servidora, colhido na sessão de janeiro e descrito junto do
+critério de R3, confere se o nível de referência é realista.
+
+Na escala nacional, o ensaio no subconjunto de ajuste mostrou que a linha de
+base só-preço não põe nenhum preço escolhido entre os dez primeiros, em nenhum
+nível de ruído. Ordenar só pelo preço os cerca de 14,5 milhões de itens do
+espaço de busca de cada consulta (subseção~\ref{subsec:espaco-de-busca}) não
+acha o produto. Nenhum item sai fácil, a segunda condição passa sem separar
+nada, e a terceira repete o contraste de R1, de modo que, nessa escala, R2
+aceito se reduz a R1 aceito. O critério foi mantido como pré-registrado, porque
+mudá-lo depois de ver o ajuste abriria espaço para escolher o critério pelo
+resultado. A pergunta de R2 segue respondida, já que o preço sozinho não acha
+nada e o ganho, portanto, não vem só dele. Se a âncora melhora a ordem, quem
+mede é o ganho $G(\sigma)$, a diferença entre o \textit{Recall}@10 com a âncora
+no nível $\sigma$ e o \textit{Recall}@10 sem âncora, relatado em todos os níveis
+e sem critério de aceitação. Ele é o resultado que discrimina, e a seção de
+resultados relata o $G(\sigma)$ em todos os níveis
+\pendente{ligar por referência cruzada à subseção do R2 em
+04a-resultados-medidos quando os dois branches entrarem; o $G(\sigma)$ da
+medição depende da C15}. Fica como
+hipótese, ainda não medida, que o efeito pequeno visto no ajuste venha de o
+preço só reordenar dentro da faixa, com os limites ainda provisórios.
 
 \subsubsection{Empates de escore}
 
@@ -549,11 +590,14 @@ Depois da sessão, as cotações reais que chegarem em janeiro, de cinco a dez,
 alternam por processo inteiro entre o banco de preços e o sistema, com só a
 condição da primeira sorteada, e nunca se troca de ferramenta no meio de um
 processo. Mede-se o tempo corrido de cada cotação, sem parar o relógio nas
-interrupções, e relata-se o tempo por item de cada uma, ponto a ponto, sem
-critério de aceitação. O tempo corrido mede também a espera e os outros
-processos que a servidora conduz ao mesmo tempo, e poucas cotações não
-sustentam conclusão. Por isso essa parte descreve o uso real, e quem decide R3
-é a sessão.
+interrupções, e relata-se o tempo por item, o tempo corrido dividido pelo número
+de itens, ponto a ponto. Havendo ao menos duas cotações em cada condição, a
+média geométrica desse tempo resume a condição, e a razão entre as duas, do
+sistema sobre o banco de preços, vai ao lado dos pontos, sem limiar nem teste. O
+tempo corrido mede também a espera e os outros processos que a servidora conduz
+ao mesmo tempo, e poucas cotações não sustentam conclusão. O resumo supõe ainda
+que o tempo cresce na proporção do número de itens. Por isso essa parte descreve
+o uso real, e quem decide R3 é a sessão.
 
 Na sessão que decide R3, a observação de uso do banco de preços confere duas
 premissas da avaliação, sem tocar no que é cronometrado. Durante os itens, nas duas
@@ -571,7 +615,12 @@ do último item cronometrado, e sem o banco aberto, a servidora diz o preço que
 espera para cerca de vinte itens dos relatórios de cotação que formam o
 gabarito. O logaritmo da razão entre esse palpite e a média geométrica dos
 preços que ela escolheu está na mesma escala do ruído de R2, e o viés e o
-desvio-padrão são relatados separados. Como ela já conhece essas cotações, o
+desvio-padrão são relatados separados. O palpite é dado sem candidatos à vista,
+e se registra de onde ele vem: de cabeça, de fornecedor local, de busca na
+internet ou sem ideia, caso em que o item conta como dado faltante e a fração
+vem com o resultado. Pedi-lo antes de mostrar os candidatos, dentro dos itens
+cronometrados, acrescentaria um passo à conta do tempo e mudaria a definição de
+início e fim do item. Como ela já conhece essas cotações, o
 desvio observado é um limite inferior do erro real. O critério de R2 não muda
 com esse valor, que é relatado ao lado da grade de ruído. Algumas buscas de
 teste no banco e perguntas gerais sobre a rotina, sem referência a item
