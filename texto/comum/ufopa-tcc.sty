@@ -338,6 +338,19 @@
   \clearpage
 }
 
+% --- Lista de abreviaturas e siglas (3.2.9.3) ---------------------------------
+% Título centralizado e sem indicativo numérico (§2.5.1), relação alfabética
+% sem números de página (§3.2.9.3), gerada a partir de scripts/siglas.py.
+\newcommand{\ufopalistasiglas}{%
+  \thispagestyle{empty}
+  \begin{center}\textbf{LISTA DE ABREVIATURAS E SIGLAS}\end{center}
+  \par\vspace{\baselineskip}
+  \begin{singlespace}
+    \noindent\input{siglas-lista}%
+  \end{singlespace}
+  \clearpage
+}
+
 % --- Sumário (3.2.10) ---------------------------------------------------------
 \newcommand{\ufopasumario}{%
   \thispagestyle{empty}
