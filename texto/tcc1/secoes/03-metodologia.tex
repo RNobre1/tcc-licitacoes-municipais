@@ -521,11 +521,9 @@ resultado. A pergunta de R2 segue respondida, já que o preço sozinho não acha
 nada e o ganho, portanto, não vem só dele. Se a âncora melhora a ordem, quem
 mede é o ganho $G(\sigma)$, a diferença entre o \textit{Recall}@10 com a âncora
 no nível $\sigma$ e o \textit{Recall}@10 sem âncora, relatado em todos os níveis
-e sem critério de aceitação. Ele é o resultado que discrimina, e a seção de
-resultados relata o $G(\sigma)$ em todos os níveis
-\pendente{ligar por referência cruzada à subseção do R2 em
-04a-resultados-medidos quando os dois branches entrarem; o $G(\sigma)$ da
-medição depende da C15}. Fica como
+e sem critério de aceitação. Ele é o resultado que discrimina, e a
+subseção~\ref{subsec:res-r2} o relata em todos os níveis no subconjunto de
+ajuste \pendente{o $G(\sigma)$ da medição depende da C15}. Fica como
 hipótese, ainda não medida, que o efeito pequeno visto no ajuste venha de o
 preço só reordenar dentro da faixa, com os limites ainda provisórios.
 
@@ -602,20 +600,36 @@ ordem.
 R3 afirma que, com o sistema, o tempo de decisão por item cai em relação ao
 processo atual. Ele é decidido numa sessão com a servidora no início de janeiro
 de 2027, antes de ela passar a usar o sistema na rotina, para que a condição de
-hoje não saia contaminada pelo que ela aprender com ele. A sessão usa de 30 a
-40 itens de processos já encerrados. São os mais antigos disponíveis, para que
-ela lembre menos dos preços, e ficam de fora os três relatórios do conjunto de
-avaliação e os itens que ela julgou. Durante a sessão, ela não pode duplicar a
-cotação antiga no banco de preços nem consultar o relatório antigo.
+hoje não saia contaminada pelo que ela aprender com ele. A sessão usa 40
+itens dos relatórios de cotação do conjunto de avaliação, sorteados com semente
+gravada entre 121 elegíveis. São elegíveis os itens da partição de medição, que
+não serviram para escolher o modelo, menos os sete que a servidora julgou e os
+onze que entram no palpite de preço, descrito adiante. Os 40 se dividem entre os
+três relatórios em proporção aos elegíveis de cada um, o que dá 23, 17 e nenhum:
+o terceiro relatório tem um só item elegível. Durante a sessão, ela não pode
+duplicar a cotação antiga no banco de preços nem consultar o relatório antigo.
+
+Esses itens trazem duas limitações. A primeira é que a servidora já os cotou,
+meses antes, e pode se lembrar de alguns. O sorteio das condições dentro de cada
+relatório reparte a lembrança entre as duas, sem eliminá-la. É inferência do
+autor que ela ajude mais a condição de hoje, em que lembrar os termos de busca
+encurta a leitura de uma lista sem ordem, o que deixaria R3 mais difícil de ser
+aceito. O contrário não se descarta, porque lembrar o preço escolhido pode
+ajudar tanto ou mais com o sistema. Se R3 sair inconclusivo ou refutado, a
+sessão não separa o efeito do sistema do efeito da lembrança. A segunda
+limitação é que R1 e R3 são medidos sobre a mesma amostra de itens.
 
 Cada item é decidido uma só vez, numa das duas condições: com o sistema ou com
 o banco de preços, como hoje. Decidir o mesmo item duas vezes deixaria a
 segunda decisão mais rápida só porque ela já saberia o que procurar. Antes da
-sessão, com semente gravada, metade dos itens de cada processo é sorteada para
-cada condição, o que reparte entre as duas a memória que ela tenha dos preços
-antigos. Os itens se agrupam em blocos de cerca de cinco, da mesma condição, e
+sessão, com semente gravada, metade dos itens de cada relatório é sorteada para
+cada condição. Os itens se agrupam em blocos de até três, da mesma condição, e
 os blocos se ordenam aos pares, um de cada condição, em ordem sorteada, para
-que o cansaço e o aprendizado ao longo do dia recaiam igualmente sobre as duas.
+que o cansaço e o aprendizado ao longo do dia recaiam igualmente sobre as duas
+\pendente{C43: com uma moeda por par, dois pares vizinhos podem emendar até seis
+itens da mesma condição. O autor decide, antes da sessão, entre isso e uma moeda
+só para a sessão inteira}. São 14 blocos, em sete pares, com pausa a cada dois
+pares.
 
 As definições são as mesmas nas duas condições. O tempo de um item começa
 quando a especificação aparece para a servidora e termina quando ela diz que já
@@ -637,14 +651,27 @@ geométrica estima o centro da distribuição com menos erro e menos viés que a
 mediana em amostras pequenas \cite{sauro2010average}. E o enunciado de R3 é
 uma redução percentual, uma comparação relativa, que pede a média geométrica,
 a única em que a média das razões é a razão das médias
-\cite[p.~35]{fuhr2017mistakes}. O intervalo vem de reamostragem dos itens dentro de cada
-processo e condição, respeitando o sorteio, com 10.000 reamostras e semente
-gravada, e todos os pontos aparecem num gráfico. O item sem preço entra na
+\cite[p.~35]{fuhr2017mistakes}.
+
+O intervalo é o do teste t sobre o logaritmo do tempo, convertido de volta para
+a razão \cite[p.~17]{motulsky2025lognormal}. A variância é a de dentro de cada
+combinação de relatório e condição, conjunta, de modo que a diferença de
+dificuldade entre os relatórios não entra nela. O logaritmo é uma escolha de
+modelo: a mesma fonte avisa que é incomum um tempo ou uma duração seguir a
+distribuição lognormal \cite[p.~13]{motulsky2025lognormal}. Por isso todos os
+pontos aparecem num gráfico. Até 22/12/2026, o protocolo previa um intervalo por
+reamostragem dos itens e blocos de cinco. Numa simulação do autor com o desenho
+da sessão, esse intervalo de 95\% cobria o valor verdadeiro em 91\% a 94\% das
+vezes, e o do teste t, em 94\% a 96\%. A troca foi feita antes do sorteio dos
+itens e de qualquer cronometragem.
+
+O item sem preço entra na
 conta com o tempo até a desistência, porque descartá-lo favoreceria a condição
 em que ela desiste mais. A proporção de itens sem preço em cada condição é
 relatada à parte, e a conta sem eles sai como sensibilidade. O número de
 candidatos examinados entra só como descrição, com a média e a mediana de cada
 condição.
+
 A regra de decisão é a de R1, escrita para a razão. R3 é aceito se o intervalo
 de 95\% ficar inteiro abaixo de 0,80. Se não for aceito, é refutado em dois
 casos: empate, quando o intervalo de 90\% cabe inteiro entre 0,80 e 1,25, a
@@ -654,14 +681,21 @@ nenhum dos lados; e perda, quando o intervalo de 95\% fica inteiro acima de
 resultado é inconclusivo. A margem de 20\% é escolha do autor, fixada antes da
 sessão. Nenhuma fonte consultada dá um número de diferença relevante para o
 tempo de decisão por item nesse tipo de tarefa, e 20\% foi tomado como a menor
-redução que justificaria trocar a ferramenta que a servidora já usa.
+redução que justificaria trocar a ferramenta que a servidora já usa
+\pendente{C41: a servidora e um gestor que coordena equipes de licitação em
+vários municípios respondem, em separado e sem ouvir este número, qual seria a
+menor redução que faria valer a troca. Se as duas respostas vierem antes do
+primeiro item cronometrado, a margem passa a ser a que elas derem}.
 
-Pelo cálculo do autor, numa simulação com 35 itens em seis processos e a regra
-acima, R3 tem 55\% de chance de ser aceito se a redução real for de 40\%, e
-91\% se for de 50\%, supondo que o logaritmo do tempo varie com desvio-padrão de
-0,5. Com desvio de 0,8, as chances caem para 33\% e 55\%. Sem efeito nenhum, a
-regra declara empate em só 12\% e 6\% das vezes, nos dois desvios, e no resto o
-resultado é inconclusivo. R3, portanto, só confirma efeito grande, e o
+Pelo cálculo do autor, numa simulação com os 40 itens, o desenho e a regra
+acima, R3 tem 43\% de chance de ser aceito se a redução real for de 40\%, e
+83\% se for de 50\%, supondo que o logaritmo do tempo varie com desvio-padrão de
+0,5. Com desvio de 0,8, as chances caem para 20\% e 44\%. Sem efeito nenhum, a
+regra declara empate em menos de 1\% das vezes, nos dois desvios, e o resultado
+sai inconclusivo em cerca de 97\%. O cálculo supõe itens independentes. Se itens
+seguidos demorarem de modo parecido, por cansaço ou embalo, o intervalo de 95\%
+passa a cobrir de 90\% a 93\%, conforme a força da semelhança; os blocos curtos
+existem para conter essa perda. R3, portanto, só confirma efeito grande, e o
 resultado provável é aceito ou inconclusivo. Um resultado inconclusivo com a
 razão pontual abaixo de 0,80 é lido como resultado que não refuta R3, com o
 ponto e o intervalo à vista, e não como aceitação. Nada disso muda depois de
