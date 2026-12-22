@@ -1,6 +1,6 @@
 ---
 tipo: draft
-destino: "texto/tcc1/secoes/04a-resultados-medidos.tex"
+destino: "texto/tcc1/secoes/04a-resultados-medidos.tex e 03-metodologia.tex (bateria)"
 status: rascunho
 tags: [draft, resultados, r1, r2, bateria, c31, a7]
 ---
@@ -24,31 +24,32 @@ Siglas das fontes: **V-ajuste** = [[../validações/2026-12-05-rodada-de-ajuste-
 |---|---|
 | R1 verifica se os dez primeiros trazem preços do mesmo produto; R2, se o ganho vem do texto ou só do preço; R3 mede o tempo de decisão por item; R4 a R8 ainda não medidos | `texto/tcc1/secoes/05-resultados-esperados.tex`, Tabela de resultados esperados; [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]]; `docs/tasks/backlog.md`, linhas C11, C32 |
 
-## 2. Modelos de representação: a bateria e o ajuste
+## 2. Modelos de representação: o resultado da bateria (04a)
+
+O modo de fazer está na seção 9 (metodologia, `03-metodologia.tex`). Aqui fica o resultado.
 
 | Afirmação no texto | Valor | Fonte |
 |---|---|---|
-| Os quatro modelos e o BM25 comparados no ajuste, 92 itens | 92 | [[../decisões/2026-12-03-modelos-da-bateria]]; [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]] (partição) |
-| E5 foi o modelo provisório da busca | — | `texto/tcc1/secoes/04-desenvolvimento.tex`, subseção das decisões abertas; [[../decisões/2026-11-24-modelo-provisorio-da-busca]] |
-| Serafim corta a entrada em 128 tokens | 128 | [[../decisões/2026-12-03-execucao-da-bateria]] |
-| IR = recuperação de informação, expandida antes da primeira menção visível de "Serafim-100m-IR" (padrão "extenso (SIGLA)") | — | Nome do modelo em [[../decisões/2026-12-03-modelos-da-bateria]]; a glosa da sigla é de manual |
-| Busca exata sobre um vetor por descrição distinta; BM25 como réplica vetorizada do BM25 Okapi | — | [[../decisões/2026-12-03-execucao-da-bateria]] |
-| Réplica do BM25: diferença zero contra o `rank_bm25` em 1 milhão de itens e nas 231 consultas, 20 primeiros idênticos | 1 milhão; 231; 20 | [[../sessões/2026-12-03]], seção "O que foi conferido" (revisão do R1 nacional) |
-| Base das modalidades consideradas na avaliação (pregão eletrônico, dispensa e pregão presencial; códigos 6, 7 e 8) com 16.407.848 itens e 9.929.067 descrições distintas; o espaço de busca de cada item é a janela de 12 meses até a data da pesquisa; a união dos espaços dos 92 itens do ajuste tem 14.629.509 itens | 16.407.848; 9.929.067; 12; 14.629.509 | V-ajuste, "Configuração"; modalidades 6, 7 e 8 em [[../sessões/2026-12-03]] ("A exportação considera só as modalidades 6, 7 e 8") e `code/evaluation/benchmark.py:23` (`ALLOWED_MODALITIES = (6, 7, 8)`); os nomes vêm do comentário em `code/tests/test_fetch_pncp_command.py:455` e de `03-metodologia.tex`; a janela de 12 meses está em `code/evaluation/benchmark.py:1107` (`survey_date_window`), conferida na revisão de 22/12. O rótulo "ano civil" da nota da busca por palavra era erro e foi corrigido |
-| Cosseno mínimo da recodificação em 1.000 descrições | acima de 0,9999999999 | V-ajuste, "Vetores" |
-| Sobreposição dos 10 primeiros vizinhos entre a busca com o vetor da placa em nuvem e com o recodificado localmente: 1,0 (E5, Serafim, Gemma); Arctic 0,9998 em média, mínimo 0,9 | 1,0; 0,9998; 0,9 | V-ajuste, "Vetores"; [[../decisões/2026-12-01-vetores-da-bateria-no-colab]], "Equivalência" |
-| Proveniência mista do Gemma; duas amostras com cosseno mínimo 1,000000 | 24 h; 1,000000 | V-ajuste, "Vetores" |
-| Em 103 das 231 consultas o nome não aparece na especificação | 103; 231 | [[../decisões/2026-12-04-texto-da-consulta]], "Contexto" |
-| Consulta com nome e especificação: Recall\@10 do E5 de 0,017 para 0,046; BM25 de 0,016 para 0,027 | 0,017; 0,046; 0,016; 0,027 | [[../decisões/2026-12-04-texto-da-consulta]], "Justificativa"; `docs/tasks/backlog.md`, C22 |
-| Grade do BM25: 12 combinações; escolhida k1 = 2,0 e b = 0,75 pelo desempate no MRR\@20; 4 combinações empatam no maior Recall\@10; variação de 0,0054, meio item em 92; BM25 entre 0,027 e 0,033; padrão da biblioteca em 0,0272; k1 na borda | 12; 2,0; 0,75; 4; 0,0054; 0,027 a 0,033; 0,0272 | [[../decisões/2026-12-05-ajuste-do-bm25-por-grade]], "Resultado da execução" |
+| A bateria rodou no ajuste, 92 itens, antes da medição; a união dos espaços de busca desses itens tem 14.629.509 itens | 92; 14.629.509 | V-ajuste, "Configuração"; [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]] (partição) |
 | Tabela de modelos: Recall\@10, intervalos, MRR\@20, diferença para o BM25 e intervalos | ver tabela do `.tex` | V-ajuste, tabela "Resultado" (Recall\@10 e MRR\@20) e seção "Comparação dos quatro modelos com intervalos" |
 | Arctic com quase o dobro do segundo; finalista sem desempate | 0,0861 contra 0,0461 | V-ajuste, "Finalista: Arctic" |
+| Só o Arctic se separa do BM25; o ganho detectável apareceu em um só dos quatro modelos | +0,0535 (+0,013 a +0,099) | V-ajuste, "O que a tabela mostra" |
+| O EmbeddingGemma, escolhido pelo desempenho em português, fica atrás do Arctic nas duas métricas e atrás do E5 no Recall\@10, à frente no MRR\@20 | 0,0403 e 0,0382 contra 0,0861 e 0,0579 (Arctic) e 0,0461 e 0,0297 (E5) | V-ajuste, tabela "Resultado"; critério de escolha em [[../decisões/2026-12-03-modelos-da-bateria]] e `docs/pesquisas/modelos-candidatos-bateria.md`, §6.2 |
+| A ordem entre E5, EmbeddingGemma e Serafim não foi testada par a par | — | V-ajuste: a tabela de comparação só traz diferenças contra o BM25 e do Arctic contra cada método |
+| A bateria não mede por que um modelo ficou à frente; Arctic e E5 diferem também no formato de entrada das descrições (`passage: ` no E5, nada no Arctic) e no comprimento máximo (512 contra 8.192) | — | [[../decisões/2026-12-03-modelos-da-bateria]], "Consequência"; `docs/pesquisas/modelos-candidatos-bateria.md`, §6.2 (tabelas do E5 e do Arctic) |
+| Serafim é o último nas duas métricas; corte, vocabulário e treinamento não foram testados isoladamente | 0,0203; 0,0088 | V-ajuste, tabela "Resultado"; que não houve teste isolado é leitura do redator sobre a configuração registrada |
 | Arctic menos E5, Gemma, Serafim, com intervalos | +0,0400 (+0,013 a +0,074); +0,0459 (+0,005 a +0,094); +0,0658 (+0,018 a +0,118) | V-ajuste, tabela de comparação |
 | Correção de Bonferroni: Gemma de −0,002 a +0,105; E5 de +0,008 a +0,084; Serafim de +0,008 a +0,129; contra o BM25 em quatro comparações de +0,004 a +0,113 | os da coluna | V-ajuste, "Limites da leitura" |
-| Estratos: 82 itens curtos (Arctic 0,0845; BM25 0,0244); 10 itens longos (os dois em 0,10; Gemma e Serafim em zero) | 82; 0,0845; 0,0244; 10; 0,10 | V-ajuste, "Estratos de comprimento" |
+| Correção de Bonferroni: cada intervalo passa a ter confiança de 1 − 0,05/m, 98,3% para m = 3 e 98,75% para m = 4 | 0,05; 3; 4; 98,3%; 98,75% | m vem de V-ajuste, "Limites da leitura" (três comparações do Arctic contra os outros modelos; quatro contando o BM25). O nível é a conta 1 − 0,05/m: o script que gerou os intervalos não está no repositório, e o texto não confere o nível pelo código |
+| Estratos: 82 itens curtos (Arctic 0,0845; BM25 0,0244); 10 itens longos (os dois em 0,10; Gemma e Serafim em zero); o estrato não diz se o corte pesou | 82; 0,0845; 0,0244; 10; 0,10 | V-ajuste, "Estratos de comprimento" |
 | Estrato longo = item com algum relevante acima de 128 tokens no tokenizador do Serafim | 128 | [[../decisões/2026-12-04-estrato-do-corte-do-serafim]] |
-| O Arctic foi escolhido nos mesmos itens; vantagem tende a ser otimista (texto da fonte); intervalos largos; medição rodou só Arctic e BM25 | — | V-ajuste, "Limites da leitura" |
-| Correção de Bonferroni: cada intervalo passa a ter confiança de 1 − 0,05/m, 98,3% para m = 3 e 98,75% para m = 4; token e tokenizador (glosas) | 0,05; 3; 4; 98,3%; 98,75% | m vem de V-ajuste, "Limites da leitura" (três comparações do Arctic contra os outros modelos; quatro contando o BM25). O nível é a conta 1 − 0,05/m: o script que gerou os intervalos não está no repositório, e o texto não confere o nível pelo código. Token e tokenizador são glosas de manual, sem arquivo do repositório |
+| Pôr o nome antes da especificação levou o Recall\@10 do E5 de 0,017 para 0,046 e o do BM25 de 0,016 para 0,027 | 0,017; 0,046; 0,016; 0,027 | [[../decisões/2026-12-04-texto-da-consulta]], "Justificativa"; `docs/tasks/backlog.md`, C22 |
+| Grade do BM25: 4 combinações empatam no maior Recall\@10; escolhida k1 = 2,0 e b = 0,75 pelo desempate no MRR\@20; variação de 0,0054, meio item em 92; BM25 entre 0,027 e 0,033; padrão da biblioteca em 0,0272; k1 na borda; grade não estendida, custo pequeno | 4; 2,0; 0,75; 0,0054; 0,027 a 0,033; 0,0272 | [[../decisões/2026-12-05-ajuste-do-bm25-por-grade]], "Resultado da execução" |
+| O Arctic foi escolhido nos mesmos itens e a vantagem tende a ser otimista; intervalos largos; a tabela descreve a escolha do finalista, não qual modelo é melhor em geral | — | V-ajuste, "Limites da leitura" |
+| Recall\@10 só conta como relevante o que a servidora escolheu, num gabarito montado por quem buscou por palavra; a auditoria achou descrições do mesmo produto entre os primeiros do E5 e do BM25 | — | V-audit; `03-metodologia.tex`, critério de R1 (parágrafo da auditoria) |
+| Como o gabarito favorece a busca por palavra, a falta de separação não mostra equivalência; o Arctic não entrou na auditoria | — | [[../decisões/2026-12-05-r1-por-precisao-julgada]], "O Recall\@10 fica como diagnóstico" (empate lido como inconclusivo pelo instrumento); V-audit, "Configuração" (só E5 e BM25) |
+| A escolha seguiu o Recall\@10; na medição só Arctic e BM25, e a precisão dos outros três não foi julgada ali | — | [[../decisões/2026-12-05-r1-por-precisao-julgada]]; V-r1, "Configuração" |
+| A bateria fechou a escolha do modelo do sistema; passou do E5 ao Arctic com a mesma versão de biblioteca da bateria; R1 inconclusivo com sinal a favor do Arctic | — | [[../decisões/2026-12-15-modelo-do-sistema]], "Contexto" e "Decisão"; `04-desenvolvimento.tex`, subseção das decisões; V-r1, "Resultado" |
 
 ## 3. Auditoria dos falsos negativos
 
@@ -168,13 +169,43 @@ e conferem com a seção 04a.
 | Verificação final, mesma configuração da terceira linha da tabela (0,9957 e 0,9978): Recall\@10 0,9965 e Recall\@20 0,9970; o valor mudou depois da reconstrução dos segmentos, sem causa estabelecida; 33 inéditas após cerca de 2,5 h: mediana 71 ms, p95 245 ms; 5 primeiras 184 ms | 0,9965; 0,9970; 0,9957; 0,9978; 71; 245; 184 | seção 12, depois da tabela; a observação sem causa é leitura da revisão de 22/12 |
 | Caminho da tela: 40 candidatos para 20; mediana 74 ms, p90 130 ms em 20 inéditas; busca completa cerca de 140 ms | 74; 130; 140 | seção 12, "Limites" |
 
+## 9. A bateria na metodologia (`03-metodologia.tex`, subsubseção "Bateria de modelos de representação")
+
+Fontes adicionais: **P-modelos** = `docs/pesquisas/modelos-candidatos-bateria.md`;
+**P-execução** = `docs/pesquisas/execucao-da-bateria-busca-exata-e-bm25.md`.
+
+| Afirmação no texto | Valor | Fonte |
+|---|---|---|
+| A orientação pediu comparar o provisório com dois ou três outros; entraram três | 3 | [[../decisões/2026-12-03-modelos-da-bateria]], "Contexto" |
+| Critério principal: evidência de qualidade em português, não conveniência; a comparação é um dos resultados que o trabalho relata | — | mesma decisão, "Justificativa". A fonte diz "a contribuição que a orientação espera do artigo"; o texto escreveu "um dos resultados que o trabalho relata" para não contrariar a contribuição declarada como principal no próprio 03 |
+| Nenhuma avaliação pública consultada usa descrição de item de compra | — | P-modelos, §6.1 "O que nenhum dos dois cobre" e §9 "Limitações" |
+| Publicadores: Microsoft (E5), Snowflake (Arctic), Google (EmbeddingGemma), Universidade de Lisboa (Serafim); E5 de pesos abertos e provisório da busca | — | P-modelos, §6.2 (tabelas por modelo); `04-desenvolvimento.tex`, decisões; [[../decisões/2026-11-24-modelo-provisorio-da-busca]] |
+| Arctic: porte próximo ao do E5 (113 M contra 86 M de parâmetros sem contar o vocabulário; 305 M contra 278 M no total) e mesmo tokenizador (XLM-R), outra receita de treino; a pergunta que acrescenta é o peso da receita | 113; 86; 305; 278 | P-modelos, §6.2 (tabelas do E5 e do Arctic) e "Por que entra"; o tokenizador XLM-R foi conferido em 22/12 no PDF público do relatório do Arctic (arXiv 2412.04506v2, "Both checkpoints use the XLM-R tokenizer"); base XLM-RoBERTa do E5 em P-modelos, §6.2 |
+| EmbeddingGemma entrou pelo melhor desempenho em recuperação entre os modelos pequenos com avaliação nativa em português | — | P-modelos, §6.2 "Por que entra" e §7, que marca a triangulação como parcial: as duas fontes em português são do mesmo autor. A avaliação (MTEB-BR) não está no `refs.bib`: `\pendente` no texto |
+| Serafim: codificador de sentenças só em português, variante para recuperação de informação (IR, "extenso (SIGLA)" antes do nome); testa se um modelo da língua ajuda com o vocabulário | — | P-modelos, §6.2, tabela do Serafim e "Por que entra"; sem entrada no `refs.bib`: `\pendente` no texto |
+| Modelos com cerca de três vezes e meia os parâmetros do E5, sem contar o vocabulário, ficaram de fora pelo custo estimado | 3,5 | P-modelos, §6.2 "Ficaram fora, e por quê" e §6.3 (estimativa, não medida na máquina) |
+| BM25 pontua pelos termos divididos com a consulta, pesa mais o termo raro e corrige pelo tamanho; palavras separadas por espaço, em minúsculas | — | Descrição de manual do BM25 (`robertson2009bm25`); P-execução, §5 (3); [[../decisões/2026-12-04-texto-da-consulta]] (separa por espaço, não tira pontuação) |
+| Grade de 12 combinações, fixada antes de rodar e não estendida | 12 | [[../decisões/2026-12-05-ajuste-do-bm25-por-grade]], "Decisão" |
+| Consulta = nome seguido da especificação quando o nome não está nela; regra fixada antes da medição, depois do primeiro ensaio só com a especificação; 103 das 231 sem o nome; havia consulta só com a cor | 103; 231 | [[../decisões/2026-12-04-texto-da-consulta]], "Contexto" e "Decisão" |
+| Cada modelo recebe o formato recomendado (prefixos do E5) e o comprimento máximo publicado | — | [[../decisões/2026-12-03-modelos-da-bateria]], "Consequência" |
+| Serafim: 128 tokens; corta 13,0% das descrições públicas (amostra de 100.000), 35 dos 452 preços escolhidos que se reencontram no PNCP e 1 das 231 consultas; mantido porque o modelo é avaliado como publicado | 128; 13,0%; 100.000; 35; 452; 1 | P-execução, "Medida 5"; [[../decisões/2026-12-03-execucao-da-bateria]], opção "Serafim A" |
+| Busca exata, um vetor por descrição distinta, itens herdam a pontuação; compara modelos, não índices | — | [[../decisões/2026-12-03-execucao-da-bateria]] |
+| Base das modalidades consideradas na avaliação com 16.407.848 itens e 9.929.067 descrições distintas | 16.407.848; 9.929.067 | V-ajuste, "Configuração"; modalidades em [[../sessões/2026-12-03]] e `code/evaluation/benchmark.py:23` |
+| Vetores das descrições públicas numa placa em nuvem (Google Colab); consultas e avaliação no computador do autor; o texto dos relatórios não sai da máquina | — | [[../decisões/2026-12-01-vetores-da-bateria-no-colab]], "Decisão" e "Justificativa" |
+| O Arctic traz código próprio que não funciona na série mais nova do `transformers` e rodou num ambiente à parte, com a série anterior | — | [[../decisões/2026-12-03-modelos-da-bateria]], "Contexto" e "Consequência" |
+| Contraprova 1: cosseno mínimo acima de 0,9999999999 nos quatro (1.000 descrições por modelo); sobreposição dos 10 primeiros 1,0 (E5, Serafim, Gemma) e 0,9998 em média, mínimo 0,9 (Arctic) | 1.000; 0,9999999999; 1,0; 0,9998; 0,9 | V-ajuste, "Vetores" |
+| Proveniência mista do Gemma; duas amostras com cosseno mínimo 1,000000 | 24 h; 1,000000 | V-ajuste, "Vetores" |
+| Contraprova 2: réplica vetorizada do BM25 Okapi (a biblioteca não cabe na memória); diferença zero em 1 milhão de itens e nas 231 consultas, 20 primeiros idênticos | 1 milhão; 231; 20 | [[../decisões/2026-12-03-execucao-da-bateria]], "Justificativa" (memória); [[../sessões/2026-12-03]], "O que foi conferido" |
+| Finalista = maior Recall\@10 no ajuste, desempate no MRR\@20, que entra só como desempate e descrição; escolha por Recall\@10 e não pela precisão julgada porque julgar cada candidato multiplicaria o trabalho; só o finalista e o BM25 na medição | — | Texto que já estava no critério de R1 do 03 (movido); [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]]; [[../decisões/2026-12-05-r1-por-precisao-julgada]]; `fuhr2017mistakes` |
+
 ## Citações usadas
 
 | Chave | Onde | Motivo |
 |---|---|---|
-| `wang2024multilingual` | modelo E5 | já citada em `04-desenvolvimento`, sem VERIFICAR |
-| `yu2024arctic` | modelo Arctic | já citada em `04-desenvolvimento`, sem VERIFICAR |
-| `robertson2009bm25` | BM25 Okapi | já citada em `03-metodologia`, sem VERIFICAR |
+| `wang2024multilingual` | modelo E5, em `03-metodologia` | já citada em `04-desenvolvimento`, sem VERIFICAR |
+| `yu2024arctic` | modelo Arctic, em `03-metodologia` | já citada em `04-desenvolvimento`, sem VERIFICAR |
+| `robertson2009bm25` | BM25, em `03-metodologia` | entrada lida na íntegra, sem VERIFICAR |
+| `fuhr2017mistakes` | MRR\@20 só como desempate, em `03-metodologia` | já citada no mesmo capítulo |
 
 Não foi citada `artstein2008intercoder` (comentário `VERIFICAR` sobre o mês na entrada),
 embora a concordância dependa dela. O texto remete à subseção da avaliação, que a cita.
@@ -182,8 +213,8 @@ Nenhuma entrada foi acrescentada ao `refs.bib`.
 
 ## Pontos abertos
 
-- \pendente no texto: citar o EmbeddingGemma-300m e o Serafim-100m-IR depois de ler a
-  fonte de cada um por inteiro. Não há entrada em `refs.bib`.
+- \pendente no texto (agora no 03): citar o EmbeddingGemma-300m, o Serafim-100m-IR e a
+  avaliação MTEB-BR depois de ler cada fonte por inteiro. Não há entrada em `refs.bib`.
 - \pendente no texto: examinar os 4 pares do gabarito que o autor julgou "não"
   (V-r1 deixa para junto da concordância).
 - \pendente no texto, na citação do EmbeddingGemma e do Serafim: a descrição do Serafim
