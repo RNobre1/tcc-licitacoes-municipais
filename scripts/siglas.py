@@ -175,9 +175,12 @@ EXCECOES: tuple[Excecao, ...] = (
         ),
     ),
     Excecao(
-        termo="N:N",
-        categoria="símbolo",
-        motivo="Notação de cardinalidade muitos-para-muitos em modelagem relacional.",
+        termo="JSONField",
+        categoria="identificador de código",
+        motivo=(
+            "Nome de classe de campo do Django na figura do modelo de dados "
+            "(RawRecord.params e payload), derivado de JSON (no manifesto)."
+        ),
     ),
     Excecao(
         termo="PK",
@@ -201,22 +204,20 @@ EXCECOES: tuple[Excecao, ...] = (
         ),
     ),
     Excecao(
+        termo="RNobre1",
+        categoria="identificador em URL",
+        motivo=(
+            "Identificador de usuário do GitHub presente na URL do repositório "
+            "citada em nota de rodapé."
+        ),
+    ),
+    Excecao(
         termo="SHA-256",
         categoria="método",
         motivo=(
             "Nome próprio do algoritmo criptográfico de resumo, introduzido com "
             "glosa na primeira menção ('resumo criptográfico SHA-256')."
         ),
-    ),
-    Excecao(
-        termo="ms",
-        categoria="unidade",
-        motivo="Unidade de tempo do Sistema Internacional (milissegundo).",
-    ),
-    Excecao(
-        termo="s",
-        categoria="unidade",
-        motivo="Unidade de tempo do Sistema Internacional (segundo).",
     ),
 )
 
