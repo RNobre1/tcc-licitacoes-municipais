@@ -532,6 +532,102 @@ def test_manual_disregard_persists_when_candidate_set_changes_and_clears_on_reje
     assert dec.disregard_justification == ""
 
 
+def test_disregard_rejects_non_flagged_prices_with_400_and_no_side_effect(client):
+    # Case 1: 5 prices all USED -> none flagged
+    proc5, item5 = _make_procurement_with_item()
+    items5 = [_make_public_item(9641 + i, price="10.00") for i in range(5)]
+    for pi in items5:
+        ScreeningDecision.record(item=item5, candidate_id=pi.id, decision="accept")
+
+    resp_used5 = client.post(
+        reverse("pricing:disregard", args=[item5.id, items5[0].id]),
+        {"justification": "Não está sinalizado"},
+    )
+    assert resp_used5.status_code == 400
+    dec_used5 = ScreeningDecision.objects.get(item=item5, candidate_id=items5[0].id)
+    assert dec_used5.manually_disregarded is False
+    assert dec_used5.disregard_justification == ""
+
+    # Case 2: 5 prices with 1 auto-discarded -> DISCARDED is not FLAGGED
+    proc_disc, item_disc = _make_procurement_with_item()
+    used_4 = [_make_public_item(9651 + i, price="10.00") for i in range(4)]
+    auto_out = _make_public_item(9655, price="50.00")
+    for pi in (*used_4, auto_out):
+        ScreeningDecision.record(item=item_disc, candidate_id=pi.id, decision="accept")
+
+    resp_disc = client.post(
+        reverse("pricing:disregard", args=[item_disc.id, auto_out.id]),
+        {"justification": "Já descartado automaticamente"},
+    )
+    assert resp_disc.status_code == 400
+    dec_disc = ScreeningDecision.objects.get(item=item_disc, candidate_id=auto_out.id)
+    assert dec_disc.manually_disregarded is False
+    assert dec_disc.disregard_justification == ""
+
+    # Case 3: 2 prices (even wide spread) -> below MAD screening threshold, none flagged
+    proc2, item2 = _make_procurement_with_item()
+    p_low = _make_public_item(9661, price="10.00")
+    p_high = _make_public_item(9662, price="500.00")
+    for pi in (p_low, p_high):
+        ScreeningDecision.record(item=item2, candidate_id=pi.id, decision="accept")
+
+    resp_two = client.post(
+        reverse("pricing:disregard", args=[item2.id, p_high.id]),
+        {"justification": "Apenas dois preços"},
+    )
+    assert resp_two.status_code == 400
+    dec_two = ScreeningDecision.objects.get(item=item2, candidate_id=p_high.id)
+    assert dec_two.manually_disregarded is False
+    assert dec_two.disregard_justification == ""
+
+    # Case 4: 4 prices with 1 flagged -> non-flagged USED price is still rejected
+    proc4, item4 = _make_procurement_with_item()
+    used_3 = [_make_public_item(9671 + i, price="10.00") for i in range(3)]
+    flagged = _make_public_item(9674, price="50.00")
+    for pi in (*used_3, flagged):
+        ScreeningDecision.record(item=item4, candidate_id=pi.id, decision="accept")
+
+    resp_used4 = client.post(
+        reverse("pricing:disregard", args=[item4.id, used_3[0].id]),
+        {"justification": "Preço normal dentro da faixa"},
+    )
+    assert resp_used4.status_code == 400
+    dec_used4 = ScreeningDecision.objects.get(item=item4, candidate_id=used_3[0].id)
+    assert dec_used4.manually_disregarded is False
+    assert dec_used4.disregard_justification == ""
+
+
+def test_restore_works_when_previously_disregarded_price_is_no_longer_flagged(client):
+    proc, item = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pi1 = _make_public_item(9681, price="10.00")
+    pi2 = _make_public_item(9682, price="10.00")
+    pi_out = _make_public_item(9683, price="50.00")
+    for pi in (pi1, pi2, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
+    assert client.post(disregard_url, {"justification": "Discrepante"}).status_code == 200
+
+    # Drop to 2 accepted prices so pi_out is no longer flagged
+    ScreeningDecision.record(item=item, candidate_id=pi2.id, decision="reject")
+
+    restore_resp = client.post(disregard_url, {"action": "restore"})
+    assert restore_resp.status_code == 200
+    dec = ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id)
+    assert dec.manually_disregarded is False
+    assert dec.disregard_justification == ""
+    assert re.search(
+        r"<strong>Valor estimado:</strong>.*?R\$\s*30,00",
+        restore_resp.content.decode(),
+        re.S,
+    )
+
+
 def test_disregard_validation_scope_csrf_and_xss(client, monkeypatch):
     proc, item = _make_procurement_with_item()
     other_item = RequestedItem.objects.create(
