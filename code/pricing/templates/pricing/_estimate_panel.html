@@ -45,13 +45,41 @@
         <p class="notice notice-warning"><small>Troca de método neste item exige justificativa.</small></p>
     {% endif %}
     {% if estimate.calculation_memo %}
-        {% if estimate.calculation_memo.discarded_entries or estimate.calculation_memo.flagged_entries %}
+        {% if estimate.calculation_memo.discarded_entries or estimate.calculation_memo.flagged_entries or estimate.calculation_memo.manually_disregarded_entries %}
             <div class="estimate-outliers">
                 {% for entry in estimate.calculation_memo.discarded_entries %}
                     <p class="notice notice-warning"><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|floatformat:2 }}<br>Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)</small></p>
                 {% endfor %}
                 {% for entry in estimate.calculation_memo.flagged_entries %}
-                    <p class="notice notice-warning"><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|floatformat:2 }}<br>Possível discrepante: fora da faixa do critério. Com menos de cinco preços, o sistema não descarta sozinho</small></p>
+                    <div class="notice notice-warning">
+                        <p><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|floatformat:2 }}<br>Possível discrepante: fora da faixa do critério. Com menos de cinco preços, o sistema não descarta sozinho</small></p>
+                        {% if item_id %}
+                            <form method="post" action="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-post="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-swap="none" class="disregard-form">
+                                {% csrf_token %}
+                                <div class="form-field">
+                                    <label for="id_disregard_justification_{{ entry.candidate_id }}">Justificativa para desconsiderar</label>
+                                    <input type="text" id="id_disregard_justification_{{ entry.candidate_id }}" name="justification" required pattern=".*\S.*">
+                                </div>
+                                <div class="form-actions">
+                                    <button type="submit" class="btn-outline">Desconsiderar</button>
+                                </div>
+                            </form>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+                {% for entry in estimate.calculation_memo.manually_disregarded_entries %}
+                    <div class="notice notice-warning">
+                        <p><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|floatformat:2 }}<br>Desconsiderado pela servidora: {{ entry.disregard_justification }}</small></p>
+                        {% if item_id %}
+                            <form method="post" action="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-post="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-swap="none" class="restore-disregard-form">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="restore">
+                                <div class="form-actions">
+                                    <button type="submit" class="btn-outline">Voltar a considerar</button>
+                                </div>
+                            </form>
+                        {% endif %}
+                    </div>
                 {% endfor %}
             </div>
         {% endif %}

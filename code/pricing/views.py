@@ -1157,3 +1157,75 @@ def sample_justification(request, item_id: int):
             "hx_swap_oob": True,
         },
     )
+
+
+@require_POST
+def disregard(request, item_id: int, candidate_id: int):
+    """Manually disregard or restore an accepted candidate and return OOB fragments."""
+    from ingestion.models import PublicItem
+
+    item = get_item(item_id)
+    if item is None:
+        raise Http404("Item not found")
+
+    pi = PublicItem.objects.filter(pk=candidate_id).prefetch_related("raw_records").first()
+    if pi is not None:
+        candidate = candidate_from_public_item(pi, item_id=item.id)
+    else:
+        raw_demo = demo_data.get_candidate(candidate_id)
+        candidate = _as_candidate(raw_demo) if raw_demo is not None else None
+
+    if candidate is None:
+        raise Http404("Candidate not found")
+
+    if request.POST.get("action") == "restore":
+        try:
+            ScreeningDecision.restore_disregarded(item=item, candidate_id=candidate_id)
+        except ValueError as exc:
+            return HttpResponseBadRequest(str(exc).encode())
+    else:
+        justification = (request.POST.get("justification") or "").strip()
+        if not justification:
+            return HttpResponseBadRequest(b"Disregard justification is required")
+        try:
+            ScreeningDecision.disregard(
+                item=item,
+                candidate_id=candidate_id,
+                justification=justification,
+            )
+        except ValueError as exc:
+            return HttpResponseBadRequest(str(exc).encode())
+
+    expected_price = parse_expected_price(request.POST.get("expected_price"))
+    item_query = compose_item_query(item)
+    cleaned_query = sanitize_screening_query(request.POST.get("query"))
+    is_item_text = not cleaned_query or cleaned_query == item_query
+    current_query = item_query if is_item_text else cleaned_query
+    cand_price = getattr(candidate, "price", None)
+    prox = (
+        compute_proximity(cand_price, expected_price, candidate.unit, item.unit)
+        if cand_price is not None
+        else None
+    )
+    proximity = format_proximity(cand_price, expected_price, prox, candidate.unit, item.unit)
+
+    item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+        item, current_candidates=[candidate]
+    )
+    estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
+
+    return render(
+        request,
+        "pricing/_disregard_oob.html",
+        {
+            "candidate": candidate,
+            "decision": item_decisions.get(candidate_id, ScreeningDecision.Decision.ACCEPT),
+            "proximity": proximity,
+            "expected_price": expected_price,
+            "current_query": current_query,
+            "is_item_text": is_item_text,
+            "item_unit": item.unit,
+            "item_id": item.id,
+            "estimate": estimate,
+        },
+    )

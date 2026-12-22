@@ -13,5 +13,10 @@ urlpatterns: list[object] = [
         views.sample_justification,
         name="sample_justification",
     ),
+    path(
+        "items/<int:item_id>/candidates/<int:candidate_id>/disregard/",
+        views.disregard,
+        name="disregard",
+    ),
     path("procurements/<int:procurement_id>/survey/", views.survey, name="survey"),
 ]

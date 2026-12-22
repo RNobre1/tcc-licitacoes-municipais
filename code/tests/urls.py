@@ -27,6 +27,11 @@ pricing_patterns = (
             _stub_view,
             name="sample_justification",
         ),
+        path(
+            "items/<int:item_id>/candidates/<int:candidate_id>/disregard/",
+            _stub_view,
+            name="disregard",
+        ),
         path("procurements/<int:procurement_id>/survey/", _stub_view, name="survey"),
     ],
     "pricing",
