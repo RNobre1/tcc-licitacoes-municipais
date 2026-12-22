@@ -11,6 +11,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 
 from pricing.templatetags.pricing_extras import lookup
+from tests.oob_test_helpers import assert_leading_td_oob_forms_wrapped_in_template
 
 NO_PRICES = {
     "mean": None,
@@ -1469,53 +1470,6 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
     assert "0,01 a R$ 0,00" not in rendered
 
 
-def _top_level_and_template_oob_check(rendered: str) -> None:
-    from html.parser import HTMLParser
-
-    class _Parser(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.template_depth = 0
-            self.stack: list[tuple[str, dict[str, str | None], int]] = []
-            self.first_tag: str | None = None
-            self.bad_oob_forms: list[str] = []
-            self.panel_depths: list[int] = []
-
-        def handle_starttag(self, tag, attrs):
-            attr_map = dict(attrs)
-            if self.first_tag is None:
-                self.first_tag = tag
-            if tag == "template":
-                self.template_depth += 1
-            if attr_map.get("id") == "estimate-panel":
-                self.panel_depths.append(self.template_depth)
-            if tag == "form" and self.template_depth == 0:
-                ancestor_tags = [t for t, _, _ in self.stack]
-                if "td" not in ancestor_tags:
-                    self.bad_oob_forms.append("->".join(ancestor_tags) or "root")
-            self.stack.append((tag, attr_map, self.template_depth))
-
-        def handle_endtag(self, tag):
-            while self.stack:
-                top_tag, _, _ = self.stack.pop()
-                if top_tag == "template" and self.template_depth > 0:
-                    self.template_depth -= 1
-                if top_tag == tag:
-                    break
-
-    parser = _Parser()
-    parser.feed(rendered)
-    parser.close()
-    assert parser.first_tag == "td"
-    assert parser.panel_depths and all(d >= 1 for d in parser.panel_depths), (
-        f"Expected #estimate-panel inside <template> when response starts with <td>, "
-        f"got depths {parser.panel_depths}"
-    )
-    assert not parser.bad_oob_forms, (
-        f"Found top-level <form> outside <td> and <template>: {parser.bad_oob_forms}"
-    )
-
-
 def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_td():
     from pricing.estimation import CalculationMemo, CalculationMemoEntry, CalculationPriceStatus
 
@@ -1561,7 +1515,7 @@ def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_t
         },
         request=RequestFactory().post("/candidates/10/decision/"),
     )
-    _top_level_and_template_oob_check(decision_html)
+    assert_leading_td_oob_forms_wrapped_in_template(decision_html)
 
     disregard_html = render_to_string(
         "pricing/_disregard_oob.html",
@@ -1574,4 +1528,4 @@ def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_t
         },
         request=RequestFactory().post("/items/1/candidates/10/disregard/"),
     )
-    _top_level_and_template_oob_check(disregard_html)
+    assert_leading_td_oob_forms_wrapped_in_template(disregard_html)

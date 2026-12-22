@@ -15,6 +15,7 @@ from pricing.estimation import EstimationMethod
 from pricing.models import ItemEstimation, PriceSurvey, ScreeningDecision
 from procurement.models import Procurement, RequestedItem
 from semantic_index.search import ScoredPublicItem
+from tests.oob_test_helpers import assert_leading_td_oob_forms_wrapped_in_template
 
 pytestmark = pytest.mark.django_db
 
@@ -830,46 +831,6 @@ def test_procurement_detail_estimation_summary_avoids_n_plus_one_queries(client)
     assert any("itemestimation" in q["sql"].lower() for q in q_large)
 
 
-def _assert_leading_td_oob_forms_wrapped_in_template(html: str) -> None:
-    from html.parser import HTMLParser
-
-    class _Parser(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.template_depth = 0
-            self.stack: list[str] = []
-            self.first_tag: str | None = None
-            self.panel_depths: list[int] = []
-            self.unwrapped_forms: list[str] = []
-
-        def handle_starttag(self, tag, attrs):
-            attr_map = dict(attrs)
-            if self.first_tag is None:
-                self.first_tag = tag
-            if tag == "template":
-                self.template_depth += 1
-            if attr_map.get("id") == "estimate-panel":
-                self.panel_depths.append(self.template_depth)
-            if tag == "form" and self.template_depth == 0 and "td" not in self.stack:
-                self.unwrapped_forms.append("->".join(self.stack) or "root")
-            self.stack.append(tag)
-
-        def handle_endtag(self, tag):
-            while self.stack:
-                top = self.stack.pop()
-                if top == "template" and self.template_depth > 0:
-                    self.template_depth -= 1
-                if top == tag:
-                    break
-
-    parser = _Parser()
-    parser.feed(html)
-    parser.close()
-    assert parser.first_tag == "td"
-    assert parser.panel_depths and all(d >= 1 for d in parser.panel_depths), parser.panel_depths
-    assert not parser.unwrapped_forms, parser.unwrapped_forms
-
-
 def test_decide_and_disregard_oob_responses_wrap_panel_forms_in_template(client, monkeypatch):
     proc, item = _make_procurement_with_item()
     PriceSurvey.record(
@@ -892,21 +853,21 @@ def test_decide_and_disregard_oob_responses_wrap_panel_forms_in_template(client,
     assert decide_resp.status_code == 200
     decide_html = decide_resp.content.decode()
     assert f'<td id="candidate-{pi1.id}-decision" hx-swap-oob="true">' in decide_html
-    _assert_leading_td_oob_forms_wrapped_in_template(decide_html)
+    assert_leading_td_oob_forms_wrapped_in_template(decide_html)
 
     disregard_resp = client.post(
         reverse("pricing:disregard", args=[item.id, pi_out.id]),
         {"justification": "Valor discrepante"},
     )
     assert disregard_resp.status_code == 200
-    _assert_leading_td_oob_forms_wrapped_in_template(disregard_resp.content.decode())
+    assert_leading_td_oob_forms_wrapped_in_template(disregard_resp.content.decode())
 
     reject_resp = client.post(
         reverse("pricing:decide", args=[pi_out.id]),
         {"decision": "reject", "item_id": item.id},
     )
     assert reject_resp.status_code == 200
-    _assert_leading_td_oob_forms_wrapped_in_template(reject_resp.content.decode())
+    assert_leading_td_oob_forms_wrapped_in_template(reject_resp.content.decode())
 
 
 def test_reaccepting_disregarded_candidate_preserves_disregard_while_reject_clears_it(
@@ -1233,7 +1194,9 @@ def test_whitespace_only_sample_justification_in_model_counts_as_missing_in_pane
     assert panel["sample_justification_missing"] is True
 
     summary = views.summarize_procurement_estimation(get_procurement(proc.id), price_survey=survey)
-    assert PendingRequirement.SAMPLE_JUSTIFICATION_MISSING in summary.item_summaries[item.id].pending
+    assert (
+        PendingRequirement.SAMPLE_JUSTIFICATION_MISSING in summary.item_summaries[item.id].pending
+    )
 
     detail_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
     assert "Justificativa do conjunto ausente" in _item_row(detail_html, item.description)
