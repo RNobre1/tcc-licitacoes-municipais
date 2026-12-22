@@ -206,7 +206,8 @@ def _injetar_texto_de_figuras(texto: str) -> str:
 
 
 def _sem_comentarios(texto: str) -> str:
-    return "\n".join(re.sub(r"(?<!\\)%.*", "", linha) for linha in texto.splitlines())
+    padrao = re.compile(r"(\\url\{[^{}]*\})|(?<!\\)%.*")
+    return "\n".join(padrao.sub(lambda m: m.group(1) or "", linha) for linha in texto.splitlines())
 
 
 def _consumir_grupo_delimitado(texto: str, inicio: int, abre: str, fecha: str) -> int | None:
@@ -226,7 +227,7 @@ def _consumir_grupo_delimitado(texto: str, inicio: int, abre: str, fecha: str) -
         elif ch == fecha:
             profundidade -= 1
         pos += 1
-    return pos
+    return pos if profundidade == 0 else None
 
 
 def _extrair_argumentos_comandos(texto: str, comandos: tuple[str, ...]) -> str:
@@ -271,27 +272,35 @@ def _remover_comandos(texto: str, comandos: tuple[str, ...]) -> str:
         while cursor < n and texto[cursor] == "[":
             fim_opc = _consumir_grupo_delimitado(texto, cursor, "[", "]")
             if fim_opc is None:
-                break
+                raise AssertionError(
+                    f"grupo opcional não fechado em \\{cmd}: {texto[m.start() : m.start() + 60]}"
+                )
             cursor = fim_opc
             while cursor < n and texto[cursor] in " \t":
                 cursor += 1
         if cursor < n and texto[cursor] == "{":
             fim_arg = _consumir_grupo_delimitado(texto, cursor, "{", "}")
-            if fim_arg is not None:
-                cursor = fim_arg
-                # Em \begin{tabularx}{largura}{espec} e similares, remover também
-                # largura e especificação de colunas para não confundir `lXXl` com sigla.
-                if cmd == "begin":
-                    while cursor < n:
-                        tmp = cursor
-                        while tmp < n and texto[tmp] in " \t":
-                            tmp += 1
-                        if tmp < n and texto[tmp] == "{":
-                            fim_extra = _consumir_grupo_delimitado(texto, tmp, "{", "}")
-                            if fim_extra is not None:
-                                cursor = fim_extra
-                                continue
-                        break
+            if fim_arg is None:
+                raise AssertionError(
+                    f"grupo não fechado em \\{cmd}: {texto[m.start() : m.start() + 60]}"
+                )
+            cursor = fim_arg
+            # Em \begin{tabularx}{largura}{espec} e similares, remover também
+            # largura e especificação de colunas para não confundir `lXXl` com sigla.
+            if cmd == "begin":
+                while cursor < n:
+                    tmp = cursor
+                    while tmp < n and texto[tmp] in " \t":
+                        tmp += 1
+                    if tmp < n and texto[tmp] == "{":
+                        fim_extra = _consumir_grupo_delimitado(texto, tmp, "{", "}")
+                        if fim_extra is None:
+                            raise AssertionError(
+                                f"grupo não fechado em \\{cmd}: {texto[m.start() : m.start() + 60]}"
+                            )
+                        cursor = fim_extra
+                        continue
+                    break
         quebras = texto[m.start() : cursor].count("\n")
         saida.append("\n" * quebras + " ")
         pos = cursor
