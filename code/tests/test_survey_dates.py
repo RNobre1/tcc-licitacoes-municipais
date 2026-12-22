@@ -712,7 +712,12 @@ def _scan_codebase_orm_and_awarded_price_writes(
         "clear",
         "set",
     }
-    value_dataclasses = {"Candidate", "PublicItemSim", "ResolvedGroundTruthItem"}
+    value_dataclasses = {
+        "Candidate",
+        "PublicItemSim",
+        "PriceProvenance",
+        "ResolvedGroundTruthItem",
+    }
     sql_write_re = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from)\b", re.I)
     target_tables_re = re.compile(
         r"\b(pricing_pricesurvey|pricing_itemestimation|pricing_screeningdecision)\b", re.I
@@ -1254,6 +1259,9 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
         ("PriceSurvey", "advance_closing"),
         ("ItemEstimation", "record_sample_justification"),
     }
+    # Insert-only save of the issued quotation map: it never touches closed_at or the
+    # survey inputs, and any later save is refused before reaching the database.
+    append_only_model_writers = {("IssuedQuotationMap", "save")}
     declared_awarded_unit_price_writers = {
         (
             "pricing/models.py",
@@ -1273,7 +1281,9 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
         _scan_codebase_orm_and_awarded_price_writes()
     )
     assert target_writes_outside == []
-    assert discovered_model_writers == moving_write_paths | non_moving_write_paths
+    assert discovered_model_writers == (
+        moving_write_paths | non_moving_write_paths | append_only_model_writers
+    )
     assert set(awarded_writes.keys()) == set(declared_awarded_unit_price_writers.keys())
 
     discovered_classmethods = {

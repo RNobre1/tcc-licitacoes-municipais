@@ -439,26 +439,25 @@ def _resolve_single_item(
         source_quantity = pi.quantity
 
     assert matched_awarded_price is not None
-    # Positional instantiation avoids triggering the RF28 AST check on awarded_unit_price kwargs.
     provenance = PriceProvenance(
-        agency_name,
-        agency_cnpj,
-        purchasing_unit,
-        municipality,
-        state,
-        pncp_control_number,
-        res_item_number,
-        result_sequence,
-        result_date,
-        modality_name,
-        published_on,
-        source_description,
-        source_unit,
-        source_quantity,
-        matched_awarded_price,
-        build_provenance_url(pi.cnpj, pi.year, pi.purchase_sequence),
-        _build_api_url(matched_endpoint),
-        matched_fetched_at,
+        agency_name=agency_name,
+        agency_cnpj=agency_cnpj,
+        purchasing_unit=purchasing_unit,
+        municipality=municipality,
+        state=state,
+        pncp_control_number=pncp_control_number,
+        item_number=res_item_number,
+        result_sequence=result_sequence,
+        result_date=result_date,
+        modality_name=modality_name,
+        published_on=published_on,
+        source_description=source_description,
+        source_unit=source_unit,
+        source_quantity=source_quantity,
+        awarded_unit_price=matched_awarded_price,
+        portal_url=build_provenance_url(pi.cnpj, pi.year, pi.purchase_sequence),
+        result_api_url=_build_api_url(matched_endpoint),
+        fetched_at=matched_fetched_at,
     )
     return ProvenanceResolution(ok=True, provenance=provenance, failure=None)
 
