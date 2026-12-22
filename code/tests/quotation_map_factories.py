@@ -1,4 +1,5 @@
 import datetime
+import itertools
 from decimal import Decimal
 
 from ingestion.models import PublicItem, RawRecord
@@ -141,6 +142,9 @@ def create_public_item_with_records(
 
 PRICES = ("27.80", "27.90", "28.00")
 
+# Each closed survey gets its own PNCP keys, so several can coexist in one test.
+_SURVEY_NUMBERS = itertools.count(1)
+
 
 def results_payload(cnpj: str, seq: int, price: str) -> list[dict]:
     return [
@@ -182,13 +186,14 @@ def closed_procurement(
         estimation_method=EstimationMethod.MEAN.value,
         methodology_justification="Média da série fictícia.",
     )
+    survey_number = next(_SURVEY_NUMBERS)
     for index, price in enumerate(prices, start=1):
-        cnpj = f"1000000000000{index}"
+        cnpj = f"1{survey_number:06d}{index:07d}"
         pi = create_public_item_with_records(
             cnpj=cnpj,
-            purchase_sequence=index,
+            purchase_sequence=survey_number * 10 + index,
             awarded_price=Decimal(price),
-            results_payload=results_payload(cnpj, index, price),
+            results_payload=results_payload(cnpj, survey_number * 10 + index, price),
             include_pub=index != incomplete_candidate,
         )
         ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")

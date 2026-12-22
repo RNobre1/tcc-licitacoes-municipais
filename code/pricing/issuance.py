@@ -35,6 +35,9 @@ NO_ITEMS = "Nenhum item cadastrado."
 NOT_READY = "Pesquisa fora da regra de encerramento."
 NO_RESPONSIBLE = "Informe o responsável pela pesquisa."
 MISSING_PROVENANCE = "Há preço sem procedência: o mapa inteiro não foi emitido."
+PDF_UNAVAILABLE = (
+    "A biblioteca WeasyPrint não carregou; o PDF não pôde ser gerado e nada foi emitido."
+)
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,10 @@ class PriceGap:
     reason_code: str
     missing_summary: str
     action_hint: str
+
+
+class PdfRendererUnavailable(RuntimeError):
+    """The PDF library cannot be loaded here; raised by the renderer, refused by issuance."""
 
 
 class QuotationMapIssuanceRefused(Exception):
@@ -232,7 +239,10 @@ def issue_quotation_map(
             research_responsible=responsible,
             salt=salt,
         )
-        pdf_bytes = render_pdf(document)
+        try:
+            pdf_bytes = render_pdf(document)
+        except PdfRendererUnavailable as exc:
+            raise QuotationMapIssuanceRefused([PDF_UNAVAILABLE]) from exc
 
         return IssuedQuotationMap.objects.create(
             procurement=procurement,

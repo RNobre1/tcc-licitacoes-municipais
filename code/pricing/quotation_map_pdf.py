@@ -1,0 +1,223 @@
+"""PDF/A-3 do mapa de cotação, montado só com os dados da forma canônica.
+
+O documento e o anexo `dados-da-pesquisa.json` saem do mesmo `CanonicalDocument`, e o PDF não
+lê o banco: a tela e o anexo mostram os mesmos valores.
+"""
+
+from __future__ import annotations
+
+import datetime
+import io
+from collections.abc import Callable
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+from urllib.request import url2pathname
+
+from django.conf import settings
+from django.template.loader import render_to_string
+
+from pricing.canonical_form import CANONICAL_KEYS, CanonicalDocument
+from pricing.formatting import format_decimal, format_survey_instant
+from pricing.issuance import PdfRendererUnavailable
+
+ATTACHMENT_NAME = "dados-da-pesquisa.json"
+PDF_VARIANT = "pdf/a-3u"
+TEMPLATE_NAME = "pricing/quotation_map_pdf.html"
+FONT_DIR = Path(settings.BASE_DIR, "static", "vendor", "atkinson-hyperlegible-next")
+TITLE = "Mapa de cotação da pesquisa de preços"
+NOT_INFORMED = "não informada"
+DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
+
+
+class ExternalResourceRefused(Exception):
+    """The PDF renderer asked for a resource outside the allowed static font files."""
+
+
+def restricted_url_fetcher(url: str, timeout: float = 10, ssl_context: Any = None) -> dict:
+    """Serve only the bundled Atkinson Hyperlegible Next files; refuse everything else."""
+    parsed = urlparse(url)
+    if parsed.scheme == "file":
+        path = Path(url2pathname(parsed.path)).resolve()
+        if path.suffix == ".woff2" and path.parent == FONT_DIR.resolve() and path.is_file():
+            return {
+                "file_obj": path.open("rb"),
+                "redirected_url": url,
+                "mime_type": "font/woff2",
+            }
+    raise ExternalResourceRefused(url)
+
+
+def _parse_utc(value: str | None) -> datetime.datetime | None:
+    return None if value is None else datetime.datetime.fromisoformat(value)
+
+
+def _money(value: str | None) -> str:
+    return NOT_INFORMED if value is None else f"R$ {format_decimal(Decimal(value))}"
+
+
+def _number(value: str | None) -> str:
+    return NOT_INFORMED if value is None else format_decimal(Decimal(value))
+
+
+def _text(value: str | None) -> str:
+    return value if value else "—"
+
+
+def _cnpj(digits: str) -> str:
+    if len(digits) != 14 or not digits.isdigit():
+        return digits
+    return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"
+
+
+def _date_br(value: str | None) -> str:
+    if not value:
+        return NOT_INFORMED
+    return datetime.date.fromisoformat(value).strftime("%d/%m/%Y")
+
+
+def _criterion_sentence(criterion: dict[str, Any]) -> str:
+    k = CANONICAL_KEYS
+    return (
+        "Preço discrepante é o que se afasta da mediana do item por mais de "
+        f"{criterion[k.LIMIAR_DESVIO]} vezes o desvio absoluto mediano escalado "
+        f"(constante {criterion[k.CONSTANTE_ESCALA]}, com piso de escala "
+        f"{criterion[k.PISO_ESCALA]}). O descarte automático exige pelo menos "
+        f"{criterion[k.MINIMO_DESCARTE_AUTOMATICO]} preços; abaixo disso o preço fica "
+        "sinalizado para conferência."
+    )
+
+
+def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
+    k = CANONICAL_KEYS
+    prov = entry[k.PROCEDENCIA]
+    return {
+        "orgao": prov[k.ORGAO],
+        "cnpj_orgao": _cnpj(prov[k.CNPJ_ORGAO]),
+        "unidade_compradora": prov[k.UNIDADE_COMPRADORA],
+        "municipio": prov[k.MUNICIPIO],
+        "uf": prov[k.UF],
+        "controle": prov[k.NUMERO_CONTROLE_PNCP],
+        "numero_item": prov[k.NUMERO_ITEM],
+        "sequencial": prov[k.SEQUENCIAL_RESULTADO],
+        "data_resultado": _date_br(prov[k.DATA_RESULTADO]),
+        "modalidade": prov[k.MODALIDADE],
+        "descricao_origem": prov[k.DESCRICAO_ORIGEM],
+        "unidade_origem": prov[k.UNIDADE_ORIGEM],
+        "quantidade_origem": _number(prov[k.QUANTIDADE_ORIGEM]),
+        "preco": _money(entry[k.PRECO_CALCULO]),
+        "situacao": entry[k.SITUACAO],
+        "endereco_portal": prov[k.ENDERECO_PORTAL],
+        "consultado_em": format_survey_instant(_parse_utc(prov[k.CONSULTADO_EM])),
+    }
+
+
+def _item_view(item: dict[str, Any]) -> dict[str, Any]:
+    k = CANONICAL_KEYS
+    faixa = item[k.FAIXA_CRITERIO]
+    return {
+        "numero": item[k.NUMERO],
+        "nome": item[k.NOME],
+        "descricao": item[k.DESCRICAO_COMPLETA],
+        "quantidade": _number(item[k.QUANTIDADE]),
+        "unidade": item[k.UNIDADE],
+        "valor_unitario_estimado": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
+        "valor_total": _money(item[k.VALOR_TOTAL]),
+        "precos": [_price_row(entry) for entry in item[k.PRECOS]],
+        "contagem_inicial": item[k.CONTAGEM_INICIAL],
+        "contagem_restante": item[k.CONTAGEM_RESTANTE],
+        "media": _money(item[k.MEDIA]),
+        "mediana": _money(item[k.MEDIANA]),
+        "menor_valor": _money(item[k.MENOR_VALOR]),
+        "metodo": item[k.METODO_EFETIVO],
+        "origem_metodo": item[k.ORIGEM_METODO],
+        "justificativa_troca_metodo": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
+        "justificativa_conjunto": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
+        "faixa_inferior": _number(faixa[k.INFERIOR]) if faixa else NOT_INFORMED,
+        "faixa_superior": _number(faixa[k.SUPERIOR]) if faixa else NOT_INFORMED,
+    }
+
+
+def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str]) -> dict[str, Any]:
+    """Turn the canonical payload into display strings. No database access here."""
+    k = CANONICAL_KEYS
+    payload = document.payload
+    procurement = payload[k.PROCESSO]
+    methodology = payload[k.METODOLOGIA]
+    criterion = methodology[k.CRITERIO_DISCREPANCIA]
+    version = payload[k.VERSAO]
+    short_digest = document.canonical_sha256[:12]
+    return {
+        **font_urls,
+        "titulo": TITLE,
+        "objeto": procurement[k.OBJETO],
+        "demonstracao": procurement[k.DEMONSTRACAO],
+        "banner": DEMONSTRATION_BANNER,
+        "rodape": f"Versão {version} · resumo {short_digest}",
+        "versao": version,
+        "emitido_em": format_survey_instant(document.issued_at),
+        "iniciada_em": format_survey_instant(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
+        "encerrada_em": format_survey_instant(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
+        "responsavel": payload[k.RESPONSAVEL],
+        "metodo": methodology[k.METODO],
+        "justificativa": _text(methodology[k.JUSTIFICATIVA]),
+        "fonte": methodology[k.FONTE],
+        "criterio_nome": criterion[k.NOME],
+        "criterio_explicacao": _criterion_sentence(criterion),
+        "criterio_limiar": criterion[k.LIMIAR_DESVIO],
+        "criterio_constante": criterion[k.CONSTANTE_ESCALA],
+        "criterio_tolerancia": criterion[k.TOLERANCIA_DISTANCIA],
+        "criterio_piso": criterion[k.PISO_ESCALA],
+        "criterio_minimo_descarte": criterion[k.MINIMO_DESCARTE_AUTOMATICO],
+        "criterio_minimo_triagem": criterion[k.MINIMO_TRIAGEM_DISCREPANCIA],
+        "resumo": [
+            {
+                "numero": item[k.NUMERO],
+                "item": item[k.NOME] or item[k.DESCRICAO_COMPLETA],
+                "quantidade": _number(item[k.QUANTIDADE]),
+                "unidade": item[k.UNIDADE],
+                "precos_no_calculo": len(item[k.PRECOS]),
+                "valor_unitario": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
+                "valor_total": _money(item[k.VALOR_TOTAL]),
+            }
+            for item in payload[k.ITENS]
+        ],
+        "valor_total_mapa": _money(payload[k.VALOR_TOTAL_MAPA]),
+        "itens": [_item_view(item) for item in payload[k.ITENS]],
+        "sha256": document.canonical_sha256,
+        "forma": payload[k.FORMA],
+        "versao_forma": payload[k.VERSAO_FORMA],
+        "nome_anexo": ATTACHMENT_NAME,
+    }
+
+
+def render_quotation_map_pdf(
+    document: CanonicalDocument,
+    *,
+    fetcher: Callable[..., dict] = restricted_url_fetcher,
+) -> bytes:
+    """Render the PDF/A-3u with the canonical JSON attached as `Data`."""
+    # WeasyPrint loads Pango when imported; keep that out of the module import so a missing
+    # library refuses the issuance instead of breaking the rest of the application.
+    try:
+        from weasyprint import HTML, Attachment
+    except (ImportError, OSError) as exc:
+        raise PdfRendererUnavailable(str(exc)) from exc
+
+    font_urls = {
+        "fonte_regular": (FONT_DIR / "AtkinsonHyperlegibleNext-Regular.woff2").as_uri(),
+        "fonte_negrito": (FONT_DIR / "AtkinsonHyperlegibleNext-Bold.woff2").as_uri(),
+    }
+    context = build_pdf_context(document, font_urls=font_urls)
+    html = render_to_string(TEMPLATE_NAME, context)
+    attachment = Attachment(
+        file_obj=io.BytesIO(document.canonical_bytes),
+        name=ATTACHMENT_NAME,
+        description=f"Dados da pesquisa, forma {document.payload[CANONICAL_KEYS.FORMA]}",
+        relationship="Data",
+    )
+    return HTML(string=html, url_fetcher=fetcher).write_pdf(
+        attachments=[attachment],
+        pdf_variant=PDF_VARIANT,
+    )

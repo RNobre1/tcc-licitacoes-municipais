@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>{{ titulo }}</title>
+<style>
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("{{ fonte_regular }}") format("woff2");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("{{ fonte_negrito }}") format("woff2");
+  font-weight: 700;
+}
+@page {
+  size: A4 landscape;
+  margin: 16mm 12mm 18mm 12mm;
+  @bottom-left { content: "{{ rodape }}"; font-size: 8pt; color: #000; }
+  @bottom-right { content: "página " counter(page) " de " counter(pages); font-size: 8pt; color: #000; }
+  {% if demonstracao %}@top-center { content: "{{ banner }}"; font-size: 9pt; font-weight: 700; color: #000; }{% endif %}
+}
+body {
+  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-size: 9.5pt;
+  color: #000;
+  background: #fff;
+}
+h1 { font-size: 16pt; margin: 0 0 4pt 0; }
+h2 { font-size: 12pt; margin: 14pt 0 6pt 0; break-after: avoid; }
+h3 { font-size: 10.5pt; margin: 10pt 0 4pt 0; break-after: avoid; }
+p { margin: 3pt 0; }
+dl { display: grid; grid-template-columns: 34mm 1fr; gap: 2pt 6pt; margin: 0; }
+dt { font-weight: 700; }
+dd { margin: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 8.5pt; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+th, td {
+  border: 0.5pt solid #000;
+  padding: 2pt 3pt;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+th { font-weight: 700; }
+td.num { text-align: right; white-space: nowrap; }
+.sec { break-before: auto; }
+.item { break-before: page; }
+.muted { font-size: 8.5pt; }
+a { color: #000; }
+</style>
+</head>
+<body>
+
+<h1>{{ titulo }}</h1>
+<p><strong>Processo:</strong> {{ objeto }}</p>
+
+<dl>
+  <dt>Versão</dt><dd>{{ versao }}</dd>
+  <dt>Emitido em</dt><dd>{{ emitido_em }}</dd>
+  <dt>Pesquisa iniciada</dt><dd>{{ iniciada_em }}</dd>
+  <dt>Pesquisa encerrada</dt><dd>{{ encerrada_em }}</dd>
+  <dt>Responsável</dt><dd>{{ responsavel }}</dd>
+</dl>
+
+<h2>1. Metodologia</h2>
+<dl>
+  <dt>Método</dt><dd>{{ metodo }}</dd>
+  <dt>Justificativa</dt><dd>{{ justificativa }}</dd>
+  <dt>Fonte consultada</dt><dd>{{ fonte }}</dd>
+  <dt>Critério de preço discrepante</dt><dd>{{ criterio_nome }}</dd>
+</dl>
+<p>{{ criterio_explicacao }}</p>
+<p class="muted">Parâmetros: limiar de desvio {{ criterio_limiar }}; constante de escala {{ criterio_constante }}; piso de escala {{ criterio_piso }}; tolerância de distância {{ criterio_tolerancia }}; mínimo para descarte automático {{ criterio_minimo_descarte }}; mínimo para triagem {{ criterio_minimo_triagem }}.</p>
+
+<h2>2. Quadro-resumo</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Nº</th><th>Item</th><th class="num">Quantidade</th><th>Unidade</th>
+      <th class="num">Preços no cálculo</th><th class="num">Valor unitário estimado</th>
+      <th class="num">Valor total</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for linha in resumo %}
+    <tr>
+      <td>{{ linha.numero }}</td><td>{{ linha.item }}</td>
+      <td class="num">{{ linha.quantidade }}</td><td>{{ linha.unidade }}</td>
+      <td class="num">{{ linha.precos_no_calculo }}</td>
+      <td class="num">{{ linha.valor_unitario }}</td><td class="num">{{ linha.valor_total }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ valor_total_mapa }}</th></tr>
+  </tfoot>
+</table>
+
+{% for item in itens %}
+<div class="item">
+  <h2>3.{{ item.numero }} Item {{ item.numero }}: {{ item.nome }}</h2>
+  <p>{{ item.descricao }}</p>
+  <p class="muted">Quantidade {{ item.quantidade }} {{ item.unidade }}. Valor unitário estimado {{ item.valor_unitario_estimado }}; valor total {{ item.valor_total }}.</p>
+
+  <h3>Preços do cálculo</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Órgão</th><th>CNPJ</th><th>Unidade compradora</th><th>Município</th><th>UF</th>
+        <th>Número de controle PNCP</th><th>Item</th><th>Resultado</th><th>Data do resultado</th>
+        <th>Modalidade</th><th>Descrição de origem</th><th>Unidade de origem</th>
+        <th class="num">Quantidade de origem</th><th class="num">Preço</th><th>Situação</th>
+        <th>Endereço do registro</th><th>Consulta em</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for p in item.precos %}
+      <tr>
+        <td>{{ p.orgao }}</td><td>{{ p.cnpj_orgao }}</td><td>{{ p.unidade_compradora }}</td>
+        <td>{{ p.municipio }}</td><td>{{ p.uf }}</td><td>{{ p.controle }}</td>
+        <td>{{ p.numero_item }}</td><td>{{ p.sequencial }}</td><td>{{ p.data_resultado }}</td>
+        <td>{{ p.modalidade }}</td><td>{{ p.descricao_origem }}</td><td>{{ p.unidade_origem }}</td>
+        <td class="num">{{ p.quantidade_origem }}</td><td class="num">{{ p.preco }}</td>
+        <td>{{ p.situacao }}</td>
+        <td><a href="{{ p.endereco_portal }}">{{ p.endereco_portal }}</a></td>
+        <td>{{ p.consultado_em }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Memória do cálculo</h3>
+  <dl>
+    <dt>Média</dt><dd>{{ item.media }}</dd>
+    <dt>Mediana</dt><dd>{{ item.mediana }}</dd>
+    <dt>Menor valor</dt><dd>{{ item.menor_valor }}</dd>
+    <dt>Método</dt><dd>{{ item.metodo }} ({{ item.origem_metodo }})</dd>
+    <dt>Faixa do critério</dt><dd>de {{ item.faixa_inferior }} a {{ item.faixa_superior }}</dd>
+    <dt>Preços contados</dt><dd>{{ item.contagem_inicial }} na triagem; {{ item.contagem_restante }} após a desconsideração</dd>
+    <dt>Justificativa do método</dt><dd>{{ item.justificativa_troca_metodo }}</dd>
+    <dt>Justificativa do conjunto</dt><dd>{{ item.justificativa_conjunto }}</dd>
+  </dl>
+</div>
+{% endfor %}
+
+<h2>4. Como conferir este documento</h2>
+<p><strong>Forma:</strong> {{ forma }}, versão {{ versao_forma }}.</p>
+<p><strong>Resumo SHA-256 (inteiro) do arquivo {{ nome_anexo }}:</strong></p>
+<p>{{ sha256 }}</p>
+<ol>
+  <li>Extraia o anexo <strong>{{ nome_anexo }}</strong> deste PDF.</li>
+  <li>Calcule o SHA-256 do arquivo extraído.</li>
+  <li>Compare o resultado com o resumo impresso acima. Os dois precisam ser idênticos.</li>
+  <li>Confira a assinatura digital do documento, feita fora deste sistema com o certificado do responsável.</li>
+  <li>Confira o carimbo de tempo com o arquivo <strong>.ots</strong> que acompanha o documento, por exemplo com <code>ots verify {{ nome_anexo }}.ots</code>. O carimbo se confirma algumas horas depois da emissão.</li>
+</ol>
+
+</body>
+</html>
