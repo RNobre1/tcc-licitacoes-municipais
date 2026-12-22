@@ -37,6 +37,23 @@ class EstimationMethodSource(StrEnum):
     ITEM = "item"
 
 
+class PendingRequirement(StrEnum):
+    METHOD_NOT_CHOSEN = "method_not_chosen"
+    METHODOLOGY_JUSTIFICATION_MISSING = "methodology_justification_missing"
+    METHOD_JUSTIFICATION_MISSING = "method_justification_missing"
+    SAMPLE_JUSTIFICATION_MISSING = "sample_justification_missing"
+    NO_PRICES_IN_CALCULATION = "no_prices_in_calculation"
+
+
+PENDING_REQUIREMENT_LABELS: dict[PendingRequirement, str] = {
+    PendingRequirement.METHOD_NOT_CHOSEN: "Método não escolhido",
+    PendingRequirement.METHODOLOGY_JUSTIFICATION_MISSING: ("Justificativa da metodologia ausente"),
+    PendingRequirement.METHOD_JUSTIFICATION_MISSING: ("Justificativa da troca de método ausente"),
+    PendingRequirement.SAMPLE_JUSTIFICATION_MISSING: "Justificativa do conjunto ausente",
+    PendingRequirement.NO_PRICES_IN_CALCULATION: "Nenhum preço no cálculo",
+}
+
+
 class CalculationPriceStatus(StrEnum):
     USED = "used"
     DISCARDED = "discarded"

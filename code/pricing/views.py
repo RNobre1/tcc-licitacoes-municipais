@@ -43,8 +43,10 @@ from .candidates import (
     record_fetch_failure,
 )
 from .estimation import (
+    PENDING_REQUIREMENT_LABELS,
     CalculationMemo,
     EstimationMethod,
+    PendingRequirement,
     build_calculation_memo,
     requires_justification,
     resolve_estimation_method,
@@ -149,6 +151,24 @@ class ScreeningSearchResult:
     candidates: list[Any]
     outcome: SearchOutcome
     pncp_failure_count: int = 0
+
+
+@dataclass(frozen=True)
+class ItemEstimationSummary:
+    """Estimated value and pending requirements for one item on the procurement detail page."""
+
+    estimated_value: Decimal | None
+    pending: tuple[PendingRequirement, ...]
+    pending_labels: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ProcurementEstimationSummary:
+    """Survey-level and item-level estimation summaries for one procurement."""
+
+    survey_pending: tuple[PendingRequirement, ...]
+    survey_pending_labels: tuple[str, ...]
+    item_summaries: dict[int, ItemEstimationSummary]
 
 
 def _corpus_index_cache_key(model: Any = None) -> str:
@@ -793,6 +813,114 @@ def build_estimate_panel(
         method_justification=method_justification,
         method_justification_missing=method_justification_missing,
         sample_justification=sample_justification,
+    )
+
+
+def summarize_procurement_estimation(
+    procurement,
+    *,
+    price_survey: PriceSurvey | None = None,
+) -> ProcurementEstimationSummary:
+    """Batch-compute item estimated values and survey/item pending requirements."""
+    from ingestion.models import PublicItem
+
+    survey_method = price_survey.estimation_method if price_survey is not None else ""
+    survey_pending: list[PendingRequirement] = []
+    if price_survey is None or not price_survey.methodology_justification.strip():
+        survey_pending.append(PendingRequirement.METHODOLOGY_JUSTIFICATION_MISSING)
+    survey_pending_tuple = tuple(survey_pending)
+    survey_pending_labels = tuple(PENDING_REQUIREMENT_LABELS[p] for p in survey_pending_tuple)
+
+    items = list(procurement.items)
+    if not items:
+        return ProcurementEstimationSummary(
+            survey_pending=survey_pending_tuple,
+            survey_pending_labels=survey_pending_labels,
+            item_summaries={},
+        )
+
+    item_ids = [item.id for item in items]
+    item_estimations = {
+        est.item_id: est for est in ItemEstimation.objects.filter(item_id__in=item_ids)
+    }
+
+    accepted_ids_by_item: dict[int, list[int]] = {item_id: [] for item_id in item_ids}
+    manual_disregards_by_item: dict[int, dict[int, str]] = {item_id: {} for item_id in item_ids}
+    all_candidate_ids: set[int] = set()
+    for row_item_id, candidate_id, manually_disregarded, disregard_justification in (
+        ScreeningDecision.objects.filter(
+            item_id__in=item_ids,
+            decision=ScreeningDecision.Decision.ACCEPT,
+        )
+        .order_by("candidate_id")
+        .values_list(
+            "item_id",
+            "candidate_id",
+            "manually_disregarded",
+            "disregard_justification",
+        )
+    ):
+        accepted_ids_by_item[row_item_id].append(candidate_id)
+        all_candidate_ids.add(candidate_id)
+        if manually_disregarded:
+            manual_disregards_by_item[row_item_id][candidate_id] = disregard_justification
+
+    public_items = (
+        PublicItem.objects.in_bulk(sorted(all_candidate_ids)) if all_candidate_ids else {}
+    )
+
+    item_summaries: dict[int, ItemEstimationSummary] = {}
+    for item in items:
+        est = item_estimations.get(item.id)
+        item_method = est.estimation_method if est is not None else ""
+        method_justification = est.method_justification if est is not None else ""
+        sample_justification = est.sample_justification if est is not None else ""
+        effective_method, method_source = resolve_estimation_method(survey_method, item_method)
+
+        usable_candidates: list[Candidate] = []
+        for candidate_id in accepted_ids_by_item[item.id]:
+            public_item = public_items.get(candidate_id)
+            if public_item is not None:
+                cand = candidate_from_public_item(public_item, item_id=item.id)
+            else:
+                demo_candidate = demo_data.get_candidate(candidate_id)
+                if demo_candidate is None or demo_candidate.item_id != item.id:
+                    continue
+                cand = _as_candidate(demo_candidate)
+            if (
+                pricing_units_match(cand.unit, item.unit)
+                and cand.usable_calculation_price is not None
+            ):
+                usable_candidates.append(cand)
+
+        memo = build_calculation_memo(
+            usable_candidates,
+            estimation_method=effective_method,
+            method_source=method_source,
+            manual_disregards=manual_disregards_by_item[item.id],
+        )
+
+        pending: list[PendingRequirement] = []
+        if effective_method is None:
+            pending.append(PendingRequirement.METHOD_NOT_CHOSEN)
+        if item_method and not method_justification.strip():
+            pending.append(PendingRequirement.METHOD_JUSTIFICATION_MISSING)
+        if memo.remaining_count == 0:
+            pending.append(PendingRequirement.NO_PRICES_IN_CALCULATION)
+        elif memo.remaining_count < 3 and not sample_justification.strip():
+            pending.append(PendingRequirement.SAMPLE_JUSTIFICATION_MISSING)
+
+        pending_tuple = tuple(pending)
+        item_summaries[item.id] = ItemEstimationSummary(
+            estimated_value=memo.estimated_value,
+            pending=pending_tuple,
+            pending_labels=tuple(PENDING_REQUIREMENT_LABELS[p] for p in pending_tuple),
+        )
+
+    return ProcurementEstimationSummary(
+        survey_pending=survey_pending_tuple,
+        survey_pending_labels=survey_pending_labels,
+        item_summaries=item_summaries,
     )
 
 

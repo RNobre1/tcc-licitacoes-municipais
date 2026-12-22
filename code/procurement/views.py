@@ -2,6 +2,7 @@ from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import redirect, render
 
 from pricing.models import ESTIMATION_METHOD_CHOICES, PriceSurvey
+from pricing.views import summarize_procurement_estimation
 
 from . import repository
 from .forms import ProcurementForm, RequestedItemForm
@@ -56,6 +57,7 @@ def procurement_detail(request, procurement_id: int):
         item_form = RequestedItemForm()
 
     price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
+    estimation_summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
     return render(
         request,
         "procurement/procurement_detail.html",
@@ -64,6 +66,8 @@ def procurement_detail(request, procurement_id: int):
             "item_form": item_form,
             "price_survey": price_survey,
             "estimation_method_choices": ESTIMATION_METHOD_CHOICES,
+            "survey_pending_labels": estimation_summary.survey_pending_labels,
+            "item_summaries": estimation_summary.item_summaries,
         },
     )
 
