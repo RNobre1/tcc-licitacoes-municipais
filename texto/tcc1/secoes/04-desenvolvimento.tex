@@ -740,12 +740,15 @@ da precisão simples sozinha, e a mediana de uma consulta nova caiu para 43\,ms.
 A busca exata que mede o R1 não muda, porque roda fora do Qdrant.
 
 A A8, onde o sistema roda para a servidora usá-lo da prefeitura, fechou sem
-custo. O teste de campo roda no computador do autor, exposto à internet por um
-túnel cifrado, e o canal seguro termina nesse mesmo computador. Assim, o valor
-estimado sigiloso que a servidora digitar fica só no banco dessa máquina: não
-entra em registro de acesso, não é versionado e não vai para cópia em nuvem. O
-sistema passou a exigir senha em todas as telas e a limitar as tentativas de
-acesso, porque o endereço fica público durante o teste.
+custo e foi revista em 21/12/2026. O teste de campo roda no computador do autor,
+e o sistema fica publicado só dentro da rede privada Tailscale, pelo recurso
+Serve, que o torna visível apenas às máquinas dessa rede. Não há endereço
+público: o notebook da servidora entra na rede, e é por ela que ele chega ao
+sistema. O canal seguro termina no computador do autor. Assim, o valor estimado
+sigiloso que a servidora digitar fica só no banco dessa máquina: não entra em
+registro de acesso, não é versionado e não vai para cópia em nuvem. O sistema
+exige senha em todas as telas e limita as tentativas de acesso, e essa barreira
+continua valendo, agora atrás da rede privada.
 
 A A3, a política de atualização da ingestão, saiu da lista em 16/12/2026. Ela
 aguardava a medição do volume da base pública, que saiu em 05/11/2026. A
