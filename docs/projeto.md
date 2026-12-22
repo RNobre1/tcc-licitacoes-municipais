@@ -192,8 +192,9 @@ python scripts/gerar_entregas.py   # regera entregas/
 python scripts/gerar_figuras.py    # regera as figuras dos diagramas
 python scripts/gerar_bpmn.py       # regera a figura do processo em BPMN
 
-# normas
+# normas e siglas
 python scripts/gerar_normas.py     # regera .sty e docs/normas/README.md
+python scripts/gerar_siglas.py     # regera texto/comum/siglas-lista.tex
 
 # requisitos
 python scripts/gerar_requisitos.py # regera .docx e .pdf a partir do README.md
