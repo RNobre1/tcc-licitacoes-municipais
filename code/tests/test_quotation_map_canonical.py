@@ -99,6 +99,12 @@ def test_canonical_keys_are_declared_in_one_place_and_accent_free():
 
 
 def test_canonical_document_rounding_all_four_statuses_and_no_floats():
+    """Synthetic example with the four statuses together: pure serializer data.
+
+    Real memos never hold DESCARTADO and SINALIZADO at once (the automatic discard needs
+    MAD_MIN_AUTO_DISCARD_COUNT prices). This input does not come from the estimator; it only
+    checks that the serializer maps each status to its Portuguese name.
+    """
     prov_used = _make_provenance(
         agency_name="Prefeitura Fictícia A",
         awarded_price=Decimal("27.8150"),

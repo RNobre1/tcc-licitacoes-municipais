@@ -427,6 +427,7 @@ def _build_calculation_core(
                 k.NOME: MAD_CRITERION_LABEL,
                 k.CONSTANTE_ESCALA: fixed_six_text(MAD_SCALE_CONSTANT),
                 k.LIMIAR_DESVIO: _decimal_to_simple_str(MAD_OUTLIER_THRESHOLD),
+                # Exact decimal text, outside the six-place rule: six places would print 0.000000.
                 k.TOLERANCIA_DISTANCIA: _decimal_to_simple_str(MAD_DISTANCE_TOLERANCE),
                 k.PISO_ESCALA: fixed_six_text(MAD_FLOOR),
                 k.MINIMO_DESCARTE_AUTOMATICO: int(MAD_MIN_AUTO_DISCARD_COUNT),
