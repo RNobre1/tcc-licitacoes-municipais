@@ -1295,3 +1295,57 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "temResultado" in readme
     assert "--date" in readme
     assert "stderr" in readme
+
+
+def _bulk_transport(total: int, *, on_item_fetch=None):
+    """Transport with `total` purchases in modality 6 for 2026-12-20, one item each."""
+
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [
+                        _pub(seq, published_at="2026-12-20T09:00:00") for seq in range(1, total + 1)
+                    ],
+                    "totalRegistros": total,
+                    **ENVELOPE,
+                }
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 1
+        if url.endswith("/itens"):
+            if on_item_fetch is not None:
+                on_item_fetch(url)
+            return 200, [_item_payload(1, has_result=True)]
+        return 404, {}
+
+    return transport
+
+
+def _stored_item_endpoints() -> set[str]:
+    return set(
+        RawRecord.objects.filter(endpoint__endswith="/itens").values_list("endpoint", flat=True)
+    )
+
+
+@pytest.mark.django_db
+def test_update_daily_index_commits_purchases_in_batches_of_200(tmp_path: Path):
+    def interrupt_on_purchase_401(url: str):
+        if "/compras/2026/401/" in url:
+            raise KeyboardInterrupt
+
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=_make_memory_qdrant()),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=_bulk_transport(450, on_item_fetch=interrupt_on_purchase_401),
+            log_file=str(tmp_path / "daily_runs.jsonl"),
+            stdout=io.StringIO(),
+        )
+
+    stored = _stored_item_endpoints()
+    assert len(stored) == 400
+    assert "/api/pncp/v1/orgaos/00000000000001/compras/2026/401/itens" not in stored

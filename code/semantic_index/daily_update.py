@@ -46,6 +46,7 @@ DEFAULT_CONCURRENCY = 3
 DEFAULT_RATE_LIMIT = 2.0
 DEFAULT_REQUEST_TIMEOUT = 30.0
 DEFAULT_BATCH_SIZE = 256
+PURCHASE_BATCH_SIZE = 200
 _BUILD_FAIL_RE = re.compile(r"^Failed building purchase (?P<key>[^\s]+)\s+\((?P<exc>[^)]+)\):")
 
 
@@ -151,6 +152,12 @@ def _count_stored_items_for_endpoints(endpoints: Sequence[str]) -> tuple[int, in
                     if isinstance(item, dict) and bool(item.get("temResultado", False))
                 )
     return total, with_result
+
+
+def _save_batch(records: Sequence[RawRecord]) -> None:
+    """Write one batch of raw records in its own transaction."""
+    with transaction.atomic():
+        RawRecord.objects.bulk_create(list(records))
 
 
 def append_daily_log_entry(log_path: Path, entry: dict[str, Any]) -> None:
@@ -398,11 +405,12 @@ def run_daily_index_update(
                 except Exception as exc:
                     return (c, a, s, [], 0, 0, exc, ctrl, False)
 
-            if pending_pubs:
+            for batch_start in range(0, len(pending_pubs), PURCHASE_BATCH_SIZE):
+                batch = pending_pubs[batch_start : batch_start + PURCHASE_BATCH_SIZE]
                 with concurrent.futures.ThreadPoolExecutor(
                     max_workers=DEFAULT_CONCURRENCY
                 ) as executor:
-                    results = list(executor.map(_fetch_single, pending_pubs))
+                    results = list(executor.map(_fetch_single, batch))
 
                 records_to_save: list[RawRecord] = []
                 for c, a, s, it_recs, it_cnt, res_cnt, err, ctrl, is_404 in results:
@@ -438,8 +446,7 @@ def run_daily_index_update(
                         mod_fetched += 1
 
                 if records_to_save and not dry_run:
-                    with transaction.atomic():
-                        RawRecord.objects.bulk_create(records_to_save)
+                    _save_batch(records_to_save)
 
             out(
                 f"[{day_dash} modality {mod}] seen: {len(all_publications)}, "
