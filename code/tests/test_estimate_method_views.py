@@ -907,3 +907,50 @@ def test_decide_and_disregard_oob_responses_wrap_panel_forms_in_template(client,
     )
     assert reject_resp.status_code == 200
     _assert_leading_td_oob_forms_wrapped_in_template(reject_resp.content.decode())
+
+
+def test_reaccepting_disregarded_candidate_preserves_disregard_while_reject_clears_it(
+    client, monkeypatch
+):
+    proc, item = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pi1 = _make_public_item(9691, price="10.00")
+    pi2 = _make_public_item(9692, price="10.00")
+    pi3 = _make_public_item(9693, price="10.00")
+    pi_out = _make_public_item(9694, price="50.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi3, pi_out])
+    for pi in (pi1, pi2, pi3, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
+    assert client.post(disregard_url, {"justification": "Frete incompatível."}).status_code == 200
+
+    reaccept_resp = client.post(
+        reverse("pricing:decide", args=[pi_out.id]),
+        {"decision": "accept", "item_id": item.id},
+    )
+    assert reaccept_resp.status_code == 200
+    reaccept_html = reaccept_resp.content.decode()
+    assert "fora do cálculo: desconsiderado pela servidora" in reaccept_html
+    assert "Desconsiderado pela servidora" in reaccept_html
+    assert "Frete incompatível." in reaccept_html
+    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*10,00", reaccept_html, re.S)
+    dec = ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id)
+    assert dec.manually_disregarded is True
+    assert dec.disregard_justification == "Frete incompatível."
+
+    reject_resp = client.post(
+        reverse("pricing:decide", args=[pi_out.id]),
+        {"decision": "reject", "item_id": item.id},
+    )
+    assert reject_resp.status_code == 200
+    reject_html = reject_resp.content.decode()
+    assert "Frete incompatível." not in reject_html
+    dec.refresh_from_db()
+    assert dec.decision == ScreeningDecision.Decision.REJECT
+    assert dec.manually_disregarded is False
+    assert dec.disregard_justification == ""

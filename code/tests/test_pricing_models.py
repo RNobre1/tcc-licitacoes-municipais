@@ -259,3 +259,42 @@ def test_screening_decision_disregard_constraints_and_lifecycle(monkeypatch):
     assert redecided.decision == ScreeningDecision.Decision.REJECT
     assert redecided.manually_disregarded is False
     assert redecided.disregard_justification == ""
+
+
+def test_screening_decision_reaccept_preserves_disregard_and_reject_clears_it():
+    item = _make_item()
+    ScreeningDecision.record(
+        item=item,
+        candidate_id=504,
+        decision=ScreeningDecision.Decision.ACCEPT,
+    )
+    ScreeningDecision.disregard(
+        item=item,
+        candidate_id=504,
+        justification="Frete incompatível.",
+    )
+
+    reaccepted = ScreeningDecision.record(
+        item=item,
+        candidate_id=504,
+        decision=ScreeningDecision.Decision.ACCEPT,
+    )
+    assert reaccepted.decision == ScreeningDecision.Decision.ACCEPT
+    assert reaccepted.manually_disregarded is True
+    assert reaccepted.disregard_justification == "Frete incompatível."
+    persisted = ScreeningDecision.objects.get(item=item, candidate_id=504)
+    assert persisted.manually_disregarded is True
+    assert persisted.disregard_justification == "Frete incompatível."
+
+    rejected = ScreeningDecision.record(
+        item=item,
+        candidate_id=504,
+        decision=ScreeningDecision.Decision.REJECT,
+    )
+    assert rejected.decision == ScreeningDecision.Decision.REJECT
+    assert rejected.manually_disregarded is False
+    assert rejected.disregard_justification == ""
+    persisted.refresh_from_db()
+    assert persisted.decision == ScreeningDecision.Decision.REJECT
+    assert persisted.manually_disregarded is False
+    assert persisted.disregard_justification == ""
