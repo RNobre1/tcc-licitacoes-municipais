@@ -1,0 +1,461 @@
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import math
+import secrets
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from typing import TYPE_CHECKING, Any
+
+from ingestion.unit_manifest import UNIT_MANIFEST
+from pricing.estimation import (
+    MAD_CRITERION_LABEL,
+    MAD_DISTANCE_TOLERANCE,
+    MAD_FLOOR,
+    MAD_MIN_AUTO_DISCARD_COUNT,
+    MAD_MIN_SCREENING_COUNT,
+    MAD_OUTLIER_THRESHOLD,
+    MAD_SCALE_CONSTANT,
+)
+
+if TYPE_CHECKING:
+    from pricing.provenance import PriceProvenance
+
+CANONICAL_FORM_NAME = "mapa-de-cotacao"
+CANONICAL_FORM_VERSION = 1
+PNCP_SOURCE_TEXT = (
+    "contratações públicas similares registradas no Portal Nacional de "
+    "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
+)
+_CENTAVO = Decimal("0.01")
+
+
+class CanonicalKeys:
+    """Single source of truth for all accent-free Portuguese canonical JSON keys."""
+
+    # Top-level document keys
+    FORMA = "forma"
+    VERSAO_FORMA = "versao_forma"
+    SAL = "sal"
+    VERSAO = "versao"
+    EMITIDO_EM = "emitido_em"
+    PESQUISA_INICIADA_EM = "pesquisa_iniciada_em"
+    PESQUISA_ENCERRADA_EM = "pesquisa_encerrada_em"
+    PROCESSO = "processo"
+    RESPONSAVEL = "responsavel"
+    METODOLOGIA = "metodologia"
+    VALOR_TOTAL_MAPA = "valor_total_mapa"
+    ITENS = "itens"
+
+    # Procurement keys
+    ID = "id"
+    OBJETO = "objeto"
+    DEMONSTRACAO = "demonstracao"
+
+    # Methodology & criterion keys
+    METODO = "metodo"
+    JUSTIFICATIVA = "justificativa"
+    FONTE = "fonte"
+    CRITERIO_DISCREPANCIA = "criterio_discrepancia"
+    NOME = "nome"
+    CONSTANTE_ESCALA = "constante_escala"
+    LIMIAR_DESVIO = "limiar_desvio"
+    TOLERANCIA_DISTANCIA = "tolerancia_distancia"
+    PISO_ESCALA = "piso_escala"
+    MINIMO_DESCARTE_AUTOMATICO = "minimo_descarte_automatico"
+    MINIMO_TRIAGEM_DISCREPANCIA = "minimo_triagem_discrepancia"
+
+    # Item keys
+    NUMERO = "numero"
+    ID_ITEM = "id_item"
+    DESCRICAO_COMPLETA = "descricao_completa"
+    QUANTIDADE = "quantidade"
+    UNIDADE = "unidade"
+    CODIGO_UNIDADE = "codigo_unidade"
+    SECRETARIA = "secretaria"
+    METODO_EFETIVO = "metodo_efetivo"
+    ORIGEM_METODO = "origem_metodo"
+    JUSTIFICATIVA_TROCA_METODO = "justificativa_troca_metodo"
+    JUSTIFICATIVA_CONJUNTO = "justificativa_conjunto"
+    CONTAGEM_INICIAL = "contagem_inicial"
+    CONTAGEM_RESTANTE = "contagem_restante"
+    MEDIA = "media"
+    MEDIANA = "mediana"
+    MENOR_VALOR = "menor_valor"
+    FAIXA_CRITERIO = "faixa_criterio"
+    VALOR_UNITARIO_ESTIMADO = "valor_unitario_estimado"
+    VALOR_TOTAL = "valor_total"
+    PRECOS = "precos"
+
+    # Criterion range keys
+    ORIGEM_ESCALA = "origem_escala"
+    ESCALA = "escala"
+    INFERIOR = "inferior"
+    SUPERIOR = "superior"
+    INFERIOR_EXIBICAO = "inferior_exibicao"
+    SUPERIOR_EXIBICAO = "superior_exibicao"
+
+    # Price entry keys
+    ID_CANDIDATO = "id_candidato"
+    PRECO_CALCULO = "preco_calculo"
+    SITUACAO = "situacao"
+    JUSTIFICATIVA_DESCONSIDERACAO = "justificativa_desconsideracao"
+    CRITERIO = "criterio"
+    LIMIAR = "limiar"
+    DISTANCIA = "distancia"
+    PROCEDENCIA = "procedencia"
+
+    # Provenance keys
+    ORGAO = "orgao"
+    CNPJ_ORGAO = "cnpj_orgao"
+    UNIDADE_COMPRADORA = "unidade_compradora"
+    MUNICIPIO = "municipio"
+    UF = "uf"
+    NUMERO_CONTROLE_PNCP = "numero_controle_pncp"
+    NUMERO_ITEM = "numero_item"
+    SEQUENCIAL_RESULTADO = "sequencial_resultado"
+    DATA_RESULTADO = "data_resultado"
+    MODALIDADE = "modalidade"
+    DATA_PUBLICACAO = "data_publicacao"
+    DESCRICAO_ORIGEM = "descricao_origem"
+    UNIDADE_ORIGEM = "unidade_origem"
+    QUANTIDADE_ORIGEM = "quantidade_origem"
+    VALOR_UNITARIO_HOMOLOGADO = "valor_unitario_homologado"
+    ENDERECO_PORTAL = "endereco_portal"
+    ENDERECO_API_RESULTADO = "endereco_api_resultado"
+    CONSULTADO_EM = "consultado_em"
+
+
+CANONICAL_KEYS = CanonicalKeys
+
+
+@dataclass(frozen=True)
+class CanonicalDocument:
+    """Serialized UTF-8 canonical quotation map, digests, and rounded totals."""
+
+    canonical_bytes: bytes
+    canonical_text: str
+    canonical_sha256: str
+    calculation_fingerprint: str
+    payload: dict[str, Any]
+    map_total: Decimal
+    item_totals: dict[int, Decimal]
+    item_rounded_units: dict[int, Decimal]
+    salt: str
+    issued_at: datetime.datetime
+
+
+def round_centavo(value: Decimal) -> Decimal:
+    """Round a Decimal to 2 decimal places using ROUND_HALF_UP (commercial rounding)."""
+    return value.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+
+
+def _format_utc_z(dt: datetime.datetime) -> str:
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        raise ValueError("Instant must be timezone-aware.")
+    return dt.astimezone(datetime.UTC).isoformat().replace("+00:00", "Z")
+
+
+def _decimal_to_simple_str(value: Decimal | int | float | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise TypeError("Boolean cannot be formatted as decimal string.")
+    if isinstance(value, Decimal):
+        d = value
+    elif isinstance(value, int):
+        return str(value)
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"Non-finite float in canonical form: {value!r}")
+        d = Decimal(str(value))
+    else:
+        try:
+            d = Decimal(str(value).strip())
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid decimal value: {value!r}") from exc
+
+    if not d.is_finite():
+        raise ValueError(f"Non-finite decimal value: {value!r}")
+
+    with localcontext() as ctx:
+        ctx.prec = max(28, len(d.as_tuple().digits) + 4)
+        norm = d.normalize()
+
+    if norm == 0:
+        return "0"
+    rendered = format(norm, "f")
+    if "." in rendered:
+        rendered = rendered.rstrip("0").rstrip(".")
+    return rendered or "0"
+
+
+def _centavo_str(value: Decimal) -> str:
+    return format(round_centavo(value), "f")
+
+
+def _assert_no_floats(value: Any) -> None:
+    if isinstance(value, float):
+        raise TypeError(f"Floating-point value is forbidden in canonical JSON: {value!r}")
+    if value is None or isinstance(value, (bool, int, str)):
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise TypeError(f"Canonical JSON keys must be str, got {type(k).__name__}")
+            _assert_no_floats(v)
+        return
+    if isinstance(value, list):
+        for item in value:
+            _assert_no_floats(item)
+        return
+    raise TypeError(f"Unsupported type in canonical JSON: {type(value).__name__}")
+
+
+def serialize_canonical_json(payload: dict[str, Any]) -> bytes:
+    """Serialize payload as compact sorted UTF-8 JSON without ASCII escapes or floats."""
+    _assert_no_floats(payload)
+    return json.dumps(
+        payload,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+
+
+def _unit_display_name(unit_code: str) -> str:
+    if unit_code in UNIT_MANIFEST:
+        return UNIT_MANIFEST[unit_code].display_name
+    return str(unit_code)
+
+
+def _serialize_criterion_range(memo: Any) -> dict[str, Any] | None:
+    k = CANONICAL_KEYS
+    cr = getattr(memo, "criterion_range", None)
+    if cr is None:
+        return None
+    scale_source = getattr(memo, "scale_source", None)
+    scale_source_val = scale_source.value if hasattr(scale_source, "value") else str(scale_source)
+    return {
+        k.ORIGEM_ESCALA: scale_source_val,
+        k.ESCALA: _decimal_to_simple_str(getattr(memo, "scale", None)),
+        k.INFERIOR: _decimal_to_simple_str(cr.lower),
+        k.SUPERIOR: _decimal_to_simple_str(cr.upper),
+        k.INFERIOR_EXIBICAO: _centavo_str(cr.display_lower),
+        k.SUPERIOR_EXIBICAO: _centavo_str(cr.display_upper),
+    }
+
+
+def _serialize_provenance(prov: PriceProvenance) -> dict[str, Any]:
+    k = CANONICAL_KEYS
+    return {
+        k.ORGAO: prov.agency_name,
+        k.CNPJ_ORGAO: prov.agency_cnpj,
+        k.UNIDADE_COMPRADORA: prov.purchasing_unit,
+        k.MUNICIPIO: prov.municipality,
+        k.UF: prov.state,
+        k.NUMERO_CONTROLE_PNCP: prov.pncp_control_number,
+        k.NUMERO_ITEM: int(prov.item_number),
+        k.SEQUENCIAL_RESULTADO: int(prov.result_sequence),
+        k.DATA_RESULTADO: prov.result_date.isoformat() if prov.result_date else None,
+        k.MODALIDADE: prov.modality_name,
+        k.DATA_PUBLICACAO: prov.published_on.isoformat(),
+        k.DESCRICAO_ORIGEM: prov.source_description,
+        k.UNIDADE_ORIGEM: prov.source_unit,
+        k.QUANTIDADE_ORIGEM: _decimal_to_simple_str(prov.source_quantity),
+        k.VALOR_UNITARIO_HOMOLOGADO: _decimal_to_simple_str(prov.awarded_unit_price),
+        k.ENDERECO_PORTAL: prov.portal_url,
+        k.ENDERECO_API_RESULTADO: prov.result_api_url,
+        k.CONSULTADO_EM: _format_utc_z(prov.fetched_at),
+    }
+
+
+def _build_calculation_core(
+    *,
+    procurement: Any,
+    price_survey: Any,
+    items: Sequence[Any],
+    item_summaries: Mapping[int, Any],
+) -> tuple[dict[str, Any], Decimal, dict[int, Decimal], dict[int, Decimal]]:
+    k = CANONICAL_KEYS
+    started_at = getattr(price_survey, "started_at", None)
+    closed_at = getattr(price_survey, "closed_at", None)
+    if started_at is None or closed_at is None:
+        raise ValueError("PriceSurvey must have started_at and closed_at to build canonical form.")
+
+    item_totals: dict[int, Decimal] = {}
+    item_rounded_units: dict[int, Decimal] = {}
+    map_total = Decimal("0.00")
+    serialized_items: list[dict[str, Any]] = []
+
+    for index, item in enumerate(items, start=1):
+        summary = item_summaries[item.id]
+        memo = summary.calculation_memo
+        if memo is None:
+            raise ValueError(f"Item {item.id} is missing calculation_memo.")
+        raw_estimated = summary.estimated_value
+        if raw_estimated is None:
+            raise ValueError(f"Item {item.id} is missing estimated_value.")
+
+        rounded_unit = round_centavo(raw_estimated)
+        item_total = round_centavo(rounded_unit * item.quantity)
+        item_rounded_units[item.id] = rounded_unit
+        item_totals[item.id] = item_total
+        map_total += item_total
+
+        serialized_prices: list[dict[str, Any]] = []
+        for entry in memo.entries:
+            status_val = entry.status.value if hasattr(entry.status, "value") else str(entry.status)
+            serialized_prices.append(
+                {
+                    k.ID_CANDIDATO: int(entry.candidate_id),
+                    k.PRECO_CALCULO: _decimal_to_simple_str(entry.price),
+                    k.SITUACAO: status_val,
+                    k.JUSTIFICATIVA_DESCONSIDERACAO: entry.disregard_justification,
+                    k.CRITERIO: entry.criterion,
+                    k.LIMIAR: int(entry.threshold) if entry.threshold is not None else None,
+                    k.DISTANCIA: _decimal_to_simple_str(entry.distance),
+                }
+            )
+
+        serialized_items.append(
+            {
+                k.NUMERO: index,
+                k.ID_ITEM: int(item.id),
+                k.NOME: str(item.short_description or ""),
+                k.DESCRICAO_COMPLETA: str(item.description or ""),
+                k.QUANTIDADE: _decimal_to_simple_str(item.quantity),
+                k.UNIDADE: _unit_display_name(str(item.unit)),
+                k.CODIGO_UNIDADE: str(item.unit),
+                k.SECRETARIA: str(item.requesting_department or ""),
+                k.METODO_EFETIVO: str(getattr(summary, "effective_method", "") or ""),
+                k.ORIGEM_METODO: str(getattr(summary, "method_source", "") or ""),
+                k.JUSTIFICATIVA_TROCA_METODO: str(
+                    getattr(summary, "method_justification", "") or ""
+                ),
+                k.JUSTIFICATIVA_CONJUNTO: str(getattr(summary, "sample_justification", "") or ""),
+                k.CONTAGEM_INICIAL: int(memo.initial_count),
+                k.CONTAGEM_RESTANTE: int(memo.remaining_count),
+                k.MEDIA: _decimal_to_simple_str(memo.mean),
+                k.MEDIANA: _decimal_to_simple_str(memo.median),
+                k.MENOR_VALOR: _decimal_to_simple_str(memo.min),
+                k.FAIXA_CRITERIO: _serialize_criterion_range(memo),
+                k.VALOR_UNITARIO_ESTIMADO: _centavo_str(rounded_unit),
+                k.VALOR_TOTAL: _centavo_str(item_total),
+                k.PRECOS: serialized_prices,
+            }
+        )
+
+    map_total = round_centavo(map_total)
+    core_payload: dict[str, Any] = {
+        k.FORMA: CANONICAL_FORM_NAME,
+        k.VERSAO_FORMA: CANONICAL_FORM_VERSION,
+        k.PESQUISA_INICIADA_EM: _format_utc_z(started_at),
+        k.PESQUISA_ENCERRADA_EM: _format_utc_z(closed_at),
+        k.PROCESSO: {
+            k.ID: int(procurement.id),
+            k.OBJETO: str(procurement.title),
+            k.DEMONSTRACAO: bool(procurement.is_demo),
+        },
+        k.METODOLOGIA: {
+            k.METODO: str(price_survey.estimation_method or ""),
+            k.JUSTIFICATIVA: str(price_survey.methodology_justification or ""),
+            k.FONTE: PNCP_SOURCE_TEXT,
+            k.CRITERIO_DISCREPANCIA: {
+                k.NOME: MAD_CRITERION_LABEL,
+                k.CONSTANTE_ESCALA: _decimal_to_simple_str(MAD_SCALE_CONSTANT),
+                k.LIMIAR_DESVIO: int(MAD_OUTLIER_THRESHOLD),
+                k.TOLERANCIA_DISTANCIA: _decimal_to_simple_str(MAD_DISTANCE_TOLERANCE),
+                k.PISO_ESCALA: _decimal_to_simple_str(MAD_FLOOR),
+                k.MINIMO_DESCARTE_AUTOMATICO: int(MAD_MIN_AUTO_DISCARD_COUNT),
+                k.MINIMO_TRIAGEM_DISCREPANCIA: int(MAD_MIN_SCREENING_COUNT),
+            },
+        },
+        k.VALOR_TOTAL_MAPA: _centavo_str(map_total),
+        k.ITENS: serialized_items,
+    }
+    return core_payload, map_total, item_totals, item_rounded_units
+
+
+def compute_calculation_fingerprint(
+    *,
+    procurement: Any,
+    price_survey: Any,
+    items: Sequence[Any],
+    item_summaries: Mapping[int, Any],
+) -> str:
+    """Hash calculation data excluding version, salt, issued_at, responsible, and provenance."""
+    core_payload, _, _, _ = _build_calculation_core(
+        procurement=procurement,
+        price_survey=price_survey,
+        items=items,
+        item_summaries=item_summaries,
+    )
+    core_bytes = serialize_canonical_json(core_payload)
+    return hashlib.sha256(core_bytes).hexdigest()
+
+
+def build_canonical_document(
+    *,
+    procurement: Any,
+    price_survey: Any,
+    items: Sequence[Any],
+    item_summaries: Mapping[int, Any],
+    provenance_by_key: Mapping[tuple[int, Decimal], PriceProvenance],
+    version: int,
+    issued_at: datetime.datetime,
+    research_responsible: str,
+    salt: str | None = None,
+) -> CanonicalDocument:
+    """Build canonical UTF-8 quotation map JSON bytes, SHA-256 digest, and fingerprint."""
+    k = CANONICAL_KEYS
+    resolved_salt = salt if salt is not None else secrets.token_hex(32)
+    if len(resolved_salt) != 64 or any(c not in "0123456789abcdef" for c in resolved_salt):
+        raise ValueError("Canonical salt must be 64 lowercase hex chars (32 bytes).")
+
+    core_payload, map_total, item_totals, item_rounded_units = _build_calculation_core(
+        procurement=procurement,
+        price_survey=price_survey,
+        items=items,
+        item_summaries=item_summaries,
+    )
+    calculation_fingerprint = hashlib.sha256(serialize_canonical_json(core_payload)).hexdigest()
+
+    # Attach provenance to every price entry in a copy of the core payload.
+    full_items: list[dict[str, Any]] = []
+    for item, item_dict in zip(items, core_payload[k.ITENS], strict=True):
+        memo = item_summaries[item.id].calculation_memo
+        full_prices: list[dict[str, Any]] = []
+        for entry, price_dict in zip(memo.entries, item_dict[k.PRECOS], strict=True):
+            prov = provenance_by_key[(entry.candidate_id, entry.price)]
+            full_prices.append({**price_dict, k.PROCEDENCIA: _serialize_provenance(prov)})
+        full_items.append({**item_dict, k.PRECOS: full_prices})
+
+    full_payload: dict[str, Any] = {
+        **core_payload,
+        k.SAL: resolved_salt,
+        k.VERSAO: int(version),
+        k.EMITIDO_EM: _format_utc_z(issued_at),
+        k.RESPONSAVEL: research_responsible.strip(),
+        k.ITENS: full_items,
+    }
+
+    canonical_bytes = serialize_canonical_json(full_payload)
+    canonical_text = canonical_bytes.decode("utf-8")
+    canonical_sha256 = hashlib.sha256(canonical_bytes).hexdigest()
+
+    return CanonicalDocument(
+        canonical_bytes=canonical_bytes,
+        canonical_text=canonical_text,
+        canonical_sha256=canonical_sha256,
+        calculation_fingerprint=calculation_fingerprint,
+        payload=full_payload,
+        map_total=map_total,
+        item_totals=item_totals,
+        item_rounded_units=item_rounded_units,
+        salt=resolved_salt,
+        issued_at=issued_at.astimezone(datetime.UTC),
+    )
