@@ -383,3 +383,189 @@ def test_item_method_and_sample_justification_validation_csrf_and_xss(client, mo
     html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
     assert xss not in html
     assert "&lt;img src=x onerror=alert(1)&gt;" in html
+
+
+def test_flagged_price_shows_disregard_action_and_requires_non_blank_justification(
+    client, monkeypatch
+):
+    proc, item = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    pi1 = _make_public_item(9601, price="10.00")
+    pi2 = _make_public_item(9602, price="10.00")
+    pi3 = _make_public_item(9603, price="10.00")
+    pi_out = _make_public_item(9604, price="50.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi3, pi_out])
+    for pi in (pi1, pi2, pi3, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    page_html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
+    panel = re.search(r'<section id="estimate-panel".*?</section>', page_html, re.S).group(0)
+    assert "Possível discrepante" in panel
+    assert "Desconsiderar" in panel
+    assert "Descartar" not in panel
+    disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
+    assert f'action="{disregard_url}"' in panel
+
+    for blank in ("", "   \t\n  "):
+        bad = client.post(disregard_url, {"justification": blank})
+        assert bad.status_code == 400
+        dec = ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id)
+        assert dec.manually_disregarded is False
+        assert dec.disregard_justification == ""
+
+
+def test_manual_disregard_updates_value_without_recomputing_mad_and_can_be_restored(
+    client, monkeypatch
+):
+    proc, item = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pi1 = _make_public_item(9611, price="10.00")
+    pi2 = _make_public_item(9612, price="10.00")
+    pi3 = _make_public_item(9613, price="10.00")
+    pi_out = _make_public_item(9614, price="50.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi3, pi_out])
+    for pi in (pi1, pi2, pi3, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    before = client.get(reverse("pricing:screening", args=[item.id]))
+    before_range = before.context["estimate"]["calculation_memo"].criterion_range
+    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*20,00", before.content.decode(), re.S)
+
+    disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
+    resp = client.post(disregard_url, {"justification": "Preço fora da realidade local."})
+    assert resp.status_code == 200
+    resp_html = resp.content.decode()
+    assert 'id="estimate-panel"' in resp_html
+    assert 'hx-swap-oob="true"' in resp_html
+    assert f'id="candidate-{pi_out.id}-decision"' in resp_html
+    assert "fora do cálculo: desconsiderado pela servidora" in resp_html
+    assert "Desconsiderado pela servidora" in resp_html
+    assert "Preço fora da realidade local." in resp_html
+    assert "Voltar a considerar" in resp_html
+    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*10,00", resp_html, re.S)
+    assert re.search(r"Preços no cálculo:</strong>\s*3\s*</p>", resp_html)
+
+    after = client.get(reverse("pricing:screening", args=[item.id]))
+    after_memo = after.context["estimate"]["calculation_memo"]
+    assert after_memo.criterion_range == before_range
+    row_out = re.search(
+        rf'<tr id="candidate-{pi_out.id}".*?</tr>', after.content.decode(), re.S
+    ).group(0)
+    assert "fora do cálculo: desconsiderado pela servidora" in row_out
+
+    restore_resp = client.post(disregard_url, {"action": "restore"})
+    assert restore_resp.status_code == 200
+    restore_html = restore_resp.content.decode()
+    assert 'id="estimate-panel"' in restore_html
+    assert f'id="candidate-{pi_out.id}-decision"' in restore_html
+    assert "Possível discrepante" in restore_html
+    assert "Desconsiderado pela servidora" not in restore_html
+    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*20,00", restore_html, re.S)
+    assert '<span class="stamp stamp-accepted' in restore_html
+    dec = ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id)
+    assert dec.manually_disregarded is False
+    assert dec.disregard_justification == ""
+
+
+def test_manual_disregard_persists_when_candidate_set_changes_and_clears_on_reject(
+    client, monkeypatch
+):
+    proc, item = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pi1 = _make_public_item(9621, price="10.00")
+    pi2 = _make_public_item(9622, price="10.00")
+    pi_out = _make_public_item(9623, price="50.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi_out])
+    for pi in (pi1, pi2, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
+    assert (
+        client.post(disregard_url, {"justification": "Justificativa persistente."}).status_code
+        == 200
+    )
+
+    # Reject pi2 so only 2 accepted candidates remain (below MAD screening count 3)
+    client.post(
+        reverse("pricing:decide", args=[pi2.id]),
+        {"decision": "reject", "item_id": item.id},
+    )
+    page = client.get(reverse("pricing:screening", args=[item.id]))
+    html = page.content.decode()
+    assert page.context["estimate"]["count"] == 1
+    assert page.context["estimate"]["estimated_value"] == Decimal("10.00")
+    assert "Desconsiderado pela servidora" in html
+    assert "Justificativa persistente." in html
+    assert "fora do cálculo: desconsiderado pela servidora" in html
+
+    # Rejecting the manually disregarded candidate clears the manual disregard
+    client.post(
+        reverse("pricing:decide", args=[pi_out.id]),
+        {"decision": "reject", "item_id": item.id},
+    )
+    dec = ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id)
+    assert dec.manually_disregarded is False
+    assert dec.disregard_justification == ""
+
+
+def test_disregard_validation_scope_csrf_and_xss(client, monkeypatch):
+    proc, item = _make_procurement_with_item()
+    other_item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Lápis",
+        description="Lápis preto",
+        quantity=Decimal("10"),
+        unit="CAT:PCT",
+    )
+    pi1 = _make_public_item(9631, price="10.00")
+    pi2 = _make_public_item(9632, price="10.00")
+    pi_out = _make_public_item(9633, price="50.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi_out])
+    for pi in (pi1, pi2, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+        ScreeningDecision.record(item=other_item, candidate_id=pi.id, decision="accept")
+
+    disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
+    assert client.get(disregard_url).status_code == 405
+    assert (
+        client.post(
+            reverse("pricing:disregard", args=[999999, pi_out.id]),
+            {"justification": "ok"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            reverse("pricing:disregard", args=[item.id, 999999]),
+            {"justification": "ok"},
+        ).status_code
+        == 404
+    )
+
+    ScreeningDecision.record(item=item, candidate_id=pi_out.id, decision="reject")
+    assert client.post(disregard_url, {"justification": "ok"}).status_code == 400
+    ScreeningDecision.record(item=item, candidate_id=pi_out.id, decision="accept")
+
+    csrf_client = Client(enforce_csrf_checks=True)
+    assert csrf_client.post(disregard_url, {"justification": "ok"}).status_code == 403
+
+    xss = "<script>alert('disregard-xss')</script>"
+    resp = client.post(disregard_url, {"justification": xss})
+    assert resp.status_code == 200
+    assert xss not in resp.content.decode()
+    assert "&lt;script&gt;alert(&#x27;disregard-xss&#x27;)&lt;/script&gt;" in resp.content.decode()
+
+    other_html = client.get(reverse("pricing:screening", args=[other_item.id])).content.decode()
+    assert "Desconsiderado pela servidora" not in other_html
