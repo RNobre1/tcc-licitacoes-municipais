@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from procurement.models import Procurement, RequestedItem
@@ -26,6 +26,8 @@ class PriceSurvey(models.Model):
         default="",
     )
     methodology_justification = models.TextField(blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -69,6 +71,29 @@ class PriceSurvey(models.Model):
             ],
         )
         return rows[0]
+
+    @classmethod
+    def record_started(cls, procurement: Procurement | int) -> PriceSurvey:
+        """Record the survey start timestamp on first screening; immutable once set."""
+        procurement_id = procurement.pk if isinstance(procurement, Procurement) else procurement
+        now = timezone.now()
+        with transaction.atomic():
+            cls.objects.bulk_create(
+                [
+                    cls(
+                        procurement_id=procurement_id,
+                        started_at=now,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                ],
+                ignore_conflicts=True,
+            )
+            cls.objects.filter(
+                procurement_id=procurement_id,
+                started_at__isnull=True,
+            ).update(started_at=now, updated_at=now)
+        return cls.objects.get(procurement_id=procurement_id)
 
 
 class ItemEstimation(models.Model):

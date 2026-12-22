@@ -1126,6 +1126,8 @@ def screening(request, item_id):
         raise Http404("Item not found")
 
     procurement = get_procurement_for_item(item_id)
+    if procurement is not None:
+        PriceSurvey.record_started(procurement)
 
     raw_expected_price = request.GET.get("expected_price")
     expected_price = parse_expected_price(raw_expected_price)
