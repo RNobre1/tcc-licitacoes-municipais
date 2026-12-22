@@ -1276,9 +1276,7 @@ def close_survey(request, procurement_id: int):
 
     with transaction.atomic():
         price_survey = (
-            PriceSurvey.objects.select_for_update()
-            .filter(procurement=procurement)
-            .first()
+            PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
         )
         if price_survey is not None and price_survey.closed_at is not None:
             return redirect("procurement:detail", procurement_id=procurement.id)

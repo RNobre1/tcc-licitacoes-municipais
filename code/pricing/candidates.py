@@ -307,11 +307,7 @@ def apply_fetched_item_result_record(public_item: Any, record: Any) -> None:
             if val is not None:
                 new_price = Decimal(str(val))
 
-    if (
-        new_price is not None
-        and isinstance(public_item, PublicItem)
-        and public_item.pk is not None
-    ):
+    if new_price is not None and isinstance(public_item, PublicItem) and public_item.pk is not None:
         PriceSurvey.record_candidate_awarded_price(
             public_item,
             awarded_unit_price=new_price,

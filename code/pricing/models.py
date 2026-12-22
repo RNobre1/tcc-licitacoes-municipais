@@ -237,14 +237,11 @@ class PriceSurvey(models.Model):
         for attempt in range(3):
             try:
                 with transaction.atomic():
-                    affected_procurement_ids = (
-                        ScreeningDecision.objects.filter(
-                            candidate_id=public_item.pk,
-                            decision=ScreeningDecision.Decision.ACCEPT,
-                            item__isnull=False,
-                        )
-                        .values_list("item__procurement_id", flat=True)
-                    )
+                    affected_procurement_ids = ScreeningDecision.objects.filter(
+                        candidate_id=public_item.pk,
+                        decision=ScreeningDecision.Decision.ACCEPT,
+                        item__isnull=False,
+                    ).values_list("item__procurement_id", flat=True)
                     locked_surveys = list(
                         cls.objects.select_for_update()
                         .filter(procurement_id__in=affected_procurement_ids)
@@ -274,9 +271,7 @@ class PriceSurvey(models.Model):
                         else {}
                     )
                     locked_procurement_ids = {s.procurement_id for s in locked_surveys}
-                    observed_procurement_ids = {
-                        proc_id for proc_id, _ in item_info.values()
-                    }
+                    observed_procurement_ids = {proc_id for proc_id, _ in item_info.values()}
                     unseen_procurements = observed_procurement_ids - locked_procurement_ids
                     if (
                         unseen_procurements
@@ -592,9 +587,7 @@ class ScreeningDecision(models.Model):
                 rows[0].refresh_from_db()
 
             if survey is not None and survey["closed_at"] is not None:
-                candidate = _resolve_candidate(
-                    candidate_id, item_id=item.id, lock_public_item=True
-                )
+                candidate = _resolve_candidate(candidate_id, item_id=item.id, lock_public_item=True)
                 before_price = candidate_calculation_price(
                     candidate,
                     item.unit,
@@ -651,9 +644,7 @@ class ScreeningDecision(models.Model):
                 updated_at=now,
             )
             if survey is not None and survey["closed_at"] is not None:
-                candidate = _resolve_candidate(
-                    candidate_id, item_id=item.id, lock_public_item=True
-                )
+                candidate = _resolve_candidate(candidate_id, item_id=item.id, lock_public_item=True)
                 before_price = candidate_calculation_price(
                     candidate,
                     item.unit,
@@ -706,9 +697,7 @@ class ScreeningDecision(models.Model):
                 updated_at=now,
             )
             if survey is not None and survey["closed_at"] is not None:
-                candidate = _resolve_candidate(
-                    candidate_id, item_id=item.id, lock_public_item=True
-                )
+                candidate = _resolve_candidate(candidate_id, item_id=item.id, lock_public_item=True)
                 before_price = candidate_calculation_price(
                     candidate,
                     item.unit,
