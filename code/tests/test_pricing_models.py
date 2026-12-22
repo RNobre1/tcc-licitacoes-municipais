@@ -334,3 +334,24 @@ def test_restore_disregarded_only_updates_the_given_item():
     assert dec_a.disregard_justification == ""
     assert dec_b.manually_disregarded is True
     assert dec_b.disregard_justification == "Justificativa B"
+
+
+def test_screening_decision_disregard_rejects_rejected_decision():
+    item = _make_item()
+    ScreeningDecision.record(
+        item=item,
+        candidate_id=506,
+        decision=ScreeningDecision.Decision.REJECT,
+    )
+
+    with pytest.raises(ValueError, match="Only accepted candidates"):
+        ScreeningDecision.disregard(
+            item=item,
+            candidate_id=506,
+            justification="Valor incompatível.",
+        )
+
+    dec = ScreeningDecision.objects.get(item=item, candidate_id=506)
+    assert dec.decision == ScreeningDecision.Decision.REJECT
+    assert dec.manually_disregarded is False
+    assert dec.disregard_justification == ""
