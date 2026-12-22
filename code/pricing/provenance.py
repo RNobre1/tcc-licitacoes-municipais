@@ -433,7 +433,7 @@ def _resolve_single_item(
     modality_name = _resolve_modality_name(pub_obj, int(pi.modality))
 
     source_description = str(source_item_obj.get("descricao") or "").strip()
-    source_unit = str(source_item_obj.get("unidadeMedida") or "").strip()
+    source_unit = str(source_item_obj.get("unidadeMedida") or "")
     source_quantity = _parse_decimal(source_item_obj.get("quantidade"))
     if source_quantity is None:
         source_quantity = pi.quantity
