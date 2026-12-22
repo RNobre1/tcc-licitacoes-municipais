@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-from django.db import connections
+from django.db import connections, transaction
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
@@ -1274,17 +1274,31 @@ def close_survey(request, procurement_id: int):
     if procurement is None:
         raise Http404("Procurement not found")
 
-    price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
-    if price_survey is not None and price_survey.closed_at is not None:
-        return redirect("procurement:detail", procurement_id=procurement.id)
-
-    estimation_summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
-    if not can_close_price_survey(price_survey, estimation_summary):
-        return HttpResponseBadRequest(
-            b"Price survey cannot be closed while pending requirements remain."
+    with transaction.atomic():
+        price_survey = (
+            PriceSurvey.objects.select_for_update()
+            .filter(procurement=procurement)
+            .first()
         )
+        if price_survey is not None and price_survey.closed_at is not None:
+            return redirect("procurement:detail", procurement_id=procurement.id)
 
-    PriceSurvey.close(procurement)
+        estimation_summary = summarize_procurement_estimation(
+            procurement, price_survey=price_survey
+        )
+        if not can_close_price_survey(price_survey, estimation_summary):
+            if price_survey is None or price_survey.started_at is None:
+                message = "Pesquisa ainda não iniciada."
+            elif not estimation_summary.item_summaries:
+                message = "Nenhum item cadastrado."
+            else:
+                message = "Há pendências na pesquisa ou nos itens."
+            return HttpResponseBadRequest(
+                message,
+                content_type="text/plain; charset=utf-8",
+            )
+
+        PriceSurvey.close(procurement)
     return redirect("procurement:detail", procurement_id=procurement.id)
 
 

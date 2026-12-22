@@ -249,7 +249,9 @@ def test_started_survey_with_zero_items_hides_close_button_shows_reason_and_reje
     assert "Nenhum item cadastrado" in section
     assert "Encerrar" not in section
 
-    assert client.post(reverse("pricing:close_survey", args=[proc.id])).status_code == 400
+    close_resp = client.post(reverse("pricing:close_survey", args=[proc.id]))
+    assert close_resp.status_code == 400
+    assert "Nenhum item cadastrado" in close_resp.content.decode()
     assert PriceSurvey.objects.get(procurement=proc).closed_at is None
 
 
@@ -302,9 +304,17 @@ def test_close_survey_succeeds_when_ready_renders_closed_state_and_is_idempotent
     assert f'action="{close_url}"' in ready_section
     assert "Encerrar pesquisa" in ready_section
 
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
     now[0] = t_close
-    close_resp = client.post(close_url)
+    with CaptureQueriesContext(connection) as queries:
+        close_resp = client.post(close_url)
     assert close_resp.status_code == 302
+    assert any(
+        "pricing_pricesurvey" in q["sql"] and "FOR UPDATE" in q["sql"]
+        for q in queries
+    )
     assert close_resp["Location"] == reverse("procurement:detail", args=[proc.id])
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
 
