@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import math
 import os
 import random
 import re
@@ -16,6 +17,8 @@ from evaluation.files import atomic_write_json
 
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 MAX_BLOCK_ITEMS = 3
+# Optional report fields shown with the description once the item starts.
+OPTIONAL_ITEM_FIELDS: tuple[str, str] = ("unit", "quantity")
 
 
 def _find_git_repo_root(path: Path) -> Path | None:
@@ -53,25 +56,42 @@ def _json_for_html_script(value: Any) -> str:
     )
 
 
-def validate_timing_session_input(raw_items: Any) -> list[dict[str, str]]:
-    """Validate and extract strictly (procurement, item, description) from input items."""
+def _optional_item_value(entry: Mapping[str, Any], field: str, idx: int) -> Any:
+    """Return an optional unit or quantity verbatim; refuse it when present but unusable."""
+    value = entry[field]
+    if field == "unit":
+        valid = isinstance(value, str) and value != "" and not value.isspace()
+    else:
+        valid = (isinstance(value, str) and value.strip() != "") or (
+            isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+        )
+    if not valid:
+        raise ValueError(f"Input entry {idx} has an invalid {field!r}")
+    return value
+
+
+def validate_timing_session_input(raw_items: Any) -> list[dict[str, Any]]:
+    """Validate and extract (procurement, item, description) and optional unit/quantity."""
     if not isinstance(raw_items, list) or not raw_items:
         raise ValueError("Timing session input must be a non-empty JSON list")
 
     seen_keys: set[tuple[str, str]] = set()
     counts_by_procurement: dict[str, int] = {}
-    cleaned: list[dict[str, str]] = []
+    cleaned: list[dict[str, Any]] = []
 
     for idx, entry in enumerate(raw_items):
         if not isinstance(entry, Mapping):
             raise ValueError(f"Input entry {idx} must be a JSON object")
 
-        extracted: dict[str, str] = {}
+        extracted: dict[str, Any] = {}
         for field in ("procurement", "item", "description"):
             val = entry.get(field)
             if not isinstance(val, str) or not val.strip():
                 raise ValueError(f"Input entry {idx} must have a non-empty string {field!r}")
             extracted[field] = val
+        for field in OPTIONAL_ITEM_FIELDS:
+            if field in entry:
+                extracted[field] = _optional_item_value(entry, field, idx)
 
         key = (extracted["procurement"], extracted["item"])
         if key in seen_keys:
@@ -92,14 +112,20 @@ def validate_timing_session_input(raw_items: Any) -> list[dict[str, str]]:
     return cleaned
 
 
-def compute_input_sha256(items: Sequence[Mapping[str, str]]) -> str:
-    """Compute canonical permutation-invariant SHA-256 over (procurement, item, description)."""
+def _present_item_fields(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the optional fields the input actually carries, so absent ones keep old hashes."""
+    return {field: entry[field] for field in OPTIONAL_ITEM_FIELDS if field in entry}
+
+
+def compute_input_sha256(items: Sequence[Mapping[str, Any]]) -> str:
+    """Compute canonical permutation-invariant SHA-256 over the input items."""
     canonical = sorted(
         (
             {
                 "procurement": entry["procurement"],
                 "item": entry["item"],
                 "description": entry["description"],
+                **_present_item_fields(entry),
             }
             for entry in items
         ),
@@ -147,7 +173,7 @@ def create_timing_session_plan(
     items = validate_timing_session_input(list(raw_items))
     input_sha256 = compute_input_sha256(items)
 
-    by_procurement: dict[str, list[dict[str, str]]] = {}
+    by_procurement: dict[str, list[dict[str, Any]]] = {}
     for entry in items:
         by_procurement.setdefault(entry["procurement"], []).append(entry)
 
@@ -215,6 +241,7 @@ def create_timing_session_plan(
                         "procurement": entry["procurement"],
                         "item": entry["item"],
                         "description": entry["description"],
+                        **_present_item_fields(entry),
                         "condition": cond,
                         "block": block_counter,
                         "pair": pair_idx,
@@ -322,6 +349,8 @@ h1{font-size:22px;margin:0}
   min-height:92px;margin:12px 0
 }
 .desc-hidden{color:var(--muted);font-style:italic;font-size:17px}
+.desc-meta{margin-top:12px;font-size:17px;color:var(--muted)}
+.desc-meta strong{color:var(--fg);font-weight:600}
 .metrics-row{
   display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;
   margin:14px 0;padding:12px 14px;border-radius:10px;
@@ -1638,7 +1667,27 @@ function render() {
     hiddenSpan.textContent = "Descrição oculta até clicar em Iniciar.";
     descBox.appendChild(hiddenSpan);
   } else {
-    descBox.textContent = item.description;
+    const descText = document.createElement("div");
+    descText.textContent = item.description;
+    descBox.appendChild(descText);
+    if (item.unit !== undefined || item.quantity !== undefined) {
+      const metaEl = document.createElement("div");
+      metaEl.className = "desc-meta";
+      if (item.unit !== undefined) {
+        metaEl.appendChild(document.createTextNode("Unidade: "));
+        const unitVal = document.createElement("strong");
+        unitVal.textContent = String(item.unit);
+        metaEl.appendChild(unitVal);
+      }
+      if (item.quantity !== undefined) {
+        if (item.unit !== undefined) metaEl.appendChild(document.createTextNode(" · "));
+        metaEl.appendChild(document.createTextNode("Quantidade: "));
+        const qtyVal = document.createElement("strong");
+        qtyVal.textContent = String(item.quantity);
+        metaEl.appendChild(qtyVal);
+      }
+      descBox.appendChild(metaEl);
+    }
   }
   card.appendChild(descBox);
 

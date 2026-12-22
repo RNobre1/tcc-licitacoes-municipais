@@ -285,7 +285,7 @@ def test_draw_timing_session_items_reproducibility_order_invariance_and_privacy(
     # Check schema and verbatim preservation of text/unit/quantity
     proc_counts: dict[str, int] = {}
     for row in itens_a:
-        assert set(row.keys()) == {"procurement", "item", "description"}
+        assert set(row.keys()) == {"procurement", "item", "description", "unit", "quantity"}
         assert isinstance(row["item"], str)
         proc_counts[row["procurement"]] = proc_counts.get(row["procurement"], 0) + 1
     assert proc_counts == {"Processo 1": 17, "Processo 2": 23}
@@ -920,3 +920,39 @@ def test_d2_itens_json_uses_per_procurement_positions_matching_cadastro_order(tm
         assert it_row["description"] == compose_query_text(
             cad_row["short_description"], cad_row["description"]
         )
+
+
+def test_d3_itens_json_includes_raw_report_unit_and_quantity(tmp_path: Path):
+    from evaluation.battery.timing_session_draw import run_timing_session_draw
+    from evaluation.battery.timing_session_page import create_timing_session_plan
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "d3_draw")
+    # Customize one item in Alfa with explicit "Caixa com 100" unit
+    rep_path = eval_dir / "Cotacao_Alfa_02.json"
+    rep_data = json.loads(rep_path.read_text(encoding="utf-8"))
+    for it in rep_data["items"]:
+        it["unit"] = "Caixa com 100"
+        it["quantity"] = "12.5"
+    rep_path.write_text(json.dumps(rep_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    out_dir = eval_dir / "sessao-tempo"
+    run_timing_session_draw(eval_dir=eval_dir, output_dir=out_dir)
+
+    itens = json.loads((out_dir / "itens.json").read_text(encoding="utf-8"))
+    cadastro = json.loads((out_dir / "cadastro.json").read_text(encoding="utf-8"))
+    assert len(itens) == 40
+    for it_row, cad_row in zip(itens, cadastro, strict=True):
+        assert "unit" in it_row
+        assert "quantity" in it_row
+        assert it_row["unit"] == cad_row["unit"]
+        assert it_row["quantity"] == cad_row["quantity"]
+        if it_row["procurement"] == "Processo 1":
+            assert it_row["unit"] == "Caixa com 100"
+            assert it_row["quantity"] == "12.5"
+
+    # Raw unit must NOT be canonicalized to CAT:CX
+    assert "CAT:CX" not in (out_dir / "itens.json").read_text(encoding="utf-8")
+
+    # create_timing_session_plan accepts itens.json directly and carries unit/quantity
+    plan = create_timing_session_plan(itens, seed=42)
+    assert all("unit" in entry and "quantity" in entry for entry in plan["items"])

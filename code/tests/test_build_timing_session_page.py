@@ -1685,3 +1685,319 @@ if (!closedEv || closedEv.gap_ms !== 60001 || !s2.gapNotice) {
     assert p_b2_over.returncode == 0, (
         f"closed_gap 60001ms failed:\nSTDOUT:{p_b2_over.stdout}\nSTDERR:{p_b2_over.stderr}"
     )
+
+
+def test_d3_optional_unit_and_quantity_embedded_escaped_and_backward_compatible(tmp_path: Path):
+    from evaluation.battery.timing_session_page import (
+        build_timing_session_page,
+        create_timing_session_plan,
+    )
+
+    # Without unit/quantity still works and does not add those keys
+    plain_plan = create_timing_session_plan(_sample_items(), seed=42)
+    assert all("unit" not in entry and "quantity" not in entry for entry in plain_plan["items"])
+
+    # With raw report unit & quantity (including HTML injection tokens)
+    items_with_meta = [
+        {
+            "procurement": "P1",
+            "item": "1",
+            "description": "Luva de procedimento",
+            "unit": "Caixa com 100",
+            "quantity": "12.5",
+        },
+        {
+            "procurement": "P1",
+            "item": "2",
+            "description": "Agulha descartavel",
+            "unit": "</script><img src=x onerror=alert(1)> & __TITLE__",
+            "quantity": 250,
+        },
+        {
+            "procurement": "P2",
+            "item": "1",
+            "description": "Seringa 10ml",
+            "unit": "UN",
+            "quantity": 0.5,
+        },
+        {
+            "procurement": "P2",
+            "item": "2",
+            "description": "Item sem unidade nem quantidade",
+        },
+    ]
+    in_path = tmp_path / "items_meta.json"
+    in_path.write_text(json.dumps(items_with_meta, ensure_ascii=False), encoding="utf-8")
+    plan_path = tmp_path / "plano.json"
+    html_path = tmp_path / "sessao.html"
+
+    res = build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=plan_path,
+        output_path=html_path,
+        seed=42,
+    )
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    html_text = html_path.read_text(encoding="utf-8")
+
+    # Single <script> tag and escaped PLAN payload
+    assert len(re.findall(r"<script\b", html_text, flags=re.IGNORECASE)) == 1
+    assert len(re.findall(r"</script\b", html_text, flags=re.IGNORECASE)) == 1
+    match = re.search(
+        r"const PLAN = (?P<data>.*?);\nconst PLAN_SHA256 = ", html_text, flags=re.DOTALL
+    )
+    assert match is not None
+    raw_slice = match.group("data")
+    assert "<" not in raw_slice
+    assert ">" not in raw_slice
+    assert "&" not in raw_slice
+
+    by_key = {(it["procurement"], it["item"]): it for it in plan["items"]}
+    assert by_key[("P1", "1")]["unit"] == "Caixa com 100"
+    assert by_key[("P1", "1")]["quantity"] == "12.5"
+    assert by_key[("P1", "2")]["unit"] == "</script><img src=x onerror=alert(1)> & __TITLE__"
+    assert by_key[("P1", "2")]["quantity"] == 250
+    assert by_key[("P2", "1")]["quantity"] == 0.5
+    assert "unit" not in by_key[("P2", "2")]
+    assert "quantity" not in by_key[("P2", "2")]
+
+    # Changing unit changes input_sha256 and plan_sha256
+    modified = [dict(row) for row in items_with_meta]
+    modified[0]["unit"] = "Caixa com 50"
+    mod_plan = create_timing_session_plan(modified, seed=42)
+    assert mod_plan["input_sha256"] != res["input_sha256"]
+    assert mod_plan["plan_sha256"] != res["plan_sha256"]
+
+    # Invalid explicit unit or quantity is refused
+    for bad_meta in (
+        {"unit": "   "},
+        {"unit": 123},
+        {"quantity": "   "},
+        {"quantity": True},
+    ):
+        bad_list = [{**items_with_meta[0], **bad_meta}, items_with_meta[1]]
+        with pytest.raises(ValueError):
+            create_timing_session_plan(bad_list, seed=42)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runtime not installed")
+def test_d3_page_renders_unit_and_quantity_only_after_iniciar_for_both_conditions_in_node(
+    tmp_path: Path,
+):
+    from evaluation.battery.timing_session_page import build_timing_session_page
+
+    # Build a 4-item P1 session (2 system, 2 current_tool) + 2-item P2 (one without unit/quantity)
+    items = [
+        {
+            "procurement": "Processo 1",
+            "item": str(i),
+            "description": f"Especificacao item {i}",
+            "unit": "Caixa com 100" if i != 2 else "<script>XSS</script> & Caixa",
+            "quantity": f"{i * 7}",
+        }
+        for i in range(1, 5)
+    ] + [
+        {
+            "procurement": "Processo 2",
+            "item": "1",
+            "description": "Especificacao P2 com meta",
+            "unit": "Rolo 50m",
+            "quantity": 3,
+        },
+        {
+            "procurement": "Processo 2",
+            "item": "2",
+            "description": "Especificacao P2 sem meta",
+        },
+    ]
+    in_path = tmp_path / "items_d3_dom.json"
+    in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    html_path = tmp_path / "sessao.html"
+    build_timing_session_page(
+        input_path=in_path,
+        plan_output_path=tmp_path / "plano.json",
+        output_path=html_path,
+        seed=42,
+    )
+    js_body = _extract_js_body(html_path.read_text(encoding="utf-8"))
+
+    dom_harness = (
+        """
+const storageMap = new Map();
+let fakeEpoch = 1700000000000;
+let fakePerf = 1000;
+globalThis.setInterval = () => 0;
+globalThis.clearInterval = () => {};
+globalThis.Date = class extends Date {
+  static now() { return fakeEpoch; }
+  constructor(...args) { super(...(args.length ? args : [fakeEpoch])); }
+};
+globalThis.performance = { now: () => fakePerf };
+globalThis.localStorage = {
+  getItem: k => storageMap.has(k) ? storageMap.get(k) : null,
+  setItem: (k, v) => storageMap.set(k, String(v)),
+  removeItem: k => storageMap.delete(k),
+};
+function mkEl(tag) {
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: "",
+    className: "",
+    style: {},
+    children: [],
+    _text: "",
+    _innerHTML: "",
+    attributes: {},
+    classList: { add: () => {}, toggle: () => {} },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    appendChild(child) { this.children.push(child); return child; },
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    click: () => {},
+  };
+  Object.defineProperty(el, "textContent", {
+    get() {
+      if (this.children.length > 0) {
+        return this.children.map(c => c.textContent).join(" ");
+      }
+      return this._text;
+    },
+    set(v) {
+      this.children = [];
+      this._text = String(v ?? "");
+    },
+  });
+  Object.defineProperty(el, "innerHTML", {
+    get() { return this._innerHTML; },
+    set(v) {
+      if (v === "") {
+        this.children = [];
+        this._text = "";
+      }
+      this._innerHTML = String(v);
+    },
+  });
+  return el;
+}
+const elementsById = {
+  "stage": mkEl("section"),
+  "progress-summary": mkEl("span"),
+  "tab-lock-banner": mkEl("div"),
+  "gap-notice-banner": mkEl("div"),
+  "import-error-banner": mkEl("div"),
+  "mid-pair-warning": mkEl("div"),
+  "btn-export": mkEl("button"),
+  "export-status": mkEl("span"),
+  "storage-status": mkEl("span"),
+};
+globalThis.document = {
+  getElementById: id => elementsById[id] || null,
+  addEventListener: () => {},
+  createElement: mkEl,
+  createTextNode: text => ({ textContent: String(text ?? ""), children: [] }),
+};
+globalThis.window = { scrollTo: () => {}, addEventListener: () => {} };
+globalThis.Blob = class { constructor(parts) { this.parts = parts; } };
+globalThis.URL = { createObjectURL: () => "blob:mock" };
+"""
+        + js_body
+        + "\nconst INPUT_ROWS = "
+        + json.dumps(items, ensure_ascii=False)
+        + ";\n"
+        + """
+const qtyToken = q => new RegExp(
+  "(?<![0-9.,])" + String(q).replace(/[.]/g, "\\.") + "(?![0-9.,])"
+);
+"""
+        + """
+const eng = globalThis.__TIMING_ENGINE__;
+function findDescBox(root) {
+  if (root.className === "desc-box") return root;
+  for (const c of root.children || []) {
+    const found = findDescBox(c);
+    if (found) return found;
+  }
+  return null;
+}
+
+const seenConditions = new Set();
+const stageEl = elementsById["stage"];
+for (let i = 0; i < PLAN.items.length; i++) {
+  // Expected unit and quantity come from the input rows, not from the plan.
+  const planRef = PLAN.items[i];
+  const row = INPUT_ROWS.find(
+    r => r.procurement === planRef.procurement && r.item === planRef.item
+  );
+  const planItem = { ...planRef, unit: row.unit, quantity: row.quantity };
+  seenConditions.add(planItem.condition);
+
+  // Idle (before Iniciar): desc-box must hide description, unit, and quantity
+  const idleBox = findDescBox(stageEl);
+  if (!idleBox) throw new Error("Missing desc-box in idle state");
+  const idleTxt = idleBox.textContent;
+  if (!idleTxt.includes("Descrição oculta")) {
+    throw new Error("Expected hidden placeholder before Iniciar, got: " + idleTxt);
+  }
+  if (
+    idleTxt.includes(planItem.description) ||
+    (planItem.unit !== undefined && idleTxt.includes(planItem.unit)) ||
+    (planItem.quantity !== undefined && idleTxt.includes(String(planItem.quantity)))
+  ) {
+    throw new Error("Metadata leaked before Iniciar: " + idleTxt);
+  }
+
+  // Click Iniciar: description, unit, and quantity all appear together for BOTH conditions
+  const startBtn = (function findBtn(el) {
+    if (el.id === "btn-start") return el;
+    for (const c of el.children || []) { const f = findBtn(c); if (f) return f; }
+    return null;
+  })(stageEl);
+  if (!startBtn) throw new Error("Missing btn-start");
+  startBtn.onclick();
+
+  const shownBox = findDescBox(stageEl);
+  const shownTxt = shownBox.textContent;
+  if (!shownTxt.includes(planItem.description)) {
+    throw new Error("Missing description after Iniciar: " + shownTxt);
+  }
+  if (planItem.unit !== undefined && !shownTxt.includes(planItem.unit)) {
+    throw new Error("Missing unit after Iniciar (" + planItem.condition + "): " + shownTxt);
+  }
+  if (planItem.quantity !== undefined && !qtyToken(planItem.quantity).test(shownTxt)) {
+    throw new Error("Missing quantity after Iniciar (" + planItem.condition + "): " + shownTxt);
+  }
+  const noUnit = planItem.unit === undefined;
+  if (noUnit && (shownTxt.includes("undefined") || shownTxt.includes("Unidade:"))) {
+    throw new Error("Unexpected unit label for item without unit: " + shownTxt);
+  }
+  if (shownBox._innerHTML !== "") {
+    throw new Error("Expected textContent-only escaping, got innerHTML: " + shownBox._innerHTML);
+  }
+
+  // Advance to next item via UI handlers
+  const btnDone = (function findBtn(el) {
+    if (el.id === "btn-done") return el;
+    for (const c of el.children || []) { const f = findBtn(c); if (f) return f; }
+    return null;
+  })(stageEl);
+  btnDone.onclick();
+  const numIn = (function findIn(el) {
+    if (el.id === "prices-input") return el;
+    for (const c of el.children || []) { const f = findIn(c); if (f) return f; }
+    return null;
+  })(stageEl);
+  numIn.value = "3";
+  const btnConfirm = (function findBtn(el) {
+    if (el.id === "btn-confirm-prices") return el;
+    for (const c of el.children || []) { const f = findBtn(c); if (f) return f; }
+    return null;
+  })(stageEl);
+  btnConfirm.onclick();
+}
+if (!seenConditions.has("system") || !seenConditions.has("current_tool")) {
+  throw new Error("Expected both conditions in session");
+}
+"""
+    )
+    proc = subprocess.run(["node", "-e", dom_harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"node failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"

@@ -249,6 +249,8 @@ def draw_timing_session_items(
                 "procurement": proc_label,
                 "item": str(proc_item_positions[proc_label]),
                 "description": it.query_text,
+                "unit": it.unit,
+                "quantity": it.quantity,
             }
         )
     registration_items = [
