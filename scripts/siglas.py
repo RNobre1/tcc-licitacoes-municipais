@@ -66,6 +66,10 @@ TODAS: tuple[Sigla, ...] = (
         extenso="Instrução normativa",
     ),
     Sigla(
+        sigla="IR",
+        extenso="Recuperação de informação",
+    ),
+    Sigla(
         sigla="JSON",
         extenso="JavaScript Object Notation",
         italico=True,
