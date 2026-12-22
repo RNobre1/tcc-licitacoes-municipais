@@ -160,9 +160,11 @@ def test_format_survey_instant_converts_utc_to_organization_timezone_and_rolls_d
     from ingestion.management.commands.fetch_pncp import PNCP_TIMEZONE
     from pricing import formatting
 
-    assert formatting.ORGANIZATION_TIMEZONE == ZoneInfo("America/Santarem")
+    assert isinstance(formatting.ORGANIZATION_TIMEZONE, ZoneInfo)
+    assert formatting.ORGANIZATION_TIMEZONE.key == "America/Santarem"
     assert formatting.ORGANIZATION_TIMEZONE_LABEL == "hora legal do Pará"
-    assert PNCP_TIMEZONE == ZoneInfo("America/Sao_Paulo")
+    assert isinstance(PNCP_TIMEZONE, ZoneInfo)
+    assert PNCP_TIMEZONE.key == "America/Sao_Paulo"
 
     afternoon_utc = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
     assert (
@@ -214,5 +216,7 @@ def test_format_survey_instant_template_filter():
 
     dt = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
     tpl = Template("{% load pricing_extras %}{{ val|format_survey_instant }}")
-    assert tpl.render(Context({"val": dt})) == "22/12/2026, às 15h42 (hora legal do Pará, UTC\u22123)"
+    assert (
+        tpl.render(Context({"val": dt})) == "22/12/2026, às 15h42 (hora legal do Pará, UTC\u22123)"
+    )
     assert tpl.render(Context({"val": None})) == "—"

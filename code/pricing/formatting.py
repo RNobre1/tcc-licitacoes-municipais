@@ -28,10 +28,10 @@ def format_survey_instant(dt: datetime.datetime | None) -> str:
     else:
         sign = "\u2212" if total_minutes < 0 else "+"
         hours, minutes = divmod(abs(total_minutes), 60)
-        offset_label = (
-            f"UTC{sign}{hours}:{minutes:02d}" if minutes else f"UTC{sign}{hours}"
-        )
-    return f"{local_dt:%d/%m/%Y}, às {local_dt:%Hh%M} ({ORGANIZATION_TIMEZONE_LABEL}, {offset_label})"
+        offset_label = f"UTC{sign}{hours}:{minutes:02d}" if minutes else f"UTC{sign}{hours}"
+    return (
+        f"{local_dt:%d/%m/%Y}, às {local_dt:%Hh%M} ({ORGANIZATION_TIMEZONE_LABEL}, {offset_label})"
+    )
 
 
 def format_decimal(value: Any) -> str:
