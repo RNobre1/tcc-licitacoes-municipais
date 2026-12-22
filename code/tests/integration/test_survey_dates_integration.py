@@ -329,9 +329,7 @@ def test_concurrent_price_survey_record_serializes_before_after_state():
         survey = PriceSurvey.objects.get(procurement=proc)
         assert (
             survey.estimation_method == EstimationMethod.MEDIAN.value and survey.closed_at == t_two
-        ) or (
-            survey.estimation_method == EstimationMethod.MEAN.value and survey.closed_at == t_one
-        )
+        ) or (survey.estimation_method == EstimationMethod.MEAN.value and survey.closed_at == t_one)
     finally:
         proc.delete()
 

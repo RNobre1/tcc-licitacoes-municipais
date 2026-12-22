@@ -311,10 +311,7 @@ def test_close_survey_succeeds_when_ready_renders_closed_state_and_is_idempotent
     with CaptureQueriesContext(connection) as queries:
         close_resp = client.post(close_url)
     assert close_resp.status_code == 302
-    assert any(
-        "pricing_pricesurvey" in q["sql"] and "FOR UPDATE" in q["sql"]
-        for q in queries
-    )
+    assert any("pricing_pricesurvey" in q["sql"] and "FOR UPDATE" in q["sql"] for q in queries)
     assert close_resp["Location"] == reverse("procurement:detail", args=[proc.id])
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
 
@@ -662,10 +659,358 @@ def test_pre_closing_changes_keep_closed_at_none_and_closing_never_moves_backwar
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
 
 
-def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_layer(monkeypatch):
+def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
+    list[tuple[str, str, int, str]],
+    set[tuple[str, str]],
+    dict[tuple[str, str], list[tuple[int, str]]],
+]:
     import ast
     from pathlib import Path
 
+    target_models = {"PriceSurvey", "ItemEstimation", "ScreeningDecision"}
+    pricing_model_classes = {
+        "PriceSurvey",
+        "ItemEstimation",
+        "ScreeningQuery",
+        "ScreeningDecision",
+    }
+    related_managers = {
+        "price_survey",
+        "item_estimation",
+        "screening_decisions",
+        "screeningdecision_set",
+    }
+    orm_write_methods = {
+        "create",
+        "get_or_create",
+        "update_or_create",
+        "update",
+        "bulk_create",
+        "bulk_update",
+        "delete",
+        "save",
+        "save_base",
+        "add",
+        "remove",
+        "clear",
+        "set",
+    }
+    value_dataclasses = {"Candidate", "PublicItemSim", "ResolvedGroundTruthItem"}
+    sql_write_re = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from)\b", re.I)
+    target_tables_re = re.compile(
+        r"\b(pricing_pricesurvey|pricing_itemestimation|pricing_screeningdecision)\b", re.I
+    )
+
+    def _iter_scope_nodes(stmts):
+        stack = [
+            s
+            for s in stmts
+            if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        ]
+        while stack:
+            node = stack.pop()
+            yield node
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                stack.append(child)
+
+    def _collect_scopes(tree):
+        scopes = [("<module>", None, None, tree.body, False)]
+
+        def visit_stmts(stmts, class_stack, fn_prefix):
+            for stmt in stmts:
+                if isinstance(stmt, ast.ClassDef):
+                    cname = stmt.name
+                    cqual = f"{fn_prefix}.{cname}" if fn_prefix else cname
+                    scopes.append((cqual, cname, None, stmt.body, True))
+                    visit_stmts(stmt.body, [*class_stack, cname], cqual)
+                elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    fqual = f"{fn_prefix}.{stmt.name}" if fn_prefix else stmt.name
+                    enclosing_cls = class_stack[-1] if class_stack else None
+                    scopes.append((fqual, enclosing_cls, stmt.args, stmt.body, False))
+                    visit_stmts(stmt.body, class_stack, fqual)
+                elif isinstance(
+                    stmt,
+                    (ast.If, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While, ast.Try),
+                ):
+                    for attr in ("body", "orelse", "finalbody"):
+                        sub = getattr(stmt, attr, None)
+                        if isinstance(sub, list):
+                            visit_stmts(sub, class_stack, fn_prefix)
+                    if isinstance(stmt, ast.Try):
+                        for handler in stmt.handlers:
+                            visit_stmts(handler.body, class_stack, fn_prefix)
+
+        visit_stmts(tree.body, [], "")
+        return scopes
+
+    def _parse_imports(tree):
+        model_aliases = {}
+        module_aliases = set()
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.module
+                and node.module.endswith("pricing.models")
+            ):
+                for alias in node.names:
+                    local = alias.asname or alias.name
+                    if alias.name in pricing_model_classes:
+                        model_aliases[local] = alias.name
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "pricing.models":
+                        module_aliases.add(alias.asname or alias.name)
+        return model_aliases, module_aliases
+
+    def _expr_refs(expr, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets):
+        if expr is None:
+            return False
+        if isinstance(expr, ast.Name):
+            if expr.id in tainted_vars:
+                return True
+            if expr.id in targets or model_aliases.get(expr.id) in targets:
+                return True
+            return bool(enclosing_cls in targets and expr.id in ("self", "cls"))
+        if isinstance(expr, ast.Attribute):
+            if expr.attr in targets or expr.attr in related_managers:
+                return True
+            return _expr_refs(
+                expr.value, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+            )
+        if isinstance(expr, ast.Call):
+            return _expr_refs(
+                expr.func, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+            )
+        if isinstance(expr, ast.Subscript):
+            return _expr_refs(
+                expr.value, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+            )
+        return False
+
+    def _call_name(func):
+        if isinstance(func, ast.Name):
+            return func.id
+        if isinstance(func, ast.Attribute):
+            return func.attr
+        return None
+
+    def _is_django_field_decl(stmt, is_class_body):
+        if not is_class_body:
+            return False
+        if (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+        ):
+            val = stmt.value
+            if isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute):
+                return val.func.attr.endswith("Field")
+        return False
+
+    code_dir = Path(__file__).resolve().parent.parent
+    target_writes_outside: list[tuple[str, str, int, str]] = []
+    model_writers: set[tuple[str, str]] = set()
+    awarded_writes: dict[tuple[str, str], list[tuple[int, str]]] = {}
+
+    for path in sorted(code_dir.rglob("*.py")):
+        rel_path = path.relative_to(code_dir)
+        if any(
+            part in {".venv", "tests", "migrations", "__pycache__", ".git", ".pytest_cache"}
+            or part.startswith(".")
+            for part in rel_path.parts
+        ):
+            continue
+        rel = rel_path.as_posix()
+        tree = ast.parse(path.read_text(), filename=rel)
+        model_aliases, module_aliases = _parse_imports(tree)
+
+        for qualname, enclosing_cls, fn_args, stmts, is_class_body in _collect_scopes(tree):
+            effective_stmts = [s for s in stmts if not _is_django_field_decl(s, is_class_body)]
+            tainted_targets: set[str] = set()
+            tainted_all_models: set[str] = set()
+            if fn_args is not None:
+                all_args = [
+                    *fn_args.posonlyargs,
+                    *fn_args.args,
+                    *fn_args.kwonlyargs,
+                ]
+                for arg in all_args:
+                    if arg.annotation is not None:
+                        ann_src = ast.unparse(arg.annotation)
+                        if any(m in ann_src for m in target_models):
+                            tainted_targets.add(arg.arg)
+                        if any(m in ann_src for m in pricing_model_classes):
+                            tainted_all_models.add(arg.arg)
+            for _ in range(4):
+                for node in _iter_scope_nodes(effective_stmts):
+                    if isinstance(node, ast.Assign):
+                        if _expr_refs(
+                            node.value,
+                            tainted_targets,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            target_models,
+                        ):
+                            for tgt in node.targets:
+                                if isinstance(tgt, ast.Name):
+                                    tainted_targets.add(tgt.id)
+                        if rel == "pricing/models.py" and _expr_refs(
+                            node.value,
+                            tainted_all_models,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            pricing_model_classes,
+                        ):
+                            for tgt in node.targets:
+                                if isinstance(tgt, ast.Name):
+                                    tainted_all_models.add(tgt.id)
+
+            writer_cls = enclosing_cls or "<module>"
+            writer_name = qualname.split(".")[-1]
+
+            for node in _iter_scope_nodes(effective_stmts):
+                if isinstance(node, ast.Call):
+                    cname = _call_name(node.func)
+                    if isinstance(node.func, ast.Attribute) and node.func.attr in orm_write_methods:
+                        if rel != "pricing/models.py" and _expr_refs(
+                            node.func.value,
+                            tainted_targets,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            target_models,
+                        ):
+                            target_writes_outside.append(
+                                (rel, qualname, node.lineno, node.func.attr)
+                            )
+                        if (
+                            rel == "pricing/models.py"
+                            and not is_class_body
+                            and qualname != "<module>"
+                            and (
+                                _expr_refs(
+                                    node.func.value,
+                                    tainted_all_models,
+                                    model_aliases,
+                                    module_aliases,
+                                    enclosing_cls,
+                                    pricing_model_classes,
+                                )
+                                or (
+                                    isinstance(node.func.value, ast.Name)
+                                    and node.func.value.id in ("self", "cls")
+                                )
+                                or node.func.attr
+                                in {
+                                    "save",
+                                    "save_base",
+                                    "delete",
+                                    "create",
+                                    "get_or_create",
+                                    "update_or_create",
+                                    "bulk_create",
+                                    "bulk_update",
+                                }
+                            )
+                        ):
+                            model_writers.add((writer_cls, writer_name))
+
+                    if (
+                        rel == "pricing/models.py"
+                        and not is_class_body
+                        and qualname != "<module>"
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "advance_closing"
+                    ):
+                        model_writers.add((writer_cls, writer_name))
+
+                    if (
+                        cname == "setattr"
+                        and len(node.args) >= 2
+                        and isinstance(node.args[1], ast.Constant)
+                        and node.args[1].value == "awarded_unit_price"
+                    ):
+                        awarded_writes.setdefault((rel, qualname), []).append(
+                            (node.lineno, "setattr")
+                        )
+                    elif cname not in value_dataclasses:
+                        for kw in node.keywords:
+                            if kw.arg == "awarded_unit_price":
+                                awarded_writes.setdefault((rel, qualname), []).append(
+                                    (node.lineno, f"kw:{cname}")
+                                )
+                            if kw.arg in {"update_fields", "fields"}:
+                                for sub in ast.walk(kw.value):
+                                    if (
+                                        isinstance(sub, ast.Constant)
+                                        and sub.value == "awarded_unit_price"
+                                    ):
+                                        awarded_writes.setdefault((rel, qualname), []).append(
+                                            (node.lineno, f"{kw.arg}:{cname}")
+                                        )
+                    if isinstance(node.func, ast.Attribute) and node.func.attr in {
+                        "append",
+                        "insert",
+                        "extend",
+                    }:
+                        for arg in node.args:
+                            if isinstance(arg, ast.Constant) and arg.value == "awarded_unit_price":
+                                awarded_writes.setdefault((rel, qualname), []).append(
+                                    (node.lineno, f"list.{node.func.attr}")
+                                )
+                elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+                    if node.attr == "awarded_unit_price":
+                        awarded_writes.setdefault((rel, qualname), []).append(
+                            (node.lineno, "attr_store")
+                        )
+                    if rel != "pricing/models.py" and (
+                        node.attr == "closed_at"
+                        or _expr_refs(
+                            node.value,
+                            tainted_targets,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            target_models,
+                        )
+                    ):
+                        target_writes_outside.append(
+                            (rel, qualname, node.lineno, f"store:{node.attr}")
+                        )
+                elif (
+                    isinstance(node, ast.Attribute)
+                    and rel != "pricing/models.py"
+                    and node.attr == "advance_closing"
+                ):
+                    target_writes_outside.append((rel, qualname, node.lineno, "advance_closing"))
+                elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
+                    if (
+                        isinstance(node.slice, ast.Constant)
+                        and node.slice.value == "awarded_unit_price"
+                    ):
+                        awarded_writes.setdefault((rel, qualname), []).append(
+                            (node.lineno, "subscript_store")
+                        )
+                elif (
+                    isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and sql_write_re.search(node.value)
+                ):
+                    if target_tables_re.search(node.value) and rel != "pricing/models.py":
+                        target_writes_outside.append((rel, qualname, node.lineno, "raw_sql"))
+                    if "awarded_unit_price" in node.value:
+                        awarded_writes.setdefault((rel, qualname), []).append(
+                            (node.lineno, "raw_sql")
+                        )
+
+    return target_writes_outside, model_writers, awarded_writes
+
+
+def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_layer(monkeypatch):
     from pricing.models import ItemEstimation, ScreeningQuery
 
     moving_write_paths = {
@@ -682,6 +1027,27 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
         ("PriceSurvey", "advance_closing"),
         ("ItemEstimation", "record_sample_justification"),
     }
+    declared_awarded_unit_price_writers = {
+        (
+            "pricing/models.py",
+            "PriceSurvey.record_candidate_awarded_price",
+        ): "On-demand PNCP awarded price persistence inside model lock hierarchy.",
+        (
+            "pricing/candidates.py",
+            "apply_fetched_item_result_record",
+        ): "On-demand PNCP fetch entrypoint delegating persisted PublicItems to PriceSurvey.",
+        (
+            "ingestion/builder.py",
+            "build_public_items._process_single_purchase",
+        ): "Declared exception (backlog D27): offline batch PublicItem build/backfill.",
+    }
+
+    target_writes_outside, discovered_model_writers, awarded_writes = (
+        _scan_codebase_orm_and_awarded_price_writes()
+    )
+    assert target_writes_outside == []
+    assert discovered_model_writers == moving_write_paths | non_moving_write_paths
+    assert set(awarded_writes.keys()) == set(declared_awarded_unit_price_writers.keys())
 
     discovered_classmethods = {
         (model.__name__, name)
@@ -690,15 +1056,6 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
         if isinstance(member, classmethod) and not name.startswith("_")
     }
     assert discovered_classmethods == moving_write_paths | non_moving_write_paths
-
-    # Verify the closing-advancement rule is never placed in views
-    views_source = (Path(__file__).resolve().parent.parent / "pricing" / "views.py").read_text()
-    views_tree = ast.parse(views_source)
-    for node in ast.walk(views_tree):
-        if isinstance(node, ast.Attribute):
-            assert node.attr != "advance_closing"
-            if isinstance(node.ctx, ast.Store):
-                assert node.attr != "closed_at"
 
     t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
     t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
@@ -849,28 +1206,19 @@ def test_calculation_price_predicate_requires_accept_not_disregarded_unit_and_us
     assert eligible_calculation_price(c_secret, "CAT:PCT") is None
     assert eligible_calculation_price(None, "CAT:PCT") is None
 
+    assert candidate_calculation_price(
+        c_ok, "CAT:PCT", decision="accept", manually_disregarded=False
+    ) == Decimal("25.50")
     assert (
-        candidate_calculation_price(
-            c_ok, "CAT:PCT", decision="accept", manually_disregarded=False
-        )
-        == Decimal("25.50")
-    )
-    assert (
-        candidate_calculation_price(
-            c_ok, "CAT:PCT", decision="accept", manually_disregarded=True
-        )
+        candidate_calculation_price(c_ok, "CAT:PCT", decision="accept", manually_disregarded=True)
         is None
     )
     assert (
-        candidate_calculation_price(
-            c_ok, "CAT:PCT", decision="reject", manually_disregarded=False
-        )
+        candidate_calculation_price(c_ok, "CAT:PCT", decision="reject", manually_disregarded=False)
         is None
     )
     assert (
-        candidate_calculation_price(
-            c_ok, "CAT:PCT", decision=None, manually_disregarded=False
-        )
+        candidate_calculation_price(c_ok, "CAT:PCT", decision=None, manually_disregarded=False)
         is None
     )
     assert (
@@ -880,9 +1228,7 @@ def test_calculation_price_predicate_requires_accept_not_disregarded_unit_and_us
         is None
     )
     assert (
-        candidate_calculation_price(
-            c_est, "CAT:PCT", decision="accept", manually_disregarded=False
-        )
+        candidate_calculation_price(c_est, "CAT:PCT", decision="accept", manually_disregarded=False)
         is None
     )
 
@@ -1240,9 +1586,7 @@ def test_survey_only_pending_requirement_hides_close_button_and_rejects_post_400
     assert PriceSurvey.objects.get(procurement=proc).closed_at is None
 
 
-def test_item_only_pending_requirement_hides_close_button_and_rejects_post_400(
-    client, monkeypatch
-):
+def test_item_only_pending_requirement_hides_close_button_and_rejects_post_400(client, monkeypatch):
     from pricing.estimation import PendingRequirement
     from pricing.views import summarize_procurement_estimation
 
