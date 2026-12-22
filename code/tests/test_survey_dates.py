@@ -748,3 +748,214 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
     now[0] = t_later
     ScreeningDecision.restore_disregarded(item=item, candidate_id=p_out.id)
     assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
+
+
+def test_calculation_price_predicate_requires_accept_not_disregarded_unit_and_usable_price():
+    from pricing.candidates import Candidate
+    from pricing.estimation import candidate_calculation_price, eligible_calculation_price
+
+    c_ok = Candidate(
+        id=1,
+        description="Papel A4",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency="Órgão",
+        date=datetime.date(2026, 11, 1),
+        awarded_unit_price=Decimal("25.50"),
+    )
+    c_diff_unit = Candidate(
+        id=2,
+        description="Papel A4",
+        unit="unidade",
+        quantity=Decimal("10"),
+        agency="Órgão",
+        date=datetime.date(2026, 11, 1),
+        awarded_unit_price=Decimal("0.50"),
+    )
+    c_est = Candidate(
+        id=3,
+        description="Papel A4",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency="Órgão",
+        date=datetime.date(2026, 11, 1),
+        awarded_unit_price=None,
+        estimated_unit_price=Decimal("30.00"),
+    )
+    c_zero = Candidate(
+        id=4,
+        description="Papel A4",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency="Órgão",
+        date=datetime.date(2026, 11, 1),
+        awarded_unit_price=Decimal("0.00"),
+    )
+    c_secret = Candidate(
+        id=5,
+        description="Papel A4",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency="Órgão",
+        date=datetime.date(2026, 11, 1),
+        awarded_unit_price=Decimal("25.50"),
+        secret_budget=True,
+    )
+
+    assert eligible_calculation_price(c_ok, "CAT:PCT") == Decimal("25.50")
+    assert eligible_calculation_price(c_diff_unit, "CAT:PCT") is None
+    assert eligible_calculation_price(c_est, "CAT:PCT") is None
+    assert eligible_calculation_price(c_zero, "CAT:PCT") is None
+    assert eligible_calculation_price(c_secret, "CAT:PCT") is None
+    assert eligible_calculation_price(None, "CAT:PCT") is None
+
+    assert (
+        candidate_calculation_price(
+            c_ok, "CAT:PCT", decision="accept", manually_disregarded=False
+        )
+        == Decimal("25.50")
+    )
+    assert (
+        candidate_calculation_price(
+            c_ok, "CAT:PCT", decision="accept", manually_disregarded=True
+        )
+        is None
+    )
+    assert (
+        candidate_calculation_price(
+            c_ok, "CAT:PCT", decision="reject", manually_disregarded=False
+        )
+        is None
+    )
+    assert (
+        candidate_calculation_price(
+            c_ok, "CAT:PCT", decision=None, manually_disregarded=False
+        )
+        is None
+    )
+    assert (
+        candidate_calculation_price(
+            c_diff_unit, "CAT:PCT", decision="accept", manually_disregarded=False
+        )
+        is None
+    )
+    assert (
+        candidate_calculation_price(
+            c_est, "CAT:PCT", decision="accept", manually_disregarded=False
+        )
+        is None
+    )
+
+
+def test_post_closing_mismatched_unit_and_unpriced_candidates_do_not_move_closed_at(monkeypatch):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_later = datetime.datetime(2026, 12, 22, 16, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    for pk in (9401, 9402, 9403):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    pi_diff_unit = _make_public_item(9404, price="12.00", unit="unidade")
+    pi_no_price = PublicItem.objects.create(
+        id=9405,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19405,
+        item_number=1,
+        description="Sem preço homologado",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("30.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9405",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    pi_secret = PublicItem.objects.create(
+        id=9406,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19406,
+        item_number=1,
+        description="Orçamento sigiloso",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("0.00"),
+        awarded_unit_price=Decimal("15.00"),
+        has_result=True,
+        secret_budget=True,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9406",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+    now[0] = t_later
+    for cand in (pi_diff_unit, pi_no_price, pi_secret):
+        ScreeningDecision.record(item=item, candidate_id=cand.id, decision="accept")
+        ScreeningDecision.disregard(item=item, candidate_id=cand.id, justification="Teste.")
+        ScreeningDecision.restore_disregarded(item=item, candidate_id=cand.id)
+        ScreeningDecision.record(item=item, candidate_id=cand.id, decision="reject")
+
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+
+def test_post_closing_auto_discarded_outlier_still_moves_closed_at(monkeypatch):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_later = datetime.datetime(2026, 12, 22, 16, 30, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    for pk in (9411, 9412, 9413, 9414, 9415):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    pi_outlier = _make_public_item(9416, price="500.00")
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    now[0] = t_later
+    ScreeningDecision.record(item=item, candidate_id=pi_outlier.id, decision="accept")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_later
+
+
+def test_open_survey_decision_does_not_query_public_item(monkeypatch):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    pi = _make_public_item(9421, price="10.00")
+
+    with CaptureQueriesContext(connection) as queries:
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    assert not any("ingestion_publicitem" in q["sql"] for q in queries)

@@ -13,7 +13,6 @@ from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from ingestion.units import pricing_units_match
 from pricing.models import (
     ESTIMATION_METHOD_CHOICES,
     ItemEstimation,
@@ -48,6 +47,7 @@ from .estimation import (
     EstimationMethod,
     PendingRequirement,
     build_calculation_memo,
+    eligible_calculation_price,
     requires_justification,
     resolve_estimation_method,
 )
@@ -751,8 +751,7 @@ def _compute_item_estimate_panel(
         for c in calculation_candidates
         if (
             decisions.get(c.id) == ScreeningDecision.Decision.ACCEPT
-            and pricing_units_match(c.unit, item.unit)
-            and c.usable_calculation_price is not None
+            and eligible_calculation_price(c, item.unit) is not None
         )
     ]
     memo = build_calculation_memo(

@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from enum import StrEnum
+from typing import Any
+
+from ingestion.units import pricing_units_match
 
 from .candidates import Candidate
 
@@ -162,6 +165,29 @@ def resolve_estimation_method(
     if survey_method:
         return EstimationMethod(survey_method), EstimationMethodSource.SURVEY
     return None, None
+
+
+def eligible_calculation_price(candidate: Any | None, item_unit: str) -> Decimal | None:
+    """Return candidate's usable awarded price if its unit matches item_unit, else None."""
+    if candidate is None or not pricing_units_match(candidate.unit, item_unit):
+        return None
+    price = candidate.usable_calculation_price
+    if price is not None and price > Decimal("0.00"):
+        return price
+    return None
+
+
+def candidate_calculation_price(
+    candidate: Any | None,
+    item_unit: str,
+    *,
+    decision: str | None,
+    manually_disregarded: bool,
+) -> Decimal | None:
+    """Return the price a candidate brings to an item's calculation, or None."""
+    if decision != "accept" or manually_disregarded:
+        return None
+    return eligible_calculation_price(candidate, item_unit)
 
 
 def calculate_mean(prices: Sequence[Decimal]) -> Decimal:

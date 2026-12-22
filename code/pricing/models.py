@@ -7,7 +7,13 @@ from django.utils import timezone
 
 from procurement.models import Procurement, RequestedItem
 
-from .estimation import EstimationMethod, resolve_estimation_method
+from . import demo_data
+from .candidates import Candidate, candidate_from_public_item
+from .estimation import (
+    EstimationMethod,
+    candidate_calculation_price,
+    resolve_estimation_method,
+)
 
 ESTIMATION_METHOD_CHOICES = [
     (EstimationMethod.MEAN.value, "Média"),
@@ -17,21 +23,35 @@ ESTIMATION_METHOD_CHOICES = [
 _VALID_ESTIMATION_METHOD_VALUES = ["", *(m.value for m in EstimationMethod)]
 
 
-def _is_effectively_included(decision: str | None, *, manually_disregarded: bool) -> bool:
-    """Return whether a candidate decision currently contributes to item price calculation."""
-    return decision == _ScreeningDecisionChoice.ACCEPT and not manually_disregarded
+def _resolve_candidate(
+    candidate_id: int,
+    *,
+    item_id: int | None = None,
+    lock_public_item: bool = False,
+) -> Candidate | None:
+    from ingestion.models import PublicItem
 
+    qs = PublicItem.objects.select_for_update() if lock_public_item else PublicItem.objects
+    public_item = qs.filter(pk=candidate_id).first()
+    if public_item is not None:
+        return candidate_from_public_item(public_item, item_id=item_id)
 
-def _effective_price_inclusion_changed(
-    before_decision: str | None,
-    before_disregarded: bool,
-    after_decision: str | None,
-    after_disregarded: bool,
-) -> bool:
-    """Single rule: whether a decision write changes the calculation price set."""
-    return _is_effectively_included(
-        before_decision, manually_disregarded=before_disregarded
-    ) != _is_effectively_included(after_decision, manually_disregarded=after_disregarded)
+    demo_candidate = demo_data.get_candidate(candidate_id)
+    if demo_candidate is not None and (item_id is None or demo_candidate.item_id == item_id):
+        return Candidate(
+            id=demo_candidate.id,
+            description=demo_candidate.description,
+            unit=demo_candidate.unit,
+            quantity=demo_candidate.quantity,
+            agency=demo_candidate.agency,
+            date=demo_candidate.date,
+            source=demo_candidate.source,
+            provenance=demo_candidate.provenance,
+            similarity=demo_candidate.similarity,
+            awarded_unit_price=demo_candidate.price,
+            item_id=demo_candidate.item_id,
+        )
+    return None
 
 
 def _effective_method_changed(
@@ -459,17 +479,24 @@ class ScreeningDecision(models.Model):
             if decision == cls.Decision.ACCEPT:
                 rows[0].refresh_from_db()
 
-            if (
-                survey is not None
-                and survey["closed_at"] is not None
-                and _effective_price_inclusion_changed(
-                    before_decision,
-                    before_disregarded,
-                    decision,
-                    after_disregarded,
+            if survey is not None and survey["closed_at"] is not None:
+                candidate = _resolve_candidate(
+                    candidate_id, item_id=item.id, lock_public_item=True
                 )
-            ):
-                PriceSurvey.advance_closing(item.procurement_id, at=now)
+                before_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=before_decision,
+                    manually_disregarded=before_disregarded,
+                )
+                after_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=decision,
+                    manually_disregarded=after_disregarded,
+                )
+                if before_price != after_price:
+                    PriceSurvey.advance_closing(item.procurement_id, at=now)
         return rows[0]
 
     @classmethod
@@ -511,17 +538,24 @@ class ScreeningDecision(models.Model):
                 disregard_justification=cleaned,
                 updated_at=now,
             )
-            if (
-                survey is not None
-                and survey["closed_at"] is not None
-                and _effective_price_inclusion_changed(
-                    cls.Decision.ACCEPT,
-                    prior["manually_disregarded"],
-                    cls.Decision.ACCEPT,
-                    True,
+            if survey is not None and survey["closed_at"] is not None:
+                candidate = _resolve_candidate(
+                    candidate_id, item_id=item.id, lock_public_item=True
                 )
-            ):
-                PriceSurvey.advance_closing(item.procurement_id, at=now)
+                before_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=cls.Decision.ACCEPT,
+                    manually_disregarded=prior["manually_disregarded"],
+                )
+                after_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=cls.Decision.ACCEPT,
+                    manually_disregarded=True,
+                )
+                if before_price != after_price:
+                    PriceSurvey.advance_closing(item.procurement_id, at=now)
         return cls.objects.get(item=item, candidate_id=candidate_id)
 
     @classmethod
@@ -559,15 +593,22 @@ class ScreeningDecision(models.Model):
                 disregard_justification="",
                 updated_at=now,
             )
-            if (
-                survey is not None
-                and survey["closed_at"] is not None
-                and _effective_price_inclusion_changed(
-                    cls.Decision.ACCEPT,
-                    prior["manually_disregarded"],
-                    cls.Decision.ACCEPT,
-                    False,
+            if survey is not None and survey["closed_at"] is not None:
+                candidate = _resolve_candidate(
+                    candidate_id, item_id=item.id, lock_public_item=True
                 )
-            ):
-                PriceSurvey.advance_closing(item.procurement_id, at=now)
+                before_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=cls.Decision.ACCEPT,
+                    manually_disregarded=prior["manually_disregarded"],
+                )
+                after_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=cls.Decision.ACCEPT,
+                    manually_disregarded=False,
+                )
+                if before_price != after_price:
+                    PriceSurvey.advance_closing(item.procurement_id, at=now)
         return cls.objects.get(item=item, candidate_id=candidate_id)
