@@ -104,8 +104,6 @@ def test_update_daily_index_invalid_date_raises_command_error():
     [
         "--uf",
         "--modality",
-        "--concurrency",
-        "--rate-limit",
         "--request-timeout",
         "--base-url",
         "--refetch-listings",
@@ -1498,3 +1496,73 @@ def test_update_daily_index_stop_signal_finishes_in_flight_purchases_and_exits_n
     assert len(qdrant._stored_points) == 0
     assert "Run the same command again" in out.getvalue()
     assert err.getvalue() == ""
+
+
+def test_update_daily_index_rate_limit_and_concurrency_defaults_are_unchanged():
+    from semantic_index.management.commands.update_daily_index import Command
+
+    parser = Command().create_parser("manage.py", "update_daily_index")
+    assert parser.get_default("rate_limit") == 2.0
+    assert parser.get_default("concurrency") == 3
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--rate-limit", "0"],
+        ["--rate-limit", "-1"],
+        ["--rate-limit", "nan"],
+        ["--rate-limit", "fast"],
+        ["--concurrency", "0"],
+        ["--concurrency", "9"],
+        ["--concurrency", "two"],
+        ["--concurrency", "2.5"],
+    ],
+)
+def test_update_daily_index_refuses_invalid_rate_limit_and_concurrency(args: list[str]):
+    with (
+        patch(
+            "semantic_index.daily_update.create_retrying_transport",
+            side_effect=AssertionError("no request may be prepared for an invalid option"),
+        ),
+        pytest.raises(CommandError, match="must be"),
+    ):
+        call_command("update_daily_index", *args, date="2026-12-20", stdout=io.StringIO())
+
+
+def test_run_daily_index_update_refuses_invalid_rate_limit_before_any_work():
+    from semantic_index.daily_update import run_daily_index_update
+
+    with pytest.raises(CommandError, match="--rate-limit must be"):
+        run_daily_index_update(
+            target_date_raw="2026-12-20",
+            rate_limit=0,
+            transport=lambda u, p=None: (204, None),
+        )
+
+
+@pytest.mark.django_db
+def test_update_daily_index_passes_rate_limit_and_concurrency_to_transport_and_pool(
+    tmp_path: Path,
+):
+    import concurrent.futures
+
+    retrying = MagicMock(return_value=_bulk_transport(3))
+    pool = MagicMock(wraps=concurrent.futures.ThreadPoolExecutor)
+    with (
+        patch("semantic_index.daily_update.create_retrying_transport", retrying),
+        patch("semantic_index.daily_update.concurrent.futures.ThreadPoolExecutor", pool),
+        patch("semantic_index.get_qdrant_client", return_value=_make_memory_qdrant()),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            rate_limit=0.5,
+            concurrency=5,
+            embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+            log_file=str(tmp_path / "daily_runs.jsonl"),
+            stdout=io.StringIO(),
+        )
+
+    assert retrying.call_args.kwargs["rate_limit"] == 0.5
+    assert pool.call_args.kwargs["max_workers"] == 5

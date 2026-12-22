@@ -5,6 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import functools
 import json
+import math
 import re
 import signal
 import threading
@@ -46,6 +47,8 @@ from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 DEFAULT_MODALITIES: tuple[int, ...] = (6, 8, 7)
 DEFAULT_CONCURRENCY = 3
+MIN_CONCURRENCY = 1
+MAX_CONCURRENCY = 8
 DEFAULT_RATE_LIMIT = 2.0
 DEFAULT_REQUEST_TIMEOUT = 30.0
 DEFAULT_BATCH_SIZE = 256
@@ -106,6 +109,32 @@ def parse_target_date(value: str | date | None) -> date:
         return datetime.strptime(raw, "%Y-%m-%d").date()
     except ValueError as exc:
         raise CommandError("Date must be in YYYY-MM-DD format") from exc
+
+
+def validate_rate_limit(value: float | str) -> float:
+    """Return the rate limit in requests per second, or refuse a value that is not positive."""
+    try:
+        rate = float(value)
+    except (TypeError, ValueError) as exc:
+        raise CommandError("--rate-limit must be a positive number of requests per second") from exc
+    if not math.isfinite(rate) or rate <= 0:
+        raise CommandError("--rate-limit must be a positive number of requests per second")
+    return rate
+
+
+def validate_concurrency(value: int | str) -> int:
+    """Return the number of parallel purchase fetches, or refuse a value out of range."""
+    try:
+        workers = int(str(value).strip())
+    except ValueError as exc:
+        raise CommandError(
+            f"--concurrency must be an integer from {MIN_CONCURRENCY} to {MAX_CONCURRENCY}"
+        ) from exc
+    if not MIN_CONCURRENCY <= workers <= MAX_CONCURRENCY:
+        raise CommandError(
+            f"--concurrency must be an integer from {MIN_CONCURRENCY} to {MAX_CONCURRENCY}"
+        )
+    return workers
 
 
 def default_daily_log_path() -> Path:
@@ -305,6 +334,8 @@ def run_daily_index_update(
     stdout_write: Callable[[str], None] | None = None,
     stderr_write: Callable[[str], None] | None = None,
     stop: StopFlag | None = None,
+    rate_limit: float = DEFAULT_RATE_LIMIT,
+    concurrency: int = DEFAULT_CONCURRENCY,
 ) -> dict[str, Any]:
     """Execute one daily PNCP fetch, PublicItem build, and Qdrant index update for a date slice."""
     out = stdout_write or (lambda _msg: None)
@@ -312,6 +343,8 @@ def run_daily_index_update(
     stop_flag = stop if stop is not None else StopFlag()
 
     target_dt = parse_target_date(target_date_raw)
+    rate = validate_rate_limit(rate_limit)
+    workers = validate_concurrency(concurrency)
     modalities = list(DEFAULT_MODALITIES)
     resolved_log_path = resolve_daily_log_path(log_file)
 
@@ -319,7 +352,7 @@ def run_daily_index_update(
     if active_transport is None:
         active_transport = create_retrying_transport(
             base_transport=functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT),
-            rate_limit=DEFAULT_RATE_LIMIT,
+            rate_limit=rate,
             log_func=out,
             sleep_func=stop_flag.sleep,
         )
@@ -488,9 +521,7 @@ def run_daily_index_update(
                 if stop_flag.requested:
                     break
                 batch = pending_pubs[batch_start : batch_start + PURCHASE_BATCH_SIZE]
-                with concurrent.futures.ThreadPoolExecutor(
-                    max_workers=DEFAULT_CONCURRENCY
-                ) as executor:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
                     results = _run_batch(executor, _fetch_single, batch)
 
                 records_to_save: list[RawRecord] = []
