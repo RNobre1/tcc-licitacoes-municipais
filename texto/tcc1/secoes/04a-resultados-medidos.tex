@@ -32,8 +32,9 @@ leitura.}
 A busca dos modelos é exata, sobre um vetor por descrição distinta. O BM25 é uma
 réplica vetorizada do BM25 Okapi \cite{robertson2009bm25}, que deu diferença
 zero contra a biblioteca de referência em um milhão de itens reais e nas 231
-consultas, com os vinte primeiros idênticos em todas. A base tem 16.407.848
-itens, com 9.929.067 descrições distintas. O espaço de busca de cada item é a
+consultas, com os vinte primeiros idênticos em todas. A base das modalidades
+consideradas na avaliação, pregão eletrônico, dispensa e pregão presencial, tem
+16.407.848 itens, com 9.929.067 descrições distintas. O espaço de busca de cada item é a
 janela de doze meses até a data da pesquisa de preços, e a união dos espaços dos
 92 itens do ajuste tem 14.629.509 itens. Os vetores dos quatro modelos foram
 calculados numa placa gráfica em nuvem e conferidos contra uma recodificação
@@ -99,8 +100,9 @@ E5 no \textit{Recall}@10 e acima dele no MRR@20.
 Contra os outros três modelos, o intervalo da diferença do Arctic fica acima de
 zero: +0,0400 sobre o E5 (de +0,013 a +0,074), +0,0459 sobre o EmbeddingGemma
 (de +0,005 a +0,094) e +0,0658 sobre o Serafim (de +0,018 a +0,118). São várias
-comparações, e a tabela não as corrige. A correção de Bonferroni divide o nível de
-5\% pelo número de comparações e alarga cada intervalo na mesma medida. Aplicada
+comparações, e a tabela não as corrige. A correção de Bonferroni dá a cada intervalo a
+confiança de $1 - 0{,}05/m$, em que $m$ é o número de comparações: 98,3\% para
+três e 98,75\% para quatro. Aplicada
 às três comparações do Arctic contra os outros modelos, ela faz o intervalo
 contra o EmbeddingGemma passar a conter o zero, de $-$0,002 a +0,105. Os
 intervalos contra o E5 e o Serafim seguem acima de zero, de +0,008 a +0,084 e de
@@ -189,12 +191,14 @@ partição é a congelada antes de qualquer medição, com resumo SHA-256 inicia
 por 2c2e7bd5. O conjunto julgado é a união das descrições distintas que os dois
 métodos põem entre os dez primeiros de cada item, com os empatados na fronteira
 do décimo lugar, e soma 2.056 pares.
-Nenhum dos 139 itens tem menos de dez preços no espaço de busca, de modo que o
-denominador de dez da precisão vale para todos, e nenhum item tem diferença zero
-por falta de candidatos.
-A amostra de 20 descrições foi usada em 10 dos 94 grupos empatados que
-atravessam a décima posição, como previsto na subseção~\ref{subsec:avaliacao},
-e atingiu 10 dos 139 itens. O autor julgou todos os pares pelo guia de
+Nenhum dos 139 itens tem menos de dez linhas de preço no espaço de busca, de modo
+que o denominador de dez da precisão vale para todos, e nenhum item tem diferença
+zero por falta de candidatos.
+Os 94 grupos empatados que atravessam a décima posição são contados por item e
+por método. Em 10 deles, o grupo tinha mais de 20 linhas de preço, e foram
+sorteadas 20 linhas, cujas descrições entraram no julgamento, como previsto na
+subseção~\ref{subsec:avaliacao}. A amostra atingiu 10 dos 139 itens. O autor
+julgou todos os pares pelo guia de
 julgamento, e a chave que liga cada par ao método foi aberta depois da
 exportação completa. A primeira exportação tinha 2.051 pares. Os cinco que
 faltavam, de um mesmo item, foram julgados antes da abertura da chave, e
@@ -569,8 +573,9 @@ não foi medida.
 
 O índice definitivo tem um ponto por item, 16.408.810 pontos, o mesmo total do
 banco relacional, com o vetor do Arctic gravado em precisão simples no disco. São
-962 pontos a mais que a base de 16.407.848 itens da bateria, porque os itens das
-modalidades 9 e 12 ficaram fora dela e foram codificados na carga do índice. A
+962 pontos a mais que a base de 16.407.848 itens da bateria. Eles são os itens de
+duas modalidades fora do espaço de busca da avaliação, que a bateria não incluiu
+e a carga do índice codificou na hora. A
 decisão de armazenamento está na subseção~\ref{subsec:decisoes-abertas}. Aqui
 entram as medições que a sustentam. O recall é o do índice aproximado contra a
 busca exata sobre os mesmos vetores, nas 231 consultas do conjunto de avaliação,
