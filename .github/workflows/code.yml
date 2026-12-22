@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -27,7 +27,7 @@ defaults:
 jobs:
   checks:
     name: Code checks and default suite
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     services:
       postgres:
@@ -39,7 +39,7 @@ jobs:
         ports:
           - 5433:5432
         options: >-
-          --health-cmd "pg_isready -U preparatory_phase -d preparatory_phase"
+          --health-cmd "pg_isready -h 127.0.0.1 -U preparatory_phase -d preparatory_phase"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -67,27 +67,28 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: Install dependencies from lockfile
-        run: uv sync --frozen
+        run: uv sync --locked
 
       - name: Generate throwaway SECRET_KEY
         run: |
-          SECRET_KEY=$(uv run --frozen python -c "import secrets; print(secrets.token_urlsafe(50))")
+          SECRET_KEY=$(uv run --no-sync python -c "import secrets; print(secrets.token_urlsafe(50))")
+          echo "::add-mask::$SECRET_KEY"
           echo "SECRET_KEY=$SECRET_KEY" >> "$GITHUB_ENV"
 
       - name: Lint and format check
         run: |
-          uv run --frozen ruff check --no-cache .
-          uv run --frozen ruff format --check --no-cache .
+          uv run --no-sync ruff check --no-cache .
+          uv run --no-sync ruff format --check --no-cache .
 
       - name: Check for missing migrations
-        run: uv run --frozen python manage.py makemigrations --check --dry-run
+        run: uv run --no-sync python manage.py makemigrations --check --dry-run
 
       - name: Run default test suite
-        run: uv run --frozen python -m pytest -q -p no:cacheprovider
+        run: uv run --no-sync python -m pytest -q -p no:cacheprovider
 
   integration:
     name: Code integration tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     # Runs `-m integration` against live PostgreSQL 18.6 and Qdrant v1.20.0
     # containers with no secrets or Hugging Face model downloads. The Qdrant
@@ -104,7 +105,7 @@ jobs:
         ports:
           - 5433:5432
         options: >-
-          --health-cmd "pg_isready -U preparatory_phase -d preparatory_phase"
+          --health-cmd "pg_isready -h 127.0.0.1 -U preparatory_phase -d preparatory_phase"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -142,15 +143,16 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: Install dependencies from lockfile
-        run: uv sync --frozen
+        run: uv sync --locked
 
       - name: Generate throwaway SECRET_KEY
         run: |
-          SECRET_KEY=$(uv run --frozen python -c "import secrets; print(secrets.token_urlsafe(50))")
+          SECRET_KEY=$(uv run --no-sync python -c "import secrets; print(secrets.token_urlsafe(50))")
+          echo "::add-mask::$SECRET_KEY"
           echo "SECRET_KEY=$SECRET_KEY" >> "$GITHUB_ENV"
 
       - name: Wait for Qdrant readiness
         run: curl -fsS --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:6333/readyz
 
       - name: Run integration test suite
-        run: uv run --frozen python -m pytest -q -p no:cacheprovider -m integration
+        run: uv run --no-sync python -m pytest -q -p no:cacheprovider -m integration
