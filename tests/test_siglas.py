@@ -39,6 +39,7 @@ from __future__ import annotations
 import html
 import importlib
 import re
+import pytest
 import xml.etree.ElementTree as ET
 from functools import cache
 from pathlib import Path
@@ -856,6 +857,11 @@ def test_contraprova_extrator_ignora_comentarios_comandos_opacos_e_pendente():
     visivel = _limpar_para_texto_visivel(amostra)
     achados = [tok for tok, _ in _extrair_ocorrencias_siglas(visivel)]
     assert achados == ["GET", "API", "PNCP", "PNCP"]
+
+
+def test_contraprova_figura_fora_de_paginas_falha():
+    with pytest.raises(AssertionError, match="gerar_figuras\\.PAGINAS"):
+        _injetar_texto_de_figuras(r"\includegraphics{figuras/desconhecida.pdf}")
 
 
 def test_contraprova_extrator_pega_plural_forma_mista_e_preambulo(tmp_path: Path):
