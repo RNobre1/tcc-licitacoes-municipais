@@ -410,6 +410,35 @@ def format_daily_log_entry(entry: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+class ListingDeadlineExceeded(Exception):
+    """The publications list kept failing until its time budget ran out."""
+
+
+class ListingDeadline:
+    """Total time budget for one day's publications list.
+
+    Retry waits are cut to the time left; once the budget is spent, the next wait raises
+    ListingDeadlineExceeded, so a PNCP outage fails the day instead of retrying for an hour.
+    """
+
+    def __init__(
+        self,
+        seconds: float,
+        *,
+        sleep_func: Callable[[float], None],
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self._sleep_func = sleep_func
+        self._clock = clock if clock is not None else time.monotonic
+        self._expires_at = self._clock() + seconds
+
+    def sleep(self, seconds: float) -> None:
+        remaining = self._expires_at - self._clock()
+        if remaining <= 0:
+            raise ListingDeadlineExceeded("publications list still failing after its time budget")
+        self._sleep_func(min(seconds, remaining))
+
+
 def _load_system_model() -> EmbeddingModel:
     return SentenceTransformerEmbeddingModel(**SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs())
 
@@ -440,6 +469,7 @@ def run_daily_index_update(
     rate_limit: float = DEFAULT_RATE_LIMIT,
     concurrency: int = DEFAULT_CONCURRENCY,
     model_loader: Callable[[], EmbeddingModel] | None = None,
+    listing_deadline_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Execute one daily PNCP fetch, PublicItem build, and Qdrant index update for a date slice."""
     out = stdout_write or (lambda _msg: None)
@@ -453,13 +483,26 @@ def run_daily_index_update(
     resolved_log_path = resolve_daily_log_path(log_file)
 
     active_transport = transport
+    listing_transport = transport
     if active_transport is None:
+        base_transport = functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT)
         active_transport = create_retrying_transport(
-            base_transport=functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT),
+            base_transport=base_transport,
             rate_limit=rate,
             log_func=out,
             sleep_func=stop_flag.sleep,
         )
+        listing_transport = active_transport
+        if listing_deadline_seconds is not None:
+            # Same rate limiter, so listing and item requests share one pace; only the list's
+            # retry waits are bounded by the day's time budget.
+            listing_deadline = ListingDeadline(listing_deadline_seconds, sleep_func=stop_flag.sleep)
+            listing_transport = create_retrying_transport(
+                base_transport=base_transport,
+                rate_limiter=active_transport.rate_limiter,
+                log_func=out,
+                sleep_func=listing_deadline.sleep,
+            )
     elif hasattr(active_transport, "log_func") and active_transport.log_func is None:
         active_transport.log_func = out
 
@@ -507,7 +550,7 @@ def run_daily_index_update(
             try:
                 pub_records = fetch_publications(
                     params=pub_params,
-                    transport=active_transport,
+                    transport=listing_transport,
                     base_url=DEFAULT_PNCP_BASE_URL,
                     save=not dry_run,
                 )
@@ -867,6 +910,8 @@ def run_daily_index_update(
 
 
 CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS = 2
+# Total time the publications list may keep retrying for one day during a PNCP outage.
+CATCH_UP_LISTING_DEADLINE_SECONDS = 600.0
 
 
 @dataclass
@@ -928,6 +973,7 @@ def run_catch_up(
                 rate_limit=rate_limit,
                 concurrency=concurrency,
                 model_loader=model_loader,
+                listing_deadline_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
             )
         except Exception as exc:
             stage = getattr(exc, "stage", "unexpected")

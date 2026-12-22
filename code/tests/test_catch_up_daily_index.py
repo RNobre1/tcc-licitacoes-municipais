@@ -4,13 +4,21 @@ import signal
 import time
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from semantic_index.daily_update import default_daily_log_path
+from ingestion.management.commands.fetch_pncp import create_retrying_transport
+from semantic_index.daily_update import (
+    CATCH_UP_LISTING_DEADLINE_SECONDS,
+    ListingDeadline,
+    ListingDeadlineExceeded,
+    StopFlag,
+    default_daily_log_path,
+)
 from tests.fake_embedding_model import FakeEmbeddingModel
 from tests.test_daily_index_update import _item_payload, _make_memory_qdrant, _pub
 
@@ -329,3 +337,69 @@ def test_catch_up_signal_stops_at_clean_point_and_says_how_to_resume(clock_on_21
     new = _new_entries(1)
     assert [(e["target_date"], e["status"]) for e in new] == [("2026-12-18", "interrupted")]
     assert "Run the same command again" in out.getvalue()
+
+
+def test_listing_deadline_cuts_retry_waits_to_the_budget_then_gives_up():
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    attempts: list[int] = []
+
+    def pncp_down(url: str, params: dict | None = None):
+        attempts.append(1)
+        return 503, {}
+
+    deadline = ListingDeadline(600.0, sleep_func=sleep, clock=lambda: now[0])
+    listing = create_retrying_transport(
+        base_transport=pncp_down, rate_limit=0, sleep_func=deadline.sleep
+    )
+
+    with pytest.raises(ListingDeadlineExceeded):
+        listing("https://pncp.invalid/api/consulta/v1/contratacoes/publicacao", {})
+
+    assert slept == [30.0, 60.0, 120.0, 240.0, 150.0]
+    assert sum(slept) == 600.0
+    assert len(attempts) == 6
+
+
+@pytest.mark.django_db
+def test_catch_up_gives_each_days_publications_list_a_ten_minute_budget(
+    clock_on_21_dec, monkeypatch
+):
+    _registry(("2026-12-16", "success"))
+    now = [0.0]
+    slept: list[float] = []
+    list_calls: list[str] = []
+
+    def sleep(_stop_flag, seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pncp_down(url: str, params: dict | None = None, *, timeout=None):
+        list_calls.append(url)
+        return 503, {}
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp_down)
+    monkeypatch.setattr(StopFlag, "sleep", sleep)
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    with pytest.raises(CommandError, match="PNCP is unreachable") as exc_info:
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-19",
+            "--rate-limit",
+            "1000",
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    assert "Run the same command later" in str(exc_info.value)
+    assert len(list_calls) == 2 * 6
+    assert abs(sum(slept) - 2 * CATCH_UP_LISTING_DEADLINE_SECONDS) < 1
