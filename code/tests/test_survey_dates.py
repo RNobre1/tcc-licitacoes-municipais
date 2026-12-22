@@ -650,3 +650,101 @@ def test_pre_closing_changes_keep_closed_at_none_and_closing_never_moves_backwar
     now[0] = t_earlier
     ScreeningDecision.record(item=item, candidate_id=pi2.id, decision="accept")
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+
+def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_layer(monkeypatch):
+    import ast
+    from pathlib import Path
+
+    from pricing.models import ItemEstimation, ScreeningQuery
+
+    moving_write_paths = {
+        ("PriceSurvey", "record"),
+        ("ItemEstimation", "record_method"),
+        ("ScreeningDecision", "record"),
+        ("ScreeningDecision", "disregard"),
+        ("ScreeningDecision", "restore_disregarded"),
+    }
+    non_moving_write_paths = {
+        ("PriceSurvey", "record_started"),
+        ("PriceSurvey", "close"),
+        ("PriceSurvey", "advance_closing"),
+        ("ItemEstimation", "record_sample_justification"),
+    }
+
+    discovered_classmethods = {
+        (model.__name__, name)
+        for model in (PriceSurvey, ItemEstimation, ScreeningDecision, ScreeningQuery)
+        for name, member in model.__dict__.items()
+        if isinstance(member, classmethod) and not name.startswith("_")
+    }
+    assert discovered_classmethods == moving_write_paths | non_moving_write_paths
+
+    # Verify the closing-advancement rule is never placed in views
+    views_source = (Path(__file__).resolve().parent.parent / "pricing" / "views.py").read_text()
+    views_tree = ast.parse(views_source)
+    for node in ast.walk(views_tree):
+        if isinstance(node, ast.Attribute):
+            assert node.attr != "advance_closing"
+            if isinstance(node.ctx, ast.Store):
+                assert node.attr != "closed_at"
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_later = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    def setup_closed_case(base_pk: int):
+        now[0] = t_start
+        proc, [item] = _make_procurement_with_items(1)
+        PriceSurvey.record_started(proc)
+        PriceSurvey.record(
+            proc,
+            estimation_method=EstimationMethod.MEAN.value,
+            methodology_justification="Média.",
+        )
+        p1 = _make_public_item(base_pk, price="10.00")
+        p2 = _make_public_item(base_pk + 1, price="10.00")
+        p_out = _make_public_item(base_pk + 2, price="50.00")
+        p_extra = _make_public_item(base_pk + 3, price="15.00")
+        for pi in (p1, p2, p_out):
+            ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+        now[0] = t_close
+        PriceSurvey.close(proc)
+        now[0] = t_later
+        return proc, item, p_out, p_extra
+
+    # Exercise every covered moving write path
+    p, _, _, _ = setup_closed_case(9300)
+    PriceSurvey.record(
+        p,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        methodology_justification="Mediana.",
+    )
+    assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
+
+    p, item, _, _ = setup_closed_case(9310)
+    ItemEstimation.record_method(
+        item=item,
+        estimation_method=EstimationMethod.MIN.value,
+        method_justification="Menor valor.",
+    )
+    assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
+
+    p, item, _, p_extra = setup_closed_case(9320)
+    ScreeningDecision.record(item=item, candidate_id=p_extra.id, decision="accept")
+    assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
+
+    p, item, p_out, _ = setup_closed_case(9330)
+    ScreeningDecision.disregard(item=item, candidate_id=p_out.id, justification="Discrepante.")
+    assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
+
+    now[0] = t_close
+    p, item, p_out, _ = setup_closed_case(9340)
+    now[0] = t_close
+    ScreeningDecision.disregard(item=item, candidate_id=p_out.id, justification="Discrepante.")
+    PriceSurvey.objects.filter(procurement=p).update(closed_at=t_close)
+    now[0] = t_later
+    ScreeningDecision.restore_disregarded(item=item, candidate_id=p_out.id)
+    assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
