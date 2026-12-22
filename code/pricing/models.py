@@ -2,6 +2,7 @@ import datetime
 from decimal import Decimal
 from typing import Any
 
+from django.conf import settings
 from django.db import models, transaction
 from django.db.models import F, Value
 from django.db.models.functions import Greatest
@@ -322,6 +323,66 @@ class PriceSurvey(models.Model):
                 return
             except _LockOrderRetry:
                 continue
+
+
+IMMUTABLE_ISSUED_MAP_MESSAGE = (
+    "Mapa de cotação emitido é somente de inclusão: alteração e exclusão são recusadas. "
+    "Para mudar os dados, emita uma nova versão."
+)
+
+
+class ImmutableIssuedQuotationMapError(RuntimeError):
+    """Raised when code tries to change or remove an issued quotation map."""
+
+
+class IssuedQuotationMap(models.Model):
+    """Append-only snapshot of a quotation map issued for a procurement."""
+
+    procurement = models.ForeignKey(
+        Procurement,
+        on_delete=models.PROTECT,
+        related_name="issued_quotation_maps",
+    )
+    version = models.PositiveIntegerField()
+    issued_at = models.DateTimeField()
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="issued_quotation_maps",
+    )
+    research_responsible = models.CharField(max_length=200)
+    canonical_form_name = models.CharField(max_length=64)
+    canonical_form_version = models.PositiveSmallIntegerField()
+    canonical_text = models.TextField()
+    canonical_sha256 = models.CharField(max_length=64)
+    calculation_fingerprint = models.CharField(max_length=64)
+    pdf_bytes = models.BinaryField()
+    pdf_sha256 = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["procurement", "version"],
+                name="unique_issued_quotation_map_version",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1),
+                name="valid_issued_quotation_map_version",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"IssuedQuotationMap procurement={self.procurement_id} version={self.version}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        # Django clears _state.adding after the first insert, so any later save is an update.
+        if not self._state.adding:
+            raise ImmutableIssuedQuotationMapError(IMMUTABLE_ISSUED_MAP_MESSAGE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise ImmutableIssuedQuotationMapError(IMMUTABLE_ISSUED_MAP_MESSAGE)
 
 
 class ItemEstimation(models.Model):
