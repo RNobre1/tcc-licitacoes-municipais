@@ -1113,22 +1113,37 @@ def test_df_below_one_yields_point_without_intervals_for_partial_and_complete(tm
 
 
 def test_i2_end_to_end_tie_decided_by_ci90_while_ci95_exceeds_margin(tmp_path: Path):
-    """End-to-end tie must be decided by ci_90 inside [0.80, 1.25], not ci_95."""
+    """End-to-end tie must be decided by ci_90 inside [0.80, 1.25], not ci_95, in both analyses."""
     from evaluation.battery.timing_session_analysis import analyze_timing_session
 
-    raw = [{"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)]
+    raw = [{"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 6)]
     plan = _make_plan_and_dir(tmp_path, raw, seed=42)
 
-    # df = 4 - 2 = 2 -> t_90 = 2.920, t_95 = 4.303
+    # One condition has three items. Its last item is no_price: it stays in the decisive estimate
+    # and leaves the sensitivity sample, which keeps the four done items (df = 4 - 2 = 2).
+    sizes = {
+        cond: sum(1 for e in plan["items"] if e["condition"] == cond)
+        for cond in ("system", "current_tool")
+    }
+    three_cond = next(cond for cond, n in sizes.items() if n == 3)
+    no_price_key = next(
+        (e["procurement"], e["item"])
+        for e in reversed(plan["items"])
+        if e["condition"] == three_cond
+    )
+
+    # sensitivity: df = 2 -> t_90 = 2.920, t_95 = 4.303
     # delta = 0.045 -> se = 0.045 * sqrt(2) -> ci_90 inside [0.80, 1.25], ci_95 outside on both ends
     delta = 0.045
-    sys_times = iter([math.exp(-delta), math.exp(delta)])
-    cur_times = iter([math.exp(-delta), math.exp(delta)])
-    overrides = {}
+    done_times = {
+        "system": iter([math.exp(-delta), math.exp(delta)]),
+        "current_tool": iter([math.exp(-delta), math.exp(delta)]),
+    }
+    overrides = {no_price_key: {"active_seconds": 1.0, "outcome": "no_price"}}
     for entry in plan["items"]:
         key = (entry["procurement"], entry["item"])
-        t = next(sys_times) if entry["condition"] == "system" else next(cur_times)
-        overrides[key] = {"active_seconds": t}
+        if key != no_price_key:
+            overrides[key] = {"active_seconds": next(done_times[entry["condition"]])}
 
     exp = _write_export(
         tmp_path / "ci90_tie.json",
@@ -1140,8 +1155,16 @@ def test_i2_end_to_end_tie_decided_by_ci90_while_ci95_exceeds_margin(tmp_path: P
         export_paths=[exp],
     )
     dec = res["decisive"]
-    assert dec["ci_95"][0] < 0.80
-    assert dec["ci_95"][1] > 1.25
+    sens = res["sensitivity"]["without_no_price"]
+    assert sens["items_count"] == 4
+    assert sens["degrees_of_freedom"] == 2
+    assert sens["ci_95"][0] < 0.80
+    assert sens["ci_95"][1] > 1.25
+    assert sens["ci_90"][0] >= 0.80
+    assert sens["ci_90"][1] <= 1.25
+    assert sens["outcome"] == "refuted_tie"
+    # The decisive estimate keeps the no_price item, so its ci_95 stays inside the band. It is
+    # still a tie: ci_95 is not accepted and ci_90 is inside [0.80, 1.25].
     assert dec["ci_90"][0] >= 0.80
     assert dec["ci_90"][1] <= 1.25
     assert dec["outcome"] == "refuted_tie"
