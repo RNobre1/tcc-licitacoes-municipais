@@ -21,9 +21,9 @@ descritiva, sem teste de aceitação, como decidido em 08/12
 
 - **Itens:** os 92 da partição de ajuste e os 139 da de medição, com o resumo
   SHA-256 da partição `2c2e7bd50913b30ad3ab1b4f336178e19a3c0514c2f4acdf2a6007d3606eb6ad`.
-- **Espaço de busca:** o mesmo do R1. Por item, as compras públicas do ano
-  civil anterior à pesquisa de preços, contadas em linhas de preço (16.407.848
-  linhas na base inteira).
+- **Espaço de busca:** o mesmo do R1. Por item, as compras públicas dos doze
+  meses até a data da pesquisa de preços, contadas em linhas de preço
+  (16.407.848 linhas na base inteira).
 - **Duas consultas por item:**
   - o nome do item, exigindo todas as palavras;
   - o texto da consulta do C22, nome e especificação.

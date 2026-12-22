@@ -268,15 +268,114 @@ usa valor padrão declarado. Os limites de faixa em uso, 0,80 e 0,60, são
 provisórios e só valem para o protótipo, e usá-los numa medição seria escolher o
 limiar olhando o resultado.
 
+\subsubsection{Bateria de modelos de representação}
+\label{subsec:bateria}
+
+Antes da medição do R1, uma bateria compara modelos de representação no
+subconjunto de ajuste e escolhe qual deles enfrenta a busca por palavra. A
+orientação pediu a comparação do modelo provisório com dois ou três outros, e
+entraram três. O critério principal para escolhê-los foi a evidência de
+qualidade em português, e não a conveniência de execução, porque a comparação
+entre os modelos é um dos resultados que o trabalho relata. Nenhuma das
+avaliações públicas consultadas usa descrição de item de compra, e por isso o
+desempenho nelas não substitui a comparação sobre os itens do próprio problema.
+
+A referência é o multilingual-E5-base (E5), da Microsoft, um modelo de pesos
+abertos que vinha servindo como modelo provisório da busca
+\cite{wang2024multilingual}. O primeiro candidato é o Arctic-embed-M v2.0
+(Arctic), da Snowflake, que entrou por ter porte próximo ao do E5, outra receita
+de treino e o mesmo tokenizador, o programa que divide o texto em
+\textit{tokens}, os pedaços de palavra que o modelo lê
+\cite{wang2024multilingual,yu2024arctic}. O segundo é o EmbeddingGemma-300m, do
+Google, que entrou por ter o melhor desempenho em recuperação entre os modelos
+pequenos com avaliação nativa em português e vetor denso, em que todas as
+posições carregam valor. O terceiro, da
+Universidade de Lisboa, é um codificador de sentenças treinado só em português,
+na variante ajustada para recuperação de informação (IR), o Serafim-100m-IR. Ele
+entrou para ver como um modelo treinado na própria língua se sai com o
+vocabulário das descrições de compra pública. Modelos maiores, com três vezes e
+meia ou mais os parâmetros do E5, sem contar os do vocabulário, ficaram de fora
+pelo custo estimado de calcular os vetores de todo o espaço de busca.
+\pendente{Citar o EmbeddingGemma e o Serafim depois de ler a fonte de cada um
+por inteiro. As duas entradas ainda não existem em \code{refs.bib}, e falta
+também a da avaliação pública em português (MTEB-BR) em que a escolha do
+EmbeddingGemma se apoiou. A descrição do Serafim como codificador de sentenças
+da variante IR espera a mesma leitura.}
+
+A linha de base é a busca por palavra com o BM25, função que pontua cada
+descrição pelos termos que ela divide com a consulta, com peso maior para o
+termo raro e correção pelo tamanho da descrição \cite{robertson2009bm25}. As
+palavras são separadas por espaço e passadas para minúsculas. Os dois parâmetros
+do BM25, o $k_1$, que regula a saturação da frequência do termo, e o $b$, que
+regula a normalização pelo tamanho, saem de uma grade de 12 combinações no
+ajuste, com $k_1 \in \{0{,}9;\, 1{,}2;\, 1{,}5;\, 2{,}0\}$ e $b \in
+\{0{,}4;\, 0{,}75;\, 0{,}9\}$. A grade foi
+fixada antes de rodar e não se estende depois do resultado, relatado na
+subseção~\ref{subsec:res-bateria}.
+
+O finalista é escolhido no subconjunto de ajuste e testado no de medição. É o
+modelo de maior revocação nos dez primeiros resultados
+(\textit{Recall}@10), a fração dos preços escolhidos pela servidora que aparece
+entre os dez primeiros, com desempate pelo posto recíproco médio nos vinte
+primeiros (MRR@20). O MRR@20 entra só como desempate e como medida descritiva,
+porque a média do posto recíproco supõe uma escala de intervalo que os postos
+não têm \cite{fuhr2017mistakes}. O mesmo critério escolhe os parâmetros do BM25.
+A precisão que decide o R1 é a fração dos dez primeiros resultados que uma
+pessoa julga serem o mesmo produto do item. Medi-la para cada modelo e cada
+combinação do BM25 multiplicaria o trabalho de julgamento, e por isso as duas
+escolhas seguem no \textit{Recall}@10. A consequência é que o
+finalista pode não ser o modelo de maior precisão. Só ele e o BM25 são medidos
+no subconjunto de medição.
+
+Os modelos e o BM25 recebem a mesma consulta e buscam no mesmo espaço. O texto
+da consulta é a especificação do item. Se o nome do item não aparece nela, o
+nome entra antes, separado por um espaço. Se aparece, a consulta fica como está.
+A regra foi fixada antes da medição,
+depois de um primeiro ensaio em que a consulta era só a especificação. Em 103 das
+231 consultas, a especificação não traz o nome do produto, e havia consulta
+reduzida à cor dele. Cada modelo recebe o
+formato de entrada que os seus autores recomendam, como os prefixos com que o E5
+distingue a consulta da descrição, e respeita o comprimento máximo publicado. O
+do Serafim é de 128 \textit{tokens} e corta 13,0\% das descrições públicas, numa
+amostra de 100.000, além de 35 dos 452 preços escolhidos que se reencontram no
+PNCP e 1 das 231 consultas. O corte foi mantido, porque o modelo é avaliado como
+publicado.
+
+A busca dos modelos é exata, sobre um vetor por descrição distinta: cada item
+herda a pontuação da sua descrição, e itens de descrição igual empatam. Assim, a
+bateria compara os modelos, e não as aproximações de um índice vetorial. A base
+das modalidades consideradas na avaliação tem 16.407.848 itens, com 9.929.067
+descrições distintas. Os vetores das descrições públicas foram calculados numa
+placa gráfica em nuvem, no Google Colab, e só essas descrições subiram para lá.
+Os vetores das consultas foram calculados no computador do autor, onde também
+rodou a avaliação. O Arctic traz código próprio, que não funciona na série mais nova da
+biblioteca \textit{transformers}, e por isso rodou num ambiente à parte, com a
+série anterior.
+
+A execução passa por duas contraprovas, feitas antes de medir. A primeira compara
+os vetores de cada modelo com uma recodificação local de 1.000 descrições, e o
+cosseno mínimo ficou acima de 0,9999999999 nos quatro. Para cada uma
+dessas 1.000 descrições, os dez vizinhos mais próximos entre as demais foram
+buscados com as duas versões dos vetores, a da placa em nuvem e a recodificada
+localmente, e a sobreposição foi de 1,0 no E5, no Serafim e no EmbeddingGemma, e
+de 0,9998 em média no Arctic, com mínimo de 0,9. O
+EmbeddingGemma tem proveniência mista, porque a primeira máquina expirou no
+limite de 24 horas e uma segunda, com as mesmas versões de biblioteca e a mesma
+entrada, fez os blocos restantes. Duas amostras recodificadas localmente, uma em
+cada máquina, deram cosseno mínimo de 1,000000. A segunda contraprova trata do BM25,
+calculado por uma réplica vetorizada do BM25 Okapi porque a biblioteca de
+referência não cabe na memória nesse volume. A réplica deu diferença zero contra
+ela em um milhão de itens reais e nas 231 consultas, com os vinte primeiros
+idênticos em todas.
+
 \subsubsection{Critério de aceitação de R1}
 
 A métrica que decide R1 é a precisão nos dez primeiros resultados (P@10),
 julgada às cegas: em cada item, a fração das dez primeiras posições ocupadas por
 um preço cuja descrição foi julgada o mesmo produto do item pedido, com média
 sobre os itens. A posição conta, e não a descrição distinta, porque cada preço
-na tela é uma observação que a pesquisa pode usar. A revocação nos dez primeiros
-resultados (\textit{Recall}@10), a fração dos preços escolhidos pela servidora
-que aparece entre os dez primeiros, é relatada como diagnóstico. O corte em dez
+na tela é uma observação que a pesquisa pode usar. O \textit{Recall}@10 é
+relatado como diagnóstico. O corte em dez
 foi fixado antes da medição, e não depois da observação de uso, descrita junto
 do critério de R3. Se ela mostrar que a servidora examina outro número de
 candidatos, isso será declarado como limitação, e não como mudança do corte.
@@ -298,27 +397,9 @@ medição e a ordem dos sistemas mudam conforme o sistema que escolheu
 \cite{rassin2024merit}. O gabarito deste trabalho foi montado por quem buscou por
 palavra.
 
-Há um único contraste confirmatório: o método finalista contra a busca por
-palavra (lexical), o BM25 ajustado \cite{robertson2009bm25}, em P@10, sobre os
-139 itens do subconjunto de medição. O finalista é o de maior \textit{Recall}@10
-no subconjunto de ajuste, com desempate pelo posto recíproco médio nos vinte
-primeiros (MRR@20). O MRR@20 entra só como desempate e como medida descritiva,
-porque a média do posto recíproco supõe uma escala de intervalo que os postos
-não têm \cite{fuhr2017mistakes}. Os dois parâmetros do BM25, o $k_1$, que regula
-a saturação da frequência do termo, e o $b$, que regula a normalização pelo
-tamanho da descrição, saem de uma grade de 12 combinações no ajuste, com $k_1
-\in \{0{,}9;\, 1{,}2;\, 1{,}5;\, 2{,}0\}$ e $b \in \{0{,}4;\, 0{,}75;\,
-0{,}9\}$, pelo mesmo critério do finalista. As duas escolhas seguem no
-\textit{Recall}@10 porque julgar um conjunto para cada candidato multiplicaria o
-trabalho de julgamento. A consequência é que o finalista pode não ser o de maior
-precisão.
-
-A grade já rodou no ajuste e escolheu $k_1 = 2{,}0$ e $b = 0{,}75$, pelo
-desempate no MRR@20. Ela é quase plana: entre a pior e a melhor combinação, o
-\textit{Recall}@10 varia o equivalente a meio item em 92. O $k_1$ escolhido fica
-na borda da grade, e o melhor valor pode estar acima dela. A grade foi fixada
-antes de rodar e não se estende depois do resultado; com degraus desse tamanho,
-o custo de não estender é pequeno.
+Há um único contraste confirmatório: o finalista da bateria
+(subseção~\ref{subsec:bateria}) contra a busca por palavra (lexical), o BM25
+ajustado, em P@10, sobre os 139 itens do subconjunto de medição.
 
 R1 é aceito se o limite inferior do intervalo de 95\% da diferença pareada de
 P@10 passar de 0,05, isto é, uma posição relevante a mais a cada vinte itens. Se
@@ -507,8 +588,8 @@ posição do primeiro e do último
 preço escolhido na lista ordenada inteira, com os empates tratados em valor
 esperado, como acima, e a revocação no corte igual ao tamanho do conjunto da
 busca simulada para o mesmo item, que iguala o esforço de leitura. A
-comparação roda nos dois subconjuntos, é só descritiva e não muda o critério
-de R1.
+comparação roda no ajuste, com o BM25 e os quatro modelos, e na medição, com o
+finalista e o BM25. Ela é só descritiva e não muda o critério de R1.
 
 O gabarito saiu de buscas por palavra no próprio banco, o que favorece essa
 busca: a fração de preços escolhidos que ela encontra é um teto otimista, e a
