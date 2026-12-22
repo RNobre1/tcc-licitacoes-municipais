@@ -119,7 +119,8 @@ números que podem diferir do publicado.
 ## Pontos abertos para fora do C16
 
 - A linha do R2 da Tabela de resultados esperados foi reescrita na revisão de
-  22/12 (T1). O resto de `05-resultados-esperados.tex` não foi tocado.
+  22/12 (T1). Na mesma data saiu o `\pendente` final de `05-resultados-esperados.tex`, sobre a
+  coleta da linha de base do R4, a pedido do coordenador.
 - Os números do G(σ) do ajuste (0,0036; 0,0038; 0,0037; 0,0015; −0,0015) e o
   ganho de 0,0895 sobre o só-preço em σ = 0,25 estão na validação de 05/12, e
   entram no capítulo de resultados.
