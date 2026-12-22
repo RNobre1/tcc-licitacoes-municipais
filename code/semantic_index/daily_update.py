@@ -463,6 +463,28 @@ class ListingDeadline:
         self._sleep_func(min(seconds, remaining))
 
 
+def _listing_transport_factory(
+    *,
+    base_transport: TransportCallable,
+    rate_limiter: Any,
+    log_func: Callable[[str], None],
+    sleep_func: Callable[[float], None],
+    budget_seconds: float,
+) -> Callable[[], TransportCallable]:
+    """Return a factory whose transports each start a fresh budget: one budget per listing call."""
+
+    def make_listing_transport() -> TransportCallable:
+        deadline = ListingDeadline(budget_seconds, sleep_func=sleep_func)
+        return create_retrying_transport(
+            base_transport=base_transport,
+            rate_limiter=rate_limiter,
+            log_func=log_func,
+            sleep_func=deadline.sleep,
+        )
+
+    return make_listing_transport
+
+
 def _load_system_model() -> EmbeddingModel:
     return SentenceTransformerEmbeddingModel(**SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs())
 
@@ -507,7 +529,7 @@ def run_daily_index_update(
     resolved_log_path = resolve_daily_log_path(log_file)
 
     active_transport = transport
-    listing_transport = transport
+    listing_factory: Callable[[], TransportCallable] | None = None
     if active_transport is None:
         base_transport = functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT)
         active_transport = create_retrying_transport(
@@ -516,16 +538,15 @@ def run_daily_index_update(
             log_func=out,
             sleep_func=stop_flag.sleep,
         )
-        listing_transport = active_transport
         if listing_deadline_seconds is not None:
             # Same rate limiter, so listing and item requests share one pace; only the list's
-            # retry waits are bounded by the day's time budget.
-            listing_deadline = ListingDeadline(listing_deadline_seconds, sleep_func=stop_flag.sleep)
-            listing_transport = create_retrying_transport(
+            # retry waits are bounded, and each listing call gets its own budget.
+            listing_factory = _listing_transport_factory(
                 base_transport=base_transport,
                 rate_limiter=active_transport.rate_limiter,
                 log_func=out,
-                sleep_func=listing_deadline.sleep,
+                sleep_func=stop_flag.sleep,
+                budget_seconds=listing_deadline_seconds,
             )
     elif hasattr(active_transport, "log_func") and active_transport.log_func is None:
         active_transport.log_func = out
@@ -571,6 +592,9 @@ def run_daily_index_update(
                 "codigoModalidadeContratacao": mod,
             }
 
+            listing_transport = (
+                listing_factory() if listing_factory is not None else active_transport
+            )
             try:
                 pub_records = fetch_publications(
                     params=pub_params,

@@ -403,3 +403,64 @@ def test_catch_up_gives_each_days_publications_list_a_ten_minute_budget(
     assert "Run the same command later" in str(exc_info.value)
     assert len(list_calls) == 2 * 6
     assert abs(sum(slept) - 2 * CATCH_UP_LISTING_DEADLINE_SECONDS) < 1
+
+
+@pytest.mark.django_db
+def test_each_modality_listing_gets_its_own_budget_after_a_slow_first_modality(
+    clock_on_21_dec, monkeypatch
+):
+    """A slow first modality (800 s of items) must not leave the next listing without retries."""
+    _registry(("2026-12-16", "success"))
+    now = [0.0]
+    modality_8_listings: list[int] = []
+
+    def sleep(_stop_flag, seconds: float) -> None:
+        now[0] += seconds
+
+    def pncp(url: str, params: dict | None = None, *, timeout=None):
+        if "/contratacoes/publicacao" in url:
+            modality = (params or {}).get("codigoModalidadeContratacao")
+            if modality == 6:
+                return 200, {
+                    "data": [_pub(17, published_at="2026-12-17T09:00:00")],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            if modality == 8:
+                modality_8_listings.append(1)
+                if len(modality_8_listings) == 1:
+                    return 500, {}
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 1
+        if url.endswith("/itens"):
+            now[0] += 800
+            return 200, [_item_payload(1, desc="DEMO-Item sintetico 17", has_result=True)]
+        return 404, {}
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+    monkeypatch.setattr(StopFlag, "sleep", sleep)
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    monkeypatch.setattr(
+        "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
+        lambda **_kwargs: FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+    )
+    monkeypatch.setattr("semantic_index.get_qdrant_client", lambda **_kwargs: _make_memory_qdrant())
+    out = io.StringIO()
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-17",
+        "--rate-limit",
+        "1000",
+        stdout=out,
+        stderr=io.StringIO(),
+    )
+
+    assert len(modality_8_listings) == 2
+    new = _new_entries(1)
+    assert [(e["target_date"], e["status"]) for e in new] == [("2026-12-17", "success")]
+    assert "Catch-up finished: 1 day(s) completed." in out.getvalue()
