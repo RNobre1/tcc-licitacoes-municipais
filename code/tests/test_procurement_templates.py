@@ -222,3 +222,30 @@ def test_procurement_detail_formats_item_quantity_with_format_decimal():
     assert "<td>50</td>" in rendered
     assert "50,0000" not in rendered
     assert "<td>0,0450</td>" in rendered
+
+
+def test_d2_procurement_detail_renders_item_ordinal_number_column():
+    item1 = ItemStub(
+        id=101,
+        description="Resma de papel A4",
+        quantity=Decimal("50"),
+        unit="pacote",
+        requesting_department="Secretaria Municipal de Educação",
+    )
+    item2 = ItemStub(
+        id=105,
+        description="Caneta esferográfica azul",
+        quantity=Decimal("200"),
+        unit="caixa",
+        requesting_department="Secretaria Municipal de Saúde",
+    )
+    procurement = ProcurementStub(
+        id=1,
+        title="Material de expediente",
+        items=(item1, item2),
+    )
+    rendered = _render_procurement_detail(procurement)
+    flat = " ".join(rendered.split())
+    assert "<tr> <th>Nº</th> <th>Descrição</th>" in flat
+    assert "<td>1</td> <td>Resma de papel A4</td>" in flat
+    assert "<td>2</td> <td>Caneta esferográfica azul</td>" in flat

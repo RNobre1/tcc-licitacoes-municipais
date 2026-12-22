@@ -325,3 +325,74 @@ def test_register_timing_session_items_rolls_back_mid_transaction_failure(
 
     assert Procurement.objects.count() == 0
     assert RequestedItem.objects.count() == 0
+
+
+def test_d2_screen_number_matches_itens_json_item_for_same_description(tmp_path: Path, client):
+    from html.parser import HTMLParser
+
+    from django.urls import reverse
+
+    from evaluation.benchmark import compose_query_text
+
+    class _TableParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.in_tbody = False
+            self.in_td = False
+            self.current_row: list[str] = []
+            self.current_cell: list[str] = []
+            self.rows: list[list[str]] = []
+
+        def handle_starttag(self, tag: str, attrs) -> None:
+            if tag == "tbody":
+                self.in_tbody = True
+            elif self.in_tbody and tag == "tr":
+                self.current_row = []
+            elif self.in_tbody and tag == "td":
+                self.in_td = True
+                self.current_cell = []
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "tbody":
+                self.in_tbody = False
+            elif self.in_tbody and tag == "td":
+                self.in_td = False
+                self.current_row.append("".join(self.current_cell).strip())
+            elif self.in_tbody and tag == "tr" and self.current_row:
+                self.rows.append(self.current_row)
+
+        def handle_data(self, data: str) -> None:
+            if self.in_td:
+                self.current_cell.append(data)
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "d2_e2e")
+    out_dir = eval_dir / "sessao-tempo"
+    call_command("draw_timing_session_items", eval_dir=str(eval_dir), output_dir=str(out_dir))
+
+    itens = json.loads((out_dir / "itens.json").read_text(encoding="utf-8"))
+    call_command("register_timing_session_items", input=str(out_dir / "cadastro.json"))
+
+    expected_by_proc_and_desc = {
+        (row["procurement"], row["description"]): row["item"] for row in itens
+    }
+    assert len(expected_by_proc_and_desc) == 40
+
+    seen_pairs: set[tuple[str, str]] = set()
+    for proc_label in ("Processo 1", "Processo 2"):
+        proc = Procurement.objects.get(title=f"Sessão de tempo — {proc_label}")
+        resp = client.get(reverse("procurement:detail", args=[proc.id]))
+        assert resp.status_code == 200
+        parser = _TableParser()
+        parser.feed(resp.content.decode("utf-8"))
+        assert len(parser.rows) == (17 if proc_label == "Processo 1" else 23)
+        for cells in parser.rows:
+            # Columns: Nº | Descrição | Quantidade | Unidade | Secretaria | Nome do item | ...
+            screen_num = cells[0]
+            screen_desc = cells[1]
+            screen_short = "" if cells[5] == "—" else cells[5]
+            composed = compose_query_text(screen_short, screen_desc)
+            assert (proc_label, composed) in expected_by_proc_and_desc
+            assert screen_num == expected_by_proc_and_desc[(proc_label, composed)]
+            seen_pairs.add((proc_label, composed))
+
+    assert len(seen_pairs) == 40

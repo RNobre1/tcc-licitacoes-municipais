@@ -892,3 +892,31 @@ def test_m1_force_write_failure_on_second_or_third_file_leaves_all_targets_untou
             "itens.json",
             "manifesto.json",
         ]
+
+
+def test_d2_itens_json_uses_per_procurement_positions_matching_cadastro_order(tmp_path: Path):
+    from evaluation.battery.timing_session_draw import run_timing_session_draw
+    from evaluation.benchmark import compose_query_text
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "d2_positions")
+    out_dir = eval_dir / "sessao-tempo"
+    run_timing_session_draw(eval_dir=eval_dir, output_dir=out_dir)
+
+    itens = json.loads((out_dir / "itens.json").read_text(encoding="utf-8"))
+    cadastro = json.loads((out_dir / "cadastro.json").read_text(encoding="utf-8"))
+
+    p1_items = [r["item"] for r in itens if r["procurement"] == "Processo 1"]
+    p2_items = [r["item"] for r in itens if r["procurement"] == "Processo 2"]
+    assert p1_items == [str(i) for i in range(1, 18)]
+    assert p2_items == [str(i) for i in range(1, 24)]
+
+    # Each position follows cadastro.json order within its procurement
+    pos_by_proc: dict[str, int] = {}
+    for it_row, cad_row in zip(itens, cadastro, strict=True):
+        proc = cad_row["procurement"]
+        pos_by_proc[proc] = pos_by_proc.get(proc, 0) + 1
+        assert it_row["procurement"] == proc
+        assert it_row["item"] == str(pos_by_proc[proc])
+        assert it_row["description"] == compose_query_text(
+            cad_row["short_description"], cad_row["description"]
+        )

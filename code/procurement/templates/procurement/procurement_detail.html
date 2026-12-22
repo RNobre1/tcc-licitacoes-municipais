@@ -51,6 +51,7 @@
     <table>
         <thead>
             <tr>
+                <th>Nº</th>
                 <th>Descrição</th>
                 <th>Quantidade</th>
                 <th>Unidade</th>
@@ -68,6 +69,7 @@
             {% for item in procurement.items %}
                 {% with summary=item_summaries|lookup:item.id %}
                 <tr>
+                    <td>{{ forloop.counter }}</td>
                     <td>{{ item.description }}</td>
                     <td>{{ item.quantity|format_decimal }}</td>
                     <td>{{ item.unit|unit_display }}</td>

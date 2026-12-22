@@ -239,14 +239,18 @@ def draw_timing_session_items(
 
     ordered_drawn = sorted(drawn_items, key=lambda it: (it.report_id, it.item_number, it.item_id))
 
-    timing_items = [
-        {
-            "procurement": report_to_label[it.report_id],
-            "item": str(it.item_number),
-            "description": it.query_text,
-        }
-        for it in ordered_drawn
-    ]
+    proc_item_positions: dict[str, int] = {}
+    timing_items: list[dict[str, Any]] = []
+    for it in ordered_drawn:
+        proc_label = report_to_label[it.report_id]
+        proc_item_positions[proc_label] = proc_item_positions.get(proc_label, 0) + 1
+        timing_items.append(
+            {
+                "procurement": proc_label,
+                "item": str(proc_item_positions[proc_label]),
+                "description": it.query_text,
+            }
+        )
     registration_items = [
         {
             "procurement": report_to_label[it.report_id],
