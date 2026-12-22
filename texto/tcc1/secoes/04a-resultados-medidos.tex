@@ -22,9 +22,12 @@ referência \cite{wang2024multilingual}. Os três candidatos foram o
 Arctic-embed-M v2.0 (Arctic) \cite{yu2024arctic}, o EmbeddingGemma-300m e o
 Serafim-100m-IR, um codificador de sentenças em português na variante para
 recuperação de informação (\textit{information retrieval}, IR), que corta a
-entrada em 128 tokens.
+entrada em 128 \textit{tokens}, os pedaços de palavra em que o modelo divide o
+texto.
 \pendente{Citar o EmbeddingGemma e o Serafim depois de ler a fonte de cada um
-por inteiro. As duas entradas ainda não existem em \code{refs.bib}.}
+por inteiro. As duas entradas ainda não existem em \code{refs.bib}. A descrição
+do Serafim como codificador de sentenças da variante IR espera a mesma
+leitura.}
 
 A busca dos modelos é exata, sobre um vetor por descrição distinta. O BM25 é uma
 réplica vetorizada do BM25 Okapi \cite{robertson2009bm25}, que deu diferença
@@ -96,16 +99,18 @@ E5 no \textit{Recall}@10 e acima dele no MRR@20.
 Contra os outros três modelos, o intervalo da diferença do Arctic fica acima de
 zero: +0,0400 sobre o E5 (de +0,013 a +0,074), +0,0459 sobre o EmbeddingGemma
 (de +0,005 a +0,094) e +0,0658 sobre o Serafim (de +0,018 a +0,118). São várias
-comparações, e a tabela não as corrige. Com a correção de Bonferroni para as
-três comparações do Arctic contra os outros modelos, o intervalo contra o
-EmbeddingGemma passa a conter o zero, de $-$0,002 a +0,105, e os intervalos
+comparações, e a tabela não as corrige. Com a correção de Bonferroni, que
+divide o nível de 5\% pelo número de comparações e alarga cada intervalo na mesma
+medida, para as três comparações do Arctic contra os outros modelos, o intervalo
+contra o EmbeddingGemma passa a conter o zero, de $-$0,002 a +0,105, e os intervalos
 contra o E5 e o Serafim seguem acima de zero, de +0,008 a +0,084 e de +0,008 a
 +0,129. Contando também o BM25, são quatro comparações, e o intervalo do Arctic
 contra o BM25 vai de +0,004 a +0,113.
 
 Nos 82 itens curtos, o Arctic fica em 0,0845 e o BM25, em 0,0244. Itens longos
-são os que têm algum preço escolhido cuja descrição passa de 128 tokens no
-tokenizador do Serafim, e são 10. Neles o Arctic e o BM25 empatam em 0,10, e o
+são os que têm algum preço escolhido cuja descrição passa de 128 \textit{tokens} no
+tokenizador do Serafim, o programa que divide o texto em \textit{tokens}, e são
+10. Neles o Arctic e o BM25 empatam em 0,10, e o
 EmbeddingGemma e o Serafim ficam em zero. Com 10 itens, o estrato é só
 descritivo.
 
