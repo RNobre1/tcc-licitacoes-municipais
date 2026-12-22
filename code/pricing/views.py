@@ -1311,10 +1311,19 @@ def disregard(request, item_id: int, candidate_id: int):
             ScreeningDecision.restore_disregarded(item=item, candidate_id=candidate_id)
         except ValueError as exc:
             return HttpResponseBadRequest(str(exc).encode())
+        item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+            item, current_candidates=[candidate]
+        )
     else:
         justification = (request.POST.get("justification") or "").strip()
         if not justification:
             return HttpResponseBadRequest(b"Disregard justification is required")
+        item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+            item, current_candidates=[candidate]
+        )
+        current_estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
+        if candidate_id not in current_estimate["flagged_candidate_ids"]:
+            return HttpResponseBadRequest(b"Only flagged prices can be manually disregarded.")
         try:
             ScreeningDecision.disregard(
                 item=item,
@@ -1337,9 +1346,6 @@ def disregard(request, item_id: int, candidate_id: int):
     )
     proximity = format_proximity(cand_price, expected_price, prox, candidate.unit, item.unit)
 
-    item_decisions, accepted_candidates, _ = _load_accepted_candidates(
-        item, current_candidates=[candidate]
-    )
     estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
 
     return render(
