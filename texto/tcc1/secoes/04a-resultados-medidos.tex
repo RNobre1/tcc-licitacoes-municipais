@@ -1,0 +1,608 @@
+\section{Resultados medidos}
+\label{sec:resultados-medidos}
+
+Esta seção relata o que foi medido até aqui, sempre pelo critério fixado antes
+da medição na subseção~\ref{subsec:avaliacao}. Dos resultados esperados da
+Tabela~\ref{tab:resultados-esperados}, entram o R1, que verifica se os dez
+primeiros resultados trazem preços do mesmo produto pedido, e o R2, que
+verifica se o ganho vem do texto da descrição ou apenas do preço que a servidora
+já conhece. Entram também a comparação dos modelos de representação que
+antecedeu o R1, a auditoria que mudou a métrica do R1, a concordância entre os
+julgadores, a comparação com uma busca por palavra e o índice da coleção
+nacional. O R3, que mede o tempo de decisão por item, o teste de campo e os
+resultados R4 a R8 da mesma tabela ainda não foram medidos.
+
+\subsection{Modelos de representação: a bateria e o ajuste}
+\label{subsec:res-bateria}
+
+A bateria comparou quatro modelos de representação com o BM25 no subconjunto de
+ajuste, de 92 itens, antes de qualquer medição no subconjunto de medição. O
+multilingual-E5-base (E5), que serviu de modelo provisório da busca, foi a
+referência \cite{wang2024multilingual}. Os três candidatos foram o
+Arctic-embed-M v2.0 (Arctic) \cite{yu2024arctic}, o EmbeddingGemma-300m e o
+Serafim-100m-IR, um codificador de sentenças em português na variante para
+recuperação de informação (\textit{information retrieval}, IR), que corta a
+entrada em 128 tokens.
+\pendente{Citar o EmbeddingGemma e o Serafim depois de ler a fonte de cada um
+por inteiro. As duas entradas ainda não existem em \code{refs.bib}.}
+
+A busca dos modelos é exata, sobre um vetor por descrição distinta, e o BM25 é
+uma réplica vetorizada do BM25 Okapi \cite{robertson2009bm25}, que deu diferença
+zero contra a biblioteca de referência em um milhão de itens reais e nas 231
+consultas, com os vinte primeiros idênticos em todas. O espaço de busca da
+rodada tem 16.407.848 itens, com 9.929.067 descrições distintas. Os vetores dos
+quatro modelos foram calculados numa placa gráfica em nuvem e conferidos contra
+uma recodificação local de 1.000 descrições, com cosseno mínimo acima de
+0,9999999999 nos quatro. A sobreposição dos dez primeiros vizinhos é de 1,0 no
+E5, no Serafim e no EmbeddingGemma, e de 0,9998 em média no Arctic, com mínimo de
+0,9. O EmbeddingGemma tem proveniência mista, porque a primeira máquina expirou
+no limite de 24 horas e uma segunda, com as mesmas versões de biblioteca e a
+mesma entrada, fez os blocos restantes. Duas amostras recodificadas localmente,
+uma em cada máquina, deram cosseno mínimo de 1,000000.
+
+O texto da consulta é o nome do item seguido da especificação. Em 103 das 231
+consultas, o nome não aparece na especificação, que era o texto usado
+inicialmente, e havia consulta reduzida à cor do produto. No
+subconjunto de ajuste, a mudança elevou o \textit{Recall}@10 do E5 de 0,017 para
+0,046 e o do BM25, de 0,016 para 0,027.
+
+O BM25 foi ajustado por uma grade de 12 combinações de $k_1$ e $b$ nesse mesmo
+subconjunto. A grade escolheu $k_1 = 2{,}0$ e $b = 0{,}75$ pelo desempate no
+MRR@20, porque quatro combinações empatam no maior \textit{Recall}@10. Ela é
+quase plana: entre a pior e a melhor combinação, o \textit{Recall}@10 varia
+0,0054, o equivalente a meio item em 92, e o BM25 fica entre 0,027 e 0,033 em
+qualquer uma delas. O $k_1$ escolhido está na borda da grade. A combinação
+padrão da biblioteca, $k_1 = 1{,}5$ e $b = 0{,}75$, ficou em 0,0272.
+
+\begin{table}[H]
+  \centering
+  \caption{Subconjunto de ajuste (92 itens): \textit{Recall}@10, MRR@20 e
+    diferença para o BM25}
+  \label{tab:res-bateria}
+  \begin{ufopaespacosimples}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabularx}{\textwidth}{@{}lccccX@{}}
+    \toprule
+    \textbf{Método} & \textbf{\textit{Recall}@10} & \textbf{Intervalo de 95\%} &
+      \textbf{MRR@20} & \textbf{Diferença para o BM25} &
+      \textbf{Intervalo de 95\% da diferença} \\
+    \midrule
+    Arctic & 0,0861 & 0,044 a 0,136 & 0,0579 & +0,0535 & +0,013 a +0,099 \\
+    E5 & 0,0461 & 0,017 a 0,082 & 0,0297 & +0,0135 & $-$0,022 a +0,052 \\
+    EmbeddingGemma & 0,0403 & 0,015 a 0,069 & 0,0382 & +0,0076 &
+      $-$0,034 a +0,048 \\
+    BM25 & 0,0326 & 0,005 a 0,065 & 0,0303 & --- & --- \\
+    Serafim & 0,0203 & 0,000 a 0,049 & 0,0088 & $-$0,0123 &
+      $-$0,049 a +0,024 \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. Intervalos por reamostragem dos itens, com
+    10.000 reamostras e semente 42. BM25 com $k_1 = 2{,}0$ e $b = 0{,}75$.}
+\end{table}
+
+A Tabela~\ref{tab:res-bateria} traz o resultado. O Arctic tem o maior
+\textit{Recall}@10, quase o dobro do segundo colocado, e foi o finalista sem que
+o desempate pelo MRR@20 fosse necessário. A diferença dele para o BM25 é de
+0,0535, com intervalo de 95\% de 0,013 a 0,099. Só o Arctic se separa do BM25:
+nos outros três modelos, o intervalo da diferença contém o zero. A ordem dos
+modelos não é a mesma nas duas métricas, porque o EmbeddingGemma fica abaixo do
+E5 no \textit{Recall}@10 e acima dele no MRR@20.
+
+Contra os outros três modelos, o intervalo da diferença do Arctic fica acima de
+zero: +0,0400 sobre o E5 (de +0,013 a +0,074), +0,0459 sobre o EmbeddingGemma
+(de +0,005 a +0,094) e +0,0658 sobre o Serafim (de +0,018 a +0,118). São várias
+comparações, e a tabela não as corrige. Com a correção de Bonferroni para as
+três comparações do Arctic contra os outros modelos, o intervalo contra o
+EmbeddingGemma passa a conter o zero, de $-$0,002 a +0,105, e os intervalos
+contra o E5 e o Serafim seguem acima de zero, de +0,008 a +0,084 e de +0,008 a
++0,129. Contando também o BM25, são quatro comparações, e o intervalo do Arctic
+contra o BM25 vai de +0,004 a +0,113.
+
+Nos 82 itens curtos, o Arctic fica em 0,0845 e o BM25, em 0,0244. Itens longos
+são os que têm algum preço escolhido cuja descrição passa de 128 tokens no
+tokenizador do Serafim, e são 10. Neles o Arctic e o BM25 empatam em 0,10, e o
+EmbeddingGemma e o Serafim ficam em zero. Com 10 itens, o estrato é só
+descritivo.
+
+Duas limitações acompanham a tabela. O Arctic foi escolhido nos mesmos 92 itens
+em que é descrito, e a vantagem dele aqui carrega o viés otimista da seleção. A medição, no
+outro subconjunto, rodou só o Arctic e o BM25. Os intervalos, por sua vez, são
+largos, com 92 itens e \textit{Recall}@10 abaixo de 0,1, e a tabela serve para
+descrever a escolha do finalista, e não para afirmar qual modelo é melhor em
+geral. O número que decide o R1 é o da subseção~\ref{subsec:res-r1}.
+
+\subsection{Auditoria dos falsos negativos do gabarito}
+\label{subsec:res-auditoria}
+
+O \textit{Recall}@10 do E5 e do BM25 ficou abaixo de 0,05 no subconjunto de
+ajuste, menor que a margem do critério de aceitação. A auditoria mediu quanto
+desse chão vem do gabarito. Foram 20 itens do ajuste, sorteados com semente
+fixa, e os dez primeiros resultados do E5 e do BM25 com $k_1 = 1{,}5$ e
+$b = 0{,}75$, os parâmetros padrão, reduzidos a descrições distintas. O conjunto
+julgado tem de 10 a 20 descrições por item, com mediana de 15,5, num total de
+298 pares. O autor julgou às cegas, sem ver método, posição, preço, unidade,
+fonte nem se o preço fora escolhido pela servidora, e respondeu se a descrição
+candidata é o mesmo produto do item, com especificação compatível: sim, não ou
+``não dá para saber''. O critério de leitura foi fixado antes do julgamento: com
+menos de 2 dos 20 itens com falso negativo no topo, o chão seria do sistema, e
+acima disso o julgamento de um conjunto do subconjunto de medição passaria a ser
+proposto como o R1 que decide.
+
+\begin{table}[H]
+  \centering
+  \caption{Auditoria de 20 itens do subconjunto de ajuste: descrições sem
+    rótulo entre os dez primeiros resultados}
+  \label{tab:res-auditoria}
+  \begin{ufopaespacosimples}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xcc@{}}
+    \toprule
+    \textbf{Medida} & \textbf{E5} & \textbf{BM25} \\
+    \midrule
+    Descrições sem rótulo julgadas ``mesmo produto'' & 0,68 (96 de 142) &
+      0,60 (80 de 133) \\
+    Itens com falso negativo no topo, de 20 & 19 & 18 \\
+    Leitura estrita, só ``sim'' sem observação & 17 & 15 \\
+    Leitura leniente, ``não dá para saber'' como ``sim'' & 19 & 19 \\
+    Respostas ``não dá para saber'' & 7,6\% & 13,6\% \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. As frações da primeira linha são calculadas
+    sobre as descrições decididas.}
+\end{table}
+
+Pela Tabela~\ref{tab:res-auditoria}, há falso negativo no topo em 19 dos 20
+itens no E5 e em 18 no BM25, e em pelo menos 15 nas duas leituras extremas. O
+critério era menos de 2. O chão do \textit{Recall}@10 vem do gabarito: a servidora
+escolhe poucos preços entre muitos que serviriam, e o \textit{Recall}@10 conta os
+demais como erro. O controle teve 4 descrições escolhidas pela servidora no
+conjunto, todas vindas do E5, com três ``sim'', um ``não dá para saber'' e
+nenhum ``não''. O BM25 não pôs nenhuma delas entre os seus dez primeiros nesses
+itens.
+
+Vinte itens bastam para a ordem de grandeza, e não para estimar uma taxa com
+precisão. O julgador é o autor, que não é a fonte de domínio. As observações
+dele, registradas em 185 dos 298 pares, mostraram três situações em que a mesma
+pergunta teve respostas diferentes: a quantidade por embalagem, o atributo que a
+descrição candidata não menciona e a medida próxima de uma especificação
+aproximada. As três exigiram um guia de julgamento escrito, fixado antes do
+julgamento do autor, e o resultado levou a decidir o R1 pela precisão julgada, e
+não pelo \textit{Recall}@10.
+
+\subsection{R1: precisão no top-10 julgada às cegas}
+\label{subsec:res-r1}
+
+O contraste confirmatório do R1 compara o Arctic, o finalista, com o BM25 ajustado
+nos 139 itens do subconjunto de medição, pela diferença pareada de P@10. A
+partição é a congelada antes de qualquer medição, com resumo SHA-256 iniciado
+por 2c2e7bd5. O conjunto julgado é a união das descrições distintas que os dois
+métodos põem entre os dez primeiros de cada item, com os empatados na fronteira
+do décimo lugar, e soma 2.056 pares. Em 10 dos 94 grupos empatados que
+atravessam a décima posição, a amostra de 20 descrições foi usada, como previsto
+na subseção~\ref{subsec:avaliacao}. O autor julgou todos os pares pelo guia de
+julgamento, e a chave que liga cada par ao método foi aberta depois da
+exportação completa. A primeira exportação tinha 2.051 pares. Os cinco que
+faltavam, de um mesmo item, foram julgados antes da abertura da chave, e
+nenhuma resposta anterior mudou. O intervalo e o p vêm de 10.000 reamostras de
+itens e de 10.000 permutações pareadas, com semente 42.
+
+\begin{table}[H]
+  \centering
+  \caption{R1 no subconjunto de medição (139 itens): precisão no top-10
+    julgada às cegas}
+  \label{tab:res-r1}
+  \begin{ufopaespacosimples}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xc@{}}
+    \toprule
+    \textbf{Medida} & \textbf{Valor} \\
+    \midrule
+    P@10 do Arctic & 0,586 \\
+    P@10 do BM25 & 0,501 \\
+    Diferença pareada, Arctic menos BM25 & +0,084 \\
+    Intervalo de 95\% da diferença & {[}+0,040; +0,128{]} \\
+    Intervalo de 90\% da diferença & {[}+0,047; +0,121{]} \\
+    p da permutação pareada & 0,0007 \\
+    Desfecho & inconclusivo, com sinal a favor do Arctic \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. ``Não dá para saber'' conta como ``não''. A
+    diferença é calculada sobre os valores sem arredondar.}
+\end{table}
+
+O R1 seria aceito se o limite inferior do intervalo de 95\% da diferença
+passasse de 0,05, e o limite é de 0,040. Seria refutado por empate se o
+intervalo de 90\% coubesse em $\pm$0,08, e ele chega a +0,121, e por perda se o
+de 95\% ficasse inteiro abaixo de zero, e ele fica inteiro acima. Pela regra
+fixada antes de medir, o desfecho é inconclusivo, com sinal a favor do Arctic.
+Em média, o Arctic pôs 0,84 candidato comparável a mais entre os dez primeiros
+de cada item. A diferença é maior que zero com folga, e não passa da margem.
+
+A margem de 0,05 é exigente para 139 itens. Com a variação observada, o limite
+inferior só passaria dela se a diferença média fosse de cerca de 0,095. A
+estimativa de poder, feita antes da medição, apontava que um ganho menor que
+cerca de 13 pontos tinha como desfecho provável o inconclusivo, e o ganho
+medido, de 8,4 pontos, está nessa faixa.
+
+\begin{table}[H]
+  \centering
+  \caption{Sensibilidade do R1 a duas escolhas da conta principal}
+  \label{tab:res-r1-sensibilidade}
+  \begin{ufopaespacosimples}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}Xccl@{}}
+    \toprule
+    \textbf{Variante} & \textbf{Diferença} & \textbf{Intervalo de 95\%} &
+      \textbf{Desfecho pela mesma regra} \\
+    \midrule
+    Conta principal & +0,084 & {[}+0,040; +0,128{]} & inconclusivo \\
+    ``Não dá para saber'' fora da conta (138 itens pareados) & +0,055 &
+      {[}+0,010; +0,100{]} & inconclusivo, positivo \\
+    Precisão sobre descrições distintas, ``não dá para saber'' como ``não'' &
+      +0,091 & {[}+0,049; +0,133{]} & inconclusivo, positivo \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. Nenhuma das variantes decide o R1.}
+\end{table}
+
+A Tabela~\ref{tab:res-r1-sensibilidade} mostra se o sinal depende da conta
+principal. ``Não dá para saber'' foi a resposta em 208 pares, 10\% do conjunto
+julgado, e pesa mais do lado do BM25: 12,6\% das posições dele contra 5,5\% das
+do Arctic. A conta principal, que as trata como ``não'', favorece por isso o
+Arctic, e tirá-las reduz a diferença de 0,084 para 0,055. O sinal continua
+positivo, e o intervalo continua acima de zero. Um item ficou só com ``não dá
+para saber'' do lado do BM25 e sai da conta sem essas respostas, o que explica
+os 138 itens pareados. Na precisão por descrição distinta, o Arctic tem 0,584 e
+o BM25, 0,493.
+
+O \textit{Recall}@10 contra o gabarito, que é o diagnóstico, foi de 0,064 para o
+Arctic e de 0,037 para o BM25, uma diferença de +0,027, com intervalo de 95\% de
+$-$0,008 a +0,065. O maior dos dois fica abaixo de 0,08, e a regra de chão fixada
+antes lê esse diagnóstico como inconclusivo pelo instrumento. A direção é a da
+precisão julgada. Dos 2.056 pares, 29 têm como candidato a descrição de um preço
+que a servidora escolheu, segundo o gabarito: o autor respondeu ``sim'' em 23,
+``não'' em 4 e ``não dá para saber'' em 2, 85\% de ``sim'' entre os decididos.
+\pendente{Examinar os quatro pares do gabarito que o autor julgou ``não'',
+previstos junto da concordância, e registrar a contagem dos itens com menos de
+dez preços no espaço de busca, que a decisão sobre a métrica manda relatar e
+que não consta da validação.}
+
+\subsection{Concordância entre os julgadores}
+\label{subsec:res-concordancia}
+
+A servidora julgou, em sessão presencial, uma amostra de sete itens inteiros do
+conjunto do R1, com 105 pares. Um par ficou sem resposta dela, e dois pares em
+que uma pergunta do autor veio antes da resposta final dela ficam fora da
+concordância. Sobram 102 pares, que o autor também julgou, sem ler a transcrição
+nem o relato da sessão antes de terminar. O guia de julgamento saiu das
+justificativas que ela deu na sessão, depois do julgamento dela e antes do
+julgamento do autor. As medidas seguem o critério fixado antes da sessão.
+
+\begin{table}[H]
+  \centering
+  \caption{Concordância nos 102 pares julgados pelos dois, com intervalos de 95\%
+    por reamostragem dos sete itens}
+  \label{tab:res-concordancia}
+  \begin{ufopaespacosimples}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xcc@{}}
+    \toprule
+    \textbf{Medida} & \textbf{Três respostas} & \textbf{``Sim'' contra o resto} \\
+    \midrule
+    Proporção de acordo & 0,80 {[}0,61; 0,96{]} & 0,83 {[}0,63; 0,97{]} \\
+    Kappa de Cohen & 0,60 {[}0,32; 0,82{]} & 0,63 {[}0,27; 0,92{]} \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. 10.000 reamostras, semente 42.}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Tabela de concordância: respostas do autor (linhas) e da servidora
+    (colunas), em número de pares}
+  \label{tab:res-concordancia-tabela}
+  \begin{ufopaespacosimples}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xccc@{}}
+    \toprule
+    \textbf{Autor / Servidora} & \textbf{Sim} & \textbf{Não} &
+      \textbf{Não dá para saber} \\
+    \midrule
+    Sim & 61 & 0 & 0 \\
+    Não & 2 & 21 & 3 \\
+    Não dá para saber & 15 & 0 & 0 \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor.}
+\end{table}
+
+A Tabela~\ref{tab:res-concordancia} e a Tabela~\ref{tab:res-concordancia-tabela}
+trazem o resultado. As 20 discordâncias vão todas no mesmo sentido: a servidora
+nunca respondeu ``não'' onde o autor respondeu ``sim'', e aceitou ou ficou em
+dúvida onde o autor foi mais restrito. A maior parte são os 15 pares em que o
+autor respondeu ``não dá para saber'' e ela, ``sim''. Por inferência, o
+julgamento do autor é mais restrito que o de quem conduz a pesquisa de preços.
+Como a conta principal trata ``não dá para saber'' como ``não'', a precisão
+absoluta dos dois métodos tende a sair menor do que sairia pelo critério dela.
+O efeito sobre a diferença entre os métodos depende de onde estão esses pares,
+e a conta sem as respostas ``não dá para saber'' mantém o sinal, com +0,055.
+
+O kappa vale para estes 102 pares e não se estende ao procedimento de
+julgamento, como fixado antes. São sete itens, e por isso os intervalos são
+largos: o limite inferior do kappa em três respostas é de 0,32. A precisão no
+top-10 pelos dois julgadores nesses itens não é comparável item a item e não
+entra na leitura do R1.
+
+\subsection{A busca por palavra como linha de base descritiva}
+\label{subsec:res-busca}
+
+A busca do banco de preços, simulada como descrito na
+subseção~\ref{subsec:avaliacao}, roda nos dois subconjuntos e é só descritiva.
+As consultas são o nome do item, exigindo todas as palavras, e o nome seguido da
+especificação, o texto que os métodos comparados recebem. A unidade é a linha de
+preço, a mesma em que o BM25, os modelos e o R1 contam posição. Antes de medir,
+o comando recalculou o \textit{Recall}@10 de cada item e de cada método e o
+comparou com o resultado gravado: a diferença máxima foi 0,0, nos dois
+subconjuntos. No ajuste entram o BM25 e os quatro modelos, e na medição, o BM25 e
+o Arctic, os dois que a medição nacional rodou.
+
+\begin{table}[H]
+  \centering
+  \caption{A busca por palavra simulada, item a item}
+  \label{tab:res-busca-conjunto}
+  \begin{ufopaespacosimples}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}Xcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{\textbf{Ajuste}} & \multicolumn{2}{c}{\textbf{Medição}} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    & \textbf{Nome} & \textbf{Nome e espec.} & \textbf{Nome} &
+      \textbf{Nome e espec.} \\
+    \midrule
+    Itens & 92 & 92 & 139 & 139 \\
+    Conjunto vazio & 43 & 62 & 53 & 95 \\
+    Conjunto sem preço escolhido & 25 & 24 & 45 & 34 \\
+    Conjunto com algum preço escolhido & 24 & 6 & 41 & 10 \\
+    Fração sem preço escolhido & 73,9\% & 93,5\% & 70,5\% & 92,8\% \\
+    Cobertura média dos preços escolhidos & 0,226 & 0,053 & 0,243 & 0,060 \\
+    Tamanho do conjunto: mediana; quartil superior & 1,5; 107 & 0; 1 & 3; 447 &
+      0; 2 \\
+    Tamanho máximo do conjunto & 1.309.179 & 261 & 76.552 & 4.086 \\
+    \textit{Recall}@10 esperado & 0,012 & 0,017 & 0,011 & 0,006 \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. ``Nome e espec.'' é o nome seguido da
+    especificação. A fração sem preço escolhido soma os conjuntos vazios e os
+    sem preço escolhido.}
+\end{table}
+
+A Tabela~\ref{tab:res-busca-conjunto} mostra que a busca pelo nome devolve algum
+preço escolhido em 24 dos 92 itens do ajuste e em 41 dos 139 da medição, e que
+a consulta completa o faz em 6 e em 10. Para comparar, o \textit{Recall}@10 de
+cada método, da Tabela~\ref{tab:res-bateria}, foi de 0,086 para o Arctic, 0,046
+para o E5, 0,040 para o EmbeddingGemma, 0,033 para o BM25 e 0,020 para o
+Serafim no ajuste, e de 0,064 e 0,037 para o Arctic e o BM25 na medição.
+
+Os conjuntos sem preço escolhido não vêm de defeito no casamento. No ajuste, a
+busca pelo nome não achou preço escolhido em 68 itens. Em 66 deles, nem a
+descrição do preço escolhido, como está no próprio relatório de cotação, contém
+todas as palavras do nome. Nos outros dois, a única descrição que as contém é a
+de um preço da categoria ``Outros Entes Públicos'', que está fora do Portal
+Nacional de Contratações Públicas (PNCP) e, por isso, fora do gabarito. Exigir
+todas as palavras do nome não reproduz, portanto, como a servidora achou esses
+preços, embora o gabarito tenha saído de buscas por palavra. Fica a hipótese de
+que ela busque com menos palavras ou com outras, e as sondas da sessão de
+janeiro respondem a isso.
+
+\begin{table}[H]
+  \centering
+  \caption{Esforço igualado: recall médio lendo o mesmo número de linhas que a
+    busca simulada devolveu}
+  \label{tab:res-busca-esforco}
+  \begin{ufopaespacosimples}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabularx}{\textwidth}{@{}Xcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{\textbf{Ajuste}} & \multicolumn{2}{c}{\textbf{Medição}} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    & \textbf{Nome (49 itens)} & \textbf{Nome e espec. (30)} &
+      \textbf{Nome (86)} & \textbf{Nome e espec. (44)} \\
+    \midrule
+    Busca simulada & 0,425 & 0,161 & 0,393 & 0,189 \\
+    Arctic & 0,371 (7 / 10 / 32) & 0,128 (4 / 4 / 22) & 0,288 (10 / 20 / 56) &
+      0,086 (2 / 7 / 35) \\
+    EmbeddingGemma & 0,327 (5 / 11 / 33) & 0,050 (1 / 5 / 24) & & \\
+    E5 & 0,299 (6 / 14 / 29) & 0,100 (2 / 4 / 24) & & \\
+    BM25 & 0,272 (5 / 14 / 30) & 0,061 (2 / 4 / 24) & 0,197 (5 / 28 / 53) &
+      0,072 (1 / 9 / 34) \\
+    Serafim & 0,241 (5 / 16 / 28) & 0,033 (0 / 5 / 25) & & \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. Só entram os itens com conjunto não vazio.
+    Entre parênteses, em quantos itens o método ficou acima, abaixo ou igual à
+    busca simulada.}
+\end{table}
+
+Nos itens em que o conjunto não é vazio, a busca simulada, lendo o mesmo número
+de linhas, cobre mais do que qualquer método, em média, nas quatro colunas da
+Tabela~\ref{tab:res-busca-esforco}. Entre os métodos ordenados, o Arctic fica à
+frente dos outros nas duas partições.
+
+A vantagem dos métodos ordenados é que todo item tem resposta. A
+Tabela~\ref{tab:res-busca-lista} traz a posição esperada do primeiro e do último
+preço escolhido na lista inteira, nos itens que têm algum preço escolhido no
+espaço de busca, 92 no ajuste e 138 na medição. No ajuste, o Arctic põe o
+primeiro preço escolhido entre os 100 primeiros em 31 dos 92 itens, contra 13 do
+BM25, e entre os 1.000 primeiros em 69, contra 52. Na medição, são 40 e 97 itens
+para o Arctic e 21 e 65 para o BM25. O Arctic tem a menor mediana da posição do
+último preço nas duas partições. O EmbeddingGemma tem mediana um pouco menor
+para o primeiro preço no ajuste, 328 contra 359.
+
+\begin{table}[H]
+  \centering
+  \caption{Lista inteira: posição esperada do primeiro e do último preço
+    escolhido}
+  \label{tab:res-busca-lista}
+  \begin{ufopaespacosimples}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}Xccccc@{}}
+    \toprule
+    \textbf{Método} & \textbf{1º, mediana} & \textbf{Último, mediana} &
+      \textbf{1º até 10} & \textbf{1º até 100} & \textbf{1º até 1.000} \\
+    \midrule
+    \multicolumn{6}{@{}l}{\textit{Ajuste (92 itens)}} \\
+    Arctic & 359 & 1.562 & 14 & 31 & 69 \\
+    EmbeddingGemma & 328 & 1.598 & 8 & 27 & 64 \\
+    E5 & 594 & 4.328 & 8 & 26 & 54 \\
+    Serafim & 671 & 10.622 & 3 & 22 & 52 \\
+    BM25 & 713 & 6.474 & 5 & 13 & 52 \\
+    \midrule
+    \multicolumn{6}{@{}l}{\textit{Medição (138 itens)}} \\
+    Arctic & 400 & 1.323 & 13 & 40 & 97 \\
+    BM25 & 1.132 & 6.449 & 9 & 21 & 65 \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. As três últimas colunas contam itens.}
+\end{table}
+
+Nos 24 itens do ajuste em que a busca pelo nome achou algum preço escolhido, a
+mediana da posição esperada do primeiro preço escolhido foi 190 na busca
+simulada, 641 no Arctic, 885 no BM25 e 350 no EmbeddingGemma, e a do último foi
+255, 1.851, 3.167 e 1.360. Nos 41 itens da medição, a do primeiro foi 665 na
+busca simulada, 444 no Arctic e 1.282 no BM25, e a do último, 776, 1.122 e
+11.976.
+
+O gabarito saiu de buscas por palavra no próprio banco. Isso favorece a busca
+simulada na cobertura, e os números dela são um teto otimista. A cobertura conta
+só os preços escolhidos do gabarito: uma linha comparável que a servidora não
+escolheu conta como não relevante, e isso pesa contra todos os métodos por
+igual. A cobertura contra os preços julgados comparáveis no conjunto do R1 não
+foi calculada, e esse conjunto só cobre os dez primeiros do Arctic e do BM25. A comparação é descritiva e não tem teste de significância.
+
+\subsection{R2: a âncora de preço na escala nacional}
+\label{subsec:res-r2}
+
+Na escala nacional, a linha de base só-preço não põe nenhum preço relevante
+entre os dez primeiros em nenhum nível de ruído do subconjunto de ajuste, e por
+isso nenhum item é fácil. A segunda condição do R2 passa sem separar nada, e a
+terceira repete o contraste do R1 sobre todos os itens. O critério pré-registrado
+foi mantido, e o R2 se reduz ao R1: R2 aceito equivale, nessa escala, a R1
+aceito. A primeira condição do R2 é o R1 aceito, e o R1 saiu inconclusivo
+(subseção~\ref{subsec:res-r1}). O R2 na partição de medição não foi calculado,
+porque aguarda os limites das faixas de comparabilidade da ordenação dos
+candidatos (requisito funcional RF23, Tabela~\ref{tab:rf-essenciais}), hoje
+provisórios.
+
+O que discrimina é o ganho $G(\sigma)$, que o critério prevê só como relato. É
+a diferença entre o \textit{Recall}@10 do sistema com a âncora de ruído $\sigma$
+e o \textit{Recall}@10 sem âncora, em que o sistema são os vinte primeiros
+candidatos do finalista reordenados pelo RF23. A âncora só age sobre os
+candidatos com a mesma unidade de fornecimento do item pedido, e a comparação de
+unidade só passou a funcionar com o vocabulário fechado de unidades (regra de
+negócio RN16, Tabela~\ref{tab:regras-de-negocio}). Antes dele, 3,5\% dos vinte
+primeiros candidatos do finalista tinham a proximidade de preço definida. Com
+ele, 61,4\%.
+
+\begin{table}[H]
+  \centering
+  \caption{Subconjunto de ajuste: $G(\sigma)$ do sistema, por nível de ruído da
+    âncora}
+  \label{tab:res-g-sigma}
+  \begin{ufopaespacosimples}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xccccc@{}}
+    \toprule
+    $\sigma$ & \textbf{0} & \textbf{0,10} & \textbf{0,25} & \textbf{0,50} &
+      \textbf{1,00} \\
+    \midrule
+    $G(\sigma)$ & 0,0036 & 0,0038 & 0,0037 & 0,0015 & $-$0,0015 \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. 200 sorteios de ruído por item e nível, 10.000
+    reamostras, semente 42. O nível 0 usa o próprio gabarito e é o limite
+    superior.}
+\end{table}
+
+A âncora age, e o ganho cai quando o ruído cresce, como se espera. O efeito é
+pequeno: 0,0037 no nível de referência equivale a um terço de item em 92, mesmo
+com a âncora exata. O ganho do sistema sobre a linha de base só-preço, em
+$\sigma = 0{,}25$, é de 0,0895, com intervalo de 95\% de 0,048 a 0,138. A
+hipótese de que o efeito pequeno vem de o preço só reordenar dentro da faixa de
+comparabilidade, que usou os limites provisórios de 0,80 e 0,60 de similaridade,
+não foi medida.
+
+\subsection{O índice da coleção nacional}
+\label{subsec:res-indice}
+
+O índice definitivo tem um ponto por item, 16.408.810 pontos, o mesmo total do
+banco relacional, com o vetor do Arctic gravado em precisão simples no disco. A
+decisão de armazenamento está na subseção~\ref{subsec:decisoes-abertas}. Aqui
+entram as medições que a sustentam. O recall é o do índice aproximado contra a
+busca exata sobre os mesmos vetores, nas 231 consultas do conjunto de avaliação,
+com a janela de doze meses e limite de 20, e conta empate de escore como
+acerto. Ele mede o quanto o índice se aproxima da busca exata, e não o acerto
+contra o gabarito do R1. A latência é a do servidor, em 33 consultas inéditas
+por configuração, e vem como mediana e como percentil 95 (p95). A quantização
+binária guarda uma cópia compacta dos vetores, que conduz a busca. No
+\textit{rescore}, os vetores em precisão simples reordenam os candidatos
+encontrados, e a sobreamostragem 3 manda reavaliar o triplo dos candidatos
+pedidos.
+
+\begin{table}[H]
+  \centering
+  \caption{Configurações do índice da coleção nacional: recall contra a busca
+    exata e latência de consulta inédita}
+  \label{tab:res-indice}
+  \begin{ufopaespacosimples}
+  \small
+  \begin{tabularx}{\textwidth}{@{}Xcccc@{}}
+    \toprule
+    \textbf{Configuração} & \textbf{\textit{Recall}@10} &
+      \textbf{\textit{Recall}@20} & \textbf{Mediana} & \textbf{p95} \\
+    \midrule
+    Precisão simples em disco & 0,9957 & 0,9978 & 3.154 ms & 4.082 ms \\
+    1,5 bit, sem \textit{rescore} & 0,9944 & 0,9965 & 42 ms & 213 ms \\
+    1,5 bit, \textit{rescore}, sobreamostragem 3 & 0,9957 & 0,9978 & 43 ms &
+      70 ms \\
+    2 bits, \textit{rescore}, sobreamostragem 3 & 0,9970 & 0,9991 & 43 ms &
+      78 ms \\
+    \bottomrule
+  \end{tabularx}
+  \end{ufopaespacosimples}
+  \fonte{Elaborado pelo autor. Quantização binária no Qdrant, com os vetores em
+    precisão simples reordenando os candidatos no \textit{rescore}.}
+\end{table}
+
+Na coleção construída com os vetores em precisão simples, a leitura do disco
+limitava a consulta inédita: 1,5 s de mediana no servidor na primeira medição, logo
+depois da construção, e 3,2 s nas 33 consultas da comparação. A quantização binária de
+um bit e meio com \textit{rescore} e sobreamostragem 3 deu o mesmo
+\textit{Recall}@10 da precisão simples, 0,9957, acima do mínimo de 0,99 fixado
+antes, e a mediana caiu para 43 ms, abaixo do critério de 100 ms. O ganho de
+0,0013 do binário de 2 bits custa 0,8 gibibyte (GiB) a mais de memória, numa
+máquina virtual de 8 GiB que também roda o PostgreSQL, e a latência é a mesma. O
+\textit{rescore} corta a cauda: sem ele, o p95 é de 213 ms.
+
+Com 1,5 bit, o processo do Qdrant ocupa 5,9 GiB somando memória e \textit{swap},
+a área de troca em disco, e a menor memória disponível da máquina virtual, 1,98 GiB, ocorreu na reconstrução
+dos segmentos, e não nas consultas. O disco passou de 54,4 para 57,1 GiB. Depois
+da última troca de configuração, a verificação deu \textit{Recall}@10 de 0,9965
+e \textit{Recall}@20 de 0,9970. As 33 consultas inéditas, medidas depois de cerca
+de duas horas e meia sem uso, tiveram mediana de 71 ms e p95 de 245 ms, e as
+cinco primeiras, que trazem a memória de volta da área de troca, mediana de 184 ms. Pelo
+caminho da tela de pesquisa, que pede ao Qdrant 40 candidatos para mostrar 20, a
+mediana do servidor em 20 consultas inéditas foi de 74 ms, com percentil 90 de 130 ms, e a
+busca completa, com a codificação da consulta e a leitura no banco relacional,
+levou cerca de 140 ms de mediana.
