@@ -840,3 +840,55 @@ def test_i2_fixed_synthetic_sample_snapshot(tmp_path: Path):
         "Cotacao_Beta_01_80",
         "Cotacao_Beta_01_82",
     ]
+
+
+def test_m1_force_write_failure_on_second_or_third_file_leaves_all_targets_untouched(
+    tmp_path: Path, monkeypatch
+):
+    from evaluation.battery.timing_session_draw import run_timing_session_draw
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "atomic_draw")
+    out_dir = eval_dir / "sessao-tempo"
+    run_timing_session_draw(eval_dir=eval_dir, output_dir=out_dir, seed=101)
+
+    orig_itens = (out_dir / "itens.json").read_bytes()
+    orig_cadastro = (out_dir / "cadastro.json").read_bytes()
+    orig_manifesto = (out_dir / "manifesto.json").read_bytes()
+
+    orig_write_text = Path.write_text
+
+    def _make_flaky_write(fail_idx: int, parents: list[Path]):
+        calls = 0
+
+        def _flaky(self: Path, data: str, *args, **kwargs):
+            nonlocal calls
+            if self.parent == out_dir:
+                calls += 1
+                parents.append(self.parent)
+                if calls == fail_idx:
+                    raise OSError(f"simulated write failure #{fail_idx}")
+            return orig_write_text(self, data, *args, **kwargs)
+
+        return _flaky
+
+    for fail_on_call in (2, 3):
+        seen_parents: list[Path] = []
+        monkeypatch.setattr(Path, "write_text", _make_flaky_write(fail_on_call, seen_parents))
+        with pytest.raises(OSError, match="simulated write failure"):
+            run_timing_session_draw(
+                eval_dir=eval_dir,
+                output_dir=out_dir,
+                seed=202,
+                force=True,
+            )
+        monkeypatch.undo()
+
+        assert seen_parents and all(parent == out_dir for parent in seen_parents)
+        assert (out_dir / "itens.json").read_bytes() == orig_itens
+        assert (out_dir / "cadastro.json").read_bytes() == orig_cadastro
+        assert (out_dir / "manifesto.json").read_bytes() == orig_manifesto
+        assert sorted(f.name for f in out_dir.iterdir()) == [
+            "cadastro.json",
+            "itens.json",
+            "manifesto.json",
+        ]

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +27,7 @@ from evaluation.battery.draw_common import (
 )
 from evaluation.battery.timing_session_page import validate_repo_output_privacy
 from evaluation.benchmark import compose_query_text
-from evaluation.files import atomic_write_json, file_sha256
+from evaluation.files import file_sha256
 
 TIMING_SESSION_DRAW_SEED = 999521271
 TIMING_SESSION_SAMPLE_SIZE = 40
@@ -439,13 +442,6 @@ def run_timing_session_draw(
         expected_eligible_count=expected_eligible_count,
     )
 
-    resolved_output_dir.mkdir(parents=True, exist_ok=True)
-    atomic_write_json(items_path, draw_result["timing_items"])
-    atomic_write_json(registration_path, draw_result["registration_items"])
-
-    items_sha256 = file_sha256(items_path)
-    registration_sha256 = file_sha256(registration_path)
-
     input_files_manifest: dict[str, Any] = {
         "dataset_split": {
             "file": split_info.file_name,
@@ -463,52 +459,83 @@ def run_timing_session_draw(
         "quotation_reports": report_meta,
     }
 
-    manifest = build_draw_manifest(
-        seed=draw_result["seed"],
-        rng_bit_generator=draw_result["rng_bit_generator"],
-        rng_calls=draw_result["rng_calls"],
-        sample_size=draw_result["sample_size"],
-        hamilton_tie_break_rule=draw_result["hamilton_tie_break_rule"],
-        universe_count=draw_result["universe_count"],
-        excluded_count=draw_result["excluded_count"],
-        eligible_count=draw_result["eligible_count"],
-        universe_counts_by_stratum=draw_result["universe_counts_by_stratum"],
-        excluded_counts_by_stratum=draw_result["excluded_counts_by_stratum"],
-        eligible_counts_by_stratum=draw_result["eligible_counts_by_stratum"],
-        drawn_counts_by_stratum=draw_result["drawn_counts_by_stratum"],
-        excluded_item_ids=draw_result["excluded_item_ids"],
-        config_fields={
-            "universe_split": "measurement_items",
-            "expected_judged_exclusion_count": expected_judged_count,
-            "expected_price_guess_exclusion_count": expected_price_guess_count,
-            "expected_eligible_count": expected_eligible_count,
-        },
-        extra_fields={
-            "excluded_judged_count": draw_result["excluded_judged_count"],
-            "excluded_price_guess_count": draw_result["excluded_price_guess_count"],
-            "excluded_judged_counts_by_stratum": draw_result["excluded_judged_counts_by_stratum"],
-            "excluded_price_guess_counts_by_stratum": draw_result[
-                "excluded_price_guess_counts_by_stratum"
-            ],
-            "excluded_judged_item_ids": draw_result["excluded_judged_item_ids"],
-            "excluded_price_guess_item_ids": draw_result["excluded_price_guess_item_ids"],
-            "label_to_report_id": draw_result["label_to_report_id"],
-            "drawn_item_ids": draw_result["drawn_item_ids"],
-        },
-        input_files=input_files_manifest,
-        output_files={
-            "items": {
-                "file": items_path.name,
-                "sha256": items_sha256,
+    resolved_output_dir.mkdir(parents=True, exist_ok=True)
+    staged_tmps: list[Path] = []
+
+    def _stage_json(target: Path, data: Any) -> Path:
+        fd, raw_tmp = tempfile.mkstemp(
+            dir=resolved_output_dir,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+        )
+        os.close(fd)
+        tmp_path = Path(raw_tmp)
+        staged_tmps.append(tmp_path)
+        tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return tmp_path
+
+    try:
+        tmp_items = _stage_json(items_path, draw_result["timing_items"])
+        tmp_registration = _stage_json(registration_path, draw_result["registration_items"])
+
+        items_sha256 = file_sha256(tmp_items)
+        registration_sha256 = file_sha256(tmp_registration)
+
+        manifest = build_draw_manifest(
+            seed=draw_result["seed"],
+            rng_bit_generator=draw_result["rng_bit_generator"],
+            rng_calls=draw_result["rng_calls"],
+            sample_size=draw_result["sample_size"],
+            hamilton_tie_break_rule=draw_result["hamilton_tie_break_rule"],
+            universe_count=draw_result["universe_count"],
+            excluded_count=draw_result["excluded_count"],
+            eligible_count=draw_result["eligible_count"],
+            universe_counts_by_stratum=draw_result["universe_counts_by_stratum"],
+            excluded_counts_by_stratum=draw_result["excluded_counts_by_stratum"],
+            eligible_counts_by_stratum=draw_result["eligible_counts_by_stratum"],
+            drawn_counts_by_stratum=draw_result["drawn_counts_by_stratum"],
+            excluded_item_ids=draw_result["excluded_item_ids"],
+            config_fields={
+                "universe_split": "measurement_items",
+                "expected_judged_exclusion_count": expected_judged_count,
+                "expected_price_guess_exclusion_count": expected_price_guess_count,
+                "expected_eligible_count": expected_eligible_count,
             },
-            "registration": {
-                "file": registration_path.name,
-                "sha256": registration_sha256,
+            extra_fields={
+                "excluded_judged_count": draw_result["excluded_judged_count"],
+                "excluded_price_guess_count": draw_result["excluded_price_guess_count"],
+                "excluded_judged_counts_by_stratum": draw_result[
+                    "excluded_judged_counts_by_stratum"
+                ],
+                "excluded_price_guess_counts_by_stratum": draw_result[
+                    "excluded_price_guess_counts_by_stratum"
+                ],
+                "excluded_judged_item_ids": draw_result["excluded_judged_item_ids"],
+                "excluded_price_guess_item_ids": draw_result["excluded_price_guess_item_ids"],
+                "label_to_report_id": draw_result["label_to_report_id"],
+                "drawn_item_ids": draw_result["drawn_item_ids"],
             },
-        },
-        repo_anchor=Path(__file__).resolve().parent,
-    )
-    atomic_write_json(manifest_path, manifest)
+            input_files=input_files_manifest,
+            output_files={
+                "items": {
+                    "file": items_path.name,
+                    "sha256": items_sha256,
+                },
+                "registration": {
+                    "file": registration_path.name,
+                    "sha256": registration_sha256,
+                },
+            },
+            repo_anchor=Path(__file__).resolve().parent,
+        )
+        tmp_manifest = _stage_json(manifest_path, manifest)
+
+        os.replace(tmp_items, items_path)
+        os.replace(tmp_registration, registration_path)
+        os.replace(tmp_manifest, manifest_path)
+    finally:
+        for tmp_path in staged_tmps:
+            tmp_path.unlink(missing_ok=True)
 
     return {
         "output_dir": str(resolved_output_dir),
