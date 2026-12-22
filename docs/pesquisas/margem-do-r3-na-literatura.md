@@ -141,18 +141,18 @@ Dois números aparecem, e nenhum serve como margem:
 - **O que se pergunta é o ponto de indiferença.** É a pergunta da decisão de 22/12, "a menor redução que faria valer a pena trocar", em minutos, que é a unidade da rotina. A porcentagem sai da conta do autor, e não da cabeça do especialista.
 - **A regra de agregação é fixada antes das respostas**, pela mesma razão por que a margem é fixada antes da sessão.
 
-**A consequência que pesa \[Sim.].** A simulação da nota anterior só tinha as margens de 20% e 30%, e a de 30% com outra regra. Por isso ela foi refeita em 22/12, com a regra decidida, 35 itens em 6 processos e 5.000 repetições por célula. Chance de o R3 sair *aceito*:
+**A consequência que pesa \[Sim.].** A simulação da nota anterior só tinha as margens de 20% e 30%, a de 30% com outra regra, e supunha 6 processos. Por isso ela foi refeita em 22/12, com a regra decidida e o desenho verdadeiro da sessão, 35 itens em dois relatórios. Chance de o R3 sair *aceito*, com σ de 0,5 / 0,8:
 
 | Redução verdadeira | Margem 20% | Margem 25% | Margem 30% | Margem 40% |
 |---|---|---|---|---|
-| 40%, σ = 0,5 / 0,8 | 56% / 31% | 41% / 24% | 27% / 17% | 6% / 7% |
-| 50%, σ = 0,5 / 0,8 | 88% / 57% | 79% / 48% | 65% / 38% | 31% / 19% |
-| 60%, σ = 0,5 / 0,8 | 99% / 83% | 98% / 76% | 95% / 68% | 79% / 46% |
-| 70%, σ = 0,5 / 0,8 | 100% / 98% | 100% / 96% | 100% / 94% | 99% / 84% |
+| 40% | 46% / 24% | 33% / 17% | 20% / 12% | 4% / 4% |
+| 50% | 84% / 47% | 73% / 39% | 57% / 29% | 23% / 14% |
+| 60% | 99% / 77% | 97% / 70% | 93% / 60% | 71% / 39% |
+| 70% | 100% / 96% | 100% / 93% | 100% / 90% | 99% / 77% |
 
 Com margem de 30%, o R3 ainda é aceito na maior parte das vezes se o sistema cortar o tempo em 60%. Com margem de 40%, só se cortar em cerca de 70%, ou em 60% com pouca variação entre os itens. Isso não é motivo para recusar a resposta, mas o autor precisa saber antes de perguntar. O texto deve trazer o número junto com o que ele significa em poder.
 
-Esses valores usam o intervalo da decisão de 14/12, que a mesma simulação mostrou ser estreito demais. Com um intervalo correto, todos caem. Ver `docs/pesquisas/intervalo-do-r3.md` (C42).
+Esses valores usam o intervalo da decisão de 14/12, que sai um pouco estreito. Com o intervalo corrigido, caem até 8 pontos em qualquer das margens. O desenho, as sementes e o intervalo estão em `docs/pesquisas/intervalo-do-r3.md` (C42).
 
 ## 7. Afirmações e a sustentação delas
 
@@ -169,7 +169,7 @@ Esses valores usam o intervalo da decisão de 14/12, que a mesma simulação mos
 
 | Alternativa | Por que não |
 |---|---|
-| Usar como margem um resultado relatado, como os 34% de [3] | Resultado não é limiar. Também custaria poder: com margem de 35%, uma redução verdadeira de 50% é aceita em 48% (σ = 0,5) e 28% (σ = 0,8) das vezes \[Sim.] |
+| Usar como margem um resultado relatado, como os 34% de [3] | Resultado não é limiar. Também custaria poder: já com margem de 30%, uma redução verdadeira de 50% é aceita em 57% (σ = 0,5) e 29% (σ = 0,8) das vezes \[Sim.] |
 | Usar o "9x" de [12] ou a aversão à perda de cerca de 2 de [13] | Não medem tempo. A conversão exige supor o custo da troca. Só os resumos foram lidos |
 | Diferença mínima importante pelo método ancorado de [1] | Exige centenas de pessoas e medidas antes e depois |
 | Consulta a 10–20 especialistas, como em [2] | É o ideal do protocolo, mas não cabe no prazo nem no acesso do projeto. Fica como limitação declarada |
@@ -269,4 +269,4 @@ Encontradas e não lidas, sem uso no argumento: O'Hagan (2019), *The American St
 | Data | Versão | Mudança | Autor |
 |---|---|---|---|
 | 2026-12-22 | 0.1 | Primeira passada da C41, sem as palavras-chave da servidora. | Rafael Nobre de Souza |
-| 2026-12-22 | 0.2 | Simulação refeita para margens de 25% a 40%; a versão 0.1 afirmava o efeito da margem de 40% sem tê-la simulado. | Rafael Nobre de Souza |
+| 2026-12-22 | 0.2 | Simulação refeita para margens de 25% a 40%; a versão 0.1 afirmava o efeito da margem de 40% sem tê-la simulado. No mesmo dia, refeita com o desenho verdadeiro da sessão, dois relatórios no lugar de 6 processos. | Rafael Nobre de Souza |
