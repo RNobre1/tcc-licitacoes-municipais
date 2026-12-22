@@ -20,10 +20,10 @@ ajuste, de 92 itens, antes de qualquer medição no subconjunto de medição. O
 multilingual-E5-base (E5), que serviu de modelo provisório da busca, foi a
 referência \cite{wang2024multilingual}. Os três candidatos foram o
 Arctic-embed-M v2.0 (Arctic) \cite{yu2024arctic}, o EmbeddingGemma-300m e o
-Serafim-100m-IR, um codificador de sentenças em português na variante para
-recuperação de informação (\textit{information retrieval}, IR), que corta a
-entrada em 128 \textit{tokens}, os pedaços de palavra em que o modelo divide o
-texto.
+Serafim-100m-IR. O Serafim é um codificador de sentenças em português, na
+variante para recuperação de informação (\textit{information retrieval}, IR), e
+corta a entrada em 128 \textit{tokens}, os pedaços de palavra em que o modelo
+divide o texto.
 \pendente{Citar o EmbeddingGemma e o Serafim depois de ler a fonte de cada um
 por inteiro. As duas entradas ainda não existem em \code{refs.bib}. A descrição
 do Serafim como codificador de sentenças da variante IR espera a mesma
@@ -38,8 +38,8 @@ janela de doze meses até a data da pesquisa de preços, e a união dos espaços
 92 itens do ajuste tem 14.629.509 itens. Os vetores dos quatro modelos foram
 calculados numa placa gráfica em nuvem e conferidos contra uma recodificação
 local de 1.000 descrições, com cosseno mínimo acima de 0,9999999999 nos quatro.
-Quando a mesma consulta é buscada com o vetor da placa em nuvem e com o
-recodificado localmente, a sobreposição dos dez primeiros vizinhos é de 1,0 no
+A mesma consulta foi buscada com as duas versões do vetor, a da placa em nuvem e
+a recodificada localmente. A sobreposição dos dez primeiros vizinhos é de 1,0 no
 E5, no Serafim e no EmbeddingGemma, e de 0,9998 em média no Arctic, com mínimo de
 0,9. O EmbeddingGemma tem proveniência mista, porque a primeira máquina expirou
 no limite de 24 horas e uma segunda, com as mesmas versões de biblioteca e a
@@ -625,10 +625,10 @@ Com 1,5 bit, o processo do Qdrant ocupa 5,9\,GiB somando memória e \textit{swap
 menor memória disponível da máquina virtual ocorreu na reconstrução dos
 segmentos, e não nas consultas: 1,98\,GiB com 1,5 bit e 1,84\,GiB com 2 bits. O
 disco passou de 54,4 para 57,1\,GiB. Depois da última troca de configuração, a
-verificação da configuração de 1,5 bit com \textit{rescore} e sobreamostragem 3
-deu \textit{Recall}@10 de 0,9965 e \textit{Recall}@20 de 0,9970, e a mesma
-configuração tinha dado 0,9957 e 0,9978 na terceira linha da
-Tabela~\ref{tab:res-indice}. O valor mudou depois da reconstrução dos segmentos,
+verificação final, com 1,5 bit, \textit{rescore} e sobreamostragem 3, deu
+\textit{Recall}@10 de 0,9965 e \textit{Recall}@20 de 0,9970. A terceira linha da
+Tabela~\ref{tab:res-indice}, da mesma configuração, tinha dado 0,9957 e 0,9978.
+O valor mudou depois da reconstrução dos segmentos,
 e a causa da mudança não foi estabelecida. As 33 consultas inéditas, medidas
 depois de cerca de duas horas e meia sem uso, tiveram mediana de 71\,ms e p95 de
 245\,ms, e as cinco primeiras, que trazem a memória de volta da área de troca,
