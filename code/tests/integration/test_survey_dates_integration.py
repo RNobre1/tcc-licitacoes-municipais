@@ -10,7 +10,8 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory
 from django.utils import timezone
 
-from ingestion.models import PublicItem
+from ingestion.models import PublicItem, RawRecord
+from pricing.candidates import apply_fetched_item_result_record
 from pricing.estimation import EstimationMethod
 from pricing.models import ItemEstimation, PriceSurvey, ScreeningDecision
 from pricing.views import close_survey
@@ -648,3 +649,267 @@ def test_migration_0004_backfills_started_at_from_live_queries_and_reverses_clea
         from pricing.models import ScreeningQuery
 
         ScreeningQuery.objects.filter(item__isnull=True, recorded_item_id=999999).delete()
+
+
+def _setup_closed_survey_for_awarded_race(
+    base_pk: int,
+    *,
+    t_start: datetime.datetime,
+    t_close: datetime.datetime,
+    now_ref: list[datetime.datetime],
+) -> tuple[Procurement, RequestedItem, list[PublicItem]]:
+    now_ref[0] = t_start
+    proc = Procurement.objects.create(title=f"Corrida preço homologado {base_pk}")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Papel A4",
+        description="Papel sulfite A4",
+        quantity=Decimal("10"),
+        unit="CAT:PCT",
+    )
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média para amostra homogênea.",
+    )
+    seeded = []
+    for offset in range(3):
+        pi = _make_integration_public_item(base_pk + offset, price="10.00")
+        seeded.append(pi)
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    now_ref[0] = t_close
+    PriceSurvey.close(proc)
+    return proc, item, seeded
+
+
+def test_concurrent_first_accept_before_public_item_lock_retries_and_advances_closed_at():
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_decision = datetime.datetime(2026, 12, 22, 14, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    thread_now: dict[int, datetime.datetime] = {}
+    base_now = [t_start]
+
+    proc = None
+    seeded: list[PublicItem] = []
+    pending = None
+    raw_result = None
+    try:
+        with patch.object(
+            timezone,
+            "now",
+            side_effect=lambda: thread_now.get(threading.get_ident(), base_now[0]),
+        ):
+            proc, item, seeded = _setup_closed_survey_for_awarded_race(
+                9820,
+                t_start=t_start,
+                t_close=t_close,
+                now_ref=base_now,
+            )
+            pending = PublicItem.objects.create(
+                id=9829,
+                cnpj="00000000000008",
+                year=2026,
+                purchase_sequence=29829,
+                item_number=1,
+                description="Candidato pendente",
+                unit="pacote",
+                quantity=Decimal("10"),
+                estimated_unit_price=Decimal("20.00"),
+                awarded_unit_price=None,
+                has_result=True,
+                secret_budget=False,
+                published_on=datetime.date(2026, 11, 1),
+                agency_name="Órgão 9829",
+                agency_cnpj="00000000000008",
+                state="PA",
+                modality=6,
+                item_kind="product",
+            )
+            raw_result = RawRecord(
+                endpoint="/api/pncp/v1/orgaos/00000000000008/compras/2026/29829/itens/1/resultados",
+                fetched_at=t_late,
+                status_code=200,
+                payload=[
+                    {
+                        "numeroItem": 1,
+                        "situacaoCompraItemResultadoNome": "Informado",
+                        "dataCancelamento": None,
+                        "valorUnitarioHomologado": 40.00,
+                    }
+                ],
+            )
+
+            orig_select_for_update = PublicItem.objects.select_for_update
+            main_ident = threading.get_ident()
+            fired = False
+            errors: list[BaseException] = []
+
+            def inject_first_accept_before_item_lock(*args, **kwargs):
+                nonlocal fired
+                if threading.get_ident() == main_ident and not fired:
+                    fired = True
+
+                    def accept_in_closed_survey() -> None:
+                        try:
+                            thread_now[threading.get_ident()] = t_decision
+                            ScreeningDecision.record(
+                                item=item,
+                                candidate_id=pending.pk,
+                                decision="accept",
+                            )
+                        except BaseException as exc:
+                            errors.append(exc)
+                        finally:
+                            connections.close_all()
+
+                    t = threading.Thread(target=accept_in_closed_survey)
+                    t.start()
+                    t.join(timeout=5)
+                    assert not t.is_alive()
+                return orig_select_for_update(*args, **kwargs)
+
+            base_now[0] = t_late
+            with patch.object(
+                PublicItem.objects,
+                "select_for_update",
+                side_effect=inject_first_accept_before_item_lock,
+            ):
+                apply_fetched_item_result_record(pending, raw_result)
+
+        assert fired
+        assert not errors
+        assert PriceSurvey.objects.get(procurement=proc).closed_at == t_late
+    finally:
+        if raw_result is not None and raw_result.pk is not None:
+            raw_result.delete()
+        if proc is not None:
+            proc.delete()
+        pks = [pi.pk for pi in seeded] + ([pending.pk] if pending is not None else [])
+        if pks:
+            PublicItem.objects.filter(pk__in=pks).delete()
+
+
+def test_awarded_price_exhausted_lock_retries_raises_generic_runtime_error_and_rolls_back():
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    thread_now: dict[int, datetime.datetime] = {}
+    base_now = [t_start]
+
+    procs: list[Procurement] = []
+    items: list[RequestedItem] = []
+    seeded: list[PublicItem] = []
+    pending = None
+    try:
+        with patch.object(
+            timezone,
+            "now",
+            side_effect=lambda: thread_now.get(threading.get_ident(), base_now[0]),
+        ):
+            for idx in range(3):
+                proc, item, pis = _setup_closed_survey_for_awarded_race(
+                    9830 + idx * 10,
+                    t_start=t_start,
+                    t_close=t_close,
+                    now_ref=base_now,
+                )
+                procs.append(proc)
+                items.append(item)
+                seeded.extend(pis)
+
+            pending = PublicItem.objects.create(
+                id=9869,
+                cnpj="00000000000099",
+                year=2026,
+                purchase_sequence=29869,
+                item_number=1,
+                description="Descrição secreta item 9869",
+                unit="pacote",
+                quantity=Decimal("10"),
+                estimated_unit_price=Decimal("20.00"),
+                awarded_unit_price=None,
+                has_result=True,
+                secret_budget=False,
+                published_on=datetime.date(2026, 11, 1),
+                agency_name="Órgão 9869",
+                agency_cnpj="00000000000099",
+                state="PA",
+                modality=6,
+                item_kind="product",
+            )
+            raw_result = RawRecord(
+                endpoint="/api/pncp/v1/orgaos/00000000000099/compras/2026/29869/itens/1/resultados",
+                fetched_at=t_late,
+                status_code=200,
+                payload=[
+                    {
+                        "numeroItem": 1,
+                        "situacaoCompraItemResultadoNome": "Informado",
+                        "dataCancelamento": None,
+                        "valorUnitarioHomologado": 45.00,
+                    }
+                ],
+            )
+
+            orig_select_for_update = PublicItem.objects.select_for_update
+            main_ident = threading.get_ident()
+            attempt_calls = 0
+            errors: list[BaseException] = []
+
+            def inject_new_accept_every_attempt(*args, **kwargs):
+                nonlocal attempt_calls
+                if threading.get_ident() == main_ident and attempt_calls < len(items):
+                    target_item = items[attempt_calls]
+                    attempt_calls += 1
+
+                    def accept_in_next_survey() -> None:
+                        try:
+                            thread_now[threading.get_ident()] = t_close
+                            ScreeningDecision.record(
+                                item=target_item,
+                                candidate_id=pending.pk,
+                                decision="accept",
+                            )
+                        except BaseException as exc:
+                            errors.append(exc)
+                        finally:
+                            connections.close_all()
+
+                    t = threading.Thread(target=accept_in_next_survey)
+                    t.start()
+                    t.join(timeout=5)
+                    assert not t.is_alive()
+                return orig_select_for_update(*args, **kwargs)
+
+            base_now[0] = t_late
+            with (
+                patch.object(
+                    PublicItem.objects,
+                    "select_for_update",
+                    side_effect=inject_new_accept_every_attempt,
+                ),
+                pytest.raises(RuntimeError) as exc_info,
+            ):
+                apply_fetched_item_result_record(pending, raw_result)
+
+        assert not errors
+        assert attempt_calls == 3
+        msg = str(exc_info.value)
+        for forbidden in ("9869", "Descrição secreta", "00000000000099", "29869", "45"):
+            assert forbidden not in msg
+        assert pending.awarded_unit_price is None
+        pending.refresh_from_db()
+        assert pending.awarded_unit_price is None
+        assert pending.raw_records.count() == 0
+        assert RawRecord.objects.filter(endpoint=raw_result.endpoint).count() == 0
+    finally:
+        RawRecord.objects.filter(
+            endpoint="/api/pncp/v1/orgaos/00000000000099/compras/2026/29869/itens/1/resultados"
+        ).delete()
+        if procs:
+            Procurement.objects.filter(pk__in=[p.pk for p in procs]).delete()
+        pks = [pi.pk for pi in seeded] + ([pending.pk] if pending is not None else [])
+        if pks:
+            PublicItem.objects.filter(pk__in=pks).delete()

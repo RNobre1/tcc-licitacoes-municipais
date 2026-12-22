@@ -1639,3 +1639,147 @@ def test_price_survey_close_called_twice_at_model_layer_preserves_first_instant(
     second = PriceSurvey.close(proc)
     assert second.closed_at == t_close
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+
+def test_model_record_candidate_awarded_price_for_manually_disregarded_does_not_move_closed_at(
+    monkeypatch,
+):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_later = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    for pk in (9471, 9472):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    pi_disregarded = PublicItem.objects.create(
+        id=9473,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19473,
+        item_number=1,
+        description="Candidato desconsiderado aguardando resultado",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("15.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9473",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    ScreeningDecision.record(item=item, candidate_id=pi_disregarded.id, decision="accept")
+    ScreeningDecision.disregard(
+        item=item, candidate_id=pi_disregarded.id, justification="Fora da faixa."
+    )
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+    now[0] = t_later
+    PriceSurvey.record_candidate_awarded_price(pi_disregarded, awarded_unit_price=Decimal("99.00"))
+
+    pi_disregarded.refresh_from_db()
+    assert pi_disregarded.awarded_unit_price == Decimal("99.00")
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+
+def test_awarded_price_persistence_runtime_error_leaves_candidate_as_estimated_on_screening(
+    client, monkeypatch
+):
+    from ingestion.models import RawRecord
+    from pricing.candidates import candidate_from_public_item, fetch_awarded_price_on_demand
+
+    proc, [item] = _make_procurement_with_items(1)
+    pi_pending = PublicItem.objects.create(
+        id=9481,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19481,
+        item_number=1,
+        description="Item estimado com erro de persistência",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("22.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9481",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    items_raw = RawRecord.objects.create(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19481/itens",
+        fetched_at=datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC),
+        status_code=200,
+        payload=[{"numeroItem": 1, "temResultado": True}],
+    )
+    pi_pending.raw_records.add(items_raw)
+
+    raw_result = RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19481/itens/1/resultados",
+        fetched_at=datetime.datetime(2026, 12, 22, 12, 5, tzinfo=datetime.UTC),
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 40.00,
+            }
+        ],
+    )
+
+    monkeypatch.setattr(
+        PriceSurvey,
+        "record_candidate_awarded_price",
+        classmethod(
+            lambda cls, *args, **kwargs: (_ for _ in ()).throw(
+                RuntimeError("Concurrent survey decision update")
+            )
+        ),
+    )
+
+    # Direct on-demand helper suppresses RuntimeError and leaves item estimated
+    fetch_awarded_price_on_demand(pi_pending, fetch_fn=lambda **kwargs: raw_result)
+    pi_pending.refresh_from_db()
+    assert pi_pending.awarded_unit_price is None
+
+    # Screening view also renders HTTP 200 and keeps the candidate marked as estimado
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [candidate_from_public_item(pi_pending, similarity=0.9)],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(1, None, None, is_partial=False),
+    )
+    monkeypatch.setattr(
+        views,
+        "fetch_item_results_network",
+        lambda *args, **kwargs: raw_result,
+    )
+
+    response = client.get(reverse("pricing:screening", args=[item.id]))
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert "estimado" in html

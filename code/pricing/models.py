@@ -233,8 +233,9 @@ class PriceSurvey(models.Model):
         class _LockOrderRetry(Exception):
             pass
 
+        max_attempts = 3
         now = timezone.now()
-        for attempt in range(3):
+        for attempt in range(max_attempts):
             try:
                 with transaction.atomic():
                     affected_procurement_ids = ScreeningDecision.objects.filter(
@@ -259,6 +260,25 @@ class PriceSurvey(models.Model):
                     )
                     locked_item = PublicItem.objects.select_for_update().get(pk=public_item.pk)
 
+                    fresh_procurement_ids = set(
+                        ScreeningDecision.objects.filter(
+                            candidate_id=public_item.pk,
+                            decision=ScreeningDecision.Decision.ACCEPT,
+                            item__isnull=False,
+                        ).values_list("item__procurement_id", flat=True)
+                    )
+                    locked_procurement_ids = {s.procurement_id for s in locked_surveys}
+                    unseen_procurements = fresh_procurement_ids - locked_procurement_ids
+                    if (
+                        unseen_procurements
+                        and cls.objects.filter(procurement_id__in=unseen_procurements).exists()
+                    ):
+                        if attempt < max_attempts - 1:
+                            raise _LockOrderRetry
+                        raise RuntimeError(
+                            "Concurrent survey decision update prevented consistent closing update."
+                        )
+
                     item_ids = [item_id for item_id, _ in locked_decision_rows]
                     item_info = (
                         {
@@ -270,15 +290,6 @@ class PriceSurvey(models.Model):
                         if item_ids
                         else {}
                     )
-                    locked_procurement_ids = {s.procurement_id for s in locked_surveys}
-                    observed_procurement_ids = {proc_id for proc_id, _ in item_info.values()}
-                    unseen_procurements = observed_procurement_ids - locked_procurement_ids
-                    if (
-                        unseen_procurements
-                        and attempt < 2
-                        and cls.objects.filter(procurement_id__in=unseen_procurements).exists()
-                    ):
-                        raise _LockOrderRetry
 
                     if isinstance(raw_record, RawRecord):
                         if raw_record.pk is None:
