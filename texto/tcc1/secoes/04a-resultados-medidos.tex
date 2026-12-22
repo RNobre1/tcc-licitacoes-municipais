@@ -499,16 +499,28 @@ foi calculada, e esse conjunto só cobre os dez primeiros do Arctic e do BM25. A
 \subsection{R2: a âncora de preço na escala nacional}
 \label{subsec:res-r2}
 
-Na escala nacional, a linha de base só-preço não põe nenhum preço relevante
-entre os dez primeiros em nenhum nível de ruído do subconjunto de ajuste, e por
-isso nenhum item é fácil. A segunda condição do R2 passa sem separar nada, e a
-terceira repete o contraste do R1 sobre todos os itens. O critério pré-registrado
-foi mantido, e o R2 se reduz ao R1: R2 aceito equivale, nessa escala, a R1
-aceito. A primeira condição do R2 é o R1 aceito, e o R1 saiu inconclusivo
-(subseção~\ref{subsec:res-r1}). O R2 na partição de medição não foi calculado,
-porque aguarda os limites das faixas de comparabilidade da ordenação dos
-candidatos (requisito funcional RF23, Tabela~\ref{tab:rf-essenciais}), hoje
-provisórios.
+O critério pré-registrado do R2 tem três condições. A primeira é o R1 aceito. A
+segunda é o sistema superar a linha de base só-preço com a âncora em
+$\sigma = 0{,}25$, com o limite inferior do intervalo de 95\% acima de zero. A
+terceira é o ganho do finalista sobre o BM25 persistir nos itens difíceis, os
+que o só-preço não resolve. Na escala nacional, a linha de base só-preço não põe
+nenhum preço relevante entre os dez primeiros em nenhum nível de ruído do
+subconjunto de ajuste, e por isso nenhum item é fácil. A terceira condição
+repete, então, o contraste do R1 sobre todos os itens.
+
+A segunda condição passa sem separar nada: o ganho do sistema sobre a linha de
+base só-preço, em $\sigma = 0{,}25$, é de 0,0895, com intervalo de 95\% de 0,048
+a 0,138. Esse número vem do subconjunto de ajuste, em que o Arctic foi escolhido, e tende
+a ser otimista. A ordenação dos candidatos que o produziu também usou limites
+provisórios, tratados adiante.
+
+O critério foi mantido, e o R2 se reduz ao R1: R2 aceito equivale, nessa escala,
+a R1 aceito. O R1 saiu inconclusivo (subseção~\ref{subsec:res-r1}). O R2 não é
+aceito, porque o R1 não foi, e não se declara refutado, porque o critério não
+tem cláusula de refutação. O R2 e o ganho $G(\sigma)$, definido a seguir, não
+foram calculados na partição de medição, porque dependem dos limites das faixas
+de comparabilidade da ordenação dos candidatos (requisito funcional RF23,
+Tabela~\ref{tab:rf-essenciais}), hoje provisórios.
 
 O que discrimina é o ganho $G(\sigma)$, que o critério prevê só como relato. É
 a diferença entre o \textit{Recall}@10 do sistema com a âncora de ruído $\sigma$
@@ -543,9 +555,7 @@ ele, 61,4\%.
 
 A âncora age, e o ganho cai quando o ruído cresce, como se espera. O efeito é
 pequeno: 0,0037 no nível de referência equivale a um terço de item em 92, mesmo
-com a âncora exata. O ganho do sistema sobre a linha de base só-preço, em
-$\sigma = 0{,}25$, é de 0,0895, com intervalo de 95\% de 0,048 a 0,138. A
-hipótese de que o efeito pequeno vem de o preço só reordenar dentro da faixa de
+com a âncora exata. A hipótese de que o efeito pequeno vem de o preço só reordenar dentro da faixa de
 comparabilidade, que usou os limites provisórios de 0,80 e 0,60 de similaridade,
 não foi medida.
 
