@@ -660,6 +660,7 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
 
     moving_write_paths = {
         ("PriceSurvey", "record"),
+        ("PriceSurvey", "record_candidate_awarded_price"),
         ("ItemEstimation", "record_method"),
         ("ScreeningDecision", "record"),
         ("ScreeningDecision", "disregard"),
@@ -747,6 +748,35 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
     PriceSurvey.objects.filter(procurement=p).update(closed_at=t_close)
     now[0] = t_later
     ScreeningDecision.restore_disregarded(item=item, candidate_id=p_out.id)
+    assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
+
+    now[0] = t_start
+    p, item, _, _ = setup_closed_case(9350)
+    pi_late = PublicItem.objects.create(
+        id=9359,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19359,
+        item_number=1,
+        description="Aguardando resultado",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("20.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9359",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    now[0] = t_close
+    ScreeningDecision.record(item=item, candidate_id=pi_late.id, decision="accept")
+    PriceSurvey.objects.filter(procurement=p).update(closed_at=t_close)
+    now[0] = t_later
+    PriceSurvey.record_candidate_awarded_price(pi_late, awarded_unit_price=Decimal("17.50"))
     assert PriceSurvey.objects.get(procurement=p).closed_at == t_later
 
 
@@ -959,3 +989,207 @@ def test_open_survey_decision_does_not_query_public_item(monkeypatch):
         ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
 
     assert not any("ingestion_publicitem" in q["sql"] for q in queries)
+
+
+def test_late_on_demand_awarded_price_advances_closed_at_and_repeat_same_price_does_not(
+    monkeypatch,
+):
+    from ingestion.models import RawRecord
+    from pricing.candidates import apply_fetched_item_result_record
+    from pricing.views import summarize_procurement_estimation
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    t_repeat = datetime.datetime(2026, 12, 22, 19, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    survey = PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    for pk in (9431, 9432, 9433):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    pi_pending = PublicItem.objects.create(
+        id=9434,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19434,
+        item_number=1,
+        description="Candidato sem homologado ainda",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("15.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9434",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    ScreeningDecision.record(item=item, candidate_id=pi_pending.id, decision="accept")
+
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    survey.refresh_from_db()
+    assert survey.closed_at == t_close
+    summary_before = summarize_procurement_estimation(proc, price_survey=survey)
+    assert summary_before.item_summaries[item.id].estimated_value == Decimal("10.00")
+
+    now[0] = t_late
+    raw_result = RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19434/itens/1/resultados",
+        fetched_at=t_late,
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 17.50,
+            }
+        ],
+    )
+    apply_fetched_item_result_record(pi_pending, raw_result)
+
+    pi_pending.refresh_from_db()
+    assert pi_pending.awarded_unit_price == Decimal("17.50")
+    survey.refresh_from_db()
+    assert survey.closed_at == t_late
+    summary_after = summarize_procurement_estimation(proc, price_survey=survey)
+    assert summary_after.item_summaries[item.id].estimated_value == Decimal("11.875")
+
+    # Repeat fetch with the same awarded price does not move closed_at
+    now[0] = t_repeat
+    raw_repeat = RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19434/itens/1/resultados",
+        fetched_at=t_repeat,
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": "17.5",
+            }
+        ],
+    )
+    apply_fetched_item_result_record(pi_pending, raw_repeat)
+    survey.refresh_from_db()
+    assert survey.closed_at == t_late
+
+
+def test_late_on_demand_awarded_price_updates_only_affected_closed_surveys_in_same_tx(
+    monkeypatch,
+):
+    from ingestion.models import RawRecord
+    from pricing.candidates import apply_fetched_item_result_record
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    pi_shared = PublicItem.objects.create(
+        id=9441,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19441,
+        item_number=1,
+        description="Candidato compartilhado",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("15.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9441",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+    # Survey A: closed, matching unit, accepted -> MUST move
+    proc_a, [item_a] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc_a)
+    PriceSurvey.record(
+        proc_a, estimation_method=EstimationMethod.MEAN.value, methodology_justification="A."
+    )
+    ScreeningDecision.record(
+        item=item_a, candidate_id=_make_public_item(9442, price="10.00").id, decision="accept"
+    )
+    ScreeningDecision.record(item=item_a, candidate_id=pi_shared.id, decision="accept")
+
+    # Survey B: closed, mismatched unit ("CAT:UN" vs "pacote"), accepted -> MUST NOT move
+    proc_b = Procurement.objects.create(title="Processo B unidade diferente")
+    item_b = RequestedItem.objects.create(
+        procurement=proc_b,
+        short_description="Item B",
+        description="Item em unidade",
+        quantity=Decimal("5"),
+        unit="CAT:UN",
+    )
+    PriceSurvey.record_started(proc_b)
+    PriceSurvey.record(
+        proc_b, estimation_method=EstimationMethod.MEAN.value, methodology_justification="B."
+    )
+    ScreeningDecision.record(
+        item=item_b,
+        candidate_id=_make_public_item(9443, price="10.00", unit="unidade").id,
+        decision="accept",
+    )
+    ScreeningDecision.record(item=item_b, candidate_id=pi_shared.id, decision="accept")
+
+    # Survey C: closed, matching unit, rejected -> MUST NOT move
+    proc_c, [item_c] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc_c)
+    PriceSurvey.record(
+        proc_c, estimation_method=EstimationMethod.MEAN.value, methodology_justification="C."
+    )
+    ScreeningDecision.record(
+        item=item_c, candidate_id=_make_public_item(9444, price="10.00").id, decision="accept"
+    )
+    ScreeningDecision.record(item=item_c, candidate_id=pi_shared.id, decision="reject")
+
+    # Survey D: not closed yet, matching unit, accepted -> stays None
+    proc_d, [item_d] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc_d)
+    ScreeningDecision.record(item=item_d, candidate_id=pi_shared.id, decision="accept")
+
+    now[0] = t_close
+    PriceSurvey.close(proc_a)
+    PriceSurvey.close(proc_b)
+    PriceSurvey.close(proc_c)
+
+    now[0] = t_late
+    raw_result = RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19441/itens/1/resultados",
+        fetched_at=t_late,
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 18.00,
+            }
+        ],
+    )
+    apply_fetched_item_result_record(pi_shared, raw_result)
+
+    assert PriceSurvey.objects.get(procurement=proc_a).closed_at == t_late
+    assert PriceSurvey.objects.get(procurement=proc_b).closed_at == t_close
+    assert PriceSurvey.objects.get(procurement=proc_c).closed_at == t_close
+    assert PriceSurvey.objects.get(procurement=proc_d).closed_at is None

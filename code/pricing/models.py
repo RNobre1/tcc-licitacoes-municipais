@@ -1,4 +1,6 @@
 import datetime
+from decimal import Decimal
+from typing import Any
 
 from django.db import models, transaction
 from django.db.models import F, Value
@@ -216,6 +218,116 @@ class PriceSurvey(models.Model):
                 closed_at__isnull=True,
             ).update(closed_at=now, updated_at=now)
         return cls.objects.get(procurement_id=procurement_id)
+
+    @classmethod
+    def record_candidate_awarded_price(
+        cls,
+        public_item: Any,
+        *,
+        awarded_unit_price: Decimal,
+        raw_record: Any | None = None,
+    ) -> None:
+        """Persist an on-demand awarded price and advance closed_at on affected surveys."""
+        from ingestion.models import PublicItem, RawRecord
+
+        class _LockOrderRetry(Exception):
+            pass
+
+        now = timezone.now()
+        for attempt in range(3):
+            try:
+                with transaction.atomic():
+                    affected_procurement_ids = (
+                        ScreeningDecision.objects.filter(
+                            candidate_id=public_item.pk,
+                            decision=ScreeningDecision.Decision.ACCEPT,
+                            item__isnull=False,
+                        )
+                        .values_list("item__procurement_id", flat=True)
+                    )
+                    locked_surveys = list(
+                        cls.objects.select_for_update()
+                        .filter(procurement_id__in=affected_procurement_ids)
+                        .order_by("pk")
+                    )
+                    locked_decision_rows = list(
+                        ScreeningDecision.objects.select_for_update()
+                        .filter(
+                            candidate_id=public_item.pk,
+                            decision=ScreeningDecision.Decision.ACCEPT,
+                            item__isnull=False,
+                        )
+                        .order_by("pk")
+                        .values_list("item_id", "manually_disregarded")
+                    )
+                    locked_item = PublicItem.objects.select_for_update().get(pk=public_item.pk)
+
+                    item_ids = [item_id for item_id, _ in locked_decision_rows]
+                    item_info = (
+                        {
+                            item_id: (procurement_id, unit)
+                            for item_id, procurement_id, unit in RequestedItem.objects.filter(
+                                id__in=item_ids
+                            ).values_list("id", "procurement_id", "unit")
+                        }
+                        if item_ids
+                        else {}
+                    )
+                    locked_procurement_ids = {s.procurement_id for s in locked_surveys}
+                    observed_procurement_ids = {
+                        proc_id for proc_id, _ in item_info.values()
+                    }
+                    unseen_procurements = observed_procurement_ids - locked_procurement_ids
+                    if (
+                        unseen_procurements
+                        and attempt < 2
+                        and cls.objects.filter(procurement_id__in=unseen_procurements).exists()
+                    ):
+                        raise _LockOrderRetry
+
+                    if isinstance(raw_record, RawRecord):
+                        if raw_record.pk is None:
+                            raw_record.save()
+                        locked_item.raw_records.add(raw_record)
+
+                    before_candidate = candidate_from_public_item(locked_item)
+                    if locked_item.awarded_unit_price != awarded_unit_price:
+                        locked_item.awarded_unit_price = awarded_unit_price
+                        locked_item.save(update_fields=["awarded_unit_price"])
+                    public_item.awarded_unit_price = locked_item.awarded_unit_price
+                    after_candidate = candidate_from_public_item(locked_item)
+
+                    decisions_by_procurement: dict[int, list[tuple[str, bool]]] = {}
+                    for item_id, manually_disregarded in locked_decision_rows:
+                        proc_id, unit = item_info[item_id]
+                        decisions_by_procurement.setdefault(proc_id, []).append(
+                            (unit, manually_disregarded)
+                        )
+
+                    for survey in locked_surveys:
+                        if survey.closed_at is None:
+                            continue
+                        for item_unit, manually_disregarded in decisions_by_procurement.get(
+                            survey.procurement_id, ()
+                        ):
+                            before_calc = candidate_calculation_price(
+                                before_candidate,
+                                item_unit,
+                                decision=ScreeningDecision.Decision.ACCEPT,
+                                manually_disregarded=manually_disregarded,
+                            )
+                            after_calc = candidate_calculation_price(
+                                after_candidate,
+                                item_unit,
+                                decision=ScreeningDecision.Decision.ACCEPT,
+                                manually_disregarded=manually_disregarded,
+                            )
+                            if before_calc != after_calc:
+                                cls.advance_closing(survey.procurement_id, at=now)
+                                break
+                return
+            except _LockOrderRetry:
+                continue
 
 
 class ItemEstimation(models.Model):
