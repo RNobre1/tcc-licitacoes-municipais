@@ -530,3 +530,143 @@ def test_batch_provenance_uses_constant_query_count_and_extracts_listing_in_post
         assert res.provenance.pncp_control_number == (
             f"00000000000000-1-{pi.purchase_sequence:06d}/2026"
         )
+
+
+OTHER_CNPJ = "11111111111111"
+RIGHT_CONTROL = "00000000000000-1-000001/2026"
+OTHER_CNPJ_CONTROL = "11111111111111-1-000001/2026"
+
+
+def _listing_entry(*, cnpj: str, year: int, sequence: int, control: str, agency: str, unit: str):
+    return {
+        "orgaoEntidade": {"cnpj": cnpj, "razaoSocial": agency},
+        "anoCompra": year,
+        "sequencialCompra": sequence,
+        "numeroControlePNCP": control,
+        "dataPublicacaoPncp": "2026-11-01T08:30:00",
+        "modalidadeId": 6,
+        "unidadeOrgao": {
+            "nomeUnidade": unit,
+            "municipioNome": "Município Fictício Beta",
+            "ufSigla": "PA",
+        },
+    }
+
+
+def _link_raw_record(pi: PublicItem, *, endpoint: str, payload, fetched_at) -> None:
+    record = RawRecord.objects.create(
+        endpoint=endpoint,
+        params={},
+        fetched_at=fetched_at,
+        payload=payload,
+        status_code=200,
+    )
+    pi.raw_records.add(record)
+
+
+def test_provenance_never_confuses_other_purchases_or_items_with_the_right_one():
+    # One publication page: the right purchase first, then a purchase of another CNPJ and a
+    # purchase of another year with the same sequence. The SQL keeps the last match, so both
+    # decoys would win if CNPJ or year were dropped from the join.
+    listing = {
+        "data": [
+            _listing_entry(
+                cnpj="00000000000000",
+                year=2026,
+                sequence=1,
+                control=RIGHT_CONTROL,
+                agency="Prefeitura Fictícia A",
+                unit="Secretaria Municipal de Administração Fictícia",
+            ),
+            _listing_entry(
+                cnpj=OTHER_CNPJ,
+                year=2026,
+                sequence=1,
+                control=OTHER_CNPJ_CONTROL,
+                agency="Prefeitura Fictícia B",
+                unit="Secretaria Fictícia de Obras",
+            ),
+            _listing_entry(
+                cnpj="00000000000000",
+                year=2025,
+                sequence=1,
+                control="00000000000000-1-000001/2025",
+                agency="Prefeitura Fictícia A",
+                unit="Secretaria Fictícia de Saúde",
+            ),
+        ]
+    }
+    pi = _create_public_item_with_records(listing_payload=listing)
+    later = datetime.datetime(2026, 11, 3, 10, 0, tzinfo=datetime.UTC)
+
+    # One foreign record of each kind, all fetched after the right ones and all carrying the
+    # calculation price, so only the address checks keep them out.
+    _link_raw_record(
+        pi,
+        endpoint=f"/api/consulta/v1/orgaos/{OTHER_CNPJ}/compras/2026/1",
+        payload={"numeroControlePNCP": OTHER_CNPJ_CONTROL, "unidadeOrgao": {}},
+        fetched_at=later,
+    )
+    _link_raw_record(
+        pi,
+        endpoint=f"/api/pncp/v1/orgaos/{OTHER_CNPJ}/compras/2026/1/itens",
+        payload=[
+            {
+                "numeroItem": 1,
+                "descricao": "DEMO-Item de outro órgão",
+                "unidadeMedida": "CAIXA",
+                "quantidade": 5,
+            }
+        ],
+        fetched_at=later + datetime.timedelta(minutes=5),
+    )
+    _link_raw_record(
+        pi,
+        endpoint=f"/api/pncp/v1/orgaos/{OTHER_CNPJ}/compras/2026/1/itens/1/resultados",
+        payload=[
+            {
+                "numeroItem": 1,
+                "sequencialResultado": 9,
+                "dataResultado": "2026-10-29",
+                "numeroControlePNCPCompra": OTHER_CNPJ_CONTROL,
+                "valorUnitarioHomologado": 27.8,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+            }
+        ],
+        fetched_at=later + datetime.timedelta(minutes=10),
+    )
+
+    resolution = resolve_price_provenance(pi, Decimal("27.8000"))
+
+    assert resolution.ok is True, resolution.failure
+    prov = resolution.provenance
+    assert prov is not None
+    assert prov.agency_name == "Prefeitura Fictícia A"
+    assert prov.agency_cnpj == "00000000000000"
+    assert prov.purchasing_unit == "Secretaria Municipal de Administração Fictícia"
+    assert prov.pncp_control_number == RIGHT_CONTROL
+    assert prov.result_sequence == 2
+    assert prov.source_description == "DEMO-Papel sulfite A4 75g/m2 resma com 500 folhas"
+    assert prov.result_api_url.startswith("https://pncp.gov.br/api/pncp/v1/orgaos/00000000000000/")
+
+
+def test_provenance_refuses_result_whose_item_number_diverges_from_the_item():
+    diverging_result = [
+        {
+            "numeroItem": 2,
+            "sequencialResultado": 2,
+            "dataResultado": "2026-10-28",
+            "numeroControlePNCPCompra": RIGHT_CONTROL,
+            "valorUnitarioHomologado": 27.8,
+            "situacaoCompraItemResultadoNome": "Informado",
+            "dataCancelamento": None,
+        }
+    ]
+    pi = _create_public_item_with_records(results_payload=diverging_result)
+
+    resolution = resolve_price_provenance(pi, Decimal("27.8000"))
+
+    assert resolution.ok is False
+    assert resolution.failure is not None
+    assert resolution.failure.reason_code == "mismatched_item_number"
