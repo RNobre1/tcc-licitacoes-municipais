@@ -1,6 +1,6 @@
 import math
 import statistics
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -41,6 +41,7 @@ class CalculationPriceStatus(StrEnum):
     USED = "used"
     DISCARDED = "discarded"
     FLAGGED = "flagged"
+    MANUALLY_DISREGARDED = "manually_disregarded"
 
 
 class MadScaleSource(StrEnum):
@@ -67,6 +68,7 @@ class CalculationMemoEntry:
     criterion: str | None = None
     threshold: int | None = None
     distance: float | None = None
+    disregard_justification: str | None = None
 
 
 @dataclass(frozen=True)
@@ -80,11 +82,20 @@ class CalculationMemo:
     scale_source: MadScaleSource | None = None
     scale: float | None = None
     criterion_range: CriterionRange | None = None
+    estimation_method: EstimationMethod | None = None
+    method_source: EstimationMethodSource | None = None
+    estimated_value: Decimal | None = None
 
     @property
     def remaining_entries(self) -> tuple[CalculationMemoEntry, ...]:
         return tuple(
-            entry for entry in self.entries if entry.status != CalculationPriceStatus.DISCARDED
+            entry
+            for entry in self.entries
+            if entry.status
+            not in (
+                CalculationPriceStatus.DISCARDED,
+                CalculationPriceStatus.MANUALLY_DISREGARDED,
+            )
         )
 
     @property
@@ -100,6 +111,14 @@ class CalculationMemo:
         )
 
     @property
+    def manually_disregarded_entries(self) -> tuple[CalculationMemoEntry, ...]:
+        return tuple(
+            entry
+            for entry in self.entries
+            if entry.status == CalculationPriceStatus.MANUALLY_DISREGARDED
+        )
+
+    @property
     def counted_candidate_ids(self) -> set[int]:
         return {entry.candidate_id for entry in self.remaining_entries}
 
@@ -110,6 +129,22 @@ class CalculationMemo:
     @property
     def flagged_candidate_ids(self) -> set[int]:
         return {entry.candidate_id for entry in self.flagged_entries}
+
+    @property
+    def manually_disregarded_candidate_ids(self) -> set[int]:
+        return {entry.candidate_id for entry in self.manually_disregarded_entries}
+
+
+def resolve_estimation_method(
+    survey_method: EstimationMethod | str | None,
+    item_method: EstimationMethod | str | None,
+) -> tuple[EstimationMethod | None, EstimationMethodSource | None]:
+    """Resolve effective estimation method with item override taking precedence over survey."""
+    if item_method:
+        return EstimationMethod(item_method), EstimationMethodSource.ITEM
+    if survey_method:
+        return EstimationMethod(survey_method), EstimationMethodSource.SURVEY
+    return None, None
 
 
 def calculate_mean(prices: Sequence[Decimal]) -> Decimal:
@@ -138,8 +173,37 @@ def requires_justification(prices: Sequence[Decimal]) -> bool:
     return len(prices) < 3
 
 
-def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
-    """Screen usable awarded prices with single-pass log-MAD and build the calculation memo."""
+def _select_estimated_value(
+    method: EstimationMethod | None,
+    *,
+    mean: Decimal | None,
+    median: Decimal | None,
+    minimum: Decimal | None,
+) -> Decimal | None:
+    if method == EstimationMethod.MEAN:
+        return mean
+    if method == EstimationMethod.MEDIAN:
+        return median
+    if method == EstimationMethod.MIN:
+        return minimum
+    return None
+
+
+def build_calculation_memo(
+    candidates: Sequence[Candidate],
+    *,
+    estimation_method: EstimationMethod | None = None,
+    method_source: EstimationMethodSource | None = None,
+    manual_disregards: Mapping[int, str] | None = None,
+) -> CalculationMemo:
+    """Screen usable awarded prices with single-pass log-MAD and apply manual disregards."""
+    cleaned_disregards: dict[int, str] = {}
+    if manual_disregards:
+        for cid, justification in manual_disregards.items():
+            cleaned = (justification or "").strip()
+            if cleaned:
+                cleaned_disregards[cid] = cleaned
+
     usable: list[tuple[Candidate, Decimal]] = []
     for candidate in candidates:
         if not isinstance(candidate, Candidate):
@@ -160,6 +224,9 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
             scale_source=None,
             scale=None,
             criterion_range=None,
+            estimation_method=estimation_method,
+            method_source=method_source,
+            estimated_value=None,
         )
 
     entries: list[CalculationMemoEntry] = []
@@ -168,6 +235,12 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
     criterion_range: CriterionRange | None = None
     if initial_count < MAD_MIN_SCREENING_COUNT:
         for candidate, price in usable:
+            justification = cleaned_disregards.get(candidate.id)
+            status = (
+                CalculationPriceStatus.MANUALLY_DISREGARDED
+                if justification is not None
+                else CalculationPriceStatus.USED
+            )
             entries.append(
                 CalculationMemoEntry(
                     candidate_id=candidate.id,
@@ -175,7 +248,8 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
                     date=candidate.date,
                     provenance=candidate.provenance,
                     price=price,
-                    status=CalculationPriceStatus.USED,
+                    status=status,
+                    disregard_justification=justification,
                 )
             )
     else:
@@ -227,6 +301,9 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
                 )
             else:
                 status = CalculationPriceStatus.USED
+            justification = cleaned_disregards.get(candidate.id)
+            if justification is not None:
+                status = CalculationPriceStatus.MANUALLY_DISREGARDED
             entries.append(
                 CalculationMemoEntry(
                     candidate_id=candidate.id,
@@ -238,20 +315,54 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
                     criterion=MAD_CRITERION_LABEL,
                     threshold=MAD_OUTLIER_THRESHOLD,
                     distance=distance,
+                    disregard_justification=justification,
                 )
             )
 
     remaining_prices = [
-        entry.price for entry in entries if entry.status != CalculationPriceStatus.DISCARDED
+        entry.price
+        for entry in entries
+        if entry.status
+        not in (
+            CalculationPriceStatus.DISCARDED,
+            CalculationPriceStatus.MANUALLY_DISREGARDED,
+        )
     ]
+    if not remaining_prices:
+        return CalculationMemo(
+            entries=tuple(entries),
+            initial_count=initial_count,
+            remaining_count=0,
+            mean=None,
+            median=None,
+            min=None,
+            scale_source=scale_source,
+            scale=scale,
+            criterion_range=criterion_range,
+            estimation_method=estimation_method,
+            method_source=method_source,
+            estimated_value=None,
+        )
+
+    mean_val = calculate_mean(remaining_prices)
+    median_val = calculate_median(remaining_prices)
+    min_val = calculate_min(remaining_prices)
     return CalculationMemo(
         entries=tuple(entries),
         initial_count=initial_count,
         remaining_count=len(remaining_prices),
-        mean=calculate_mean(remaining_prices),
-        median=calculate_median(remaining_prices),
-        min=calculate_min(remaining_prices),
+        mean=mean_val,
+        median=median_val,
+        min=min_val,
         scale_source=scale_source,
         scale=scale,
         criterion_range=criterion_range,
+        estimation_method=estimation_method,
+        method_source=method_source,
+        estimated_value=_select_estimated_value(
+            estimation_method,
+            mean=mean_val,
+            median=median_val,
+            minimum=min_val,
+        ),
     )
