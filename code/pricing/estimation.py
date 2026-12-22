@@ -41,14 +41,8 @@ class MadScaleSource(StrEnum):
 class CriterionRange:
     lower: float
     upper: float
-    display_lower: Decimal | None = None
-    display_upper: Decimal | None = None
-
-    def __post_init__(self) -> None:
-        if self.display_lower is None:
-            object.__setattr__(self, "display_lower", _quantize_displayed_lower(self.lower))
-        if self.display_upper is None:
-            object.__setattr__(self, "display_upper", _quantize_displayed_upper(self.upper))
+    display_lower: Decimal
+    display_upper: Decimal
 
 
 @dataclass(frozen=True)
@@ -192,6 +186,8 @@ def build_calculation_memo(candidates: Sequence[Candidate]) -> CalculationMemo:
         display_upper = _quantize_displayed_upper(
             math.exp(median_log + tolerance_threshold * scale)
         )
+        # Practically unreachable: ROUND_CEILING/ROUND_FLOOR keep quantized bounds inside the
+        # tolerance interval except at sub-ULP float boundaries; kept as a defensive guard.
         if (
             display_lower < display_upper
             and abs(math.log(float(display_lower)) - median_log) / scale > tolerance_threshold
