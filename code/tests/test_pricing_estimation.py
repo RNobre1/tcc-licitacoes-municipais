@@ -1007,3 +1007,23 @@ class TestCalculationMemoAndMadScreening:
         assert memo_floor_high.criterion_range.display_lower == Decimal("6.40")
         assert memo_floor_high.criterion_range.display_upper == Decimal("10.00")
         assert all(e.status == CalculationPriceStatus.USED for e in memo_floor_high.entries)
+
+    def test_criterion_range_requires_display_bounds_with_no_post_init_fallback(self):
+        assert not hasattr(estimation.CriterionRange, "__post_init__")
+        with pytest.raises(TypeError):
+            estimation.CriterionRange(lower=8.00, upper=12.50)  # type: ignore[call-arg]
+
+    @pytest.mark.parametrize(
+        "median_price",
+        [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
+    )
+    def test_criterion_range_with_sub_centavo_median_has_empty_display_interval(
+        self, median_price
+    ):
+        memo = build_calculation_memo(
+            self._candidates_from_prices([median_price, median_price, median_price])
+        )
+        assert memo.criterion_range is not None
+        assert memo.criterion_range.display_lower == Decimal("0.01")
+        assert memo.criterion_range.display_upper == Decimal("0.00")
+        assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
