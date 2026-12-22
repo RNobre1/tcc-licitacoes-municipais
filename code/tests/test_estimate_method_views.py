@@ -1205,3 +1205,51 @@ def test_demo_procurement_detail_marks_only_items_as_read_only(client):
     html = client.get(reverse("procurement:detail", args=[demo_proc.id])).content.decode()
     assert "Processo de demonstração (itens somente leitura)." in html
     assert "Processo de demonstração (somente leitura)." not in html
+
+
+def test_whitespace_only_sample_justification_in_model_counts_as_missing_in_panel_and_summary(
+    client, monkeypatch
+):
+    from pricing.estimation import PendingRequirement
+    from procurement.repository import get_procurement
+
+    proc, item = _make_procurement_with_item()
+    survey = PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média adotada.",
+    )
+    pi1 = _make_public_item(9921, price="10.00")
+    pi2 = _make_public_item(9922, price="20.00")
+    pi3 = _make_public_item(9923, price="30.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi3])
+    ScreeningDecision.record(item=item, candidate_id=pi1.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi2.id, decision="accept")
+
+    ItemEstimation.record_sample_justification(item=item, sample_justification="   ")
+
+    panel, _ = views.build_item_estimate_panel(item)
+    assert panel["requires_justification"] is True
+    assert panel["sample_justification_missing"] is True
+
+    summary = views.summarize_procurement_estimation(get_procurement(proc.id), price_survey=survey)
+    assert PendingRequirement.SAMPLE_JUSTIFICATION_MISSING in summary.item_summaries[item.id].pending
+
+    detail_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    assert "Justificativa do conjunto ausente" in _item_row(detail_html, item.description)
+
+    screening_html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
+    assert "Menos de três preços: a pesquisa exige justificativa" in screening_html
+
+    ItemEstimation.record_sample_justification(
+        item=item, sample_justification="  Apenas dois fornecedores válidos.  "
+    )
+    panel_ok, _ = views.build_item_estimate_panel(item)
+    assert panel_ok["sample_justification_missing"] is False
+    summary_ok = views.summarize_procurement_estimation(
+        get_procurement(proc.id), price_survey=survey
+    )
+    assert (
+        PendingRequirement.SAMPLE_JUSTIFICATION_MISSING
+        not in summary_ok.item_summaries[item.id].pending
+    )
