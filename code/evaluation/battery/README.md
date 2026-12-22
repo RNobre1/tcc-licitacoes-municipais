@@ -528,7 +528,7 @@ Writes `scored_judgments.json` (or `scored_judgments_rehearsal.json` when `rehea
 
 ### 9. Keyword Search Effort Comparison (`measure_keyword_search_effort`)
 
-Run the descriptive comparison between simulated exact word-substring search (`name` from `short_description` and `full` from `compose_query_text`) and full-list rankings for BM25 plus the dense embedding models over each eval item's `C(q)` (calendar year prior to `survey_date` via `survey_date_window`, mapping Feb 29 to Feb 28; no acceptance test; nothing in R1 changes):
+Run the descriptive comparison between simulated exact word-substring search (`name` from `short_description` and `full` from `compose_query_text`) and full-list rankings for BM25 plus the dense embedding models over each eval item's `C(q)` (twelve months up to `survey_date` via `survey_date_window`, mapping Feb 29 to Feb 28; no acceptance test; nothing in R1 changes):
 
 - Refuses execution without `--allow-real-data`, verifies the split hash guard, and requires `--reference-output` when running on real data.
 - BM25 parameters come from `resolve_bm25_params`: `--split tuning` requires `--bm25-grid-output`, and `--split measurement` derives parameters from `--tuning-output` (defaulting to `<eval_dir>/national_benchmark_tuning_results.json`). `--split measurement` requires no `--thresholds-note` and no `--finalist` (descriptive only; the judgment key is already open).

@@ -325,7 +325,7 @@ def test_matching_semantics_blind_to_ground_truth_and_cq_restriction(tmp_path: P
             modality=6,
             price=Decimal("520.00"),
         ),
-        # Outside C(q): published before calendar-year window
+        # Outside C(q): published before the twelve-month window
         PublicItemSim(
             id=6,
             description="Serviço de Funerária Municipal Padrão",
@@ -1242,8 +1242,8 @@ def test_a2_full_list_invariants_abort_without_item_id(tmp_path: Path, monkeypat
     assert "secret_item_id_a2" not in str(exc_rel.value)
 
 
-def test_a6_definitions_search_space_uses_calendar_year_window(tmp_path: Path):
-    """A6: search_space definition describes calendar-year survey_date_window (no '365 days')."""
+def test_a6_definitions_search_space_uses_twelve_month_window(tmp_path: Path):
+    """A6: search_space definition describes the twelve-month survey_date_window (no '365 days')."""
     survey_day = date(2026, 6, 1)
     corpus = [
         PublicItemSim(
@@ -1281,7 +1281,8 @@ def test_a6_definitions_search_space_uses_calendar_year_window(tmp_path: Path):
     )
     defn = res["definitions"]["search_space"]
     assert "365 days" not in defn
-    assert "calendar year" in defn.lower()
+    assert "twelve months" in defn.lower()
+    assert "calendar year" not in defn.lower()
     assert "28" in defn
 
 
