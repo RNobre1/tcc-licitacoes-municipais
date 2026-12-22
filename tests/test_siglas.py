@@ -10,21 +10,25 @@ O que esta guarda verifica:
 
 1. **Integridade do manifesto:** chaves únicas, forma por extenso não vazia,
    exceções com motivo explícito, ausência de interseção entre siglas e
-   exceções, reutilização de ``GUIA_CITACAO_ABNT`` de ``scripts/normas_ufopa.py``
-   e uso efetivo no texto de toda sigla listada (guia, §3.2.9.3).
+   exceções, reutilização de ``GUIA_CITACAO_ABNT`` de ``scripts/normas_ufopa.py``,
+   uso efetivo no texto de toda sigla listada (guia, §3.2.9.3) e presença real
+   no texto de toda exceção declarada.
 2. **Frescor do gerado:** ``texto/comum/siglas-lista.tex`` existe, é idêntico
    ao que ``scripts/gerar_siglas.py`` produz, tem pontuação limpa e lista as
    siglas em ordem alfabética, sem números de página.
 3. **Posicionamento nos layouts:** o alvo do SIBI (``texto/tcc1/main.tex``)
-   inclui ``\\ufopalistasiglas`` após ``\\ufopaabstract`` e antes de
-   ``\\ufopasumario`` (guia, §3.2), sem ``singlespace`` (guia, PDF p. 37); os
-   alvos em formato de artigo (``main-sbc.tex`` e ``main-curso.tex``) não
-   incluem a lista (§3.3).
+   inclui ``\\ufopalistasiglas`` após ``\\ufopaabstract`` (e após listas de
+   figuras/tabelas, se houver, NBR 14724) e antes de ``\\ufopasumario`` (guia,
+   §3.2), sem ``singlespace`` (guia, PDF p. 37); os alvos em formato de artigo
+   (``main-sbc.tex`` e ``main-curso.tex``) não incluem a lista (§3.3).
 4. **Conformidade no texto em ordem de leitura:** lendo ``texto/tcc1/main.tex``
-   na ordem exata dos ``\\input`` e dos ``\\includegraphics`` (pelas fontes
-   versionadas em ``docs/arquitetura/``), toda sigla em caixa alta pertence ao
-   manifesto ou às exceções justificadas, e sua primeira menção visível traz a
-   forma por extenso seguida da sigla entre parênteses (§2.8).
+   desde os metadados visíveis do preâmbulo até a última seção na ordem exata
+   dos ``\\input`` e dos ``\\includegraphics`` (pelas fontes versionadas em
+   ``docs/arquitetura/``), bem como os resumos de ``main-sbc.tex`` e
+   ``main-curso.tex``, toda sigla (em caixa alta, plural ``-s`` ou forma mista
+   conforme o guia §2.8 b/c) pertence ao manifesto ou às exceções justificadas,
+   e sua primeira menção visível traz a forma por extenso seguida da sigla entre
+   parênteses (§2.8).
 5. **Códigos do projeto antes da definição:** códigos (R1–R8, RN, RF, RNF, UC,
    A1–A8) citados antes da tabela/figura/subseção que os define precisam trazer
    um ponteiro ``\\ref`` para ela na primeira menção.
@@ -50,6 +54,22 @@ ARQUITETURA_DRAWIO = RAIZ / "docs" / "arquitetura" / "arquitetura.drawio"
 # Arquivos incluídos via \input cujo conteúdo não faz parte do corpo textual
 # para conferência de primeira menção (a própria lista e macros de contagem).
 INPUTS_IGNORADOS = {"siglas-lista", "requisitos-contagem"}
+
+# Macros do preâmbulo do alvo SIBI cujo argumento aparece impresso na capa ou na
+# folha de rosto antes dos elementos pré-textuais.
+COMANDOS_PREAMBULO_VISIVEIS = (
+    "ufopatitulo",
+    "ufopasubtitulo",
+    "ufopaautor",
+    "ufopaorientador",
+    "ufopacoorientador",
+    "ufopainstituicao",
+    "ufopaunidade",
+    "ufopacurso",
+    "ufopanatureza",
+    "ufopalocal",
+    "ufopaano",
+)
 
 # Comandos cujos argumentos não aparecem como prosa visível na leitura final
 # (rótulos, referências cruzadas, citações bibliográficas e comandos de inclusão)
@@ -78,21 +98,50 @@ COMANDOS_ARGUMENTO_OPACO = (
 )
 
 # Extrai tokens em caixa alta (2+ maiúsculas, ou letra + @número como P@10,
-# ou letra + dígito como C4/A4), aceitando sufixos como @20, -256 ou /ME.
+# ou letra + dígito como C4/A4), aceitando sufixos como @20, -256 ou /ME e
+# plural opcional com `s` minúsculo (ex.: `APIs` → token canônico `API`).
 PADRAO_CAIXA_ALTA = re.compile(
     r"(?<![\\A-Za-zÀ-ú0-9])"
-    r"([A-ZÀ-Ú]{2,}(?:[0-9]+|@[0-9]+|-[0-9]+|/[A-ZÀ-Ú]{2,})*"
+    r"([A-ZÀ-Ú]{2,}(?:[0-9]+|@[0-9]+|-[0-9]+)*"
     r"|[A-ZÀ-Ú]@[0-9]+"
     r"|[A-ZÀ-Ú][0-9]+)"
-    r"(?![A-Za-zÀ-ú0-9])"
+    r"(?:s)?(?![A-Za-zÀ-ú0-9])"
 )
 
-# Códigos internos do projeto (R1–R8, A1–A8, RNxx, RFxx, RNFxx, UCxx).
+# Siglas em forma mista (guia da UFOPA, §2.8 b/c): duas ou mais maiúsculas
+# seguidas de minúsculas (ex.: `CNPq`, `DDoS`, `JSONField`), mais lista de
+# vigilância para siglas pronunciáveis grafadas só com inicial maiúscula.
+PADRAO_FORMA_MISTA = re.compile(
+    r"(?<![\\A-Za-zÀ-ú0-9])([A-ZÀ-Ú]{2,}[a-zà-ú]+[A-Za-zÀ-ú0-9]*)(?![A-Za-zÀ-ú0-9])"
+)
+SIGLAS_MISTAS_VIGILANCIA: tuple[str, ...] = (
+    "Bndes",
+    "Capes",
+    "CNPq",
+    "Dataprev",
+    "Detran",
+    "Embrapa",
+    "Enem",
+    "Fapesp",
+    "Ibama",
+    "Inep",
+    "Sefaz",
+    "Serpro",
+    "Ufopa",
+    "UnB",
+    "Unesco",
+)
+PADRAO_VIGILANCIA_MISTA = re.compile(
+    r"(?<![\\A-Za-zÀ-ú0-9])("
+    + "|".join(re.escape(s) for s in SIGLAS_MISTAS_VIGILANCIA)
+    + r")(?![A-Za-zÀ-ú0-9])"
+)
+
+# Gramática única para códigos internos do projeto (R1–R8, A1–A8, RNxx, RFxx, RNFxx, UCxx).
+GRAMATICA_CODIGO_PROJETO = r"(?:R|A)[1-8]|(?:RN|RF|RNF|UC)\d{2}"
+PADRAO_TOKEN_CODIGO = re.compile(GRAMATICA_CODIGO_PROJETO)
 PADRAO_CODIGO_PROJETO = re.compile(
-    r"(?<![\\A-Za-zÀ-ú0-9])"
-    r"(?<!papel sulfite )"
-    r"((?:R|A)[1-8]|RN\d{2}|RF\d{2}|RNF\d{2}|UC\d{2})"
-    r"(?![A-Za-zÀ-ú0-9])"
+    rf"(?<![\\A-Za-zÀ-ú0-9])(?<!papel sulfite )({GRAMATICA_CODIGO_PROJETO})(?![A-Za-zÀ-ú0-9])"
 )
 
 # Mapeamento de prefixo de código → rótulos aceitos como definição no texto.
@@ -176,6 +225,29 @@ def _consumir_grupo_delimitado(texto: str, inicio: int, abre: str, fecha: str) -
     return pos
 
 
+def _extrair_argumentos_comandos(texto: str, comandos: tuple[str, ...]) -> str:
+    """Extrai o texto dos argumentos ``{...}`` de macros do preâmbulo visíveis no PDF."""
+    padrao = re.compile(r"\\(" + "|".join(comandos) + r")\b")
+    trechos: list[str] = []
+    pos = 0
+    n = len(texto)
+    while pos < n:
+        m = padrao.search(texto, pos)
+        if m is None:
+            break
+        cursor = m.end()
+        while cursor < n and texto[cursor] in " \t\n":
+            cursor += 1
+        if cursor < n and texto[cursor] == "{":
+            fim = _consumir_grupo_delimitado(texto, cursor, "{", "}")
+            if fim is not None:
+                trechos.append(texto[cursor + 1 : fim - 1])
+                pos = fim
+                continue
+        pos = m.end()
+    return "\n".join(trechos)
+
+
 def _remover_comandos(texto: str, comandos: tuple[str, ...]) -> str:
     """Remove ``\\cmd[opc]{arg}`` preservando saltos de linha no texto."""
     padrao = re.compile(r"\\(" + "|".join(comandos) + r")\b")
@@ -222,6 +294,46 @@ def _remover_comandos(texto: str, comandos: tuple[str, ...]) -> str:
     return "".join(saida)
 
 
+def _e_caminho_real(trecho: str) -> bool:
+    """Distingue caminho/rota real (``TCC/papers/``, ``/itens/1``) de barra entre siglas."""
+    if trecho.startswith("/") or trecho.endswith("/") or trecho.count("/") >= 2:
+        return True
+    # Uma barra só: é caminho se houver segmento com minúscula, underline ou extensão.
+    return bool(re.search(r"[a-zà-ú_]", trecho) or re.search(r"\.[a-z0-9]+$", trecho))
+
+
+def _limpar_caminhos_em_code(texto: str) -> str:
+    """Dentro de ``\\code{...}``, descarta só o que for caminho de fato, preservando o resto."""
+    padrao = re.compile(r"\\code\b")
+    padrao_barra = re.compile(r"(?<!\S)(?:/?[A-Za-zÀ-ú0-9_.\-]+/)+[A-Za-zÀ-ú0-9_.\-]*(?!\S)")
+    saida: list[str] = []
+    pos = 0
+    n = len(texto)
+    while pos < n:
+        m = padrao.search(texto, pos)
+        if m is None:
+            saida.append(texto[pos:])
+            break
+        saida.append(texto[pos : m.start()])
+        cursor = m.end()
+        while cursor < n and texto[cursor] in " \t":
+            cursor += 1
+        if cursor < n and texto[cursor] == "{":
+            fim = _consumir_grupo_delimitado(texto, cursor, "{", "}")
+            if fim is not None:
+                interno = texto[cursor + 1 : fim - 1]
+                interno_limpo = padrao_barra.sub(
+                    lambda c: " " if _e_caminho_real(c.group(0)) else c.group(0),
+                    interno,
+                )
+                saida.append(f"\\code{{{interno_limpo}}}")
+                pos = fim
+                continue
+        saida.append(texto[m.start() : m.end()])
+        pos = m.end()
+    return "".join(saida)
+
+
 def _limpar_para_texto_visivel(texto: str) -> str:
     """Extrai apenas o texto visível em prosa/tabelas/figuras, ignorando marcação opaca."""
     limpo = _sem_comentarios(texto)
@@ -230,8 +342,7 @@ def _limpar_para_texto_visivel(texto: str) -> str:
     limpo = re.sub(r"\\hyperref\[[^\]]*\]", " ", limpo)
     # Em \href{url}{texto}, descarta {url} e mantém {texto}.
     limpo = re.sub(r"\\href\{[^}]*\}", " ", limpo)
-    # Descarta caminhos dentro de \code{...} (contêm '/'), mantendo o restante.
-    limpo = re.sub(r"\\code\{[^}]*/[^}]*\}", " ", limpo)
+    limpo = _limpar_caminhos_em_code(limpo)
     limpo = _remover_comandos(limpo, COMANDOS_ARGUMENTO_OPACO)
     return limpo
 
@@ -247,17 +358,22 @@ def _limpar_preservando_refs(texto: str) -> str:
 def _expandir_inputs(
     arquivo: Path, *, inicio_documento: bool = False, raiz_doc: Path | None = None
 ) -> list[tuple[str, str]]:
-    """Lê ``arquivo`` expandindo ``\\input{...}`` na ordem de inclusão."""
+    """Lê ``arquivo`` expandindo ``\\input{...}`` e metadados visíveis do preâmbulo."""
     bruto = _sem_comentarios(arquivo.read_text(encoding="utf-8"))
-    if inicio_documento and r"\begin{document}" in bruto:
-        bruto = bruto.split(r"\begin{document}", 1)[1]
-    base = raiz_doc or arquivo.parent
     partes: list[tuple[str, str]] = []
+    rel = arquivo.relative_to(RAIZ).as_posix() if arquivo.is_relative_to(RAIZ) else arquivo.name
+    if inicio_documento and r"\begin{document}" in bruto:
+        preambulo, corpo = bruto.split(r"\begin{document}", 1)
+        visivel_preambulo = _extrair_argumentos_comandos(preambulo, COMANDOS_PREAMBULO_VISIVEIS)
+        if visivel_preambulo.strip():
+            partes.append((rel, visivel_preambulo))
+        bruto = corpo
+    base = raiz_doc or arquivo.parent
     pos = 0
     for m in re.finditer(r"\\input\{([^}]+)\}", bruto):
         trecho = bruto[pos : m.start()]
         if trecho:
-            partes.append((arquivo.relative_to(RAIZ).as_posix(), trecho))
+            partes.append((rel, trecho))
         alvo_nome = m.group(1).strip()
         if alvo_nome not in INPUTS_IGNORADOS:
             alvo = base / (alvo_nome if alvo_nome.endswith(".tex") else f"{alvo_nome}.tex")
@@ -266,8 +382,53 @@ def _expandir_inputs(
         pos = m.end()
     restante = bruto[pos:]
     if restante:
-        partes.append((arquivo.relative_to(RAIZ).as_posix(), restante))
+        partes.append((rel, restante))
     return partes
+
+
+def _extrair_resumos_artigo(arquivo: Path) -> str:
+    """Extrai o texto dos blocos de resumo próprios dos alvos em formato de artigo."""
+    bruto = _sem_comentarios(arquivo.read_text(encoding="utf-8"))
+    trechos: list[str] = []
+    for ambiente in ("resumo", "abstract"):
+        padrao_amb = rf"\\begin\{{{ambiente}\}}(.*?)\\end\{{{ambiente}\}}"
+        for m in re.finditer(padrao_amb, bruto, re.DOTALL):
+            trechos.append(m.group(1))
+    for m in re.finditer(r"\\cursoresumo\b", bruto):
+        cursor = m.end()
+        for _ in range(2):
+            while cursor < len(bruto) and bruto[cursor] in " \t\n":
+                cursor += 1
+            if cursor < len(bruto) and bruto[cursor] == "{":
+                fim = _consumir_grupo_delimitado(bruto, cursor, "{", "}")
+                if fim is not None:
+                    trechos.append(bruto[cursor + 1 : fim - 1])
+                    cursor = fim
+    return "\n".join(trechos)
+
+
+def _extrair_ocorrencias_siglas(texto_visivel: str) -> list[tuple[str, int]]:
+    """Devolve ``(token_canonico, offset)`` para caixa alta, plurais ``-s`` e forma mista."""
+    achados: list[tuple[str, int]] = []
+    spans_caixa_alta: list[tuple[int, int]] = []
+
+    for m in PADRAO_CAIXA_ALTA.finditer(texto_visivel):
+        achados.append((m.group(1), m.start()))
+        spans_caixa_alta.append((m.start(), m.end()))
+
+    for m in PADRAO_FORMA_MISTA.finditer(texto_visivel):
+        if any(a <= m.start() and m.end() <= b for a, b in spans_caixa_alta):
+            continue
+        achados.append((m.group(1), m.start()))
+
+    spans_cobertos = spans_caixa_alta + [(pos, pos + len(tok)) for tok, pos in achados]
+    for m in PADRAO_VIGILANCIA_MISTA.finditer(texto_visivel):
+        if any(a <= m.start() and m.end() <= b for a, b in spans_cobertos):
+            continue
+        achados.append((m.group(1), m.start()))
+
+    achados.sort(key=lambda item: item[1])
+    return achados
 
 
 def _normalizar_espacos_e_comandos(texto: str) -> str:
@@ -279,7 +440,7 @@ def _normalizar_espacos_e_comandos(texto: str) -> str:
 
 def _e_codigo_de_projeto(token: str, contexto_antes: str) -> bool:
     return bool(
-        re.fullmatch(r"(?:R|A)[1-8]|RN\d{2}|RF\d{2}|RNF\d{2}|UC\d{2}", token)
+        PADRAO_TOKEN_CODIGO.fullmatch(token)
         and not (token == "A4" and contexto_antes.rstrip().endswith("papel sulfite"))
     )
 
@@ -288,17 +449,18 @@ def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> 
     """Confere se a primeira menção visível de ``sigla`` vem precedida de ``extenso (SIGLA)``."""
     normalizado = _normalizar_espacos_e_comandos(texto_visivel)
     extenso_norm = _normalizar_espacos_e_comandos(extenso).casefold()
-    padrao_token = re.compile(rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(sigla)}(?![A-Za-zÀ-ú0-9])")
+    padrao_token = re.compile(rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(sigla)}(?:s)?(?![A-Za-zÀ-ú0-9])")
     m = padrao_token.search(normalizado)
     if m is None:
         return False, "sigla não encontrada no texto"
 
-    # Exige que a primeira menção esteja entre parênteses, admitindo numeral
-    # romano logo após a sigla (caso de `Trabalho de Conclusão de Curso (TCC II)`).
+    # Exige que a primeira menção esteja entre parênteses; o numeral romano após
+    # a sigla é restrito ao caso real `Trabalho de Conclusão de Curso (TCC II)`.
     inicio_token = m.start()
     fim_token = m.end()
     depois = normalizado[fim_token:]
-    if not re.match(r"^(?:\s+[IVX]+)?\)", depois):
+    sufixo_permitido = r"^(?:\s+(?:I|II))?\)" if sigla == "TCC" else r"^\)"
+    if not re.match(sufixo_permitido, depois):
         trecho = normalizado[max(0, inicio_token - 45) : min(len(normalizado), fim_token + 25)]
         return False, f"primeira menção não está entre parênteses: ...{trecho}..."
 
@@ -315,6 +477,80 @@ def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> 
             f"...{trecho}..."
         )
     return True, ""
+
+
+def _extrair_espec_tabularx(tex: str) -> str | None:
+    """Extrai o argumento de colunas de ``tabularx`` mesmo com chaves aninhadas."""
+    m = re.search(r"\\begin\{tabularx\}", tex)
+    if m is None:
+        return None
+    cursor = m.end()
+    for _ in range(2):
+        while cursor < len(tex) and tex[cursor] in " \t\n":
+            cursor += 1
+        fim = _consumir_grupo_delimitado(tex, cursor, "{", "}")
+        if fim is None:
+            return None
+        largura_ou_espec = tex[cursor + 1 : fim - 1]
+        cursor = fim
+    return largura_ou_espec
+
+
+def _remover_decoradores_coluna(espec: str) -> str:
+    """Remove blocos ``@{...}``, ``>{...}`` e ``<{...}`` preservando descritores de coluna."""
+    saida: list[str] = []
+    pos = 0
+    while pos < len(espec):
+        if espec[pos] in "@><" and pos + 1 < len(espec) and espec[pos + 1] == "{":
+            fim = _consumir_grupo_delimitado(espec, pos + 1, "{", "}")
+            if fim is not None:
+                pos = fim
+                continue
+        saida.append(espec[pos])
+        pos += 1
+    return "".join(saida)
+
+
+def _validar_lista_sem_pagina(tex: str) -> list[str]:
+    """Confere que a tabela gerada tem 2 colunas e não inclui números de página."""
+    erros: list[str] = []
+    espec_bruta = _extrair_espec_tabularx(tex)
+    if espec_bruta is None:
+        return ["ambiente tabularx ausente na lista gerada"]
+    espec = _remover_decoradores_coluna(espec_bruta)
+    colunas = re.findall(r"[lrcXp]", espec)
+    if len(colunas) != 2:
+        erros.append(f"esperadas 2 colunas (sigla e extenso), encontradas {len(colunas)}: {espec}")
+
+    for num, linha in enumerate(tex.splitlines(), 1):
+        limpa = linha.strip()
+        if not limpa or limpa.startswith(("%", r"\begin", r"\end")):
+            continue
+        if limpa.count("&") != 1:
+            erros.append(f"linha {num} deve ter exatamente 1 '&': {limpa}")
+        if re.search(r"\\pageref\b|\\dotfill\b|\\hfill\b", limpa):
+            erros.append(f"linha {num} contém marcação de página: {limpa}")
+        if re.search(r"(?:&|,|\bp\.)\s*\d+\s*(?:\\\\)?$", limpa):
+            erros.append(f"linha {num} termina com número de página: {limpa}")
+    return erros
+
+
+def _validar_ordem_pretextual_sibi(sibi_sem_comentarios: str) -> None:
+    """Guia (§3.2) e NBR 14724: listas de figuras/tabelas (se houver) precedem a de siglas."""
+    assert r"\ufopalistasiglas" in sibi_sem_comentarios, (
+        "texto/tcc1/main.tex deve incluir \\ufopalistasiglas"
+    )
+    pos_abs = sibi_sem_comentarios.index(r"\ufopaabstract")
+    pos_sig = sibi_sem_comentarios.index(r"\ufopalistasiglas")
+    pos_sum = sibi_sem_comentarios.index(r"\ufopasumario")
+    assert pos_abs < pos_sig < pos_sum, (
+        "\\ufopalistasiglas deve vir depois de \\ufopaabstract e antes de \\ufopasumario"
+    )
+    for cmd in (r"\listoffigures", r"\listoftables"):
+        if cmd in sibi_sem_comentarios:
+            assert sibi_sem_comentarios.index(cmd) < pos_sig, (
+                f"{cmd} deve preceder \\ufopalistasiglas (NBR 14724)"
+            )
 
 
 def _ancoras_do_codigo(codigo: str) -> tuple[str, ...]:
@@ -433,12 +669,35 @@ def test_toda_sigla_do_manifesto_aparece_no_texto():
         s.sigla
         for s in siglas.TODAS
         if not re.search(
-            rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(s.sigla)}(?![A-Za-zÀ-ú0-9])", texto_visivel
+            rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(s.sigla)}(?:s)?(?![A-Za-zÀ-ú0-9])",
+            texto_visivel,
         )
     ]
     assert ausentes == [], (
         f"siglas no manifesto que não aparecem no texto: {ausentes}. "
         "Remova do manifesto ou confira o texto."
+    )
+
+
+def test_toda_excecao_ocorre_no_texto_visivel():
+    """Toda exceção declarada precisa ocorrer de fato nas capturas do extrator."""
+    siglas = _carregar_siglas()
+    partes = _expandir_inputs(MAIN_SIBI, inicio_documento=True)
+    for alvo_artigo in (MAIN_SBC, MAIN_CURSO):
+        resumo = _extrair_resumos_artigo(alvo_artigo)
+        if resumo.strip():
+            partes.append((alvo_artigo.relative_to(RAIZ).as_posix(), resumo))
+
+    capturados: set[str] = set()
+    for _, trecho in partes:
+        visivel = _limpar_para_texto_visivel(trecho)
+        for token, _ in _extrair_ocorrencias_siglas(visivel):
+            capturados.add(token)
+
+    mortas = [e.termo for e in siglas.EXCECOES if e.termo not in capturados]
+    assert mortas == [], (
+        f"exceções que nunca ocorrem nas capturas do texto visível: {mortas}. "
+        "Remova as exceções mortas ou fantasmas de scripts/siglas.py."
     )
 
 
@@ -471,17 +730,17 @@ def test_lista_gerada_esta_em_ordem_alfabetica_e_sem_pagina():
     ordenadas = sorted((s.sigla for s in siglas.TODAS), key=str.casefold)
     posicoes = [tex.index(f"{sigla} &") for sigla in ordenadas]
     assert posicoes == sorted(posicoes), "lista gerada não está em ordem alfabética"
-    assert "p." not in tex and "pageref" not in tex
+    erros_pagina = _validar_lista_sem_pagina(tex)
+    assert erros_pagina == [], "\n".join(erros_pagina)
 
 
 def test_ufopa_sty_define_lista_de_siglas_conforme_guia():
     """Título centralizado sem número (§2.5.1), sem número de página (§2.6) e em espaço 1,5."""
     siglas = _carregar_siglas()
-    titulo = getattr(siglas, "TITULO_LISTA", "LISTA DE ABREVIATURAS E SIGLAS")
     conteudo = UFOPA_STY.read_text(encoding="utf-8")
     assert r"\newcommand{\ufopalistasiglas}" in conteudo
     bloco = conteudo.split(r"\newcommand{\ufopalistasiglas}", 1)[1].split(r"\newcommand", 1)[0]
-    assert titulo in bloco
+    assert siglas.TITULO_LISTA in bloco
     assert r"\thispagestyle{empty}" in bloco
     assert "singlespace" not in bloco, (
         "a lista de siglas usa o espaçamento 1,5 global (guia, PDF p. 37), sem singlespace"
@@ -491,15 +750,9 @@ def test_ufopa_sty_define_lista_de_siglas_conforme_guia():
 
 
 def test_posicionamento_nos_tres_alvos():
-    """Guia (§3.2 e §3.3): presente entre abstract e sumário no SIBI; ausente nos artigos."""
+    """Guia (§3.2 e §3.3): ordem pré-textual no SIBI e ausência nos artigos."""
     sibi = _sem_comentarios(MAIN_SIBI.read_text(encoding="utf-8"))
-    assert r"\ufopalistasiglas" in sibi, "texto/tcc1/main.tex deve incluir \\ufopalistasiglas"
-    pos_abs = sibi.index(r"\ufopaabstract")
-    pos_sig = sibi.index(r"\ufopalistasiglas")
-    pos_sum = sibi.index(r"\ufopasumario")
-    assert pos_abs < pos_sig < pos_sum, (
-        "\\ufopalistasiglas deve vir depois de \\ufopaabstract e antes de \\ufopasumario"
-    )
+    _validar_ordem_pretextual_sibi(sibi)
 
     sbc = _sem_comentarios(MAIN_SBC.read_text(encoding="utf-8"))
     curso = _sem_comentarios(MAIN_CURSO.read_text(encoding="utf-8"))
@@ -513,40 +766,58 @@ def test_posicionamento_nos_tres_alvos():
 
 
 def test_toda_sigla_em_caixa_alta_esta_no_manifesto_ou_excecoes():
-    """Nenhuma sigla em caixa alta pode surgir no texto sem declaração ou exceção."""
+    """Nenhuma sigla (caixa alta, plural ou forma mista) surge sem declaração ou exceção."""
     siglas = _carregar_siglas()
     conhecidas = {s.sigla for s in siglas.TODAS}
     excecoes = {e.termo for e in siglas.EXCECOES}
     partes = _expandir_inputs(MAIN_SIBI, inicio_documento=True)
+    for alvo_artigo in (MAIN_SBC, MAIN_CURSO):
+        resumo = _extrair_resumos_artigo(alvo_artigo)
+        if resumo.strip():
+            partes.append((alvo_artigo.relative_to(RAIZ).as_posix(), resumo))
 
     desconhecidas: list[str] = []
     for arquivo, trecho in partes:
         visivel = _limpar_para_texto_visivel(trecho)
-        for m in PADRAO_CAIXA_ALTA.finditer(visivel):
-            token = m.group(1)
-            contexto = visivel[max(0, m.start() - 25) : m.start()]
+        for token, offset in _extrair_ocorrencias_siglas(visivel):
+            contexto = visivel[max(0, offset - 25) : offset]
             if _e_codigo_de_projeto(token, contexto):
                 continue
             if token not in conhecidas and token not in excecoes:
-                linha = visivel[: m.start()].count("\n") + 1
+                linha = visivel[:offset].count("\n") + 1
                 desconhecidas.append(f"{arquivo}:{linha}: {token}")
 
-    assert desconhecidas == [], (
-        "siglas em caixa alta fora do manifesto e das exceções:\n  " + "\n  ".join(desconhecidas)
+    assert desconhecidas == [], "siglas fora do manifesto e das exceções:\n  " + "\n  ".join(
+        desconhecidas
     )
 
 
 def test_primeira_mencao_visivel_traz_forma_por_extenso():
-    """Guia (§2.8): na primeira menção visível, toda sigla vem como `Extenso (SIGLA)`."""
+    """Guia (§2.8): na primeira menção visível (inclusive resumos dos artigos), vem expandida."""
     siglas = _carregar_siglas()
     partes = _expandir_inputs(MAIN_SIBI, inicio_documento=True)
-    texto_visivel = "\n".join(_limpar_para_texto_visivel(t) for _, t in partes)
+    texto_sibi = "\n".join(_limpar_para_texto_visivel(t) for _, t in partes)
 
     violacoes: list[str] = []
     for entry in siglas.TODAS:
-        ok, motivo = _primeira_mencao_expandida(texto_visivel, entry.sigla, entry.extenso)
+        ok, motivo = _primeira_mencao_expandida(texto_sibi, entry.sigla, entry.extenso)
         if not ok:
-            violacoes.append(f"{entry.sigla}: {motivo}")
+            violacoes.append(f"{MAIN_SIBI.name}:{entry.sigla}: {motivo}")
+
+    for alvo_artigo in (MAIN_SBC, MAIN_CURSO):
+        resumo_limpo = _limpar_para_texto_visivel(_extrair_resumos_artigo(alvo_artigo))
+        if not resumo_limpo.strip():
+            continue
+        texto_alvo = f"{resumo_limpo}\n{texto_sibi}"
+        for entry in siglas.TODAS:
+            if not re.search(
+                rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(entry.sigla)}(?:s)?(?![A-Za-zÀ-ú0-9])",
+                resumo_limpo,
+            ):
+                continue
+            ok, motivo = _primeira_mencao_expandida(texto_alvo, entry.sigla, entry.extenso)
+            if not ok:
+                violacoes.append(f"{alvo_artigo.name}:{entry.sigla}: {motivo}")
 
     assert violacoes == [], (
         "siglas sem forma por extenso na primeira menção visível:\n  " + "\n  ".join(violacoes)
@@ -576,16 +847,49 @@ def test_contraprova_extrator_ignora_comentarios_comandos_opacos_e_pendente():
         "\n"
         r"Consultar \url{https://exemplo.br/README.md} e \href{https://x.br/QWE}{texto}."
         "\n"
+        r"\code{GET /api/v1/itens} e \code{TCC/papers/} e \code{API/PNCP}."
+        "\n"
         r"\begin{tabularx}{\textwidth}{@{}lXXl@{}} item & \end{tabularx}"
         "\n"
         r"O Portal Nacional de Contratações Públicas (PNCP) publica dados."
     )
     visivel = _limpar_para_texto_visivel(amostra)
-    achados = [m.group(1) for m in PADRAO_CAIXA_ALTA.finditer(visivel)]
-    assert achados == ["README", "PNCP"]
+    achados = [tok for tok, _ in _extrair_ocorrencias_siglas(visivel)]
+    assert achados == ["README", "GET", "API", "PNCP", "PNCP"]
 
 
-def test_contraprova_primeira_mencao_rejeita_sigla_solta_e_aceita_expandida():
+def test_contraprova_extrator_pega_plural_forma_mista_e_preambulo(tmp_path: Path):
+    amostra = "As APIs públicas da Ufopa, financiadas pela Capes, adotam o padrão CNPq."
+    achados = [tok for tok, _ in _extrair_ocorrencias_siglas(amostra)]
+    assert achados == ["API", "Ufopa", "Capes", "CNPq"]
+
+    doc = tmp_path / "main.tex"
+    doc.write_text(
+        r"\documentclass{article}"
+        "\n"
+        r"\ufopanatureza{Projeto com XYZ.}"
+        "\n"
+        r"\begin{document}"
+        "\n"
+        "Corpo.\n"
+        r"\end{document}",
+        encoding="utf-8",
+    )
+    partes = _expandir_inputs(doc, inicio_documento=True)
+    assert any("XYZ" in t for _, t in partes)
+
+    artigo = tmp_path / "artigo.tex"
+    artigo.write_text(
+        r"\begin{resumo}Resumo com ABC.\end{resumo}"
+        "\n"
+        r"\cursoresumo{Outro resumo com DEF.}{chave}",
+        encoding="utf-8",
+    )
+    resumo = _extrair_resumos_artigo(artigo)
+    assert "ABC" in resumo and "DEF" in resumo
+
+
+def test_contraprova_primeira_mencao_rejeita_sigla_solta_e_tcc_ii_restrito():
     ok, _ = _primeira_mencao_expandida(
         "Consultada a interface de programação de aplicações (API) do portal. A API responde.",
         "API",
@@ -593,12 +897,54 @@ def test_contraprova_primeira_mencao_rejeita_sigla_solta_e_aceita_expandida():
     )
     assert ok
 
-    falhou, _ = _primeira_mencao_expandida(
+    ok_tcc, _ = _primeira_mencao_expandida(
+        "Disciplina Trabalho de Conclusão de Curso (TCC II).",
+        "TCC",
+        "Trabalho de Conclusão de Curso",
+    )
+    assert ok_tcc
+
+    falhou_api_ii, _ = _primeira_mencao_expandida(
+        "Usa interface de programação de aplicações (API II).",
+        "API",
+        "Interface de programação de aplicações",
+    )
+    assert not falhou_api_ii
+
+    falhou_ordem, _ = _primeira_mencao_expandida(
         "A API responde primeiro. Depois interface de programação de aplicações (API).",
         "API",
         "Interface de programação de aplicações",
     )
-    assert not falhou
+    assert not falhou_ordem
+
+
+def test_contraprova_lista_sem_pagina_e_ordem_nbr_14724():
+    lista_com_pagina = (
+        r"\begin{tabularx}{\textwidth}{@{}llr@{}}"
+        "\n"
+        r"API & Interface de programação de aplicações & 12 \\"
+        "\n"
+        r"\end{tabularx}"
+    )
+    assert _validar_lista_sem_pagina(lista_com_pagina)
+
+    lista_pageref = (
+        r"\begin{tabularx}{\textwidth}{@{}lX@{}}"
+        "\n"
+        r"API & Interface (\pageref{sec:a}) \\"
+        "\n"
+        r"\end{tabularx}"
+    )
+    assert _validar_lista_sem_pagina(lista_pageref)
+
+    sibi_invertido = r"\ufopaabstract \ufopalistasiglas \listoffigures \ufopasumario"
+    try:
+        _validar_ordem_pretextual_sibi(sibi_invertido)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("ordem invertida de \\listoffigures após \\ufopalistasiglas passou")
 
 
 def test_contraprova_codigos_detectam_mencao_precoce_sem_ref():
