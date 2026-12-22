@@ -1467,3 +1467,111 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
 
     assert "Faixa do critério" not in rendered
     assert "0,01 a R$ 0,00" not in rendered
+
+
+def _top_level_and_template_oob_check(rendered: str) -> None:
+    from html.parser import HTMLParser
+
+    class _Parser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.template_depth = 0
+            self.stack: list[tuple[str, dict[str, str | None], int]] = []
+            self.first_tag: str | None = None
+            self.bad_oob_forms: list[str] = []
+            self.panel_depths: list[int] = []
+
+        def handle_starttag(self, tag, attrs):
+            attr_map = dict(attrs)
+            if self.first_tag is None:
+                self.first_tag = tag
+            if tag == "template":
+                self.template_depth += 1
+            if attr_map.get("id") == "estimate-panel":
+                self.panel_depths.append(self.template_depth)
+            if tag == "form" and self.template_depth == 0:
+                ancestor_tags = [t for t, _, _ in self.stack]
+                if "td" not in ancestor_tags:
+                    self.bad_oob_forms.append("->".join(ancestor_tags) or "root")
+            self.stack.append((tag, attr_map, self.template_depth))
+
+        def handle_endtag(self, tag):
+            while self.stack:
+                top_tag, _, _ = self.stack.pop()
+                if top_tag == "template" and self.template_depth > 0:
+                    self.template_depth -= 1
+                if top_tag == tag:
+                    break
+
+    parser = _Parser()
+    parser.feed(rendered)
+    parser.close()
+    assert parser.first_tag == "td"
+    assert parser.panel_depths and all(d >= 1 for d in parser.panel_depths), (
+        f"Expected #estimate-panel inside <template> when response starts with <td>, "
+        f"got depths {parser.panel_depths}"
+    )
+    assert not parser.bad_oob_forms, (
+        f"Found top-level <form> outside <td> and <template>: {parser.bad_oob_forms}"
+    )
+
+
+def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_td():
+    from pricing.estimation import CalculationMemo, CalculationMemoEntry, CalculationPriceStatus
+
+    primary = _make_candidate(id=10, unit="pacote", price=Decimal("12.00"))
+    other = _make_candidate(id=11, unit="pacote", price=Decimal("12.00"))
+    flagged = CalculationMemoEntry(
+        candidate_id=10,
+        agency="Prefeitura A",
+        date=datetime.date(2026, 5, 1),
+        provenance="DEMO-1",
+        price=Decimal("50.00"),
+        status=CalculationPriceStatus.FLAGGED,
+    )
+    memo = CalculationMemo(
+        entries=(flagged,),
+        initial_count=4,
+        remaining_count=4,
+        mean=Decimal("20.00"),
+        median=Decimal("10.00"),
+        min=Decimal("10.00"),
+    )
+    estimate = {
+        "mean": Decimal("20.00"),
+        "median": Decimal("10.00"),
+        "min": Decimal("10.00"),
+        "count": 4,
+        "requires_justification": False,
+        "counted_candidate_ids": {10, 11},
+        "flagged_candidate_ids": {10},
+        "calculation_memo": memo,
+        "estimation_method_choices": [("mean", "Média")],
+    }
+    decision_html = render_to_string(
+        "pricing/_candidate_decision.html",
+        {
+            "candidate": primary,
+            "decision": "accept",
+            "item_unit": "pacote",
+            "item_id": 1,
+            "estimate": estimate,
+            "oob_estimate": estimate,
+            "oob_candidates": [other],
+        },
+        request=RequestFactory().post("/candidates/10/decision/"),
+    )
+    _top_level_and_template_oob_check(decision_html)
+
+    disregard_html = render_to_string(
+        "pricing/_disregard_oob.html",
+        {
+            "candidate": primary,
+            "decision": "accept",
+            "item_unit": "pacote",
+            "item_id": 1,
+            "estimate": estimate,
+        },
+        request=RequestFactory().post("/items/1/candidates/10/disregard/"),
+    )
+    _top_level_and_template_oob_check(disregard_html)

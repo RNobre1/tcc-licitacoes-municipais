@@ -732,3 +732,82 @@ def test_procurement_detail_estimation_summary_avoids_n_plus_one_queries(client)
     assert len(q_large) == len(q_small)
     assert len(q_large) <= 7
     assert any("itemestimation" in q["sql"].lower() for q in q_large)
+
+
+def _assert_leading_td_oob_forms_wrapped_in_template(html: str) -> None:
+    from html.parser import HTMLParser
+
+    class _Parser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.template_depth = 0
+            self.stack: list[str] = []
+            self.first_tag: str | None = None
+            self.panel_depths: list[int] = []
+            self.unwrapped_forms: list[str] = []
+
+        def handle_starttag(self, tag, attrs):
+            attr_map = dict(attrs)
+            if self.first_tag is None:
+                self.first_tag = tag
+            if tag == "template":
+                self.template_depth += 1
+            if attr_map.get("id") == "estimate-panel":
+                self.panel_depths.append(self.template_depth)
+            if tag == "form" and self.template_depth == 0 and "td" not in self.stack:
+                self.unwrapped_forms.append("->".join(self.stack) or "root")
+            self.stack.append(tag)
+
+        def handle_endtag(self, tag):
+            while self.stack:
+                top = self.stack.pop()
+                if top == "template" and self.template_depth > 0:
+                    self.template_depth -= 1
+                if top == tag:
+                    break
+
+    parser = _Parser()
+    parser.feed(html)
+    parser.close()
+    assert parser.first_tag == "td"
+    assert parser.panel_depths and all(d >= 1 for d in parser.panel_depths), parser.panel_depths
+    assert not parser.unwrapped_forms, parser.unwrapped_forms
+
+
+def test_decide_and_disregard_oob_responses_wrap_panel_forms_in_template(client, monkeypatch):
+    proc, item = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pi1 = _make_public_item(9801, price="10.00")
+    pi2 = _make_public_item(9802, price="10.00")
+    pi3 = _make_public_item(9803, price="10.00")
+    pi_out = _make_public_item(9804, price="50.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi3, pi_out])
+    for pi in (pi1, pi2, pi3):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    decide_resp = client.post(
+        reverse("pricing:decide", args=[pi_out.id]),
+        {"decision": "accept", "item_id": item.id},
+    )
+    assert decide_resp.status_code == 200
+    decide_html = decide_resp.content.decode()
+    assert f'<td id="candidate-{pi1.id}-decision" hx-swap-oob="true">' in decide_html
+    _assert_leading_td_oob_forms_wrapped_in_template(decide_html)
+
+    disregard_resp = client.post(
+        reverse("pricing:disregard", args=[item.id, pi_out.id]),
+        {"justification": "Valor discrepante"},
+    )
+    assert disregard_resp.status_code == 200
+    _assert_leading_td_oob_forms_wrapped_in_template(disregard_resp.content.decode())
+
+    reject_resp = client.post(
+        reverse("pricing:decide", args=[pi_out.id]),
+        {"decision": "reject", "item_id": item.id},
+    )
+    assert reject_resp.status_code == 200
+    _assert_leading_td_oob_forms_wrapped_in_template(reject_resp.content.decode())
