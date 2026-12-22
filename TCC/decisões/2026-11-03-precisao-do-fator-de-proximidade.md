@@ -94,7 +94,8 @@ podem estar em ordem diferente.
 **A razão 3.** Ela ligava a precisão do fator ao que o protocolo mede, pela
 emenda P3, que estima quanto o preço puxa o julgamento de comparabilidade. Desde
 a precisão julgada (C23, 05/12), o julgamento que decide o R1 é cego a preço em
-todos os pares, e a P3 está sem decisão (C39). A premissa de que mais casas
+todos os pares, e a P3 foi retirada do texto (C39, decidida pelo autor em 22/12;
+ver [[2026-12-22-emenda-p3-fora-do-texto]]). A premissa de que mais casas
 decimais dão mais peso ao atributo em que menor é melhor vem de Pena-Marin et
 al. (2026), lida só no resumo, e esta nota veda o uso dessa fonte antes da
 leitura integral. A razão 3 fica como hipótese sobre o operador, sem apoio da
@@ -110,12 +111,17 @@ avaliação e sem fonte lida, e deixa de contar como razão.
 **O critério de revisão 1** cita a sessão C5. Pela C33 (15/12), a observação de
 uso que a C5 previa passou à sessão do R3
 ([[2026-12-15-desenho-da-observacao-do-banco-de-precos]]). A C33 não diz se o
-preço esperado é digitado nessa sessão, e o julgamento às cegas da C5 segue com
-destino aberto (C39). O texto do TCC enuncia o critério sem nomear a sessão: se
-a servidora, com o preço visível, questionar ou ler errado a ordem de linhas com
-o mesmo fator. O critério 3 depende da P3 e fica como estava, a depender da C39.
+preço esperado é digitado nessa sessão. O texto do TCC enuncia o critério sem
+nomear a sessão: se a servidora, com o preço visível, questionar ou ler errado a
+ordem de linhas com o mesmo fator.
+
+**O critério de revisão 3 perde o objeto.** A P3 foi retirada do texto pela C39,
+decidida pelo autor em 22/12, e não há medição planejada de quanto a coluna de
+proximidade desloca o julgamento de comparabilidade. A tela continua mostrando a
+proximidade ([[2026-12-22-emenda-p3-fora-do-texto]]).
 
 ## Backlinks
 
 - [[2026-10-28-ordenacao-rf23]]
 - [[2026-12-15-desenho-da-observacao-do-banco-de-precos]]
+- [[2026-12-22-emenda-p3-fora-do-texto]]
