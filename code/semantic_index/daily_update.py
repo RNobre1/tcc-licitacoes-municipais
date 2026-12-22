@@ -8,8 +8,10 @@ import fcntl
 import functools
 import json
 import math
+import os
 import re
 import signal
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -333,11 +335,28 @@ def interrupt_exit_code(stop: StopFlag) -> int:
     return 128 + (stop.signum if stop.signum is not None else signal.SIGINT)
 
 
+def _log_ends_mid_line(log_path: Path) -> bool:
+    """True when a previous write was cut short, so the file does not end with a line break."""
+    if not log_path.is_file() or log_path.stat().st_size == 0:
+        return False
+    with log_path.open("rb") as handle:
+        handle.seek(-1, os.SEEK_END)
+        return handle.read(1) != b"\n"
+
+
 def append_daily_log_entry(log_path: Path, entry: dict[str, Any]) -> None:
-    """Append a single JSONL record for a daily index update run."""
+    """Append a single JSONL record for a daily index update run.
+
+    A record starts on a new line even when an earlier write was cut short.
+    """
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = "\n" if _log_ends_mid_line(log_path) else ""
     with log_path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        handle.write(prefix + json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def _stderr_line(message: str) -> None:
+    sys.stderr.write(message + "\n")
 
 
 def read_daily_index_log(
@@ -345,17 +364,30 @@ def read_daily_index_log(
     *,
     target_date: str | None = None,
     last: int = 1,
+    warn: Callable[[str], None] | None = None,
 ) -> list[dict[str, Any]]:
-    """Read recorded daily index update runs from a JSONL file."""
+    """Read recorded daily index update runs from a JSONL file.
+
+    An unreadable line (for example one cut short by a crash) is skipped with a warning that
+    names only its line number, so the rest of the history stays usable.
+    """
     if not log_path.is_file():
         return []
+    report = warn or _stderr_line
     entries: list[dict[str, Any]] = []
     with log_path.open("r", encoding="utf-8") as handle:
-        for line in handle:
+        for number, line in enumerate(handle, start=1):
             stripped = line.strip()
             if not stripped:
                 continue
-            entries.append(json.loads(stripped))
+            try:
+                entry = json.loads(stripped)
+            except json.JSONDecodeError:
+                entry = None
+            if not isinstance(entry, dict):
+                report(f"Daily index log line {number} is unreadable and was skipped.")
+                continue
+            entries.append(entry)
     if target_date is not None:
         entries = [entry for entry in entries if entry.get("target_date") == target_date]
     if last > 0:
@@ -382,7 +414,12 @@ def _success_is_final(entry: dict[str, Any]) -> bool:
     return started_at.astimezone(PNCP_TIMEZONE).date() > covered_day
 
 
-def pending_daily_days(log_path: Path, *, until: date) -> list[tuple[date, str | None]]:
+def pending_daily_days(
+    log_path: Path,
+    *,
+    until: date,
+    warn: Callable[[str], None] | None = None,
+) -> list[tuple[date, str | None]]:
     """Return (day, last status) for each day up to `until` without a final success.
 
     A day with no record at all counts as pending; the status is None for it. A logged success
@@ -390,7 +427,7 @@ def pending_daily_days(log_path: Path, *, until: date) -> list[tuple[date, str |
     day stays pending and its status says so.
     """
     last_entry: dict[date, dict[str, Any]] = {}
-    for entry in read_daily_index_log(log_path, last=0):
+    for entry in read_daily_index_log(log_path, last=0, warn=warn):
         last_entry[date.fromisoformat(entry["target_date"])] = entry
     if not last_entry:
         return []
@@ -1031,7 +1068,7 @@ def run_catch_up(
     Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
     A day that ends with partial failures does not stop the pass; it is reported at the end.
     """
-    pending = [day for day, _status in pending_daily_days(log_path, until=until)]
+    pending = [day for day, _status in pending_daily_days(log_path, until=until, warn=stderr_write)]
     if max_days is not None:
         pending = pending[:max_days]
     model_loader = SystemModelOnce()

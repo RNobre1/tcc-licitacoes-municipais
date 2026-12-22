@@ -17,8 +17,10 @@ from semantic_index.daily_update import (
     ListingDeadline,
     ListingDeadlineExceeded,
     StopFlag,
+    append_daily_log_entry,
     default_daily_log_path,
     pending_daily_days,
+    read_daily_index_log,
 )
 from tests.fake_embedding_model import FakeEmbeddingModel
 from tests.test_daily_index_update import _item_payload, _make_memory_qdrant, _pub
@@ -586,3 +588,43 @@ def test_catch_up_list_shows_partial_failures_last(clock_on_21_dec):
 
     days = [line.split()[0] for line in out.getvalue().splitlines()]
     assert days == ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-17"]
+
+
+def test_unreadable_log_line_is_skipped_with_its_line_number_and_its_day_stays_pending(tmp_path):
+    log = tmp_path / "runs.jsonl"
+    success_17 = {
+        "target_date": "2026-12-17",
+        "status": "success",
+        "started_at": "2026-12-18T02:00:00-03:00",
+        "counts": {},
+        "failures": [],
+    }
+    log.write_text(
+        json.dumps(success_17) + '\n{"target_date": "2026-12-18", "status": "succe',
+        encoding="utf-8",
+    )
+    warnings: list[str] = []
+
+    pending = pending_daily_days(log, until=date(2026, 12, 18), warn=warnings.append)
+
+    assert pending == [(date(2026, 12, 18), None)]
+    assert warnings == ["Daily index log line 2 is unreadable and was skipped."]
+
+
+def test_next_record_starts_on_a_new_line_after_a_cut_short_one(tmp_path):
+    log = tmp_path / "runs.jsonl"
+    log.write_text('{"target_date": "2026-12-17", "status": "succ', encoding="utf-8")
+
+    append_daily_log_entry(
+        log,
+        {
+            "target_date": "2026-12-18",
+            "status": "success",
+            "started_at": "2026-12-19T02:00:00-03:00",
+            "counts": {},
+            "failures": [],
+        },
+    )
+
+    entries = read_daily_index_log(log, last=0, warn=lambda _message: None)
+    assert [entry["target_date"] for entry in entries] == ["2026-12-18"]

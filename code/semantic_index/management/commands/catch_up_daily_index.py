@@ -122,10 +122,10 @@ class Command(BaseCommand):
         self.stdout.write(f"Catch-up finished: {len(result.entries)} day(s) completed.")
 
     def _list_pending(self, log_path, until) -> None:
-        if not read_daily_index_log(log_path, last=0):
+        if not read_daily_index_log(log_path, last=0, warn=self._write_err):
             self.stdout.write("No daily index runs recorded yet; nothing to catch up.")
             return
-        pending = pending_daily_days(log_path, until=until)
+        pending = pending_daily_days(log_path, until=until, warn=self._write_err)
         if not pending:
             self.stdout.write(f"No pending days up to {until.isoformat()}.")
             return
