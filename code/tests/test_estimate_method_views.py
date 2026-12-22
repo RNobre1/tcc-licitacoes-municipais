@@ -4,7 +4,9 @@ from decimal import Decimal
 
 import pytest
 from django.core.management import call_command
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from ingestion.models import PublicItem
@@ -68,6 +70,11 @@ def _setup_screening_candidates(monkeypatch, items_list):
             is_partial=False,
         ),
     )
+
+
+def _item_row(html: str, description: str) -> str:
+    tbody = re.search(r"<tbody>(.*?)</tbody>", html, re.S).group(1)
+    return re.search(rf"<tr>(?:(?!<tr>).)*?{re.escape(description)}.*?</tr>", tbody, re.S).group(0)
 
 
 def test_procurement_detail_renders_price_survey_section_with_nothing_preselected(client):
@@ -569,3 +576,154 @@ def test_disregard_validation_scope_csrf_and_xss(client, monkeypatch):
 
     other_html = client.get(reverse("pricing:screening", args=[other_item.id])).content.decode()
     assert "Desconsiderado pela servidora" not in other_html
+
+
+def test_procurement_detail_shows_estimated_value_and_all_five_pending_states_without_close_button(
+    client,
+):
+    proc, item_a = _make_procurement_with_item()
+    item_b = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Caneta",
+        description="Caneta esferográfica azul",
+        quantity=Decimal("20"),
+        unit="CAT:PCT",
+    )
+    pi1 = _make_public_item(9701, price="10.00")
+    pi2 = _make_public_item(9702, price="20.00")
+    pi3 = _make_public_item(9703, price="30.00")
+    ScreeningDecision.record(item=item_b, candidate_id=pi1.id, decision="accept")
+    ScreeningDecision.record(item=item_b, candidate_id=pi2.id, decision="accept")
+    ItemEstimation.record_method(
+        item=item_b,
+        estimation_method=EstimationMethod.MEAN.value,
+        method_justification="",
+    )
+
+    detail_url = reverse("procurement:detail", args=[proc.id])
+    html_initial = client.get(detail_url).content.decode()
+    assert "<th>Valor estimado</th>" in html_initial
+    assert "<th>Pendências</th>" in html_initial
+    assert "Justificativa da metodologia ausente" in html_initial
+    assert "Encerrar" not in html_initial
+
+    row_a = _item_row(html_initial, item_a.description)
+    assert "—" in row_a
+    assert "Método não escolhido" in row_a
+    assert "Nenhum preço no cálculo" in row_a
+    assert "Justificativa do conjunto ausente" not in row_a
+
+    row_b = _item_row(html_initial, item_b.description)
+    assert re.search(r"R\$\s*15,00", row_b)
+    assert "Justificativa da troca de método ausente" in row_b
+    assert "Justificativa do conjunto ausente" in row_b
+    assert "Método não escolhido" not in row_b
+
+    # Save survey method + methodology justification -> clears survey pending & item_a method pending
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        methodology_justification="Mediana definida para a pesquisa.",
+    )
+    html_survey_done = client.get(detail_url).content.decode()
+    assert "Justificativa da metodologia ausente" not in html_survey_done
+    row_a_after = _item_row(html_survey_done, item_a.description)
+    assert "Método não escolhido" not in row_a_after
+    assert "Nenhum preço no cálculo" in row_a_after
+
+    # Complete item_a (3 prices) and item_b (both justifications) -> Nenhuma pendência
+    for pi in (pi1, pi2, pi3):
+        ScreeningDecision.record(item=item_a, candidate_id=pi.id, decision="accept")
+    ItemEstimation.record_method(
+        item=item_b,
+        estimation_method=EstimationMethod.MEAN.value,
+        method_justification="Média para caneta.",
+    )
+    ItemEstimation.record_sample_justification(
+        item=item_b,
+        sample_justification="Apenas dois fornecedores válidos.",
+    )
+
+    html_complete = client.get(detail_url).content.decode()
+    row_a_done = _item_row(html_complete, item_a.description)
+    row_b_done = _item_row(html_complete, item_b.description)
+    assert re.search(r"R\$\s*20,00", row_a_done)
+    assert "Nenhuma" in row_a_done
+    assert re.search(r"R\$\s*15,00", row_b_done)
+    assert "Nenhuma" in row_b_done
+
+
+def test_procurement_detail_pending_respects_manual_disregard(client):
+    proc, item = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média adotada.",
+    )
+    pi1 = _make_public_item(9711, price="10.00")
+    pi2 = _make_public_item(9712, price="10.00")
+    pi_out = _make_public_item(9713, price="50.00")
+    for pi in (pi1, pi2, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    ScreeningDecision.disregard(
+        item=item,
+        candidate_id=pi_out.id,
+        justification="Desconsiderado manualmente.",
+    )
+    html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    row = _item_row(html, item.description)
+    assert re.search(r"R\$\s*10,00", row)
+    assert "Justificativa do conjunto ausente" in row
+
+
+def test_procurement_detail_estimation_summary_avoids_n_plus_one_queries(client):
+    proc_small, item_small = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc_small,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    candidates = [_make_public_item(9720 + j, price=f"{10 + j}.00") for j in range(3)]
+    ItemEstimation.record_method(
+        item=item_small,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        method_justification="Mediana.",
+    )
+    for cand in candidates:
+        ScreeningDecision.record(item=item_small, candidate_id=cand.id, decision="accept")
+
+    proc_large, item_first = _make_procurement_with_item()
+    PriceSurvey.record(
+        proc_large,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    large_items = [item_first]
+    for i in range(6):
+        large_items.append(
+            RequestedItem.objects.create(
+                procurement=proc_large,
+                short_description=f"Item {i}",
+                description=f"Descrição detalhada {i}",
+                quantity=Decimal("10"),
+                unit="CAT:PCT",
+            )
+        )
+    for item in large_items:
+        ItemEstimation.record_method(
+            item=item,
+            estimation_method=EstimationMethod.MEDIAN.value,
+            method_justification="Mediana.",
+        )
+        for cand in candidates:
+            ScreeningDecision.record(item=item, candidate_id=cand.id, decision="accept")
+
+    with CaptureQueriesContext(connection) as q_small:
+        assert client.get(reverse("procurement:detail", args=[proc_small.id])).status_code == 200
+    with CaptureQueriesContext(connection) as q_large:
+        assert client.get(reverse("procurement:detail", args=[proc_large.id])).status_code == 200
+
+    assert len(q_large) == len(q_small)
+    assert len(q_large) <= 7
+    assert any("itemestimation" in q["sql"].lower() for q in q_large)
