@@ -1,0 +1,164 @@
+name: Code
+
+# CI gate for code/: lint, formatting, migration freshness, default test suite,
+# and live PostgreSQL + Qdrant integration tests.
+#
+# Runs on every push and pull request to master (no `paths:` filter), because if
+# this workflow's checks are required by branch protection on master, skipping a
+# run on non-code/ PRs would leave those required checks pending and block merges.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: code
+
+jobs:
+  checks:
+    name: Code checks and default suite
+    runs-on: ubuntu-24.04
+
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_DB: preparatory_phase
+          POSTGRES_USER: preparatory_phase
+          POSTGRES_PASSWORD: ci-postgres-password
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U preparatory_phase -d preparatory_phase"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DEBUG: "False"
+      ALLOWED_HOSTS: "127.0.0.1,localhost"
+      CSRF_TRUSTED_ORIGINS: ""
+      DATABASE_HOST: "127.0.0.1"
+      DATABASE_PORT: "5433"
+      DATABASE_NAME: "preparatory_phase"
+      DATABASE_USER: "preparatory_phase"
+      DATABASE_PASSWORD: "ci-postgres-password"
+      DATABASE_TEST_NAME: "test_tcc_ci"
+      QDRANT_URL: "http://127.0.0.1:6333"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"
+          working-directory: code
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies from lockfile
+        run: uv sync --locked
+
+      - name: Generate throwaway SECRET_KEY
+        run: |
+          SECRET_KEY=$(uv run --no-sync python -c "import secrets; print(secrets.token_urlsafe(50))")
+          echo "::add-mask::$SECRET_KEY"
+          echo "SECRET_KEY=$SECRET_KEY" >> "$GITHUB_ENV"
+
+      - name: Lint and format check
+        run: |
+          uv run --no-sync ruff check --no-cache .
+          uv run --no-sync ruff format --check --no-cache .
+
+      - name: Check for missing migrations
+        run: uv run --no-sync python manage.py makemigrations --check --dry-run
+
+      - name: Run default test suite
+        run: uv run --no-sync python -m pytest -q -p no:cacheprovider
+
+  integration:
+    name: Code integration tests
+    runs-on: ubuntu-24.04
+
+    # Runs `-m integration` against live PostgreSQL 18.6 and Qdrant v1.20.0
+    # containers with no secrets or Hugging Face model downloads. The Qdrant
+    # integration tests use FakeEmbeddingModel / mocked transports; only
+    # `tests/integration/test_arctic_battery_vectors.py` loads the real Arctic
+    # model, and it already skips when the external local battery files are absent.
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_DB: preparatory_phase
+          POSTGRES_USER: preparatory_phase
+          POSTGRES_PASSWORD: ci-postgres-password
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U preparatory_phase -d preparatory_phase"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      qdrant:
+        image: qdrant/qdrant:v1.20.0
+        ports:
+          - 6333:6333
+        options: >-
+          --health-cmd "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DEBUG: "False"
+      ALLOWED_HOSTS: "127.0.0.1,localhost"
+      CSRF_TRUSTED_ORIGINS: ""
+      DATABASE_HOST: "127.0.0.1"
+      DATABASE_PORT: "5433"
+      DATABASE_NAME: "preparatory_phase"
+      DATABASE_USER: "preparatory_phase"
+      DATABASE_PASSWORD: "ci-postgres-password"
+      DATABASE_TEST_NAME: "test_tcc_ci"
+      QDRANT_URL: "http://127.0.0.1:6333"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"
+          working-directory: code
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies from lockfile
+        run: uv sync --locked
+
+      - name: Generate throwaway SECRET_KEY
+        run: |
+          SECRET_KEY=$(uv run --no-sync python -c "import secrets; print(secrets.token_urlsafe(50))")
+          echo "::add-mask::$SECRET_KEY"
+          echo "SECRET_KEY=$SECRET_KEY" >> "$GITHUB_ENV"
+
+      - name: Wait for Qdrant readiness
+        run: curl -fsS --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:6333/readyz
+
+      - name: Run integration test suite
+        run: uv run --no-sync python -m pytest -q -p no:cacheprovider -m integration
