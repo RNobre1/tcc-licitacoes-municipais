@@ -660,15 +660,18 @@ a razão \cite[p.~17]{motulsky2025lognormal}. A variância é estimada dentro de
 cada combinação de relatório e condição e depois reunida numa só, de modo que a
 diferença de dificuldade entre os relatórios não entra nela. A mesma fonte
 recomenda usar de rotina a variante de Welch, que estima uma variância para cada
-condição, e diz que a escolha pesa menos quando os grupos têm o mesmo tamanho
-\cite[p.~19]{motulsky2025lognormal}. É o caso aqui, em que as condições dividem
-os itens quase ao meio, e, na simulação do autor, os dois intervalos cobriram o
-valor verdadeiro na mesma proporção. O logaritmo é uma escolha de modelo: a
-fonte avisa que é incomum um tempo ou uma duração seguir a distribuição
-lognormal \cite[p.~13]{motulsky2025lognormal}. Por isso a simulação também
-testou tempos cujo logaritmo é assimétrico, e o limite que decide a aceitação
-errou de 2\% a 3\% das vezes, contra os 2,5\% previstos. O erro chega a 4\% se,
-além disso, o tempo variar mais com o sistema do que com o banco de preços.
+condição, mesmo com grupos do mesmo tamanho, se as dispersões puderem diferir
+\cite[p.~19]{motulsky2025lognormal}. Aqui se mantém a variância reunida: na
+simulação do autor, inclusive com o tempo variando mais numa das condições, os
+dois intervalos erraram na mesma proporção.
+
+O logaritmo é uma escolha de modelo: a fonte avisa que é incomum um tempo ou uma
+duração seguir a distribuição lognormal \cite[p.~13]{motulsky2025lognormal}. Por
+isso a simulação também testou tempos cujo logaritmo é assimétrico. Com 35
+itens, o limite superior do intervalo, que é o que decide a aceitação, ficou
+abaixo do valor verdadeiro em 2\% a 3\% das vezes, contra os 2,5\% previstos, e
+em 4\% se, além disso, o tempo variar mais com o sistema do que com o banco de
+preços.
 Todos os pontos aparecem num gráfico, ao lado do resultado.
 
 Até 22/12/2026, o protocolo previa um intervalo por reamostragem dos itens e
