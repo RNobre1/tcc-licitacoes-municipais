@@ -12,53 +12,13 @@ comparação com uma busca por palavra e o índice da coleção nacional. O R3, 
 mede o tempo de decisão por item, o teste de campo e os resultados R4 a R8 da
 mesma tabela (Tabela~\ref{tab:resultados-esperados}) ainda não foram medidos.
 
-\subsection{Modelos de representação: a bateria e o ajuste}
+\subsection{Modelos de representação: o resultado da bateria}
 \label{subsec:res-bateria}
 
-A bateria comparou quatro modelos de representação com o BM25 no subconjunto de
-ajuste, de 92 itens, antes de qualquer medição no subconjunto de medição. O
-multilingual-E5-base (E5), que serviu de modelo provisório da busca, foi a
-referência \cite{wang2024multilingual}. Os três candidatos foram o
-Arctic-embed-M v2.0 (Arctic) \cite{yu2024arctic}, o EmbeddingGemma-300m e um
-codificador de sentenças em português, o Serafim, na variante para recuperação de
-informação (IR). O Serafim-100m-IR corta a entrada em 128 \textit{tokens}, os
-pedaços de palavra em que o modelo divide o texto.
-\pendente{Citar o EmbeddingGemma e o Serafim depois de ler a fonte de cada um
-por inteiro. As duas entradas ainda não existem em \code{refs.bib}. A descrição
-do Serafim como codificador de sentenças da variante IR espera a mesma
-leitura.}
-
-A busca dos modelos é exata, sobre um vetor por descrição distinta. O BM25 é uma
-réplica vetorizada do BM25 Okapi \cite{robertson2009bm25}, que deu diferença
-zero contra a biblioteca de referência em um milhão de itens reais e nas 231
-consultas, com os vinte primeiros idênticos em todas. A base das modalidades
-consideradas na avaliação, pregão eletrônico, dispensa e pregão presencial, tem
-16.407.848 itens, com 9.929.067 descrições distintas. O espaço de busca de cada item é a
-janela de doze meses até a data da pesquisa de preços, e a união dos espaços dos
-92 itens do ajuste tem 14.629.509 itens. Os vetores dos quatro modelos foram
-calculados numa placa gráfica em nuvem e conferidos contra uma recodificação
-local de 1.000 descrições, com cosseno mínimo acima de 0,9999999999 nos quatro.
-A mesma consulta foi buscada com as duas versões do vetor, a da placa em nuvem e
-a recodificada localmente. A sobreposição dos dez primeiros vizinhos é de 1,0 no
-E5, no Serafim e no EmbeddingGemma, e de 0,9998 em média no Arctic, com mínimo de
-0,9. O EmbeddingGemma tem proveniência mista, porque a primeira máquina expirou
-no limite de 24 horas e uma segunda, com as mesmas versões de biblioteca e a
-mesma entrada, fez os blocos restantes. Duas amostras recodificadas localmente,
-uma em cada máquina, deram cosseno mínimo de 1,000000.
-
-O texto da consulta é o nome do item seguido da especificação. Em 103 das 231
-consultas, o nome não aparece na especificação, que era o texto usado
-inicialmente, e havia consulta reduzida à cor do produto. No
-subconjunto de ajuste, a mudança elevou o \textit{Recall}@10 do E5 de 0,017 para
-0,046 e o do BM25, de 0,016 para 0,027.
-
-O BM25 foi ajustado por uma grade de 12 combinações de $k_1$ e $b$ nesse mesmo
-subconjunto. A grade escolheu $k_1 = 2{,}0$ e $b = 0{,}75$ pelo desempate no
-MRR@20, porque quatro combinações empatam no maior \textit{Recall}@10. Ela é
-quase plana: entre a pior e a melhor combinação, o \textit{Recall}@10 varia
-0,0054, o equivalente a meio item em 92, e o BM25 fica entre 0,027 e 0,033 em
-qualquer uma delas. O $k_1$ escolhido está na borda da grade. A combinação
-padrão da biblioteca, $k_1 = 1{,}5$ e $b = 0{,}75$, ficou em 0,0272.
+A bateria da subseção~\ref{subsec:bateria} rodou no subconjunto de ajuste, de 92
+itens, antes de qualquer medição no subconjunto de medição. A união dos espaços
+de busca desses itens tem 14.629.509 itens publicados. A
+Tabela~\ref{tab:res-bateria} traz o resultado de cada modelo e da linha de base.
 
 \begin{table}[H]
   \centering
@@ -88,39 +48,78 @@ padrão da biblioteca, $k_1 = 1{,}5$ e $b = 0{,}75$, ficou em 0,0272.
     10.000 reamostras e semente 42. BM25 com $k_1 = 2{,}0$ e $b = 0{,}75$.}
 \end{table}
 
-A Tabela~\ref{tab:res-bateria} traz o resultado. O Arctic tem o maior
-\textit{Recall}@10, quase o dobro do segundo colocado, e foi o finalista sem que
-o desempate pelo MRR@20 fosse necessário. A diferença dele para o BM25 é de
-0,0535, com intervalo de 95\% de 0,013 a 0,099. Só o Arctic se separa do BM25:
-nos outros três modelos, o intervalo da diferença contém o zero. A ordem dos
-modelos não é a mesma nas duas métricas, porque o EmbeddingGemma fica abaixo do
-E5 no \textit{Recall}@10 e acima dele no MRR@20.
+O Arctic tem o maior \textit{Recall}@10, quase o dobro do segundo colocado, e foi
+o finalista sem que o desempate pelo MRR@20 fosse necessário. É também o único
+que se separa do BM25: a diferença é de 0,0535, com intervalo de 95\% de 0,013 a
+0,099, e nos outros três modelos o intervalo da diferença contém o zero. Neste
+subconjunto, o ganho detectável sobre a busca por palavra apareceu em um só dos
+quatro modelos.
+
+A ordem medida não repete a que orientou parte da escolha dos candidatos. O
+EmbeddingGemma, que entrou pelo desempenho em português entre os modelos
+pequenos, ficou atrás do Arctic nas duas métricas e atrás do E5 no
+\textit{Recall}@10, embora à frente dele no MRR@20. A ordem entre o E5, o
+EmbeddingGemma e o Serafim não foi testada par a par, e não se afirma aqui. A
+bateria também não mede por que um modelo ficou à frente de outro. O Arctic e o
+E5 diferem na receita de treino, mas também no formato de entrada das descrições
+e no comprimento máximo, e esses fatores não foram separados. Para o
+Serafim, último nas duas métricas, o corte em 128 \textit{tokens}, o vocabulário
+e o treinamento tampouco foram testados isoladamente.
 
 Contra os outros três modelos, o intervalo da diferença do Arctic fica acima de
 zero: +0,0400 sobre o E5 (de +0,013 a +0,074), +0,0459 sobre o EmbeddingGemma
 (de +0,005 a +0,094) e +0,0658 sobre o Serafim (de +0,018 a +0,118). São várias
-comparações, e a tabela não as corrige. A correção de Bonferroni dá a cada intervalo a
-confiança de $1 - 0{,}05/m$, em que $m$ é o número de comparações: 98,3\% para
-três e 98,75\% para quatro. Aplicada
-às três comparações do Arctic contra os outros modelos, ela faz o intervalo
-contra o EmbeddingGemma passar a conter o zero, de $-$0,002 a +0,105. Os
-intervalos contra o E5 e o Serafim seguem acima de zero, de +0,008 a +0,084 e de
-+0,008 a +0,129. Contando também o BM25, são quatro comparações, e o intervalo do Arctic
-contra o BM25 vai de +0,004 a +0,113.
+comparações, e a tabela não as corrige. A correção de Bonferroni dá a cada
+intervalo a confiança de $1 - 0{,}05/m$, em que $m$ é o número de comparações:
+98,3\% para três e 98,75\% para quatro. Aplicada às três comparações do Arctic
+contra os outros modelos, ela faz o intervalo contra o EmbeddingGemma passar a
+conter o zero, de $-$0,002 a +0,105. Os intervalos contra o E5 e o Serafim
+seguem acima de zero, de +0,008 a +0,084 e de +0,008 a +0,129. Contando também o
+BM25, são quatro comparações, e o intervalo do Arctic contra o BM25 vai de
++0,004 a +0,113.
 
 Nos 82 itens curtos, o Arctic fica em 0,0845 e o BM25, em 0,0244. Itens longos
-são os que têm algum preço escolhido cuja descrição passa de 128 \textit{tokens} no
-tokenizador do Serafim, o programa que divide o texto em \textit{tokens}, e são
-10. Neles o Arctic e o BM25 empatam em 0,10, e o
+são os que têm algum preço escolhido cuja descrição passa de 128 \textit{tokens}
+no tokenizador do Serafim, e são 10. Neles o Arctic e o BM25 empatam em 0,10, e o
 EmbeddingGemma e o Serafim ficam em zero. Com 10 itens, o estrato é só
-descritivo.
+descritivo e não diz se o corte pesou.
 
-Duas limitações acompanham a tabela. O Arctic foi escolhido nos mesmos 92 itens
-em que é descrito, e a vantagem dele aqui tende a ser otimista. A medição, no outro
-subconjunto, rodou só o Arctic e o BM25. Os intervalos, por sua vez, são
-largos, com 92 itens e \textit{Recall}@10 abaixo de 0,1, e a tabela serve para
-descrever a escolha do finalista, e não para afirmar qual modelo é melhor em
-geral. O número que decide o R1 é o da subseção~\ref{subsec:res-r1}.
+Duas escolhas de preparação foram medidas no ajuste. A primeira é o texto da
+consulta: pôr o nome do item antes da especificação elevou o \textit{Recall}@10
+do E5 de 0,017 para 0,046, e o do BM25, de 0,016 para 0,027. A segunda é a grade
+do BM25, em que quatro combinações empatam no
+maior \textit{Recall}@10, e o desempate pelo MRR@20 escolheu $k_1 = 2{,}0$ e
+$b = 0{,}75$. A grade é quase plana: entre a pior e a melhor combinação, o
+\textit{Recall}@10 varia 0,0054, o equivalente a meio item em 92, e o BM25 fica
+entre 0,027 e 0,033 em qualquer uma delas. A combinação padrão da biblioteca,
+$k_1 = 1{,}5$ e $b = 0{,}75$, ficou em 0,0272. O $k_1$ escolhido está na borda
+da grade, e o melhor valor pode estar acima dela. A grade não foi estendida
+depois do resultado e, com degraus desse tamanho, o custo disso é pequeno.
+
+A tabela não permite dizer que o Arctic é o melhor modelo em geral. Ele foi
+escolhido nos mesmos 92 itens em que é descrito, e a vantagem dele aqui tende a
+ser otimista. Os intervalos são largos, com 92 itens e \textit{Recall}@10 abaixo
+de 0,1, e a tabela serve para descrever a escolha do finalista.
+
+O \textit{Recall}@10 conta como relevantes só os preços que a servidora
+escolheu, num gabarito montado por quem buscou por palavra. A auditoria da
+subseção~\ref{subsec:res-auditoria} achou, entre os primeiros resultados do E5 e
+do BM25, descrições do mesmo produto que o gabarito conta como erro. Como o
+gabarito favorece a busca por palavra, a falta de separação entre um modelo e o
+BM25 nesta tabela não mostra que os dois se equivalem. O Arctic não entrou na
+auditoria, e quanto o gabarito o afeta nesta métrica não foi medido. A escolha
+também seguiu o \textit{Recall}@10, e não a precisão que decide o R1. No
+subconjunto de medição só o Arctic e o BM25 foram medidos, a precisão dos outros
+três modelos não foi julgada ali, e o finalista pode não ser o de maior
+precisão.
+
+A bateria também fechou a escolha do modelo do sistema
+(subseção~\ref{subsec:decisoes-abertas}). O sistema passou do E5, que era
+provisório, para o Arctic, com a mesma versão de biblioteca que calculou os
+vetores da bateria, de modo que o modelo em uso é o modelo avaliado. A evidência
+que o acompanha é a desta tabela e a da medição do R1
+(subseção~\ref{subsec:res-r1}), cujo desfecho foi inconclusivo, com sinal a
+favor do Arctic contra o BM25.
 
 \subsection{Auditoria dos falsos negativos do gabarito}
 \label{subsec:res-auditoria}
