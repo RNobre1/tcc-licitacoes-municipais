@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import fcntl
 import functools
 import json
 import math
@@ -192,6 +193,29 @@ def add_pacing_arguments(parser: argparse.ArgumentParser) -> None:
 def default_daily_log_path() -> Path:
     """Return the default out-of-repo JSONL path for nightly index update runs."""
     return Path.home() / ".local" / "state" / "preparatory-phase-support" / "daily_index_runs.jsonl"
+
+
+DAILY_LOCK_NAME = "daily_index.lock"
+
+
+@contextmanager
+def daily_index_lock() -> Iterator[None]:
+    """Hold the lock every writing daily run takes; a second run is refused, not queued.
+
+    The lock is an flock on a file beside the run log. The kernel releases it when the
+    holder exits, even when killed, so a crash never leaves a stale lock behind.
+    """
+    lock_path = default_daily_log_path().parent / DAILY_LOCK_NAME
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as handle:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise CommandError(
+                f"Another daily index run is already active (lock: {lock_path}). "
+                "Wait for it to finish, then run the command again."
+            ) from exc
+        yield
 
 
 def resolve_daily_log_path(

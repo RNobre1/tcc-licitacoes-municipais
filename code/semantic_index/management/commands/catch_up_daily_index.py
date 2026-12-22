@@ -10,6 +10,7 @@ from semantic_index.daily_update import (
     StopFlag,
     add_pacing_arguments,
     catch_up_until,
+    daily_index_lock,
     default_daily_log_path,
     interrupt_exit_code,
     pending_daily_days,
@@ -67,7 +68,7 @@ class Command(BaseCommand):
             return
 
         stop = StopFlag()
-        with stop_on_signals(stop):
+        with daily_index_lock(), stop_on_signals(stop):
             result = run_catch_up(
                 until=until,
                 log_path=log_path,

@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+
 from django.core.management.base import BaseCommand, CommandError
 
 from semantic_index.daily_update import (
@@ -5,6 +7,7 @@ from semantic_index.daily_update import (
     DEFAULT_RATE_LIMIT,
     StopFlag,
     add_pacing_arguments,
+    daily_index_lock,
     interrupt_exit_code,
     run_daily_index_update,
     stop_on_signals,
@@ -45,11 +48,13 @@ class Command(BaseCommand):
         add_pacing_arguments(parser)
 
     def handle(self, *args, **options):
+        dry_run = bool(options.get("dry_run"))
         stop = StopFlag()
-        with stop_on_signals(stop):
+        lock = nullcontext() if dry_run else daily_index_lock()
+        with lock, stop_on_signals(stop):
             entry = run_daily_index_update(
                 target_date_raw=options.get("date"),
-                dry_run=bool(options.get("dry_run")),
+                dry_run=dry_run,
                 log_file=options.get("log_file"),
                 transport=options.get("transport"),
                 embedding_model=options.get("embedding_model"),
