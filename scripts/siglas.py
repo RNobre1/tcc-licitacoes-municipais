@@ -196,22 +196,6 @@ EXCECOES: tuple[Excecao, ...] = (
         motivo="Método HTTP na ação de decisão da figura de sequência da triagem.",
     ),
     Excecao(
-        termo="README",
-        categoria="nome de arquivo",
-        motivo=(
-            "Nome convencional de arquivo de documentação na URL do repositório "
-            "citada em nota de rodapé (docs/casos-de-uso/README.md)."
-        ),
-    ),
-    Excecao(
-        termo="RNobre1",
-        categoria="identificador em URL",
-        motivo=(
-            "Identificador de usuário do GitHub presente na URL do repositório "
-            "citada em nota de rodapé."
-        ),
-    ),
-    Excecao(
         termo="SHA-256",
         categoria="método",
         motivo=(
