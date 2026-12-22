@@ -101,7 +101,7 @@ def test_register_timing_session_items_quantity_12_5_and_json_float_without_impr
         {
             "procurement": "Processo 2",
             "item": 1,
-            "short_description": "Item quatro casas",
+            "short_description": "Item milhar com ponto",
             "description": "Detalhe  interno",
             "quantity": "3.125",
             "unit": "KG",
@@ -131,7 +131,7 @@ def test_register_timing_session_items_quantity_12_5_and_json_float_without_impr
     assert p1_unit_1 == "CAT:UN"
 
     p2_item = p2.requested_items.get()
-    assert p2_item.quantity == Decimal("3.1250")
+    assert p2_item.quantity == Decimal("3125")
     p2_unit_0 = p2_item.unit
     assert p2_unit_0 == "CAT:KG"
 
@@ -396,3 +396,73 @@ def test_d2_screen_number_matches_itens_json_item_for_same_description(tmp_path:
             seen_pairs.add((proc_label, composed))
 
     assert len(seen_pairs) == 40
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("1.650", "1.650"),
+        ("30.000", "30.000"),
+        ("2.352", "2.352"),
+        ("1.234.567", "1.234.567"),
+        ("3.125", "3.125"),
+        ("510", "510"),
+        ("12.5", "12,50"),
+    ],
+)
+def test_format_quantity_for_form_passes_thousands_and_converts_report_decimals(raw, expected):
+    from procurement.management.commands.register_timing_session_items import (
+        _format_quantity_for_form,
+    )
+
+    assert _format_quantity_for_form(raw) == expected
+
+
+def test_register_reads_report_thousands_as_thousands_not_decimals(tmp_path: Path, capsys):
+    rows = [
+        {
+            "procurement": "Processo 1",
+            "item": 1,
+            "short_description": "Milhar um",
+            "description": "Item de mil seiscentos e cinquenta",
+            "quantity": "1.650",
+            "unit": "unid.",
+        },
+        {
+            "procurement": "Processo 1",
+            "item": 2,
+            "short_description": "Quinhentos e dez",
+            "description": "Item de quinhentas e dez unidades",
+            "quantity": "510",
+            "unit": "unid.",
+        },
+        {
+            "procurement": "Processo 2",
+            "item": 1,
+            "short_description": "Trinta mil",
+            "description": "Item de trinta mil",
+            "quantity": "30.000",
+            "unit": "KG",
+        },
+        {
+            "procurement": "Processo 2",
+            "item": 2,
+            "short_description": "Dois mil",
+            "description": "Item de dois mil trezentos e cinquenta e dois",
+            "quantity": "2.352",
+            "unit": "KG",
+        },
+    ]
+    cadastro_path = _write_cadastro(tmp_path / "cadastro_milhar.json", rows)
+
+    call_command("register_timing_session_items", str(cadastro_path))
+    capsys.readouterr()
+
+    p1_items = list(
+        Procurement.objects.get(title="Sessão de tempo — Processo 1").requested_items.order_by("id")
+    )
+    p2_items = list(
+        Procurement.objects.get(title="Sessão de tempo — Processo 2").requested_items.order_by("id")
+    )
+    assert [item.quantity for item in p1_items] == [Decimal("1650"), Decimal("510")]
+    assert [item.quantity for item in p2_items] == [Decimal("30000"), Decimal("2352")]
