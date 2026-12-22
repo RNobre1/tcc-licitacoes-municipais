@@ -458,23 +458,45 @@ def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> 
     if m is None:
         return False, "sigla não encontrada no texto"
 
-    # Exige que a primeira menção esteja entre parênteses; o numeral romano após
-    # a sigla é restrito ao caso real `Trabalho de Conclusão de Curso (TCC II)`.
+    # Exige que a primeira menção esteja entre parênteses; o numeral romano
+    # (`I` ou `II`) é restrito a `TCC` e, se aparecer ao fim do extenso, tem de
+    # coincidir com o numeral dentro dos parênteses (ex.: `Curso I (TCC I)`).
     inicio_token = m.start()
     fim_token = m.end()
     depois = normalizado[fim_token:]
-    sufixo_permitido = r"^(?:\s+(?:I|II))?\)" if sigla == "TCC" else r"^\)"
-    if not re.match(sufixo_permitido, depois):
-        trecho = normalizado[max(0, inicio_token - 45) : min(len(normalizado), fim_token + 25)]
-        return False, f"primeira menção não está entre parênteses: ...{trecho}..."
+    if sigla == "TCC":
+        m_sufixo = re.match(r"^(?:\s+(II|I))?\)", depois)
+        if m_sufixo is None:
+            trecho = normalizado[max(0, inicio_token - 45) : min(len(normalizado), fim_token + 25)]
+            return False, f"primeira menção não está entre parênteses: ...{trecho}..."
+        numeral_sigla = m_sufixo.group(1)
+    else:
+        if not depois.startswith(")"):
+            trecho = normalizado[max(0, inicio_token - 45) : min(len(normalizado), fim_token + 25)]
+            return False, f"primeira menção não está entre parênteses: ...{trecho}..."
+        numeral_sigla = None
 
     antes = normalizado[:inicio_token]
     if not antes.endswith("("):
         trecho = normalizado[max(0, inicio_token - 45) : min(len(normalizado), fim_token + 25)]
         return False, f"primeira menção não abre parênteses antes da sigla: ...{trecho}..."
 
-    antes_paren = antes[:-1].rstrip().casefold()
-    if not antes_paren.endswith(extenso_norm):
+    antes_paren = antes[:-1].rstrip()
+    if sigla == "TCC":
+        m_num_ext = re.search(r"\s+(II|I)$", antes_paren)
+        if m_num_ext is not None:
+            numeral_extenso = m_num_ext.group(1)
+            antes_paren = antes_paren[: m_num_ext.start()].rstrip()
+            if numeral_sigla != numeral_extenso:
+                trecho = normalizado[
+                    max(0, inicio_token - 65) : min(len(normalizado), fim_token + 25)
+                ]
+                return False, (
+                    f"numeral após o extenso ('{numeral_extenso}') diverge do numeral na "
+                    f"sigla ('{numeral_sigla or 'nenhum'}'): ...{trecho}..."
+                )
+
+    if not antes_paren.casefold().endswith(extenso_norm):
         trecho = normalizado[max(0, inicio_token - 65) : min(len(normalizado), fim_token + 25)]
         return False, (
             f"primeira menção não traz '{extenso}' imediatamente antes de '({sigla})': "
