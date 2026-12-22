@@ -9,7 +9,7 @@ from pricing.candidates import (
     build_provenance_url,
     candidate_from_public_item,
 )
-from pricing.estimation import get_calculation_prices
+from pricing.estimation import build_calculation_memo
 
 
 def test_build_provenance_url_matches_pncp_pattern():
@@ -130,7 +130,7 @@ def test_candidate_from_public_item_builder():
     assert candidate.item_id == 2
 
 
-def test_get_calculation_prices_filters_out_estimated_and_secret_candidates():
+def test_build_calculation_memo_filters_out_estimated_and_secret_candidates():
     c_awarded = Candidate(
         id=1,
         description="Item A",
@@ -158,7 +158,8 @@ def test_get_calculation_prices_filters_out_estimated_and_secret_candidates():
         date=date(2026, 1, 1),
         secret_budget=True,
     )
-    assert get_calculation_prices([c_awarded, c_estimated, c_secret]) == [Decimal("10.00")]
+    memo = build_calculation_memo([c_awarded, c_estimated, c_secret])
+    assert [entry.price for entry in memo.entries] == [Decimal("10.00")]
 
 
 def test_fetch_awarded_price_on_demand_success():

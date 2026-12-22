@@ -94,7 +94,18 @@ the code, not about interface text.
 | mediana | `median` | The middle price; with an even count, the mean of the two middle prices. One of the three methods of art. 6 |
 | menor valor | `min` | The lowest of the prices. One of the three methods of art. 6 |
 | justificativa | `justification` | The written reason the process needs when the estimated value rests on fewer than three prices (RN06, IN 65/2021, art. 6, § 5) |
-| memória de cálculo | `calculation_memo` | The record of how the estimated value was reached |
+| memória de cálculo | `calculation_memo` | The record of how the estimated value was reached (`CalculationMemo` and `CalculationMemoEntry`) |
+| preço discrepante | `outlier` | An accepted usable price whose log-distance from the median exceeds `threshold + distance_tolerance` |
+| desvio absoluto mediano (MAD) | `mad` | Median absolute deviation scaled by `1.4826` (`1.4826 * median(\|x - median(x)\|)`) over `x = ln(price)`, following Leys et al. (2013) |
+| limiar | `threshold` | Cutoff distance in scale units above which an accepted price is treated as an outlier (`3`) |
+| tolerância de distância | `distance_tolerance` | Float-comparison tolerance (`MAD_DISTANCE_TOLERANCE = 1e-9`) added to `threshold` so exact boundary ratios (80%–125% of median) are never discarded or flagged |
+| piso do MAD | `mad_floor` | Minimum dispersion scale `ln(1.25) / 3` (`MAD_FLOOR`, ~0.0744) applied via `max(mad, MAD_FLOOR)` so prices within 80%–125% of the median are never discarded or flagged |
+| origem da escala | `scale_source` | Per-item record in `CalculationMemo` showing whether the distance denominator used `mad` or `floor` (`MadScaleSource`) |
+| faixa do critério | `criterion_range` | Acceptable price interval `[median * exp(-3 * scale), median * exp(3 * scale)]` computed when `n >= 3` (`CriterionRange` with exact `lower`/`upper` floats and inward centavo `display_lower`/`display_upper` `Decimal` bounds via `ROUND_CEILING`/`ROUND_FLOOR` on `CalculationMemo`) |
+| distância (ao limiar) | `distance` | Distance of each evaluated price (`n >= 3`) from the median in scale units: `\|ln(price) - median(ln(prices))\| / max(mad, MAD_FLOOR)` |
+| usado | `used` | Status of an accepted usable price included in `mean`, `median`, and `min` (`CalculationPriceStatus.USED`) |
+| desconsiderado | `discarded` | Status of an outlier price automatically excluded from `mean`, `median`, and `min` when `n >= 5` (`CalculationPriceStatus.DISCARDED`) |
+| sinalizado | `flagged` | Status of a possible outlier price marked when `n` is 3 or 4, remaining in the calculation (`CalculationPriceStatus.FLAGGED`) |
 | mapa de cotação | `QuotationMap` | The comparison sheet listing each accepted price and where it came from |
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |

@@ -801,7 +801,8 @@ def test_candidate_calculation_label_agrees_with_builder_counted_candidates(clie
     assert "fora do cálculo: unidade diferente" in row_4 and "Aceito" not in row_4
 
     swap_4 = _decide(client, 4, "accept").content.decode()
-    assert "fora do cálculo: unidade diferente" in swap_4 and "Aceito" not in swap_4
+    cell_4 = re.search(r'<td id="candidate-4-decision">.*?</td>', swap_4, re.S).group(0)
+    assert "fora do cálculo: unidade diferente" in cell_4 and "Aceito" not in cell_4
 
 
 def test_the_page_has_no_justification_notice_with_three_accepted_prices(client):
@@ -3529,3 +3530,442 @@ def test_screening_on_demand_pool_timeout_counts_notice_without_caching_failure(
         real_client.close()
         server.shutdown()
         server.server_close()
+
+
+def _make_awarded_candidate(
+    cand_id: int,
+    price: Decimal,
+    *,
+    unit: str = "pacote",
+    agency: str = "Órgão Teste",
+    estimated_price: Decimal | None = None,
+):
+    from pricing.candidates import Candidate
+
+    return Candidate(
+        id=cand_id,
+        description="Papel sulfite A4",
+        unit=unit,
+        quantity=Decimal("10"),
+        agency=agency,
+        date=datetime.date(2026, 3, 1),
+        provenance=f"https://pncp.gov.br/app/editais/00000000000001/2026/{cand_id}",
+        awarded_unit_price=price,
+        estimated_unit_price=estimated_price,
+    )
+
+
+def test_build_estimate_panel_discards_mad_outlier_when_five_or_more_prices():
+    from pricing.estimation import CalculationPriceStatus
+
+    item = get_item(1)  # unit="pacote"
+    assert item is not None
+    cands = [
+        _make_awarded_candidate(101, Decimal("10.00"), agency="Órgão 1"),
+        _make_awarded_candidate(102, Decimal("11.00"), agency="Órgão 2"),
+        _make_awarded_candidate(103, Decimal("12.00"), agency="Órgão 3"),
+        _make_awarded_candidate(104, Decimal("13.00"), agency="Órgão 4"),
+        _make_awarded_candidate(105, Decimal("100.00"), agency="Órgão Discrepante"),
+    ]
+    decisions = {c.id: "accept" for c in cands}
+
+    panel = build_estimate_panel(item, decisions, candidates=cands)
+
+    assert dict(panel) == {
+        "mean": Decimal("11.50"),
+        "median": Decimal("11.50"),
+        "min": Decimal("10.00"),
+        "count": 4,
+        "requires_justification": False,
+    }
+    assert panel["counted_candidate_ids"] == {101, 102, 103, 104}
+    assert panel["discarded_candidate_ids"] == {105}
+    assert panel["flagged_candidate_ids"] == set()
+    memo = panel["calculation_memo"]
+    assert memo.initial_count == 5
+    assert memo.remaining_count == 4
+    assert memo.discarded_entries[0].candidate_id == 105
+    assert memo.discarded_entries[0].status == CalculationPriceStatus.DISCARDED
+
+
+def test_build_estimate_panel_flags_mad_outlier_without_discarding_for_four_prices():
+    from pricing.estimation import CalculationPriceStatus
+
+    item4 = get_item(4)  # unit="caixa", demo prices: 4.50, 4.80, 5.20, 49.00
+    assert item4 is not None
+    decisions = {13: "accept", 14: "accept", 15: "accept", 16: "accept"}
+
+    panel = _demo_estimate(item4, decisions)
+
+    assert dict(panel) == {
+        "mean": Decimal("15.875"),
+        "median": Decimal("5.00"),
+        "min": Decimal("4.50"),
+        "count": 4,
+        "requires_justification": False,
+    }
+    assert panel["counted_candidate_ids"] == {13, 14, 15, 16}
+    assert panel["discarded_candidate_ids"] == set()
+    assert panel["flagged_candidate_ids"] == {16}
+    memo = panel["calculation_memo"]
+    assert memo.initial_count == 4
+    assert memo.remaining_count == 4
+    assert memo.flagged_entries[0].candidate_id == 16
+    assert memo.flagged_entries[0].status == CalculationPriceStatus.FLAGGED
+
+
+def test_build_estimate_panel_excludes_unit_mismatch_and_estimated_before_mad():
+    from pricing.candidates import Candidate
+
+    item = get_item(1)  # unit="pacote"
+    assert item is not None
+    cands = [
+        _make_awarded_candidate(201, Decimal("4.50")),
+        _make_awarded_candidate(202, Decimal("4.80")),
+        _make_awarded_candidate(203, Decimal("5.20")),
+        _make_awarded_candidate(204, Decimal("49.00")),
+        # Must be excluded BEFORE MAD (otherwise n would be 6 >= 5 and 49.00 would discard)
+        _make_awarded_candidate(205, Decimal("1000.00"), unit="unidade"),
+        Candidate(
+            id=206,
+            description="Estimado",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency="Órgão Est",
+            date=datetime.date(2026, 3, 1),
+            awarded_unit_price=None,
+            estimated_unit_price=Decimal("2000.00"),
+        ),
+    ]
+    decisions = {c.id: "accept" for c in cands}
+
+    panel = build_estimate_panel(item, decisions, candidates=cands)
+
+    assert panel["count"] == 4
+    assert panel["counted_candidate_ids"] == {201, 202, 203, 204}
+    assert panel["discarded_candidate_ids"] == set()
+    assert panel["flagged_candidate_ids"] == {204}
+    assert panel["calculation_memo"].initial_count == 4
+
+
+def test_build_estimate_panel_evaluates_rn06_on_remaining_prices(monkeypatch):
+    from pricing import estimation
+
+    captured = []
+    real_req = estimation.requires_justification
+
+    def spy_req(prices):
+        captured.append(list(prices))
+        return real_req(prices)
+
+    monkeypatch.setattr(views, "requires_justification", spy_req)
+    item = get_item(1)
+    assert item is not None
+    cands = [
+        _make_awarded_candidate(301, Decimal("10.00")),
+        _make_awarded_candidate(302, Decimal("11.00")),
+        _make_awarded_candidate(303, Decimal("12.00")),
+        _make_awarded_candidate(304, Decimal("13.00")),
+        _make_awarded_candidate(305, Decimal("100.00")),
+    ]
+    decisions = {c.id: "accept" for c in cands}
+
+    panel = build_estimate_panel(item, decisions, candidates=cands)
+
+    assert panel["requires_justification"] is False
+    assert captured == [[Decimal("10.00"), Decimal("11.00"), Decimal("12.00"), Decimal("13.00")]]
+
+
+def test_screening_and_decide_render_discarded_mad_outlier_and_panel_parity(client, monkeypatch):
+    from ingestion.models import PublicItem
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    items = []
+    specs = [
+        (8101, "Prefeitura Um", Decimal("10.00")),
+        (8102, "Prefeitura Dois", Decimal("11.00")),
+        (8103, "Prefeitura Três", Decimal("12.00")),
+        (8104, "Prefeitura Quatro", Decimal("13.00")),
+        (8105, "Prefeitura Discrepante", Decimal("100.00")),
+    ]
+    for pk, agency, price in specs:
+        items.append(
+            PublicItem.objects.create(
+                id=pk,
+                cnpj="00000000000007",
+                year=today.year,
+                purchase_sequence=pk,
+                item_number=1,
+                description="Papel sulfite A4",
+                unit="pacote",
+                quantity=Decimal("10"),
+                agency_name=agency,
+                published_on=today,
+                awarded_unit_price=price,
+                estimated_unit_price=price,
+                secret_budget=False,
+                modality=6,
+                state="PA",
+                item_kind="product",
+            )
+        )
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(5, today, today, is_partial=False, db_items_count=5),
+    )
+
+    for pi in items[:4]:
+        resp = client.post(
+            reverse("pricing:decide", args=[pi.pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
+        assert resp.status_code == 200
+
+    swap_resp = client.post(
+        reverse("pricing:decide", args=[8105]),
+        {"decision": "accept", "item_id": "1"},
+    )
+    assert swap_resp.status_code == 200
+    swap_html = swap_resp.content.decode()
+    assert "fora do cálculo: preço discrepante" in swap_html
+    assert "unidade diferente" not in swap_html
+    assert "Prefeitura Discrepante" in swap_html
+    assert "R$ 100,00" in swap_html
+    assert "Faixa do critério: de R$ 8,15 a R$ 17,67" in swap_html
+    assert "Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)" in swap_html
+    assert "MAD da mediana" not in swap_html
+    assert "escala:" not in swap_html
+
+    page_resp = client.get(reverse("pricing:screening", args=[1]))
+    assert page_resp.status_code == 200
+    page_html = page_resp.content.decode()
+    row_outlier = _row(page_html, 8105)
+    assert "fora do cálculo: preço discrepante" in row_outlier
+    assert "unidade diferente" not in row_outlier
+    assert "Aceito" not in row_outlier
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)
+
+    swap_panel = re.search(r'<section id="estimate-panel".*?</section>', swap_html, re.S).group(0)
+    page_panel = re.search(r'<section id="estimate-panel".*?</section>', page_html, re.S).group(0)
+    swap_panel_clean = re.sub(r'\s+hx-swap-oob="true"', "", swap_panel)
+    assert _flat(swap_panel_clean) == _flat(page_panel)
+
+
+def test_screening_and_decide_render_flagged_mad_outlier_for_four_prices(client):
+    for cand_id in (13, 14, 15):
+        resp = client.post(reverse("pricing:decide", args=[cand_id]), {"decision": "accept"})
+        assert resp.status_code == 200
+
+    swap_resp = client.post(reverse("pricing:decide", args=[16]), {"decision": "accept"})
+    assert swap_resp.status_code == 200
+    swap_html = swap_resp.content.decode()
+    assert "Aceito" in swap_html
+    assert "fora do cálculo" not in swap_html
+    assert "Prefeitura Fictícia C" in swap_html
+    assert "R$ 49,00" in swap_html
+    assert "Faixa do critério: de R$ 3,63 a R$ 6,89" in swap_html
+    assert (
+        "Possível discrepante: fora da faixa do critério. "
+        "Com menos de cinco preços, o sistema não descarta sozinho" in swap_html
+    )
+    assert "MAD da mediana" not in swap_html
+    assert "escala:" not in swap_html
+
+    page_html = client.get(reverse("pricing:screening", args=[4])).content.decode()
+    row_16 = _row(page_html, 16)
+    assert "Aceito" in row_16
+    assert "fora do cálculo" not in row_16
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)
+
+
+def test_screening_and_decide_render_floor_scale_when_mad_below_floor(client, monkeypatch):
+    from ingestion.models import PublicItem
+    from pricing.estimation import MadScaleSource
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    specs = [
+        (8201, "Prefeitura Um", Decimal("10.00")),
+        (8202, "Prefeitura Dois", Decimal("10.00")),
+        (8203, "Prefeitura Três", Decimal("10.00")),
+        (8204, "Prefeitura Quatro", Decimal("12.00")),
+        (8205, "Prefeitura Cinco", Decimal("15.00")),
+    ]
+    items = [
+        PublicItem.objects.create(
+            id=pk,
+            cnpj="00000000000007",
+            year=today.year,
+            purchase_sequence=pk,
+            item_number=1,
+            description="Papel sulfite A4",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency_name=agency,
+            published_on=today,
+            awarded_unit_price=price,
+            estimated_unit_price=price,
+            secret_budget=False,
+            modality=6,
+            state="PA",
+            item_kind="product",
+        )
+        for pk, agency, price in specs
+    ]
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(5, today, today, is_partial=False, db_items_count=5),
+    )
+
+    for pi in items[:4]:
+        resp = client.post(
+            reverse("pricing:decide", args=[pi.pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
+        assert resp.status_code == 200
+
+    swap_resp = client.post(
+        reverse("pricing:decide", args=[8205]),
+        {"decision": "accept", "item_id": "1"},
+    )
+    assert swap_resp.status_code == 200
+    swap_html = swap_resp.content.decode()
+    assert swap_resp.context["estimate"]["calculation_memo"].scale_source == MadScaleSource.FLOOR
+    assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in swap_html
+    assert "escala:" not in swap_html
+    assert "Prefeitura Cinco" in swap_html
+    assert "Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)" in swap_html
+
+    page_resp = client.get(reverse("pricing:screening", args=[1]))
+    assert page_resp.status_code == 200
+    page_html = page_resp.content.decode()
+    assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in page_html
+    assert "escala:" not in page_html
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", page_html)
+
+
+def test_decide_updates_accepted_rows_oob_when_set_changes_move_price_into_or_out_of_discard(
+    client, monkeypatch
+):
+    from ingestion.models import PublicItem
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    specs = [
+        (8301, "Prefeitura Um", Decimal("10.00")),
+        (8302, "Prefeitura Dois", Decimal("11.00")),
+        (8303, "Prefeitura Três", Decimal("12.00")),
+        (8304, "Prefeitura Quatro", Decimal("13.00")),
+        (8305, "Prefeitura Dezesseis", Decimal("16.00")),
+        (8306, "Prefeitura Seis", Decimal("12.00")),
+        (8307, "Prefeitura Sete", Decimal("12.00")),
+        (8308, "Prefeitura Oito", Decimal("12.00")),
+    ]
+    items = [
+        PublicItem.objects.create(
+            id=pk,
+            cnpj="00000000000007",
+            year=today.year,
+            purchase_sequence=pk,
+            item_number=1,
+            description="Papel sulfite A4",
+            unit="pacote",
+            quantity=Decimal("10"),
+            agency_name=agency,
+            published_on=today,
+            awarded_unit_price=price,
+            estimated_unit_price=price,
+            secret_budget=False,
+            modality=6,
+            state="PA",
+            item_kind="product",
+        )
+        for pk, agency, price in specs
+    ]
+
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(len(items), today, today, is_partial=False, db_items_count=8),
+    )
+
+    # Accept 10, 11, 12, 13, 16 -> 16 stays accepted (d ~ 2.23 <= 3)
+    for pk in (8301, 8302, 8303, 8304, 8305):
+        resp = client.post(
+            reverse("pricing:decide", args=[pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
+        assert resp.status_code == 200
+    assert 8305 in resp.context["estimate"]["counted_candidate_ids"]
+
+    # Accept 2 more 12s -> 16 still stays accepted, and OOB cell for 8305 carries Aceito
+    for pk in (8306, 8307):
+        resp = client.post(
+            reverse("pricing:decide", args=[pk]),
+            {"decision": "accept", "item_id": "1"},
+        )
+        assert resp.status_code == 200
+        oob_8305 = re.search(
+            r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+            resp.content.decode(),
+            re.S,
+        )
+        assert oob_8305 is not None
+        assert "Aceito" in oob_8305.group(1)
+
+    # Accept 3rd extra 12 (n=8) -> MAD drops below floor, 16 becomes discarded!
+    trigger_resp = client.post(
+        reverse("pricing:decide", args=[8308]),
+        {"decision": "accept", "item_id": "1"},
+    )
+    assert trigger_resp.status_code == 200
+    trigger_html = trigger_resp.content.decode()
+    assert 8305 in trigger_resp.context["estimate"]["discarded_candidate_ids"]
+    oob_8305_discarded = re.search(
+        r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+        trigger_html,
+        re.S,
+    )
+    assert oob_8305_discarded is not None
+    assert "fora do cálculo: preço discrepante" in oob_8305_discarded.group(1)
+    assert "Aceito" not in oob_8305_discarded.group(1)
+    assert trigger_html.find('id="candidate-8305-decision"') < trigger_html.find(
+        'id="estimate-panel"'
+    )
+
+    # Rejecting 8308 moves 16 back into the calculation via OOB swap
+    revert_resp = client.post(
+        reverse("pricing:decide", args=[8308]),
+        {"decision": "reject", "item_id": "1"},
+    )
+    assert revert_resp.status_code == 200
+    revert_html = revert_resp.content.decode()
+    assert revert_html.lstrip().startswith('<td id="candidate-8308-decision">')
+    oob_8305_reverted = re.search(
+        r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+        revert_html,
+        re.S,
+    )
+    assert oob_8305_reverted is not None
+    assert "Aceito" in oob_8305_reverted.group(1)
+    assert "fora do cálculo: preço discrepante" not in oob_8305_reverted.group(1)

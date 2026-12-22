@@ -1057,3 +1057,357 @@ def test_candidate_fragment_renders_em_dash_when_description_becomes_empty_after
     candidate = _make_candidate(description=raw_description)
     rendered = _render_candidate_fragment(candidate)
     assert '<div class="cand-desc">—</div>' in rendered
+
+
+def test_estimate_panel_renders_discarded_outlier_with_exact_portuguese_text():
+    from pricing.estimation import (
+        MAD_CRITERION_LABEL,
+        MAD_OUTLIER_THRESHOLD,
+        CalculationMemo,
+        CalculationMemoEntry,
+        CalculationPriceStatus,
+        CriterionRange,
+    )
+
+    discarded = CalculationMemoEntry(
+        candidate_id=5,
+        agency="Prefeitura de Óbidos",
+        date=datetime.date(2026, 4, 1),
+        provenance="https://pncp.gov.br/app/editais/00000000000001/2026/5",
+        price=Decimal("120.00"),
+        status=CalculationPriceStatus.DISCARDED,
+        criterion=MAD_CRITERION_LABEL,
+        threshold=MAD_OUTLIER_THRESHOLD,
+        distance=4.23,
+    )
+    memo = CalculationMemo(
+        entries=(discarded,),
+        initial_count=5,
+        remaining_count=4,
+        mean=Decimal("11.50"),
+        median=Decimal("11.50"),
+        min=Decimal("10.00"),
+        criterion_range=CriterionRange(lower=8.15, upper=17.67),
+    )
+    estimate = {
+        "mean": Decimal("11.50"),
+        "median": Decimal("11.50"),
+        "min": Decimal("10.00"),
+        "count": 4,
+        "requires_justification": False,
+        "calculation_memo": memo,
+    }
+
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", rendered)
+    assert "Faixa do critério: de R$ 8,15 a R$ 17,67" in rendered
+    assert "Prefeitura de Óbidos" in rendered
+    assert "R$ 120,00" in rendered
+    assert "Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)" in rendered
+    assert "MAD da mediana" not in rendered
+    assert "escala:" not in rendered
+
+
+def test_estimate_panel_renders_flagged_outlier_with_exact_portuguese_text():
+    from pricing.estimation import (
+        MAD_CRITERION_LABEL,
+        MAD_OUTLIER_THRESHOLD,
+        CalculationMemo,
+        CalculationMemoEntry,
+        CalculationPriceStatus,
+        CriterionRange,
+    )
+
+    flagged = CalculationMemoEntry(
+        candidate_id=16,
+        agency="Prefeitura Fictícia C",
+        date=datetime.date(2026, 5, 14),
+        provenance="DEMO-019/2026-04",
+        price=Decimal("49.00"),
+        status=CalculationPriceStatus.FLAGGED,
+        criterion=MAD_CRITERION_LABEL,
+        threshold=MAD_OUTLIER_THRESHOLD,
+        distance=4.23,
+    )
+    memo = CalculationMemo(
+        entries=(flagged,),
+        initial_count=4,
+        remaining_count=4,
+        mean=Decimal("15.88"),
+        median=Decimal("5.00"),
+        min=Decimal("4.50"),
+        criterion_range=CriterionRange(lower=3.62, upper=6.89),
+    )
+    estimate = {
+        "mean": Decimal("15.88"),
+        "median": Decimal("5.00"),
+        "min": Decimal("4.50"),
+        "count": 4,
+        "requires_justification": False,
+        "calculation_memo": memo,
+    }
+
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    assert re.search(r"Preços no cálculo:</strong>\s*4\s*</p>", rendered)
+    assert "Faixa do critério: de R$ 3,62 a R$ 6,89" in rendered
+    assert "Prefeitura Fictícia C" in rendered
+    assert "R$ 49,00" in rendered
+    assert (
+        "Possível discrepante: fora da faixa do critério. "
+        "Com menos de cinco preços, o sistema não descarta sozinho" in rendered
+    )
+    assert "MAD da mediana" not in rendered
+    assert "escala:" not in rendered
+
+
+def test_estimate_panel_escapes_malicious_agency_in_outlier_notice():
+    from pricing.estimation import (
+        MAD_CRITERION_LABEL,
+        MAD_OUTLIER_THRESHOLD,
+        CalculationMemo,
+        CalculationMemoEntry,
+        CalculationPriceStatus,
+    )
+
+    discarded = CalculationMemoEntry(
+        candidate_id=5,
+        agency="<script>alert(1)</script>",
+        date=datetime.date(2026, 4, 1),
+        provenance="DEMO-1",
+        price=Decimal("120.00"),
+        status=CalculationPriceStatus.DISCARDED,
+        criterion=MAD_CRITERION_LABEL,
+        threshold=MAD_OUTLIER_THRESHOLD,
+        distance=4.2,
+    )
+    memo = CalculationMemo(
+        entries=(discarded,),
+        initial_count=5,
+        remaining_count=4,
+        mean=Decimal("11.50"),
+        median=Decimal("11.50"),
+        min=Decimal("10.00"),
+    )
+    estimate = {
+        "mean": Decimal("11.50"),
+        "median": Decimal("11.50"),
+        "min": Decimal("10.00"),
+        "count": 4,
+        "requires_justification": False,
+        "calculation_memo": memo,
+    }
+
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    assert "<script>alert(1)</script>" not in rendered
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
+
+
+def test_candidate_fragment_renders_preco_discrepante_for_mad_discarded_accepted_candidate():
+    candidate = _make_candidate(id=5, unit="pacote")
+    estimate = {"counted_candidate_ids": set(), "discarded_candidate_ids": {5}}
+    rendered = render_to_string(
+        "pricing/_candidate.html",
+        {"candidate": candidate, "decision": "accept", "estimate": estimate},
+    )
+    assert "fora do cálculo: preço discrepante" in rendered
+    assert "unidade diferente" not in rendered
+    assert "Aceito" not in rendered
+
+
+def test_candidate_fragment_renders_aceito_for_flagged_accepted_candidate():
+    candidate = _make_candidate(id=16, unit="caixa")
+    estimate = {
+        "counted_candidate_ids": {16},
+        "discarded_candidate_ids": set(),
+        "flagged_candidate_ids": {16},
+    }
+    rendered = render_to_string(
+        "pricing/_candidate.html",
+        {"candidate": candidate, "decision": "accept", "estimate": estimate},
+    )
+    assert "Aceito" in rendered
+    assert "fora do cálculo" not in rendered
+
+
+def test_estimate_panel_renders_criterion_range_without_scale_label_for_mad_and_floor():
+    from pricing.estimation import CalculationMemo, CriterionRange, MadScaleSource
+
+    for source in (MadScaleSource.MAD, MadScaleSource.FLOOR):
+        memo = CalculationMemo(
+            entries=(),
+            initial_count=5,
+            remaining_count=5,
+            mean=Decimal("10.00"),
+            median=Decimal("10.00"),
+            min=Decimal("8.00"),
+            scale_source=source,
+            scale=0.07438118377140325,
+            criterion_range=CriterionRange(lower=8.00, upper=12.50),
+        )
+        estimate = {
+            "mean": Decimal("10.00"),
+            "median": Decimal("10.00"),
+            "min": Decimal("8.00"),
+            "count": 5,
+            "requires_justification": False,
+            "calculation_memo": memo,
+        }
+
+        rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+        assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in rendered
+        assert "escala:" not in rendered
+
+
+def test_estimate_panel_omits_criterion_range_when_none():
+    from pricing.estimation import CalculationMemo
+
+    memo = CalculationMemo(
+        entries=(),
+        initial_count=2,
+        remaining_count=2,
+        mean=Decimal("15.00"),
+        median=Decimal("15.00"),
+        min=Decimal("10.00"),
+        criterion_range=None,
+    )
+    estimate = {
+        "mean": Decimal("15.00"),
+        "median": Decimal("15.00"),
+        "min": Decimal("10.00"),
+        "count": 2,
+        "requires_justification": True,
+        "calculation_memo": memo,
+    }
+
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    assert "Faixa do critério" not in rendered
+    assert "escala:" not in rendered
+
+
+def test_candidate_decision_renders_oob_cells_for_other_accepted_candidates_before_panel():
+    primary = _make_candidate(id=10, unit="pacote", price=Decimal("12.00"))
+    other_ok = _make_candidate(id=11, unit="pacote", price=Decimal("12.00"))
+    other_discarded = _make_candidate(id=16, unit="pacote", price=Decimal("16.00"))
+    estimate = {
+        "mean": Decimal("12.00"),
+        "median": Decimal("12.00"),
+        "min": Decimal("10.00"),
+        "count": 7,
+        "requires_justification": False,
+        "counted_candidate_ids": {10, 11},
+        "discarded_candidate_ids": {16},
+    }
+    rendered = render_to_string(
+        "pricing/_candidate_decision.html",
+        {
+            "candidate": primary,
+            "decision": "accept",
+            "item_unit": "pacote",
+            "item_id": 1,
+            "expected_price": Decimal("12.00"),
+            "estimate": estimate,
+            "oob_estimate": estimate,
+            "oob_candidates": [other_ok, other_discarded],
+        },
+        request=RequestFactory().post("/candidates/10/decision/"),
+    )
+
+    assert rendered.lstrip().startswith('<td id="candidate-10-decision">')
+    assert '<td id="candidate-11-decision" hx-swap-oob="true">' in rendered
+    assert '<td id="candidate-16-decision" hx-swap-oob="true">' in rendered
+
+    oob_16_match = re.search(
+        r'<td id="candidate-16-decision" hx-swap-oob="true">(.*?)</td>',
+        rendered,
+        re.S,
+    )
+    assert oob_16_match is not None
+    oob_16_html = oob_16_match.group(1)
+    assert "fora do cálculo: preço discrepante" in oob_16_html
+    assert "Aceito" not in oob_16_html
+    assert '<input type="hidden" name="expected_price" value="12">' in oob_16_html
+    assert '<input type="hidden" name="item_id" value="1">' in oob_16_html
+
+    assert rendered.find('id="candidate-16-decision"') < rendered.find('id="estimate-panel"')
+
+
+def test_estimate_panel_renders_inward_rounded_criterion_range_matching_included_prices():
+    from pricing.candidates import Candidate
+    from pricing.estimation import build_calculation_memo, requires_justification
+
+    def _cands(prices: list[Decimal]) -> list[Candidate]:
+        return [
+            Candidate(
+                id=idx + 1,
+                description="Item",
+                unit="unidade",
+                quantity=Decimal("1"),
+                agency=f"Órgão {idx + 1}",
+                date=datetime.date(2026, 5, idx + 1),
+                provenance=f"DEMO-{idx + 1}",
+                awarded_unit_price=price,
+            )
+            for idx, price in enumerate(prices)
+        ]
+
+    def _panel_for(prices: list[Decimal]) -> str:
+        memo = build_calculation_memo(_cands(prices))
+        remaining = [e.price for e in memo.remaining_entries]
+        estimate = {
+            "mean": memo.mean,
+            "median": memo.median,
+            "min": memo.min,
+            "count": memo.remaining_count,
+            "requires_justification": requires_justification(remaining),
+            "calculation_memo": memo,
+        }
+        return render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    html_out = _panel_for(
+        [
+            Decimal("16.17"),
+            Decimal("23.26"),
+            Decimal("26.17"),
+            Decimal("48.82"),
+            Decimal("222.75"),
+        ]
+    )
+    assert "Faixa do critério: de R$ 3,08 a R$ 222,74" in html_out
+    assert "de R$ 3,07 a R$ 222,75" not in html_out
+    assert "R$ 222,75" in html_out
+    assert "Desconsiderado: fora da faixa do critério" in html_out
+
+    html_in = _panel_for(
+        [
+            Decimal("16.17"),
+            Decimal("23.26"),
+            Decimal("26.17"),
+            Decimal("48.82"),
+            Decimal("222.74"),
+        ]
+    )
+    assert "Faixa do critério: de R$ 3,08 a R$ 222,74" in html_in
+    assert "Desconsiderado" not in html_in
+
+    html_low_in = _panel_for(
+        [Decimal("5.34"), Decimal("10.00"), Decimal("12.00"), Decimal("14.00"), Decimal("16.00")]
+    )
+    assert "Faixa do critério: de R$ 5,34 a R$ 26,99" in html_low_in
+    assert "Desconsiderado" not in html_low_in
+
+    html_low_out = _panel_for(
+        [Decimal("5.33"), Decimal("10.00"), Decimal("12.00"), Decimal("14.00"), Decimal("16.00")]
+    )
+    assert "Faixa do critério: de R$ 5,34 a R$ 26,99" in html_low_out
+    assert "R$ 5,33" in html_low_out
+    assert "Desconsiderado: fora da faixa do critério" in html_low_out
+
+    html_floor = _panel_for(
+        [Decimal("10.00"), Decimal("10.00"), Decimal("10.00"), Decimal("12.00"), Decimal("15.00")]
+    )
+    assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in html_floor

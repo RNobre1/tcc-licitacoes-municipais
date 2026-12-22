@@ -36,10 +36,8 @@ from .candidates import (
     record_fetch_failure,
 )
 from .estimation import (
-    calculate_mean,
-    calculate_median,
-    calculate_min,
-    get_calculation_prices,
+    CalculationMemo,
+    build_calculation_memo,
     requires_justification,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
@@ -576,26 +574,49 @@ def resolve_screening_outcome(
 
 
 class EstimatePanel(dict):
-    """Estimate panel data dictionary preserving counted candidate IDs for template agreement."""
+    """Estimate panel data dictionary preserving memo and candidate IDs for template agreement."""
 
-    def __init__(self, data: dict, counted_candidate_ids: set[int] | None = None):
+    _EXTRA_KEYS = frozenset(
+        {
+            "counted_candidate_ids",
+            "discarded_candidate_ids",
+            "flagged_candidate_ids",
+            "calculation_memo",
+        }
+    )
+
+    def __init__(
+        self,
+        data: dict,
+        counted_candidate_ids: set[int] | None = None,
+        discarded_candidate_ids: set[int] | None = None,
+        flagged_candidate_ids: set[int] | None = None,
+        calculation_memo: CalculationMemo | None = None,
+    ):
         super().__init__(data)
         self.counted_candidate_ids = (
             counted_candidate_ids if counted_candidate_ids is not None else set()
         )
+        self.discarded_candidate_ids = (
+            discarded_candidate_ids if discarded_candidate_ids is not None else set()
+        )
+        self.flagged_candidate_ids = (
+            flagged_candidate_ids if flagged_candidate_ids is not None else set()
+        )
+        self.calculation_memo = calculation_memo
 
     def __getitem__(self, item):
-        if item == "counted_candidate_ids":
-            return self.counted_candidate_ids
+        if item in self._EXTRA_KEYS:
+            return getattr(self, item)
         return super().__getitem__(item)
 
     def get(self, key, default=None):
-        if key == "counted_candidate_ids":
-            return self.counted_candidate_ids
+        if key in self._EXTRA_KEYS:
+            return getattr(self, key)
         return super().get(key, default)
 
     def __contains__(self, key):
-        if key == "counted_candidate_ids":
+        if key in self._EXTRA_KEYS:
             return True
         return super().__contains__(key)
 
@@ -615,53 +636,50 @@ def build_estimate_panel(
     candidates: list[Any],
 ) -> dict:
     if item is None:
-        return EstimatePanel(EMPTY_PANEL, counted_candidate_ids=set())
+        return EstimatePanel(
+            EMPTY_PANEL,
+            counted_candidate_ids=set(),
+            calculation_memo=build_calculation_memo([]),
+        )
 
     calculation_candidates = []
-    for candidate in candidates:
-        if isinstance(candidate, demo_data.PriceCandidate):
-            candidate = Candidate(
-                id=candidate.id,
-                description=candidate.description,
-                unit=candidate.unit,
-                quantity=candidate.quantity,
-                agency=candidate.agency,
-                date=candidate.date,
-                source=candidate.source,
-                provenance=candidate.provenance,
-                similarity=candidate.similarity,
-                awarded_unit_price=candidate.price,
-                item_id=candidate.item_id,
-            )
+    for raw_candidate in candidates:
+        candidate = _as_candidate(raw_candidate)
         if not isinstance(candidate, Candidate):
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
 
-    counted_candidate_ids: set[int] = set()
-    for c in calculation_candidates:
+    accepted_candidates = [
+        c
+        for c in calculation_candidates
         if (
             decisions.get(c.id) == ScreeningDecision.Decision.ACCEPT
             and pricing_units_match(c.unit, item.unit)
             and c.usable_calculation_price is not None
-        ):
-            counted_candidate_ids.add(c.id)
+        )
+    ]
+    memo = build_calculation_memo(accepted_candidates)
 
-    counted_candidates = [c for c in calculation_candidates if c.id in counted_candidate_ids]
-    prices = get_calculation_prices(counted_candidates)
+    if memo.remaining_count == 0:
+        return EstimatePanel(
+            EMPTY_PANEL,
+            counted_candidate_ids=set(),
+            calculation_memo=memo,
+        )
 
-    count = len(prices)
-    if count == 0:
-        return EstimatePanel(EMPTY_PANEL, counted_candidate_ids=set())
-
+    remaining_prices = [entry.price for entry in memo.remaining_entries]
     return EstimatePanel(
         {
-            "mean": calculate_mean(prices),
-            "median": calculate_median(prices),
-            "min": calculate_min(prices),
-            "count": count,
-            "requires_justification": requires_justification(prices),
+            "mean": memo.mean,
+            "median": memo.median,
+            "min": memo.min,
+            "count": memo.remaining_count,
+            "requires_justification": requires_justification(remaining_prices),
         },
-        counted_candidate_ids=counted_candidate_ids,
+        counted_candidate_ids=memo.counted_candidate_ids,
+        discarded_candidate_ids=memo.discarded_candidate_ids,
+        flagged_candidate_ids=memo.flagged_candidate_ids,
+        calculation_memo=memo,
     )
 
 
@@ -671,35 +689,49 @@ def get_item_decisions(item) -> dict[int, str]:
     return dict(ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision"))
 
 
-def build_item_estimate_panel(
+def _as_candidate(candidate: Any) -> Candidate:
+    if isinstance(candidate, demo_data.PriceCandidate):
+        return Candidate(
+            id=candidate.id,
+            description=candidate.description,
+            unit=candidate.unit,
+            quantity=candidate.quantity,
+            agency=candidate.agency,
+            date=candidate.date,
+            source=candidate.source,
+            provenance=candidate.provenance,
+            similarity=candidate.similarity,
+            awarded_unit_price=candidate.price,
+            item_id=candidate.item_id,
+        )
+    return candidate
+
+
+def _load_accepted_candidates(
     item,
     current_candidates: list[Any] | None = None,
     *,
     item_decisions: dict[int, str] | None = None,
-) -> tuple[dict, int]:
-    """Build the estimate panel from all accepted candidates of an item."""
+) -> tuple[dict[int, str], list[Candidate], int]:
     from ingestion.models import PublicItem
-
-    if item is None:
-        return build_estimate_panel(None, {}, candidates=[]), 0
 
     if item_decisions is None:
         item_decisions = get_item_decisions(item)
 
     current_by_id = {c.id: c for c in (current_candidates or [])}
-    accepted_ids = [
+    accepted_ids = sorted(
         accepted_id
         for accepted_id, value in item_decisions.items()
         if value == ScreeningDecision.Decision.ACCEPT
-    ]
+    )
     missing_ids = [accepted_id for accepted_id in accepted_ids if accepted_id not in current_by_id]
     public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
 
-    panel_candidates: list[Any] = []
+    panel_candidates: list[Candidate] = []
     out_of_list_accepted_count = 0
     for accepted_id in accepted_ids:
         if accepted_id in current_by_id:
-            panel_candidates.append(current_by_id[accepted_id])
+            panel_candidates.append(_as_candidate(current_by_id[accepted_id]))
             continue
 
         public_item = public_items.get(accepted_id)
@@ -710,9 +742,25 @@ def build_item_estimate_panel(
 
         demo_candidate = demo_data.get_candidate(accepted_id)
         if demo_candidate is not None and demo_candidate.item_id == item.id:
-            panel_candidates.append(demo_candidate)
+            panel_candidates.append(_as_candidate(demo_candidate))
             out_of_list_accepted_count += 1
 
+    return item_decisions, panel_candidates, out_of_list_accepted_count
+
+
+def build_item_estimate_panel(
+    item,
+    current_candidates: list[Any] | None = None,
+    *,
+    item_decisions: dict[int, str] | None = None,
+) -> tuple[dict, int]:
+    """Build the estimate panel from all accepted candidates of an item."""
+    if item is None:
+        return build_estimate_panel(None, {}, candidates=[]), 0
+
+    item_decisions, panel_candidates, out_of_list_accepted_count = _load_accepted_candidates(
+        item, current_candidates=current_candidates, item_decisions=item_decisions
+    )
     estimate = build_estimate_panel(item, item_decisions, candidates=panel_candidates)
     return estimate, out_of_list_accepted_count
 
@@ -773,7 +821,11 @@ def decide(request, candidate_id):
     )
     proximity = format_proximity(cand_price, expected_price, prox, candidate.unit, item_unit)
 
-    estimate, _ = build_item_estimate_panel(item, current_candidates=[candidate])
+    item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+        item, current_candidates=[candidate]
+    )
+    estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
+    oob_candidates = [c for c in accepted_candidates if c.id != candidate.id]
 
     return render(
         request,
@@ -789,6 +841,7 @@ def decide(request, candidate_id):
             "item_id": item.id,
             "estimate": estimate,
             "oob_estimate": estimate,
+            "oob_candidates": oob_candidates,
         },
     )
 
