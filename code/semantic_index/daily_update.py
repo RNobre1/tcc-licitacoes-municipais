@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import functools
 import json
@@ -12,6 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -88,6 +90,14 @@ class StopFlag:
             raise StopRequested
 
 
+class DailyRunError(CommandError):
+    """A daily run that cannot finish; `stage` names the step that stopped it."""
+
+    def __init__(self, message: str, *, stage: str) -> None:
+        super().__init__(message)
+        self.stage = stage
+
+
 def default_target_date(now: datetime | None = None) -> date:
     """Return yesterday's date in the Brasília (America/Sao_Paulo) timezone."""
     reference = now if now is not None else timezone.now()
@@ -135,6 +145,48 @@ def validate_concurrency(value: int | str) -> int:
             f"--concurrency must be an integer from {MIN_CONCURRENCY} to {MAX_CONCURRENCY}"
         )
     return workers
+
+
+def rate_limit_arg(raw: str) -> float:
+    """argparse type for --rate-limit: same rule as validate_rate_limit, argparse-shaped error."""
+    try:
+        return validate_rate_limit(raw)
+    except CommandError as exc:
+        raise argparse.ArgumentTypeError(
+            "must be a positive number of requests per second"
+        ) from exc
+
+
+def concurrency_arg(raw: str) -> int:
+    """argparse type for --concurrency: same rule as validate_concurrency, argparse-shaped error."""
+    try:
+        return validate_concurrency(raw)
+    except CommandError as exc:
+        raise argparse.ArgumentTypeError(
+            f"must be an integer from {MIN_CONCURRENCY} to {MAX_CONCURRENCY}"
+        ) from exc
+
+
+def add_pacing_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add --rate-limit and --concurrency with their defaults, shared by every daily command."""
+    parser.add_argument(
+        "--rate-limit",
+        type=rate_limit_arg,
+        default=DEFAULT_RATE_LIMIT,
+        help=(
+            "Maximum PNCP requests per second "
+            f"(default: {DEFAULT_RATE_LIMIT}; must be a positive number)."
+        ),
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=concurrency_arg,
+        default=DEFAULT_CONCURRENCY,
+        help=(
+            "Purchases fetched in parallel "
+            f"(default: {DEFAULT_CONCURRENCY}; from {MIN_CONCURRENCY} to {MAX_CONCURRENCY})."
+        ),
+    )
 
 
 def default_daily_log_path() -> Path:
@@ -358,6 +410,22 @@ def format_daily_log_entry(entry: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _load_system_model() -> EmbeddingModel:
+    return SentenceTransformerEmbeddingModel(**SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs())
+
+
+class SystemModelOnce:
+    """Loads the system embedding model on first call and hands the same instance to later days."""
+
+    def __init__(self) -> None:
+        self._model: EmbeddingModel | None = None
+
+    def __call__(self) -> EmbeddingModel:
+        if self._model is None:
+            self._model = _load_system_model()
+        return self._model
+
+
 def run_daily_index_update(
     *,
     target_date_raw: str | date | None = None,
@@ -371,6 +439,7 @@ def run_daily_index_update(
     stop: StopFlag | None = None,
     rate_limit: float = DEFAULT_RATE_LIMIT,
     concurrency: int = DEFAULT_CONCURRENCY,
+    model_loader: Callable[[], EmbeddingModel] | None = None,
 ) -> dict[str, Any]:
     """Execute one daily PNCP fetch, PublicItem build, and Qdrant index update for a date slice."""
     out = stdout_write or (lambda _msg: None)
@@ -455,7 +524,10 @@ def run_daily_index_update(
                         "reason": reason,
                     }
                 )
-                fatal_error = CommandError(f"Failed to fetch publications from PNCP ({reason})")
+                fatal_error = DailyRunError(
+                    f"Failed to fetch publications from PNCP ({reason})",
+                    stage="fetch_publications",
+                )
                 raise fatal_error from exc
 
             day_pub_records.extend(pub_records)
@@ -654,7 +726,9 @@ def run_daily_index_update(
                         "reason": reason,
                     }
                 )
-                fatal_error = CommandError(f"Failed to build public items ({reason})")
+                fatal_error = DailyRunError(
+                    f"Failed to build public items ({reason})", stage="build_public_items"
+                )
                 raise fatal_error from exc
 
             items_built = build_res.built_count
@@ -671,9 +745,7 @@ def run_daily_index_update(
                 try:
                     model = embedding_model
                     if model is None:
-                        model = SentenceTransformerEmbeddingModel(
-                            **SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs()
-                        )
+                        model = (model_loader or _load_system_model)()
 
                     client = (
                         qdrant_client
@@ -703,8 +775,9 @@ def run_daily_index_update(
                             "reason": reason,
                         }
                     )
-                    fatal_error = CommandError(
-                        f"Failed to index public items into Qdrant ({reason})"
+                    fatal_error = DailyRunError(
+                        f"Failed to index public items into Qdrant ({reason})",
+                        stage="index_public_items",
                     )
                     raise fatal_error from exc
     except BaseException as exc:
@@ -790,7 +863,94 @@ def run_daily_index_update(
         out("Run interrupted before the day finished. Run the same command again to resume.")
         return log_entry
 
-    if failures:
-        raise CommandError(f"update_daily_index completed with {len(failures)} failure(s)")
-
     return log_entry
+
+
+CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS = 2
+
+
+@dataclass
+class CatchUpResult:
+    """What one catch-up pass did; the command turns it into messages and an exit code."""
+
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    partial_days: list[str] = field(default_factory=list)
+    fatal_days: list[str] = field(default_factory=list)
+    fatal_stages: list[str] = field(default_factory=list)
+    gave_up: bool = False
+    interrupted: bool = False
+
+
+def _clock_stamp() -> str:
+    return timezone.now().astimezone(PNCP_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def run_catch_up(
+    *,
+    until: date,
+    log_path: Path,
+    stop: StopFlag,
+    stdout_write: Callable[[str], None],
+    stderr_write: Callable[[str], None],
+    max_days: int | None = None,
+    transport: TransportCallable | None = None,
+    embedding_model: EmbeddingModel | None = None,
+    qdrant_client: Any = None,
+    rate_limit: float = DEFAULT_RATE_LIMIT,
+    concurrency: int = DEFAULT_CONCURRENCY,
+) -> CatchUpResult:
+    """Run each pending day up to `until` in date order, one daily run per day.
+
+    Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
+    A day that ends with partial failures does not stop the pass; it is reported at the end.
+    """
+    pending = [day for day, _status in pending_daily_days(log_path, until=until)]
+    if max_days is not None:
+        pending = pending[:max_days]
+    model_loader = SystemModelOnce()
+    result = CatchUpResult()
+
+    for day in pending:
+        if stop.requested:
+            result.interrupted = True
+            break
+        stdout_write(f"{_clock_stamp()} start {day.isoformat()}")
+        try:
+            entry = run_daily_index_update(
+                target_date_raw=day,
+                log_file=log_path,
+                transport=transport,
+                embedding_model=embedding_model,
+                qdrant_client=qdrant_client,
+                stdout_write=stdout_write,
+                stderr_write=stderr_write,
+                stop=stop,
+                rate_limit=rate_limit,
+                concurrency=concurrency,
+                model_loader=model_loader,
+            )
+        except Exception as exc:
+            stage = getattr(exc, "stage", "unexpected")
+            stdout_write(f"{_clock_stamp()} end {day.isoformat()} status=failed stage={stage}")
+            result.fatal_days.append(day.isoformat())
+            result.fatal_stages.append(stage)
+            if len(result.fatal_days) >= CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS:
+                result.gave_up = True
+                break
+            continue
+
+        result.fatal_days.clear()
+        result.fatal_stages.clear()
+        result.entries.append(entry)
+        counts = entry["counts"]
+        stdout_write(
+            f"{_clock_stamp()} end {day.isoformat()} status={entry['status']} "
+            f"purchases={counts['purchases_fetched']} items={counts['items_fetched']} "
+            f"duration={entry['duration_seconds']:.2f}s"
+        )
+        if entry["status"] == "partial_failure":
+            result.partial_days.append(day.isoformat())
+        if entry["status"] == "interrupted" or stop.requested:
+            result.interrupted = True
+            break
+    return result

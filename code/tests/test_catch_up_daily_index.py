@@ -1,6 +1,8 @@
 import io
 import json
-from datetime import UTC, datetime
+import signal
+import time
+from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,6 +11,8 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from semantic_index.daily_update import default_daily_log_path
+from tests.fake_embedding_model import FakeEmbeddingModel
+from tests.test_daily_index_update import _item_payload, _make_memory_qdrant, _pub
 
 
 @pytest.fixture(autouse=True)
@@ -101,3 +105,227 @@ def test_catch_up_refuses_until_after_yesterday(clock_on_21_dec):
             transport=_refuse_network,
             stdout=io.StringIO(),
         )
+
+
+ENVELOPE = {"totalPaginas": 1, "numeroPagina": 1, "paginasRestantes": 0}
+
+
+def _daily_transport(
+    *,
+    listing_calls: list[date] | None = None,
+    unreachable_on: frozenset[date] = frozenset(),
+    empty_on: frozenset[date] = frozenset(),
+    failing_items_on: frozenset[date] = frozenset(),
+    on_item_fetch=None,
+):
+    """PNCP fake: one purchase per day in modality 6, numbered by its day of December 2026."""
+
+    def transport(url: str, params: dict | None = None):
+        params = params or {}
+        if "/contratacoes/publicacao" in url:
+            day = datetime.strptime(params["dataInicial"], "%Y%m%d").date()
+            if params.get("codigoModalidadeContratacao") != 6:
+                return 204, None
+            if listing_calls is not None:
+                listing_calls.append(day)
+            if day in unreachable_on:
+                raise OSError("PNCP unreachable in this test")
+            if day in empty_on:
+                return 204, None
+            return 200, {
+                "data": [_pub(day.day, published_at=f"{day.isoformat()}T09:00:00")],
+                "totalRegistros": 1,
+                **ENVELOPE,
+            }
+        seq = int(url.split("/compras/2026/")[1].split("/")[0]) if "/compras/2026/" in url else 0
+        day = date(2026, 12, seq) if seq else None
+        if url.endswith("/quantidade"):
+            return 200, 1
+        if url.endswith("/itens"):
+            if on_item_fetch is not None:
+                on_item_fetch(url)
+            if day in failing_items_on:
+                return 500, {"message": "boom"}
+            return 200, [_item_payload(1, desc=f"DEMO-Item sintetico {seq}", has_result=True)]
+        return 404, {}
+
+    return transport
+
+
+def _log_entries() -> list[dict]:
+    return [
+        json.loads(line)
+        for line in default_daily_log_path().read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def _new_entries(before: int) -> list[dict]:
+    return _log_entries()[before:]
+
+
+@pytest.mark.django_db
+def test_catch_up_runs_pending_days_in_order_and_skips_successful_ones(clock_on_21_dec):
+    _registry(("2026-12-17", "success"), ("2026-12-18", "interrupted"))
+    listing_calls: list[date] = []
+    out = io.StringIO()
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-20",
+        transport=_daily_transport(listing_calls=listing_calls),
+        embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+        qdrant_client=_make_memory_qdrant(),
+        stdout=out,
+        stderr=io.StringIO(),
+    )
+
+    assert listing_calls == [date(2026, 12, 18), date(2026, 12, 19), date(2026, 12, 20)]
+    new = _new_entries(2)
+    assert [e["target_date"] for e in new] == ["2026-12-18", "2026-12-19", "2026-12-20"]
+    assert [e["status"] for e in new] == ["success", "success", "success"]
+    text = out.getvalue()
+    assert text.index("start 2026-12-18") < text.index("end 2026-12-18")
+    assert text.index("end 2026-12-18") < text.index("start 2026-12-19")
+    assert "end 2026-12-19 status=success purchases=1 items=1" in text
+
+
+@pytest.mark.django_db
+def test_catch_up_stops_after_two_consecutive_days_without_pncp_answer(clock_on_21_dec):
+    _registry(("2026-12-16", "success"))
+    listing_calls: list[date] = []
+    unreachable = frozenset(date(2026, 12, d) for d in range(17, 21))
+
+    with pytest.raises(CommandError, match="PNCP is unreachable") as exc_info:
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-20",
+            transport=_daily_transport(listing_calls=listing_calls, unreachable_on=unreachable),
+            embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+            qdrant_client=_make_memory_qdrant(),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    assert listing_calls == [date(2026, 12, 17), date(2026, 12, 18)]
+    new = _new_entries(1)
+    assert [e["target_date"] for e in new] == ["2026-12-17", "2026-12-18"]
+    assert all(e["status"] == "failed" for e in new)
+    assert "Run the same command later" in str(exc_info.value)
+
+
+@pytest.mark.django_db
+def test_catch_up_day_with_partial_failure_continues_and_is_listed_at_the_end(clock_on_21_dec):
+    _registry(("2026-12-17", "success"))
+    listing_calls: list[date] = []
+
+    with pytest.raises(CommandError, match="2026-12-18"):
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-20",
+            transport=_daily_transport(
+                listing_calls=listing_calls,
+                failing_items_on=frozenset({date(2026, 12, 18)}),
+            ),
+            embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+            qdrant_client=_make_memory_qdrant(),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    assert listing_calls == [date(2026, 12, 18), date(2026, 12, 19), date(2026, 12, 20)]
+    statuses = {e["target_date"]: e["status"] for e in _new_entries(1)}
+    assert statuses == {
+        "2026-12-18": "partial_failure",
+        "2026-12-19": "success",
+        "2026-12-20": "success",
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("empty_days", "expected_loads"),
+    [
+        (frozenset(), 1),
+        (frozenset({date(2026, 12, 18), date(2026, 12, 19)}), 0),
+    ],
+)
+def test_catch_up_loads_system_embedding_model_once_and_only_when_indexing(
+    clock_on_21_dec, empty_days, expected_loads
+):
+    _registry(("2026-12-17", "success"))
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+
+    with (
+        patch(
+            "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
+            return_value=fake_model,
+        ) as model_cls,
+        patch("semantic_index.get_qdrant_client", return_value=_make_memory_qdrant()),
+    ):
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-19",
+            transport=_daily_transport(empty_on=empty_days),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    assert model_cls.call_count == expected_loads
+
+
+@pytest.mark.django_db
+def test_catch_up_max_days_limits_the_days_processed(clock_on_21_dec):
+    _registry(("2026-12-16", "success"))
+    listing_calls: list[date] = []
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-20",
+        "--max-days",
+        "2",
+        transport=_daily_transport(listing_calls=listing_calls),
+        embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+        qdrant_client=_make_memory_qdrant(),
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert listing_calls == [date(2026, 12, 17), date(2026, 12, 18)]
+
+
+@pytest.mark.django_db
+def test_catch_up_signal_stops_at_clean_point_and_says_how_to_resume(clock_on_21_dec):
+    _registry(("2026-12-17", "success"))
+    listing_calls: list[date] = []
+    out = io.StringIO()
+
+    def on_item_fetch(url: str):
+        if "/compras/2026/18/" in url:
+            if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+                raise AssertionError("no clean-stop handler installed")
+            signal.raise_signal(signal.SIGINT)
+            time.sleep(0.5)
+
+    with pytest.raises(SystemExit) as exit_info:
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-20",
+            transport=_daily_transport(listing_calls=listing_calls, on_item_fetch=on_item_fetch),
+            embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+            qdrant_client=_make_memory_qdrant(),
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+
+    assert exit_info.value.code == 130
+    assert listing_calls == [date(2026, 12, 18)]
+    new = _new_entries(1)
+    assert [(e["target_date"], e["status"]) for e in new] == [("2026-12-18", "interrupted")]
+    assert "Run the same command again" in out.getvalue()

@@ -1,37 +1,14 @@
-import argparse
-
 from django.core.management.base import BaseCommand, CommandError
 
 from semantic_index.daily_update import (
     DEFAULT_CONCURRENCY,
     DEFAULT_RATE_LIMIT,
-    MAX_CONCURRENCY,
-    MIN_CONCURRENCY,
     StopFlag,
+    add_pacing_arguments,
     interrupt_exit_code,
     run_daily_index_update,
     stop_on_signals,
-    validate_concurrency,
-    validate_rate_limit,
 )
-
-
-def _rate_limit_arg(raw: str) -> float:
-    try:
-        return validate_rate_limit(raw)
-    except CommandError as exc:
-        raise argparse.ArgumentTypeError(
-            "must be a positive number of requests per second"
-        ) from exc
-
-
-def _concurrency_arg(raw: str) -> int:
-    try:
-        return validate_concurrency(raw)
-    except CommandError as exc:
-        raise argparse.ArgumentTypeError(
-            f"must be an integer from {MIN_CONCURRENCY} to {MAX_CONCURRENCY}"
-        ) from exc
 
 
 class Command(BaseCommand):
@@ -65,24 +42,7 @@ class Command(BaseCommand):
                 "~/.local/state/preparatory-phase-support/daily_index_runs.jsonl)."
             ),
         )
-        parser.add_argument(
-            "--rate-limit",
-            type=_rate_limit_arg,
-            default=DEFAULT_RATE_LIMIT,
-            help=(
-                "Maximum PNCP requests per second "
-                f"(default: {DEFAULT_RATE_LIMIT}; must be a positive number)."
-            ),
-        )
-        parser.add_argument(
-            "--concurrency",
-            type=_concurrency_arg,
-            default=DEFAULT_CONCURRENCY,
-            help=(
-                "Purchases fetched in parallel "
-                f"(default: {DEFAULT_CONCURRENCY}; from {MIN_CONCURRENCY} to {MAX_CONCURRENCY})."
-            ),
-        )
+        add_pacing_arguments(parser)
 
     def handle(self, *args, **options):
         stop = StopFlag()
@@ -102,3 +62,7 @@ class Command(BaseCommand):
             )
         if entry["status"] == "interrupted":
             raise SystemExit(interrupt_exit_code(stop))
+        if entry["status"] == "partial_failure":
+            raise CommandError(
+                f"update_daily_index completed with {len(entry['failures'])} failure(s)"
+            )
