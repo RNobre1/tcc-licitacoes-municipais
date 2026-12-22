@@ -960,7 +960,7 @@ def _extract_csrf_token_from_form(html: str, form_pattern: str) -> str:
     form_match = re.search(rf"<form[^>]*{form_pattern}[^>]*>.*?</form>", html, re.S)
     assert form_match is not None, f"Missing form matching {form_pattern!r}"
     token_match = re.search(
-        r'''<input[^>]*name=["']csrfmiddlewaretoken["'][^>]*value=["']([^"']+)["']''',
+        r"""<input[^>]*name=["']csrfmiddlewaretoken["'][^>]*value=["']([^"']+)["']""",
         form_match.group(0),
     )
     assert token_match is not None, f"Missing csrfmiddlewaretoken inside {form_pattern!r}"
@@ -1022,7 +1022,7 @@ def test_rendered_survey_disregard_and_restore_forms_include_working_csrf_tokens
     detail_html = csrf_client.get(detail_url).content.decode()
     survey_url = reverse("pricing:survey", args=[proc.id])
     survey_token = _extract_csrf_token_from_form(
-        detail_html, rf'''action=["']{re.escape(survey_url)}["']'''
+        detail_html, rf"""action=["']{re.escape(survey_url)}["']"""
     )
     survey_resp = csrf_client.post(
         survey_url,
@@ -1045,7 +1045,7 @@ def test_rendered_survey_disregard_and_restore_forms_include_working_csrf_tokens
     screening_url = reverse("pricing:screening", args=[item.id])
     flagged_html = csrf_client.get(screening_url).content.decode()
     disregard_token = _extract_csrf_token_from_form(
-        flagged_html, r'''class=["']disregard-form["']'''
+        flagged_html, r"""class=["']disregard-form["']"""
     )
     disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
     disregard_resp = csrf_client.post(
@@ -1059,7 +1059,7 @@ def test_rendered_survey_disregard_and_restore_forms_include_working_csrf_tokens
 
     disregarded_html = csrf_client.get(screening_url).content.decode()
     restore_token = _extract_csrf_token_from_form(
-        disregarded_html, r'''class=["']restore-disregard-form["']'''
+        disregarded_html, r"""class=["']restore-disregard-form["']"""
     )
     restore_resp = csrf_client.post(
         disregard_url,
@@ -1132,7 +1132,12 @@ def test_panel_and_procurement_summary_agree_across_estimation_combinations():
         item_description=item.description,
     )
 
-    methods = ("", EstimationMethod.MEAN.value, EstimationMethod.MEDIAN.value, EstimationMethod.MIN.value)
+    methods = (
+        "",
+        EstimationMethod.MEAN.value,
+        EstimationMethod.MEDIAN.value,
+        EstimationMethod.MIN.value,
+    )
     combinations_checked = 0
 
     for survey_method in methods:
@@ -1171,9 +1176,9 @@ def test_panel_and_procurement_summary_agree_across_estimation_combinations():
                         item_summary = summary.item_summaries[item.id]
 
                         assert item_summary.estimated_value == panel["estimated_value"]
-                        assert (
-                            PendingRequirement.METHOD_NOT_CHOSEN in item_summary.pending
-                        ) is (panel["estimation_method"] == "")
+                        assert (PendingRequirement.METHOD_NOT_CHOSEN in item_summary.pending) is (
+                            panel["estimation_method"] == ""
+                        )
                         assert (
                             PendingRequirement.METHOD_JUSTIFICATION_MISSING in item_summary.pending
                         ) is panel["method_justification_missing"]

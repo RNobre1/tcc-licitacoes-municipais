@@ -899,9 +899,7 @@ def summarize_procurement_estimation(
         panel_candidates, _ = _resolve_accepted_candidates(
             item, accepted_ids, public_items=public_items
         )
-        item_decisions = {
-            cid: ScreeningDecision.Decision.ACCEPT for cid in accepted_ids
-        }
+        item_decisions = {cid: ScreeningDecision.Decision.ACCEPT for cid in accepted_ids}
         panel = _compute_item_estimate_panel(
             item,
             item_decisions,
@@ -1346,7 +1344,9 @@ def disregard(request, item_id: int, candidate_id: int):
         item_decisions, accepted_candidates, _ = _load_accepted_candidates(
             item, current_candidates=[candidate]
         )
-        current_estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
+        current_estimate = build_estimate_panel(
+            item, item_decisions, candidates=accepted_candidates
+        )
         if candidate_id not in current_estimate["flagged_candidate_ids"]:
             return HttpResponseBadRequest(b"Only flagged prices can be manually disregarded.")
         try:
