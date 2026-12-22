@@ -21,7 +21,7 @@ texto; *código* é o comportamento do sistema hoje.
 | Emenda | Em 28/10 | Estado em 22/12/2026 | Onde está no texto |
 |---|---|---|---|
 | Regra de ordenação | Lexicográfica por faixa, limites provisórios 0,80 e 0,60 | **Vigente.** Os limites seguem provisórios; a C15 está aberta e o ajuste só os fixa depois. Evidência de 01/12 de que a faixa larga deixa a proximidade mandar demais | Arquitetura, parágrafos 1 e 2 |
-| Proximidade | \|ln(p/e)\|, fator com sentido | **Vigente.** O 11/03 fixou duas casas na tela; 27/11 estendeu à semelhança | Arquitetura, parágrafos 5 a 7 |
+| Proximidade | \|ln(p/e)\|, fator com sentido | **Vigente.** O 03/11 fixou duas casas na tela; 27/11 estendeu à semelhança | Arquitetura, parágrafos 5 a 8 |
 | P1, R2 como curva | Sem estimativa mais estimativa = gabarito com ruído log-normal, σ = 0 como limite superior | **Vigente**, com a grade fixada em 24/11 (σ em {0; 0,10; 0,25; 0,50; 1,00}, referência 0,25) e a linha de base só-preço. **Mudou o alcance:** na escala nacional, o R2 se reduz ao R1 e o G(σ) é o resultado que discrimina (C24, 05/12) | Metodologia, critério de R2 |
 | P2, preço esperado antes dos candidatos na C5 | Pedir o preço esperado antes de mostrar os candidatos, na sessão C5, e registrar a origem | **Superada pela C33 (15/12).** O palpite sai de cerca de 20 itens já cotados, fora do relógio e depois do último item cronometrado, na sessão do R3 de janeiro, sem candidatos à vista. A origem continua registrada, em quatro classes. O erro se mede contra a média geométrica dos preços escolhidos, e não contra o preço que ela escolhe ao buscar. Pedi-lo antes dos candidatos dentro dos itens cronometrados mudaria a definição do tempo da C19 | Metodologia, observação de uso, e a frase final do critério de R2 |
 | P3, preço visível ou oculto sorteado por item | No julgamento às cegas da C5 | **Sem decisão registrada.** O julgamento do R1 é cego a preço em todos os pares desde 05/12 (C23), e por isso não estima a ancoragem. O destino da P3 é a C39, aberta em 22/12, que vai ao autor. O texto a descreve como planejada e ainda não executada, dentro de `\pendente` | Metodologia, fim do critério de R2 |
@@ -54,16 +54,16 @@ texto; *código* é o comportamento do sistema hoje.
 | A18 | A diferença relativa é assimétrica: o dobro conta 100%, a metade conta 50% | Nota de pesquisa, seção 5.2 (Tofallis; Morley). A conta se refaz: \|2e − e\|/e = 1 e \|e/2 − e\|/e = 0,5 | aritmética |
 | A19 | O logaritmo da razão é simétrico (trocar p e e muda só o sinal) e adimensional | Mesma nota, seção 5.2. A simetria é aritmética | aritmética |
 | A20 | A escala logarítmica é a mesma do ruído de R2 | Nota de pesquisa, seção 8, P1; [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]] (âncora = exp(média de ln dos preços + σ·Z)) | decisão |
-| A21 | As propriedades estão demonstradas em previsão; a transferência para preço de compra é inferência; a hipótese de dispersão crescente com o nível do preço não foi verificada | [[../decisões/2026-10-28-ordenacao-rf23]] ("as fontes ... são de previsão, não de preço"); nota de pesquisa, seções 5.2 e 9. Nenhuma verificação posterior nos dados públicos está registrada | fonte, inferência, `\pendente` |
+| A21 | As propriedades estão demonstradas em previsão; a transferência para preço de compra é inferência, e nenhum dos trabalhos lidos de acurácia de previsão trata de preço de mercado; a hipótese de dispersão crescente com o nível do preço não foi verificada | [[../decisões/2026-10-28-ordenacao-rf23]] ("as fontes ... são de previsão, não de preço"); nota de pesquisa, seções 5.2 e 9. Nenhuma verificação posterior nos dados públicos está registrada | fonte, inferência, `\pendente` |
 | A22 | Sem preço esperado: traço na coluna, ordem pela faixa e semelhança, nada imputado, nem a mediana | [[../decisões/2026-10-28-ordenacao-rf23]]; `ranking.py`, `format_proximity`. A razão (premiar consenso, número não informado, duplicar o recurso do preço discrepante) é inferência declarada na nota de pesquisa, seção 7 | decisão, código, inferência |
-| A23 | Unidade diferente ou preço nulo ou negativo: proximidade indefinida, mensagem na tela, fim da faixa, nunca zero nem infinito | [[../decisões/2026-10-28-ordenacao-rf23]]; `ranking.py` (`has_no_prox`, textos "unidade diferente" e "preço inválido"). A razão de não usar zero nem infinito é raciocínio do autor | decisão, código, inferência |
+| A23 | Unidade diferente ou preço igual a zero ou negativo: proximidade indefinida, mensagem na tela, fim da faixa, nunca zero nem infinito. Preço ausente mostra traço, e não "preço inválido" | [[../decisões/2026-10-28-ordenacao-rf23]]; `ranking.py` (`has_no_prox`; `format_proximity` dá "—" para preço `None`, "preço inválido" para preço ≤ 0 e "unidade diferente" para unidade que não casa). A razão de não usar zero nem infinito é raciocínio do autor | decisão, código, inferência |
 | A24 | A unidade não é convertida; a embalagem é unidade própria | `docs/projeto.md`, linha D11; [[../decisões/2026-12-05-vocabulario-de-unidades]], opção C descartada; RN16 | decisão |
 | A25 | Fator e semelhança com duas casas e vírgula decimal; o percentual foi descartado porque sugere probabilidade | [[../decisões/2026-11-03-precisao-do-fator-de-proximidade]] e o adendo de 27/11 | decisão |
-| A26 | A ordem usa o valor exato das duas grandezas | Mesma nota, justificativa 1; `docs/pesquisas/precisao-do-fator-de-proximidade.md` (arredondamento só na nona casa, contra ruído de ponto flutuante) | decisão, código |
+| A26 | A ordem usa a distância e a semelhança sem o arredondamento da tela | Mesma nota, justificativa 1; `ranking.py`, `rank_candidates` arredonda a distância na nona casa, contra ruído de ponto flutuante (`docs/pesquisas/precisao-do-fator-de-proximidade.md`). Por isso o texto não diz "valor exato" | decisão, código |
 | A27 | Dois fatores iguais na tela podem estar em ordem aparentemente contrária; "1,07× acima" antes de "1,07× abaixo", com o menos parecido em cima | Mesma nota, contexto; `docs/pesquisas/precisao-do-fator-de-proximidade.md`, "A pergunta" (dados de demonstração, sintéticos) | medição, decisão |
 | A28 | Três casas reduzem os empates aparentes sem eliminá-los | Mesma nota, tabela de opções (empates dez vezes mais raros) | decisão |
-| A29 | Duas casas foram mantidas porque não alteram a ordem, nem R1 nem R2, e porque mais precisão tende a dar mais peso ao atributo em que menor é melhor | Mesma nota, justificativas 1 e 3. A fonte do indício (Pena-Marin et al., 2026) foi lida só no resumo, e a nota veda o uso no texto antes da leitura integral. **Sem entrada em `refs.bib`** | indício, `\pendente` |
-| A30 | A escolha é reaberta se a servidora, com o preço visível, questionar ou ler errado a ordem; a alternativa mudaria a chave de ordenação | Mesma nota, critério de revisão 1. **O texto generaliza** "na sessão C5" para "com o preço visível"; a sessão C5 hoje não tem data | decisão |
+| A29 | Duas casas foram mantidas porque não alteram a ordem, nem R1 nem R2, e porque o ganho de três casas é pequeno (o efeito apareceu uma vez nos dados de demonstração e três casas só reduzem a frequência). Fora do `\pendente` só isso | Mesma nota, razões 1 e 2. A razão 3 (mais precisão dá mais peso ao fator de proximidade no julgamento de quem usa a tela) perdeu o apoio com a precisão julgada do C23 (05/12) e está no adendo de 22/12 da nota; a premissa vem de Pena-Marin et al. (2026), lida só no resumo, e vive inteira dentro do `\pendente`, escrita como hipótese do autor sem fonte lida. **Sem entrada em `refs.bib`** | decisão, hipótese, `\pendente` |
+| A30 | A escolha é reaberta se a servidora, com o preço visível, questionar ou ler errado a ordem; a alternativa mudaria a chave de ordenação | Mesma nota, critério de revisão 1. O texto não nomeia a sessão; o adendo de 22/12 registra que a observação de uso da C5 passou à sessão do R3 (C33, 15/12), sem dizer se o preço esperado é digitado nela | decisão |
 | A31 | A8: Tailscale Serve, só na rede privada, sem endereço público; o canal termina no computador do autor; senha em todas as telas e limite de tentativas continuam | [[../decisões/2026-12-21-serve-no-lugar-do-funnel]]; [[../decisões/2026-12-16-acesso-da-servidora-pela-tailscale]]; `docs/projeto.md`, linha A8; política de dados do teste de campo (`docs/projeto.md`) | decisão |
 
 ### Metodologia (`03-metodologia.tex`)
@@ -77,17 +77,23 @@ texto; *código* é o comportamento do sistema hoje.
 | M5 | A âncora derivada do gabarito vira oráculo; o nível sem ruído é limite superior; o nível de referência deve vir de dado real | [[../decisões/2026-10-28-ordenacao-rf23]], P1 e P2; [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]] | decisão |
 | M6 | O R2 só é medido depois do vocabulário RN16 e de os limites de faixa serem fixados no ajuste | [[../decisões/2026-12-05-r2-se-reduz-ao-r1-na-escala-nacional]], decisão (o R2 na medição segue suspenso pela C15); [[../decisões/2026-12-05-vocabulario-de-unidades]] | decisão |
 | M7 | O palpite de preço da sessão de janeiro confere o nível de referência | [[../decisões/2026-12-15-desenho-da-observacao-do-banco-de-precos]]; `docs/tasks/backlog.md`, C33 | decisão |
-| M8 | Na escala nacional, no ajuste, a linha de base só-preço não põe nenhum preço escolhido nos dez primeiros, em nenhum nível; cerca de 14,5 milhões de candidatos | [[../decisões/2026-12-04-r2-na-escala-nacional]] (14,5 milhões); `TCC/validações/2026-12-05-rodada-de-ajuste-da-bateria.md` (nenhum relevante entre os dez primeiros em nenhum nível; nenhum item fácil) | medição |
+| M8 | Na escala nacional, no ajuste, a linha de base só-preço não põe nenhum preço escolhido nos dez primeiros, em nenhum nível; cerca de 14,5 milhões de itens do espaço de busca de cada consulta (e não o índice de 16,4 milhões), com ponteiro para a subseção Espaço de busca | [[../decisões/2026-12-04-r2-na-escala-nacional]] (14,5 milhões); `TCC/validações/2026-12-05-rodada-de-ajuste-da-bateria.md` (nenhum relevante entre os dez primeiros em nenhum nível; nenhum item fácil) | medição |
 | M9 | A 2ª condição passa sem separar nada, a 3ª repete o R1, e R2 aceito se reduz a R1 aceito | [[../decisões/2026-12-05-r2-se-reduz-ao-r1-na-escala-nacional]], contexto; `docs/tasks/backlog.md`, C24 | decisão, medição |
 | M10 | O critério foi mantido para não escolher o critério pelo resultado; a pergunta do R2 segue respondida | Mesma decisão, justificativa | decisão |
 | M11 | G(σ) é o Recall@10 com a âncora no nível σ menos o Recall@10 sem âncora, relatado em todos os níveis, sem critério de aceitação | [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]] ("Relata-se G(σ) ..."); [[../decisões/2026-12-05-r2-se-reduz-ao-r1-na-escala-nacional]] | decisão |
 | M12 | Hipótese não medida: o efeito pequeno vem de o preço só reordenar dentro da faixa, com limites provisórios | [[../decisões/2026-12-05-r2-se-reduz-ao-r1-na-escala-nacional]], consequência; validação de 05/12, "Observações" | inferência |
-| M13 | Os resultados trazem o G(σ) com o número do ajuste e o da medição | A decisão de 05/12 mandava a declaração ao TCC II; [[../decisões/2026-12-16-texto-unico-do-tcc]] a traz para o texto único, e o texto aponta para "os resultados" sem rótulo. **Os números do G(σ) ficam para o redator do capítulo de resultados** | decisão |
+| M13 | A seção de resultados relata o G(σ) em todos os níveis | A decisão de 05/12 mandava a declaração ao TCC II; [[../decisões/2026-12-16-texto-unico-do-tcc]] a traz para o texto único. No `master` não existe seção de resultados; o ramo `docs/capitulo-de-resultados` tem `04a-resultados-medidos.tex`. `\pendente`: ligar por referência cruzada quando os dois ramos entrarem; o G(σ) da medição depende da C15. **Os números do G(σ) ficam para o redator do capítulo de resultados** | decisão, `\pendente` |
 | M14 | O julgamento do R1 é cego a preço em todos os pares | [[../decisões/2026-12-05-r1-por-precisao-julgada]], "Cegueira" | decisão |
 | M15 | A literatura de ancoragem lida trata de estimativas numéricas; nenhuma fonte lida mede se o preço exibido enviesa um julgamento categórico | Nota de pesquisa, seções 5.3 e 9. **Sem entradas em `refs.bib`** | fonte, `\pendente` |
 | M16 | P3: parte dos itens com o preço visível e parte oculto, sorteados por item; planejada, não executada | [[../decisões/2026-10-28-ordenacao-rf23]], P3; [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]]; `docs/tasks/backlog.md`, C39 (em `master`, e9b8b10). Dentro de `\pendente` | decisão aberta |
 | M17 | O palpite é dado sem candidatos à vista, com a origem em quatro classes, e "sem ideia" conta como dado faltante | Roteiro do C6, parte D (`TCC/requisitos/`, não versionado); [[../decisões/2026-12-15-desenho-da-observacao-do-banco-de-precos]], item 3 | decisão |
 | M18 | Pedir o palpite dentro dos itens cronometrados, antes dos candidatos, acrescentaria um passo ao tempo e mudaria a definição de início e fim | [[../decisões/2026-12-15-desenho-da-observacao-do-banco-de-precos]], tabela de opções | decisão |
+
+### Tabela de resultados esperados (`05-resultados-esperados.tex`)
+
+| # | Afirmação | Fonte | Tipo |
+|---|---|---|---|
+| T1 | A linha do R2 diz como se verifica: revocação sem âncora, com âncora nos cinco níveis e na linha de base só-preço, G(σ) em todos os níveis, aceito pelas condições da subseção de avaliação, e na escala nacional o R2 se reduz ao R1 | [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]] (grade, linha de base, G(σ)); [[../decisões/2026-12-05-r2-se-reduz-ao-r1-na-escala-nacional]]. Reescrita fora do território original do C16, a pedido do coordenador | decisão |
 
 ### Siglas (`06-cronograma.tex`)
 
@@ -101,10 +107,14 @@ siglas; está no recibo.
 1. Citar Latifis et al. (2026) e Chomicki (2003), na crítica ao escore único.
 2. Citar Tofallis (2015) e Morley et al. (2018), nas propriedades da razão
    logarítmica.
-3. Ler por inteiro e citar Pena-Marin et al. (2026), no argumento das duas casas.
+3. Pena-Marin et al. (2026), no argumento das duas casas: premissa escrita como
+   hipótese do autor sem fonte lida, inteira dentro do marcador; ler por inteiro e
+   citar, ou tirar a frase.
 4. Citar Schley e Weingarten (2026), Kazak et al. (2026) e Azzopardi (2021), na
    ancoragem.
 5. P3, destino aberto na C39.
+6. Ligar por referência cruzada à subseção do R2 em `04a-resultados-medidos`,
+   quando os dois ramos entrarem; o G(σ) da medição depende da C15.
 
 As quatro primeiras exigem, antes de a citação entrar: texto completo lido, PDF
 em `TCC/papers/`, metadados conferidos na fonte primária e entrada em
@@ -114,9 +124,8 @@ números que podem diferir do publicado.
 
 ## Pontos abertos para fora do C16
 
-- `05-resultados-esperados.tex`, linha do R2 da Tabela de resultados esperados:
-  diz "esta em cinco níveis de ruído" e não menciona a linha de base só-preço
-  nem o G(σ). Está fora do território deste item.
+- A linha do R2 da Tabela de resultados esperados foi reescrita na revisão de
+  22/12 (T1). O resto de `05-resultados-esperados.tex` não foi tocado.
 - Os números do G(σ) do ajuste (0,0036; 0,0038; 0,0037; 0,0015; −0,0015) e o
   ganho de 0,0895 sobre o só-preço em σ = 0,25 estão na validação de 05/12, e
   entram no capítulo de resultados.
