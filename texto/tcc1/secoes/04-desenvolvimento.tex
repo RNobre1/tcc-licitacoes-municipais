@@ -607,6 +607,130 @@ não uma: semelhança do item e proximidade do preço esperado. Elas são exibid
 separadas, e não fundidas em escore único, para que o operador saiba qual das
 duas puxou cada candidato para cima.
 
+O requisito RF23 (Tabela~\ref{tab:rf-essenciais}) manda ordenar pelas duas
+dimensões sem dizer como, e a regra foi decidida pelo autor em 28/10/2026: a
+ordem é lexicográfica sobre faixas de comparabilidade. A faixa vem da
+semelhança entre a descrição do candidato e a do item, o cosseno entre os
+vetores dos dois textos. É alta de 0,80 em diante, média de 0,60 até menos de
+0,80 e baixa abaixo de 0,60. Os candidatos se ordenam pela faixa, da mais alta
+para a mais baixa; dentro dela, pela proximidade de valor, da menor para a
+maior distância, quando há preço esperado; depois, pela semelhança, da maior
+para a menor; e, por fim, pelo identificador, para que a ordem seja estável. A
+estimativa de preço só reordena dentro de uma faixa e nunca põe um candidato
+de faixa inferior à frente de um de faixa superior. Sem preço esperado, a ordem
+é a da semelhança. Disso decorre a propriedade de que a avaliação do resultado
+esperado R2 (Tabela~\ref{tab:resultados-esperados}) se serve: a lista com a
+estimativa é a lista sem ela, reordenada dentro das faixas, e o ganho que se
+pode atribuir ao preço fica limitado.
+
+Os limites de 0,80 e 0,60 são provisórios, de protótipo, e não resultam de
+calibração. Serão fixados no subconjunto de ajuste, antes de qualquer medição,
+porque escolhê-los olhando o resultado deixaria de testar a ordenação
+(subseção~\ref{subsec:avaliacao}). A faixa é uma partição fixa, com cortes, e
+não uma tolerância entre pares de candidatos, porque a tolerância não é
+transitiva: com tolerância $\delta$, os valores $0$, $\delta$ e $2\delta$
+empatam o primeiro com o segundo e o segundo com o terceiro, mas não o primeiro
+com o terceiro, e a ordenação ficaria mal definida. O custo da regra está
+nesse parâmetro. Com faixa larga, a proximidade de valor manda demais; com
+faixa estreita, não conta. Um item de teste mostrou o primeiro caso. Os vinte
+primeiros candidatos do modelo de representação então em uso tiveram semelhança
+entre 0,89 e 0,90, todos na faixa alta, e, com um preço esperado informado,
+dois candidatos que não eram o item pedido subiram para o oitavo e o nono
+lugar. Contribuiu também a grafia da unidade, que deixou sem proximidade os
+candidatos comparáveis, e que o vocabulário fechado da regra RN16
+(Tabela~\ref{tab:regras-de-negocio}) resolveu depois.
+
+Fundir as duas dimensões num escore único foi descartado por três razões. A
+primeira é de projeto: com dois números separados, o operador vê qual das
+dimensões puxou cada candidato, e o escore único esconderia isso. A segunda é
+de avaliação: num escore que compensa uma dimensão com a outra, um candidato
+pouco comparável e muito próximo do preço pode passar à frente de outro mais
+comparável, o ganho atribuível ao preço deixa de ter limite, e R2 perde a
+interpretação que a ordenação por faixa lhe dá. A terceira é que o escore
+exigiria um peso entre as dimensões, uma taxa de troca entre semelhança e
+distância de preço para a qual não há fonte nem medição, e que teria de ser
+fixada antes de medir. As duas primeiras são raciocínio de projeto, e não
+achado de fonte. A crítica geral ao escore composto, que autoriza trocas entre
+dimensões raramente justificáveis, e a condição formal para que uma preferência
+se represente por um escore são de literatura
+\pendente{citar Latifis et al. (2026) e Chomicki (2003), lidos e resumidos em
+docs/pesquisas/ordenacao-por-duas-dimensoes.md; falta incluir as entradas em
+refs.bib, conferidas na fonte primária, e o PDF em TCC/papers}.
+
+Outras três regras foram consideradas. Deixar a coluna de ordenação à escolha
+do operador faria R1 depender de quem opera, e entregaria a escolha a quem pode
+estar ancorado no preço. A fronteira de Pareto em camadas dispensa pesos, mas a
+camada pode ser grande, e então os primeiros resultados deixam de ser um número
+fixo de posições, o que tiraria de R1 a comparabilidade com a linha de base
+lexical. A grade de faixas nas duas dimensões lembra o gesto da servidora, de
+descartar pelo valor e só depois ler, mas exigiria dois conjuntos de limites a
+fixar antes de medir. Há ainda o veto por valor, que é o comportamento
+observado: ele remove o candidato, o que afeta o que R1 mede, e o requisito pede
+ordenação, não filtro. Nenhuma fonte consultada mede qual formato o operador
+entende melhor. A escolha se apoia em propriedades formais e no encaixe com a
+avaliação, e não em evidência de uso, e por tratar só da ordem de exibição é
+reversível. Seria reaberta se as faixas se mostrassem instáveis entre
+conjuntos, ou se o candidato aceito costumasse estar numa faixa inferior, mas
+perto do preço.
+
+A proximidade de valor de um candidato ao preço esperado é a distância
+logarítmica
+\begin{equation}
+  d = \left| \ln \frac{p}{e} \right|,
+  \label{eq:proximidade}
+\end{equation}
+em que $p$ é o preço unitário do candidato e $e$ o preço esperado informado
+pelo operador, ambos positivos e na mesma unidade de fornecimento. A tela exibe
+o fator $\exp(d)$ e o sentido, como em ``1,35$\times$ acima'' ou
+``1,35$\times$ abaixo''. A diferença absoluta $|p - e|$ foi descartada porque
+depende da escala do preço, e não serve para comparar um item de poucos reais
+com um de milhares. A diferença relativa $|p - e|/e$ é assimétrica: pagar o
+dobro do esperado conta 100\%, e pagar a metade conta 50\%. O logaritmo da
+razão é simétrico, porque trocar $p$ e $e$ só muda o sinal de $\ln(p/e)$, e
+adimensional, e o sinal, que $d$ descarta, fica na exibição como ``acima'' ou
+``abaixo''. A escala logarítmica é a mesma do ruído que R2 aplica à âncora de
+preço (subseção~\ref{subsec:avaliacao}), o que mantém a avaliação coerente com
+a ordenação. As propriedades da razão logarítmica estão demonstradas na
+literatura de acurácia de previsão \pendente{citar Tofallis (2015) e Morley et
+al. (2018), lidos e resumidos em docs/pesquisas/ordenacao-por-duas-dimensoes.md;
+falta incluir as entradas em refs.bib}, e aqui são transferidas para preço de
+compra pública por inferência: nenhuma das duas fontes trata de preço de
+mercado. Que a dispersão do preço cresça com o nível dele, caso em que a
+medida é preferível, é hipótese ainda não verificada nos dados públicos.
+
+Três situações não têm proximidade. Sem preço esperado, a coluna mostra um
+traço, e a ordem é a da faixa e da semelhança. Nada é imputado no lugar da
+estimativa, nem a mediana dos candidatos, porque imputá-la a partir dos
+candidatos premiaria o consenso entre os preços e mostraria ao operador um
+número que ele não informou, e porque o sinal de preço discrepante é outro
+recurso do sistema. É inferência de projeto. Quando a unidade do candidato
+difere da do item, ou o preço do candidato é nulo ou negativo, a proximidade é
+indefinida, a tela diz ``unidade diferente'' ou ``preço inválido'', e o
+candidato vai para o fim da sua faixa. O valor indefinido nunca é tratado como
+zero, que daria ao candidato sem comparação a melhor posição da faixa, nem como
+infinito, que lhe daria a pior sem que o preço a justificasse. A unidade não é
+convertida: a embalagem é unidade própria, e caixa só se compara com caixa
+(regra RN16).
+
+O fator de proximidade aparece com duas casas decimais, e a semelhança, também,
+com vírgula decimal, como 0,89, e não como 89\%, que sugeriria uma
+probabilidade de ser o mesmo item, e o cosseno não é isso. A ordem usa o valor
+exato das duas grandezas, e não o exibido. Por isso dois candidatos com o mesmo
+fator na tela, ou com a mesma semelhança, podem aparecer numa ordem que parece
+contrariar a regra de desempate: se as distâncias diferem só a partir da
+terceira casa, o de menor distância vem primeiro, e ``1,07$\times$ acima'' pode
+preceder ``1,07$\times$ abaixo'' com o candidato menos parecido em cima. Três
+casas reduziriam esses empates aparentes, sem eliminá-los. Duas foram mantidas
+porque a escolha não altera a ordem, e portanto não altera R1 nem R2, e porque
+mais precisão tende a dar mais peso ao atributo em que menor é melhor, o preço,
+o que atuaria contra o que a avaliação procura conter, o peso do preço sobre o
+julgamento de comparabilidade \pendente{ler por inteiro e citar Pena-Marin et
+al. (2026), de que só o resumo foi lido; até lá o argumento vale como indício, e
+nenhuma fonte mede esta tela}. Se a servidora, com o preço visível, questionar
+ou ler errado a ordem de linhas com o mesmo fator, a escolha é reaberta, e a
+alternativa seria ordenar pelo valor arredondado, o que mudaria a chave de
+ordenação e, com ela, o que R1 e R2 medem.
+
 \begin{figure}[H]
   \centering
   \includegraphics[width=\textwidth]{figuras/sequencia-ingestao-indexacao.pdf}
