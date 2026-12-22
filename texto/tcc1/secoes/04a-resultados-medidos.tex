@@ -3,14 +3,14 @@
 
 Esta seção relata o que foi medido até aqui, sempre pelo critério fixado antes
 da medição na subseção~\ref{subsec:avaliacao}. Dos resultados esperados da
-Tabela~\ref{tab:resultados-esperados}, entram o R1, que verifica se os dez
-primeiros resultados trazem preços do mesmo produto pedido, e o R2, que
-verifica se o ganho vem do texto da descrição ou apenas do preço que a servidora
-já conhece. Entram também a comparação dos modelos de representação que
-antecedeu o R1, a auditoria que mudou a métrica do R1, a concordância entre os
-julgadores, a comparação com uma busca por palavra e o índice da coleção
-nacional. O R3, que mede o tempo de decisão por item, o teste de campo e os
-resultados R4 a R8 da mesma tabela ainda não foram medidos.
+Tabela~\ref{tab:resultados-esperados}, adiante, entram dois. O R1 verifica se os
+dez primeiros resultados trazem preços do mesmo produto pedido. O R2 verifica se
+o ganho vem do texto da descrição ou apenas do preço que a servidora já conhece.
+Entram também a comparação dos modelos de representação que antecedeu o R1, a
+auditoria que mudou a métrica do R1, a concordância entre os julgadores, a
+comparação com uma busca por palavra e o índice da coleção nacional. O R3, que
+mede o tempo de decisão por item, o teste de campo e os resultados R4 a R8 da
+mesma tabela ainda não foram medidos.
 
 \subsection{Modelos de representação: a bateria e o ajuste}
 \label{subsec:res-bateria}
@@ -99,12 +99,12 @@ E5 no \textit{Recall}@10 e acima dele no MRR@20.
 Contra os outros três modelos, o intervalo da diferença do Arctic fica acima de
 zero: +0,0400 sobre o E5 (de +0,013 a +0,074), +0,0459 sobre o EmbeddingGemma
 (de +0,005 a +0,094) e +0,0658 sobre o Serafim (de +0,018 a +0,118). São várias
-comparações, e a tabela não as corrige. Com a correção de Bonferroni, que
-divide o nível de 5\% pelo número de comparações e alarga cada intervalo na mesma
-medida, para as três comparações do Arctic contra os outros modelos, o intervalo
-contra o EmbeddingGemma passa a conter o zero, de $-$0,002 a +0,105, e os intervalos
-contra o E5 e o Serafim seguem acima de zero, de +0,008 a +0,084 e de +0,008 a
-+0,129. Contando também o BM25, são quatro comparações, e o intervalo do Arctic
+comparações, e a tabela não as corrige. A correção de Bonferroni divide o nível de
+5\% pelo número de comparações e alarga cada intervalo na mesma medida. Aplicada
+às três comparações do Arctic contra os outros modelos, ela faz o intervalo
+contra o EmbeddingGemma passar a conter o zero, de $-$0,002 a +0,105. Os
+intervalos contra o E5 e o Serafim seguem acima de zero, de +0,008 a +0,084 e de
++0,008 a +0,129. Contando também o BM25, são quatro comparações, e o intervalo do Arctic
 contra o BM25 vai de +0,004 a +0,113.
 
 Nos 82 itens curtos, o Arctic fica em 0,0845 e o BM25, em 0,0244. Itens longos
@@ -133,9 +133,9 @@ julgado tem de 10 a 20 descrições por item, com mediana de 15,5, num total de
 298 pares. O autor julgou às cegas, sem ver método, posição, preço, unidade,
 fonte nem se o preço fora escolhido pela servidora, e respondeu se a descrição
 candidata é o mesmo produto do item, com especificação compatível: sim, não ou
-``não dá para saber''. O critério de leitura foi fixado antes do julgamento: com
-menos de 2 dos 20 itens com falso negativo no topo, o chão seria do sistema, e
-acima disso o julgamento de um conjunto do subconjunto de medição passaria a ser
+``não dá para saber''. O critério de leitura foi fixado antes do julgamento. Com
+menos de 2 dos 20 itens com falso negativo no topo, o chão seria do sistema. Com
+2 ou mais, o julgamento de um conjunto do subconjunto de medição passaria a ser
 proposto como o R1 que decide.
 
 \begin{table}[H]
@@ -396,11 +396,11 @@ o Arctic, os dois que a medição nacional rodou.
 \end{table}
 
 A Tabela~\ref{tab:res-busca-conjunto} mostra que a busca pelo nome devolve algum
-preço escolhido em 24 dos 92 itens do ajuste e em 41 dos 139 da medição, e que
-a consulta completa o faz em 6 e em 10. Para comparar, o \textit{Recall}@10 de
-cada método, da Tabela~\ref{tab:res-bateria}, foi de 0,086 para o Arctic, 0,046
-para o E5, 0,040 para o EmbeddingGemma, 0,033 para o BM25 e 0,020 para o
-Serafim no ajuste, e de 0,064 e 0,037 para o Arctic e o BM25 na medição.
+preço escolhido em 24 dos 92 itens do ajuste e em 41 dos 139 da medição. A
+consulta completa o faz em 6 e em 10. Para comparar, o \textit{Recall}@10 de cada
+método no ajuste, da Tabela~\ref{tab:res-bateria}, foi de 0,086 para o Arctic,
+0,046 para o E5, 0,040 para o EmbeddingGemma, 0,033 para o BM25 e 0,020 para o
+Serafim. Na medição, foi de 0,064 para o Arctic e de 0,037 para o BM25.
 
 Os conjuntos sem preço escolhido não vêm de defeito no casamento. No ajuste, a
 busca pelo nome não achou preço escolhido em 68 itens. Em 66 deles, nem a
@@ -489,9 +489,9 @@ para o primeiro preço no ajuste, 328 contra 359.
 
 Nos 24 itens do ajuste em que a busca pelo nome achou algum preço escolhido, a
 mediana da posição esperada do primeiro preço escolhido foi 190 na busca
-simulada, 641 no Arctic, 885 no BM25 e 350 no EmbeddingGemma, e a do último foi
+simulada, 641 no Arctic, 885 no BM25 e 350 no EmbeddingGemma. A do último foi
 255, 1.851, 3.167 e 1.360. Nos 41 itens da medição, a do primeiro foi 665 na
-busca simulada, 444 no Arctic e 1.282 no BM25, e a do último, 776, 1.122 e
+busca simulada, 444 no Arctic e 1.282 no BM25. A do último foi 776, 1.122 e
 11.976.
 
 O gabarito saiu de buscas por palavra no próprio banco. Isso favorece a busca
