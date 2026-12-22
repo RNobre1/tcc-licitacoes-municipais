@@ -99,6 +99,23 @@ def test_issue_refuses_blank_research_responsible(issuer):
     assert IssuedQuotationMap.objects.count() == 0
 
 
+def test_issue_refuses_research_responsible_longer_than_the_column_and_accepts_the_limit(issuer):
+    proc = closed_procurement()
+    limit = IssuedQuotationMap._meta.get_field("research_responsible").max_length
+
+    with pytest.raises(QuotationMapIssuanceRefused) as refused:
+        _issue(proc, issuer, responsible="R" * (limit + 1))
+
+    assert refused.value.reasons == (
+        f"O responsável pela pesquisa tem no máximo {limit} caracteres.",
+    )
+    assert IssuedQuotationMap.objects.count() == 0
+
+    record = _issue(proc, issuer, responsible="R" * limit)
+
+    assert record.research_responsible == "R" * limit
+
+
 def test_issue_accepts_demonstration_procurement_whose_candidates_are_public_items(issuer):
     proc = closed_procurement(demonstration=True)
 
