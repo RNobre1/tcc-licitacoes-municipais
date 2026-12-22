@@ -1,3 +1,5 @@
+import datetime
+import json
 import threading
 
 import pytest
@@ -118,6 +120,56 @@ def test_issuance_holds_the_survey_lock_until_the_version_is_written(monkeypatch
     assert blocked, "a escrita da pesquisa passou pela emissão em andamento"
     assert not errors
     assert IssuedQuotationMap.objects.filter(procurement=proc).count() == 1
+
+
+def test_survey_closed_in_the_gap_before_the_locks_is_never_later_than_the_version(monkeypatch):
+    # The close is a real commit from another connection. It lands after the issuance read the
+    # clock but before the issuance takes its locks. The version must still record an emission
+    # instant no earlier than the close it saw.
+    proc = closed_procurement()
+    user = get_user_model().objects.create(username="emissor-intervalo")
+    real_now = issuance.timezone.now
+    first_read = True
+    errors: list[BaseException] = []
+    writers: list[threading.Thread] = []
+
+    def close_in_another_connection() -> None:
+        try:
+            closed_at = datetime.datetime.now(datetime.UTC)
+            PriceSurvey.objects.filter(procurement=proc).update(closed_at=closed_at)
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    def gap_clock() -> datetime.datetime:
+        nonlocal first_read
+        if first_read:
+            first_read = False
+            instant = real_now()
+            writer = threading.Thread(target=close_in_another_connection)
+            writers.append(writer)
+            writer.start()
+            writer.join(timeout=2)
+            return instant
+        return real_now()
+
+    monkeypatch.setattr(issuance.timezone, "now", gap_clock)
+
+    record = issuance.issue_quotation_map(
+        proc.id,
+        user=user,
+        research_responsible=RESPONSIBLE,
+        render_pdf=_fake_pdf,
+    )
+    for writer in writers:
+        writer.join(timeout=10)
+
+    assert not errors
+    payload = json.loads(record.canonical_text)
+    emitted = datetime.datetime.fromisoformat(payload["emitido_em"])
+    closed = datetime.datetime.fromisoformat(payload["pesquisa_encerrada_em"])
+    assert emitted >= closed
 
 
 def test_migration_0005_reverses_cleanly_and_forward_restores_append_only_guard():

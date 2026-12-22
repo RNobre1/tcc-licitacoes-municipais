@@ -144,7 +144,6 @@ def issue_quotation_map(
 
     procurement = Procurement.objects.get(pk=procurement_id)
 
-    issued_at = now or timezone.now()
     with transaction.atomic():
         # Lock order follows RF28: survey, item estimations, screening decisions, public items.
         # Writers of the decisions and estimations take the survey row first, so the reread
@@ -176,6 +175,8 @@ def issue_quotation_map(
                     .order_by("pk")
                 }
 
+        # Read the clock under the locks: a close committed before them is then never later.
+        issued_at = now or timezone.now()
         summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
         blockers = _issue_blockers(price_survey, summary)
         if blockers:
