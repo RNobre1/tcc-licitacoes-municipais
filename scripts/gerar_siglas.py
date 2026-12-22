@@ -22,16 +22,17 @@ RAIZ = Path(__file__).resolve().parent.parent
 if __package__ in (None, ""):
     sys.path.insert(0, str(RAIZ))
 
-from scripts import siglas  # noqa: E402
+from scripts import normas_ufopa, siglas  # noqa: E402
 
 AVISO = "ARQUIVO GERADO — não edite à mão. Fonte: scripts/siglas.py"
 
 
 def gerar_tex() -> str:
     """Gera a relação alfabética das siglas em LaTeX, sem números de página."""
+    citacao = normas_ufopa.GUIA_CITACAO_ABNT.rstrip(".")
     linhas = [
         f"% {AVISO}",
-        f"% Norma: {siglas.GUIA_CITACAO_ABNT} (seção 3.2.9.3).",
+        f"% Norma: {citacao} (seção 3.2.9.3).",
         r"\begin{tabularx}{\textwidth}{@{}l@{\hspace{1.5em}}X@{}}",
     ]
     for item in siglas.ordenadas():

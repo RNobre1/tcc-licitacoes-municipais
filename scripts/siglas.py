@@ -2,8 +2,8 @@
 
 FONTE ÚNICA. Este módulo é o único lugar do repositório onde as siglas
 utilizadas no texto são declaradas com suas formas por extenso, junto das
-exceções explícitas e justificadas (unidades, símbolos, numerais, formatos e
-nomes próprios de métodos ou produtos).
+exceções explícitas e justificadas (unidades, símbolos, numerais, formatos,
+identificadores e nomes próprios de métodos ou produtos).
 
 Dele deriva automaticamente:
 
@@ -22,11 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-GUIA_CITACAO_ABNT = (
-    "UNIVERSIDADE FEDERAL DO OESTE DO PARÁ. Sistema Integrado de Bibliotecas. "
-    "Guia para a elaboração e apresentação da produção acadêmica da Ufopa. "
-    "3. ed. rev. e atual. Santarém: Ufopa, 2025."
-)
+TITULO_LISTA = "LISTA DE ABREVIATURAS E SIGLAS"
 
 
 @dataclass(frozen=True)
@@ -64,6 +60,10 @@ TODAS: tuple[Sigla, ...] = (
     Sigla(
         sigla="IA",
         extenso="Inteligência artificial",
+    ),
+    Sigla(
+        sigla="IN",
+        extenso="Instrução normativa",
     ),
     Sigla(
         sigla="JSON",
@@ -117,6 +117,14 @@ EXCECOES: tuple[Excecao, ...] = (
         ),
     ),
     Excecao(
+        termo="COSINE",
+        categoria="identificador de código",
+        motivo=(
+            "Constante do enumerador de distância vetorial do Qdrant "
+            "(Distance (COSINE)) na figura do modelo de dados."
+        ),
+    ),
+    Excecao(
         termo="E5",
         categoria="modelo",
         motivo=(
@@ -124,6 +132,11 @@ EXCECOES: tuple[Excecao, ...] = (
             "multilingual-E5, introduzido com descrição e citação na primeira "
             "menção conforme a regra do projeto para nomes de método."
         ),
+    ),
+    Excecao(
+        termo="GET",
+        categoria="verbo HTTP",
+        motivo="Método HTTP nas chamadas de consulta da API nas figuras de sequência.",
     ),
     Excecao(
         termo="GPT",
@@ -155,15 +168,37 @@ EXCECOES: tuple[Excecao, ...] = (
         termo="JSONB",
         categoria="tipo de dado",
         motivo=(
-            "Identificador de tipo de dado binário do PostgreSQL em "
-            "\\code{JSONB}, derivado de JSON (no manifesto) e glosado na "
-            "primeira menção como 'formato binário de documentos JSON'."
+            "Identificador de tipo de dado binário do PostgreSQL, derivado de "
+            "JSON (no manifesto); aparece primeiro como identificador de tipo "
+            "nas figuras de sequência e do modelo de dados, sendo glosado "
+            "depois na prosa ('formato binário de documentos JSON')."
         ),
     ),
     Excecao(
         termo="N:N",
         categoria="símbolo",
         motivo="Notação de cardinalidade muitos-para-muitos em modelagem relacional.",
+    ),
+    Excecao(
+        termo="PK",
+        categoria="identificador de código",
+        motivo=(
+            "Marcador de chave primária (primary key) nas tabelas da figura "
+            "do modelo de dados («PK»)."
+        ),
+    ),
+    Excecao(
+        termo="POST",
+        categoria="verbo HTTP",
+        motivo="Método HTTP na ação de decisão da figura de sequência da triagem.",
+    ),
+    Excecao(
+        termo="README",
+        categoria="nome de arquivo",
+        motivo=(
+            "Nome convencional de arquivo de documentação na URL do repositório "
+            "citada em nota de rodapé (docs/casos-de-uso/README.md)."
+        ),
     ),
     Excecao(
         termo="SHA-256",
