@@ -626,12 +626,11 @@ pode atribuir ao preço fica limitado.
 Os limites de 0,80 e 0,60 são provisórios, de protótipo, e não resultam de
 calibração. Serão fixados no subconjunto de ajuste, antes de qualquer medição,
 porque escolhê-los olhando o resultado deixaria de testar a ordenação
-(subseção~\ref{subsec:avaliacao}). A faixa é uma partição fixa, com cortes, e
-não uma tolerância entre pares de candidatos, porque a tolerância não é
-transitiva: com tolerância $\delta$, os valores $0$, $\delta$ e $2\delta$
-empatam o primeiro com o segundo e o segundo com o terceiro, mas não o primeiro
-com o terceiro, e a ordenação ficaria mal definida. O custo da regra está
-nesse parâmetro. Com faixa larga, a proximidade de valor manda demais; com
+(subseção~\ref{subsec:avaliacao}). A faixa é uma partição fixa, com cortes.
+Uma tolerância entre pares de candidatos deixaria a ordenação mal definida,
+porque ela não é transitiva: com tolerância $\delta$, os valores $0$, $\delta$
+e $2\delta$ empatam o primeiro com o segundo e o segundo com o terceiro, mas
+não o primeiro com o terceiro. O custo da regra está nesse parâmetro. Com faixa larga, a proximidade de valor manda demais; com
 faixa estreita, não conta. Um item de teste mostrou o primeiro caso. Os vinte
 primeiros candidatos do modelo de representação então em uso tiveram semelhança
 entre 0,89 e 0,90, todos na faixa alta, e, com um preço esperado informado,
@@ -649,13 +648,13 @@ comparável, o ganho atribuível ao preço deixa de ter limite, e R2 perde a
 interpretação que a ordenação por faixa lhe dá. A terceira é que o escore
 exigiria um peso entre as dimensões, uma taxa de troca entre semelhança e
 distância de preço para a qual não há fonte nem medição, e que teria de ser
-fixada antes de medir. As duas primeiras são raciocínio de projeto, e não
-achado de fonte. A crítica geral ao escore composto, que autoriza trocas entre
+fixada antes de medir. Essas razões são raciocínio de projeto, e não achado de
+fonte. A crítica geral ao escore composto, que autoriza trocas entre
 dimensões raramente justificáveis, e a condição formal para que uma preferência
 se represente por um escore são de literatura
-\pendente{citar Latifis et al. (2026) e Chomicki (2003), lidos e resumidos em
-docs/pesquisas/ordenacao-por-duas-dimensoes.md; falta incluir as entradas em
-refs.bib, conferidas na fonte primária, e o PDF em TCC/papers}.
+\pendente{citar Latifis et al. (2026) e Chomicki (2003), lidos e resumidos na
+nota de pesquisa de 28/10/2026; falta incluir as entradas em refs.bib,
+conferidas na fonte primária, e o PDF na pasta de papers}.
 
 Outras três regras foram consideradas. Deixar a coluna de ordenação à escolha
 do operador faria R1 depender de quem opera, e entregaria a escolha a quem pode
@@ -665,10 +664,10 @@ fixo de posições, o que tiraria de R1 a comparabilidade com a linha de base
 lexical. A grade de faixas nas duas dimensões lembra o gesto da servidora, de
 descartar pelo valor e só depois ler, mas exigiria dois conjuntos de limites a
 fixar antes de medir. Há ainda o veto por valor, que é o comportamento
-observado: ele remove o candidato, o que afeta o que R1 mede, e o requisito pede
-ordenação, não filtro. Nenhuma fonte consultada mede qual formato o operador
-entende melhor. A escolha se apoia em propriedades formais e no encaixe com a
-avaliação, e não em evidência de uso, e por tratar só da ordem de exibição é
+observado: ele remove o candidato, o que afeta o que R1 mede, e o requisito
+pede ordenação. Nenhuma fonte consultada mede qual formato o operador entende
+melhor. A escolha se apoia em propriedades formais e no encaixe com a
+avaliação, sem evidência de uso, e por tratar só da ordem de exibição é
 reversível. Seria reaberta se as faixas se mostrassem instáveis entre
 conjuntos, ou se o candidato aceito costumasse estar numa faixa inferior, mas
 perto do preço.
@@ -692,8 +691,8 @@ adimensional, e o sinal, que $d$ descarta, fica na exibição como ``acima'' ou
 preço (subseção~\ref{subsec:avaliacao}), o que mantém a avaliação coerente com
 a ordenação. As propriedades da razão logarítmica estão demonstradas na
 literatura de acurácia de previsão \pendente{citar Tofallis (2015) e Morley et
-al. (2018), lidos e resumidos em docs/pesquisas/ordenacao-por-duas-dimensoes.md;
-falta incluir as entradas em refs.bib}, e aqui são transferidas para preço de
+al. (2018), lidos e resumidos na nota de pesquisa de 28/10/2026; falta incluir
+as entradas em refs.bib}, e aqui são transferidas para preço de
 compra pública por inferência: nenhuma das duas fontes trata de preço de
 mercado. Que a dispersão do preço cresça com o nível dele, caso em que a
 medida é preferível, é hipótese ainda não verificada nos dados públicos.
@@ -713,9 +712,9 @@ convertida: a embalagem é unidade própria, e caixa só se compara com caixa
 (regra RN16).
 
 O fator de proximidade aparece com duas casas decimais, e a semelhança, também,
-com vírgula decimal, como 0,89, e não como 89\%, que sugeriria uma
-probabilidade de ser o mesmo item, e o cosseno não é isso. A ordem usa o valor
-exato das duas grandezas, e não o exibido. Por isso dois candidatos com o mesmo
+com vírgula decimal, como 0,89. O percentual foi descartado, porque 89\%
+sugeriria uma probabilidade de ser o mesmo item, e o cosseno não mede isso. A
+ordem usa o valor exato das duas grandezas. Por isso dois candidatos com o mesmo
 fator na tela, ou com a mesma semelhança, podem aparecer numa ordem que parece
 contrariar a regra de desempate: se as distâncias diferem só a partir da
 terceira casa, o de menor distância vem primeiro, e ``1,07$\times$ acima'' pode
