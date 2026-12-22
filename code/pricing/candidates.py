@@ -159,6 +159,27 @@ def candidate_from_public_item(
     )
 
 
+def as_candidate(candidate: Any) -> Candidate:
+    """Normalize a Candidate or demo PriceCandidate to Candidate."""
+    from . import demo_data
+
+    if isinstance(candidate, demo_data.PriceCandidate):
+        return Candidate(
+            id=candidate.id,
+            description=candidate.description,
+            unit=candidate.unit,
+            quantity=candidate.quantity,
+            agency=candidate.agency,
+            date=candidate.date,
+            source=candidate.source,
+            provenance=candidate.provenance,
+            similarity=candidate.similarity,
+            awarded_unit_price=candidate.price,
+            item_id=candidate.item_id,
+        )
+    return candidate
+
+
 def _failure_cache_key(public_item: Any) -> str | None:
     item_pk = getattr(public_item, "pk", None)
     if isinstance(item_pk, (int, str)) and str(item_pk).isalnum():

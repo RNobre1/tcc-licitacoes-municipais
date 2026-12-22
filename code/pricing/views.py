@@ -34,6 +34,7 @@ from .candidates import (
     ON_DEMAND_FETCH_TIMEOUT_SECONDS,
     Candidate,
     apply_fetched_item_result_record,
+    as_candidate,
     candidate_from_public_item,
     fetch_awarded_price_on_demand,
     fetch_item_results_network,
@@ -726,7 +727,7 @@ def _compute_item_estimate_panel(
 
     calculation_candidates = []
     for raw_candidate in candidates:
-        candidate = _as_candidate(raw_candidate)
+        candidate = as_candidate(raw_candidate)
         if not isinstance(candidate, Candidate):
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
@@ -961,24 +962,6 @@ def get_item_decisions(item) -> dict[int, str]:
     return dict(ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision"))
 
 
-def _as_candidate(candidate: Any) -> Candidate:
-    if isinstance(candidate, demo_data.PriceCandidate):
-        return Candidate(
-            id=candidate.id,
-            description=candidate.description,
-            unit=candidate.unit,
-            quantity=candidate.quantity,
-            agency=candidate.agency,
-            date=candidate.date,
-            source=candidate.source,
-            provenance=candidate.provenance,
-            similarity=candidate.similarity,
-            awarded_unit_price=candidate.price,
-            item_id=candidate.item_id,
-        )
-    return candidate
-
-
 def _resolve_accepted_candidates(
     item,
     accepted_ids: list[int],
@@ -997,7 +980,7 @@ def _resolve_accepted_candidates(
     out_of_list_accepted_count = 0
     for accepted_id in accepted_ids:
         if accepted_id in current_by_id:
-            panel_candidates.append(_as_candidate(current_by_id[accepted_id]))
+            panel_candidates.append(as_candidate(current_by_id[accepted_id]))
             continue
 
         public_item = public_items.get(accepted_id)
@@ -1008,7 +991,7 @@ def _resolve_accepted_candidates(
 
         demo_candidate = demo_data.get_candidate(accepted_id)
         if demo_candidate is not None and demo_candidate.item_id == item.id:
-            panel_candidates.append(_as_candidate(demo_candidate))
+            panel_candidates.append(as_candidate(demo_candidate))
             out_of_list_accepted_count += 1
 
     return panel_candidates, out_of_list_accepted_count
@@ -1381,7 +1364,7 @@ def disregard(request, item_id: int, candidate_id: int):
         candidate = candidate_from_public_item(pi, item_id=item.id)
     else:
         raw_demo = demo_data.get_candidate(candidate_id)
-        candidate = _as_candidate(raw_demo) if raw_demo is not None else None
+        candidate = as_candidate(raw_demo) if raw_demo is not None else None
 
     if candidate is None:
         raise Http404("Candidate not found")

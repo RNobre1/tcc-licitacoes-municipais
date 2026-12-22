@@ -10,7 +10,7 @@ from django.utils import timezone
 from procurement.models import Procurement, RequestedItem
 
 from . import demo_data
-from .candidates import Candidate, candidate_from_public_item
+from .candidates import Candidate, as_candidate, candidate_from_public_item
 from .estimation import (
     EstimationMethod,
     candidate_calculation_price,
@@ -40,19 +40,7 @@ def _resolve_candidate(
 
     demo_candidate = demo_data.get_candidate(candidate_id)
     if demo_candidate is not None and (item_id is None or demo_candidate.item_id == item_id):
-        return Candidate(
-            id=demo_candidate.id,
-            description=demo_candidate.description,
-            unit=demo_candidate.unit,
-            quantity=demo_candidate.quantity,
-            agency=demo_candidate.agency,
-            date=demo_candidate.date,
-            source=demo_candidate.source,
-            provenance=demo_candidate.provenance,
-            similarity=demo_candidate.similarity,
-            awarded_unit_price=demo_candidate.price,
-            item_id=demo_candidate.item_id,
-        )
+        return as_candidate(demo_candidate)
     return None
 
 
