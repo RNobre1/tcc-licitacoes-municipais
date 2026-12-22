@@ -1,7 +1,7 @@
 ---
 tipo: decisão
 data: 2026-12-22
-status: aceita pelo autor; a apresentar à orientação em 12/01/2027
+status: aceita pelo autor, com um ponto reaberto (C43); a apresentar à orientação em 12/01/2027
 tags: [decisão-relevante, avaliação, r3, c42, c34, intervalo, bloco, amostra, sorteio]
 ---
 
@@ -85,6 +85,20 @@ dentro da conta e a pausa a cada dois pares de blocos.
   parecido, o intervalo ainda cobre um pouco menos do que diz.
 - A tabela de poder da decisão de 14/12 deixa de valer. Vale a da nota de
   pesquisa, com o desenho verdadeiro.
+
+## Correção na noite de 22/12: o bloco tem três, a sequência chega a seis
+
+A revisão independente do código mostrou que a frase "no máximo três itens
+seguidos da mesma condição", na seção "Decisão", não descreve o que o protocolo
+faz. O bloco tem até três itens. Os blocos andam aos pares, com uma moeda por
+par, como o protocolo de 08/12 manda, e dois pares vizinhos podem se emendar em
+até seis itens da mesma condição.
+
+As duas regras não cabem juntas: ou uma moeda por par, ou no máximo três
+seguidos. A escolha é do autor e está aberta como C43. Até ela fechar, o gerador
+da página segue com uma moeda por par, e a outra ordem fica pronta como opção. A
+medição está na seção 3.1 da nota de pesquisa. Nada disso muda o sorteio dos 40
+itens nem a conta do intervalo.
 
 ## Critério de revisão
 
