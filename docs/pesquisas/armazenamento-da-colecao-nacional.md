@@ -448,6 +448,8 @@ cauda da latência piora, e o recall do 1,5 bit cai um pouco. Subir a sobreamost
 muda o recall. O 2 bits ganha 0,0013 de Recall\@10 e custa 0,8 GiB a mais, numa VM que já trabalha com
 swap.
 
+**Errata de 22/12.** Pela tabela acima, o custo do 2 bits é de 0,7 GiB (6,6 contra 5,9 GiB), e não de 0,8. O texto do TCC usa o da tabela.
+
 **Decisão.** O autor adotou em 15/12 a variante C: 1,5 bit, `memory: pinned`, com rescore e
 sobreamostragem 3. Ver a revisão em `TCC/decisões/2026-12-15-armazenamento-da-colecao-nacional.md`.
 

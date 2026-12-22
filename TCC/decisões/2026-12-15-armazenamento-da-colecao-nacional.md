@@ -132,6 +132,8 @@ critério.
 **Por que não o de 2 bits.** O recall é um pouco maior, mas ocupa 0,8 GiB a mais
 numa VM que já trabalha com swap, e a latência é a mesma.
 
+**Errata de 22/12.** A tabela de memória da pesquisa registra 5,9 GiB no de 1,5 bit e 6,6 GiB no de 2 bits, uma diferença de 0,7 GiB. Os valores de 6,0 e 6,8 GiB e a diferença de 0,8 GiB não têm leitura bruta registrada. O texto do TCC usa os da tabela.
+
 **Consequências da revisão.**
 
 - A busca exata da avaliação não muda: ela é em numpy, fora do Qdrant. Muda o
