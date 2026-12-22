@@ -538,6 +538,17 @@ def _validar_lista_sem_pagina(tex: str) -> list[str]:
     return erros
 
 
+def _validar_bloco_lista_siglas(bloco: str, titulo: str) -> None:
+    """Guia (PDF p. 37, §2.5.1 e §2.6): título, sem número de página e sem alterar espaçamento."""
+    assert titulo in bloco
+    assert r"\thispagestyle{empty}" in bloco
+    assert "singlespace" not in bloco, (
+        "a lista de siglas usa o espaçamento 1,5 global (guia, PDF p. 37), sem singlespace"
+    )
+    assert r"\input{siglas-lista}" in bloco
+    assert r"\clearpage" in bloco
+
+
 def _validar_ordem_pretextual_sibi(sibi_sem_comentarios: str) -> None:
     """Guia (§3.2) e NBR 14724: listas de figuras/tabelas (se houver) precedem a de siglas."""
     assert r"\ufopalistasiglas" in sibi_sem_comentarios, (
@@ -743,13 +754,7 @@ def test_ufopa_sty_define_lista_de_siglas_conforme_guia():
     conteudo = UFOPA_STY.read_text(encoding="utf-8")
     assert r"\newcommand{\ufopalistasiglas}" in conteudo
     bloco = conteudo.split(r"\newcommand{\ufopalistasiglas}", 1)[1].split(r"\newcommand", 1)[0]
-    assert siglas.TITULO_LISTA in bloco
-    assert r"\thispagestyle{empty}" in bloco
-    assert "singlespace" not in bloco, (
-        "a lista de siglas usa o espaçamento 1,5 global (guia, PDF p. 37), sem singlespace"
-    )
-    assert r"\input{siglas-lista}" in bloco
-    assert r"\clearpage" in bloco
+    _validar_bloco_lista_siglas(bloco, siglas.TITULO_LISTA)
 
 
 def test_posicionamento_nos_tres_alvos():
@@ -953,6 +958,30 @@ def test_contraprova_lista_sem_pagina_e_ordem_nbr_14724():
         pass
     else:
         raise AssertionError("ordem invertida de \\listoffigures após \\ufopalistasiglas passou")
+
+
+def test_contraprova_espacamento_bloco_lista_siglas():
+    siglas = _carregar_siglas()
+    bloco_valido = (
+        r"\thispagestyle{empty}"
+        f"\n{siglas.TITULO_LISTA}\n"
+        r"\par\vspace{\baselineskip}"
+        "\n"
+        r"\input{siglas-lista}"
+        "\n"
+        r"\clearpage"
+    )
+    _validar_bloco_lista_siglas(bloco_valido, siglas.TITULO_LISTA)
+
+    for instrucao in (
+        r"\begin{singlespace}",
+        r"\setstretch{1.0}",
+        r"\linespread{1.0}",
+        r"\doublespacing",
+        r"\renewcommand{\baselinestretch}{1.0}",
+    ):
+        with pytest.raises(AssertionError):
+            _validar_bloco_lista_siglas(f"{bloco_valido}\n{instrucao}", siglas.TITULO_LISTA)
 
 
 def test_contraprova_codigos_detectam_mencao_precoce_sem_ref():
