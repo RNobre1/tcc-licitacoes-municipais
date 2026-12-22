@@ -39,10 +39,11 @@ from __future__ import annotations
 import html
 import importlib
 import re
-import pytest
 import xml.etree.ElementTree as ET
 from functools import cache
 from pathlib import Path
+
+import pytest
 
 RAIZ = Path(__file__).resolve().parent.parent
 ALVO_GERADO = RAIZ / "texto" / "comum" / "siglas-lista.tex"
@@ -542,8 +543,12 @@ def _validar_bloco_lista_siglas(bloco: str, titulo: str) -> None:
     """Guia (PDF p. 37, §2.5.1 e §2.6): título, sem número de página e sem alterar espaçamento."""
     assert titulo in bloco
     assert r"\thispagestyle{empty}" in bloco
-    assert "singlespace" not in bloco, (
-        "a lista de siglas usa o espaçamento 1,5 global (guia, PDF p. 37), sem singlespace"
+    proibido = re.search(
+        r"singlespace|\\(?:singlespacing|setstretch|linespread|doublespacing|baselinestretch)\b",
+        bloco,
+    )
+    assert proibido is None, (
+        f"a lista de siglas usa o espaçamento 1,5 global (guia, PDF p. 37), sem {proibido.group(0)}"
     )
     assert r"\input{siglas-lista}" in bloco
     assert r"\clearpage" in bloco
