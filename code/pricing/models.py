@@ -255,6 +255,15 @@ class ScreeningDecision(models.Model):
         decision: str,
     ) -> ScreeningDecision:
         now = timezone.now()
+        update_fields = [
+            "decision",
+            "recorded_item_id",
+            "item_short_description",
+            "item_description",
+            "updated_at",
+        ]
+        if decision != cls.Decision.ACCEPT:
+            update_fields.extend(["manually_disregarded", "disregard_justification"])
         rows = cls.objects.bulk_create(
             [
                 cls(
@@ -272,16 +281,10 @@ class ScreeningDecision(models.Model):
             ],
             update_conflicts=True,
             unique_fields=["item", "candidate_id"],
-            update_fields=[
-                "decision",
-                "manually_disregarded",
-                "disregard_justification",
-                "recorded_item_id",
-                "item_short_description",
-                "item_description",
-                "updated_at",
-            ],
+            update_fields=update_fields,
         )
+        if decision == cls.Decision.ACCEPT:
+            rows[0].refresh_from_db()
         return rows[0]
 
     @classmethod
