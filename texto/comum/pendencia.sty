@@ -25,8 +25,9 @@
 % fontes a manter, e o segundo envelheceria. Aqui há um fonte só, e dois modos de
 % compilá-lo.
 %
-% Coberto por tests/test_entregas_apresentaveis.py, que confere que nenhum PDF
-% apresentável contém a palavra que o marcador imprime.
+% Coberto por tests/test_entregas_apresentaveis.py (que confere que nenhum PDF
+% apresentável contém a palavra que o marcador imprime) e
+% tests/test_marcador_pendente.py (espaçamento e pontuação nos dois modos).
 % =============================================================================
 
 \NeedsTeXFormat{LaTeX2e}
@@ -40,9 +41,22 @@
 \fi
 
 \ifufopa@limpo
-  % Engole o argumento sem imprimir nada. O `\ignorespaces` evita que o espaço
-  % que vinha antes do marcador vire espaço duplo no parágrafo.
-  \newcommand{\pendente}[1]{\ignorespaces}
+  % Engole o argumento sem imprimir nada. Em modo horizontal, remove o espaço
+  % que vinha antes do marcador (`\unskip`) quando o próximo token não-espaço é
+  % pontuação (`.`, `,`, `;`, `:`, `)`, `?`, `!`), evitando `"a ."`; nos demais
+  % casos, apenas `\ignorespaces` consome os espaços seguintes para preservar um
+  % único espaço entre palavras e não gerar espaço inicial no parágrafo.
+  \newcommand{\ufopa@se@pontuacao}[1]{%
+    \@ifnextchar.{#1}{%
+    \@ifnextchar,{#1}{%
+    \@ifnextchar;{#1}{%
+    \@ifnextchar:{#1}{%
+    \@ifnextchar){#1}{%
+    \@ifnextchar?{#1}{%
+    \@ifnextchar!{#1}{%
+      \ignorespaces}}}}}}}%
+  }
+  \newcommand{\pendente}[1]{\ufopa@se@pontuacao{\ifhmode\unskip\fi\ignorespaces}}
 \else
   \newcommand{\pendente}[1]{{\color{red}\textbf{[PENDENTE]} \textit{#1}}}
 \fi
