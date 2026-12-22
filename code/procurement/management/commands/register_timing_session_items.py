@@ -15,6 +15,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from config.numbers import is_thousands_only
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import canonicalize_unit
 from pricing.formatting import format_decimal
@@ -52,7 +53,10 @@ def _format_quantity_for_form(raw_quantity: Any) -> str:
         # Already Brazilian notation (explicit decimal comma): pass directly to RequestedItemForm.
         if "," in text:
             return text
-        # Report quantities use standard JSON/Decimal dot notation ("12.5" -> "12,50").
+        # Dot groups of three digits are thousands ("1.650" = 1650): the form reads them as-is.
+        if is_thousands_only(text):
+            return text
+        # Any other dot is a decimal point ("12.5" -> "12,50").
         try:
             decimal_val = Decimal(text)
         except InvalidOperation:
