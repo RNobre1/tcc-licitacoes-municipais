@@ -18,11 +18,11 @@ from pricing.estimation import (
     EstimationMethodSource,
     MadScaleSource,
     build_calculation_memo,
-    resolve_estimation_method,
     calculate_mean,
     calculate_median,
     calculate_min,
     requires_justification,
+    resolve_estimation_method,
 )
 
 
@@ -1020,9 +1020,7 @@ class TestCalculationMemoAndMadScreening:
         "median_price",
         [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
     )
-    def test_criterion_range_with_sub_centavo_median_has_empty_display_interval(
-        self, median_price
-    ):
+    def test_criterion_range_with_sub_centavo_median_has_empty_display_interval(self, median_price):
         memo = build_calculation_memo(
             self._candidates_from_prices([median_price, median_price, median_price])
         )
@@ -1030,7 +1028,6 @@ class TestCalculationMemoAndMadScreening:
         assert memo.criterion_range.display_lower == Decimal("0.01")
         assert memo.criterion_range.display_upper == Decimal("0.00")
         assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
-
 
 
 class TestEstimationMethodAndManualDisregard:
@@ -1076,9 +1073,7 @@ class TestEstimationMethodAndManualDisregard:
     def test_build_calculation_memo_records_method_source_and_exact_decimal_estimated_value(
         self, method, expected
     ):
-        cands = self._candidates_from_prices(
-            [Decimal("10.00"), Decimal("11.00"), Decimal("11.00")]
-        )
+        cands = self._candidates_from_prices([Decimal("10.00"), Decimal("11.00"), Decimal("11.00")])
         source = EstimationMethodSource.SURVEY if method is not None else None
         memo = build_calculation_memo(
             cands,
@@ -1114,7 +1109,9 @@ class TestEstimationMethodAndManualDisregard:
 
         disregarded = memo.entries[3]
         assert disregarded.status == CalculationPriceStatus.MANUALLY_DISREGARDED
-        assert disregarded.disregard_justification == "Fornecedor em outra região com frete incluso."
+        assert (
+            disregarded.disregard_justification == "Fornecedor em outra região com frete incluso."
+        )
         assert memo.manually_disregarded_entries == (disregarded,)
         assert memo.manually_disregarded_candidate_ids == {4}
         assert memo.flagged_entries == ()
@@ -1163,7 +1160,9 @@ class TestEstimationMethodAndManualDisregard:
         assert memo_shifted.estimated_value == Decimal("10.00")
 
         # Even below n=3 (where MAD does not run), persisted manual disregard still applies
-        cands_two = self._candidates_from_prices([Decimal("10.00"), Decimal("11.00"), Decimal("100.00")])[1:]
+        cands_two = self._candidates_from_prices(
+            [Decimal("10.00"), Decimal("11.00"), Decimal("100.00")]
+        )[1:]
         memo_two = build_calculation_memo(
             cands_two,
             estimation_method=EstimationMethod.MEAN,

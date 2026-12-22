@@ -319,7 +319,10 @@ def test_sample_justification_appears_below_three_prices_and_persists_independen
 
     client.post(
         reverse("pricing:item_method", args=[item.id]),
-        {"estimation_method": EstimationMethod.MEAN.value, "method_justification": "Troca do item."},
+        {
+            "estimation_method": EstimationMethod.MEAN.value,
+            "method_justification": "Troca do item.",
+        },
     )
 
     html_two = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
@@ -444,7 +447,9 @@ def test_manual_disregard_updates_value_without_recomputing_mad_and_can_be_resto
 
     before = client.get(reverse("pricing:screening", args=[item.id]))
     before_range = before.context["estimate"]["calculation_memo"].criterion_range
-    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*20,00", before.content.decode(), re.S)
+    assert re.search(
+        r"<strong>Valor estimado:</strong>.*?R\$\s*20,00", before.content.decode(), re.S
+    )
 
     disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
     resp = client.post(disregard_url, {"justification": "Preço fora da realidade local."})
@@ -619,7 +624,7 @@ def test_procurement_detail_shows_estimated_value_and_all_five_pending_states_wi
     assert "Justificativa do conjunto ausente" in row_b
     assert "Método não escolhido" not in row_b
 
-    # Save survey method + methodology justification -> clears survey pending & item_a method pending
+    # Save survey method + justification -> clears survey pending & item_a method pending
     PriceSurvey.record(
         proc,
         estimation_method=EstimationMethod.MEDIAN.value,
