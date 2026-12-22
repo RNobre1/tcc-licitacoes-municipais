@@ -380,7 +380,7 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
             "criterio_discrepancia": {
                 "nome": "MAD sobre o logaritmo do preço",
                 "constante_escala": "1.4826",
-                "limiar_desvio": 3,
+                "limiar_desvio": "3",
                 "tolerancia_distancia": "0.000000001",
                 "piso_escala": "0.07438118377140325",
                 "minimo_descarte_automatico": 5,
@@ -455,8 +455,85 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
 
     assert doc.canonical_bytes == expected_bytes
     assert doc.canonical_sha256 == (
-        "aa7db75a3e4672dba5e4c8d544f99785810adfc19fb9d44d948494e03cdda5f6"
+        "e558feece4037e1e4bafa1c19428920e87793f6d140e3ad4deb92d811d9ccad9"
     )
+
+
+def test_threshold_values_are_decimal_text_because_integers_are_only_for_counts_and_sequences():
+    # Part B.1: integer only for counts and sequence numbers. A discrepancy threshold is neither.
+    prov = _make_provenance(awarded_price=Decimal("10.5000"))
+    entry = CalculationMemoEntry(
+        candidate_id=1,
+        agency="Prefeitura Modelo",
+        date=datetime.date(2026, 10, 15),
+        provenance="https://pncp.gov.br/app/editais/00000000000000/2026/1",
+        price=Decimal("10.5000"),
+        status=CalculationPriceStatus.USED,
+        criterion="MAD sobre o logaritmo do preço",
+        threshold=3,
+        distance=0.5,
+    )
+    memo = CalculationMemo(
+        entries=(entry,),
+        initial_count=1,
+        remaining_count=1,
+        mean=Decimal("10.5"),
+        median=Decimal("10.5"),
+        min=Decimal("10.5"),
+        scale_source=MadScaleSource.FLOOR,
+        scale=0.0745,
+        criterion_range=CriterionRange(
+            lower=9.0,
+            upper=12.0,
+            display_lower=Decimal("9.00"),
+            display_upper=Decimal("12.00"),
+        ),
+        estimation_method=EstimationMethod.MEAN,
+        method_source=EstimationMethodSource.SURVEY,
+        estimated_value=Decimal("10.5"),
+    )
+    procurement = SimpleNamespace(id=1, title="Compra Fictícia Fixa", is_demo=False)
+    survey = SimpleNamespace(
+        estimation_method="mean",
+        methodology_justification="Média aritmética simples.",
+        started_at=datetime.datetime(2026, 11, 1, 10, 0, tzinfo=datetime.UTC),
+        closed_at=datetime.datetime(2026, 11, 1, 12, 0, tzinfo=datetime.UTC),
+    )
+    item = SimpleNamespace(
+        id=1,
+        short_description="Item Fixo",
+        description="Descrição fixa do item.",
+        quantity=Decimal("2"),
+        unit="CAT:UN",
+        requesting_department="Administração",
+    )
+    item_summary = SimpleNamespace(
+        estimated_value=Decimal("10.5"),
+        pending=(),
+        pending_labels=(),
+        calculation_memo=memo,
+        effective_method="mean",
+        method_source="survey",
+        method_justification="",
+        sample_justification="Apenas uma referência disponível.",
+    )
+
+    doc = build_canonical_document(
+        procurement=procurement,
+        price_survey=survey,
+        items=[item],
+        item_summaries={1: item_summary},
+        provenance_by_key={(1, Decimal("10.5000")): prov},
+        version=1,
+        issued_at=datetime.datetime(2026, 11, 1, 13, 0, tzinfo=datetime.UTC),
+        research_responsible="Servidor Fictício — Chefe de Compras",
+        salt="0123456789abcdef" * 4,
+    )
+    parsed = json.loads(doc.canonical_text)
+
+    criterio = parsed["metodologia"]["criterio_discrepancia"]
+    assert criterio["limiar_desvio"] == "3"
+    assert parsed["itens"][0]["precos"][0]["limiar"] == "3"
 
 
 def test_calculation_fingerprint_ignores_version_salt_issued_at_responsible_and_provenance():

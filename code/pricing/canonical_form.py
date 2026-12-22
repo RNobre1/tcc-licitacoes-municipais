@@ -316,7 +316,7 @@ def _build_calculation_core(
                     k.SITUACAO: status_val,
                     k.JUSTIFICATIVA_DESCONSIDERACAO: entry.disregard_justification,
                     k.CRITERIO: entry.criterion,
-                    k.LIMIAR: int(entry.threshold) if entry.threshold is not None else None,
+                    k.LIMIAR: _decimal_to_simple_str(entry.threshold),
                     k.DISTANCIA: _decimal_to_simple_str(entry.distance),
                 }
             )
@@ -367,7 +367,7 @@ def _build_calculation_core(
             k.CRITERIO_DISCREPANCIA: {
                 k.NOME: MAD_CRITERION_LABEL,
                 k.CONSTANTE_ESCALA: _decimal_to_simple_str(MAD_SCALE_CONSTANT),
-                k.LIMIAR_DESVIO: int(MAD_OUTLIER_THRESHOLD),
+                k.LIMIAR_DESVIO: _decimal_to_simple_str(MAD_OUTLIER_THRESHOLD),
                 k.TOLERANCIA_DISTANCIA: _decimal_to_simple_str(MAD_DISTANCE_TOLERANCE),
                 k.PISO_ESCALA: _decimal_to_simple_str(MAD_FLOOR),
                 k.MINIMO_DESCARTE_AUTOMATICO: int(MAD_MIN_AUTO_DISCARD_COUNT),
