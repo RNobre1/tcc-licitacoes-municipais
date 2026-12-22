@@ -65,7 +65,7 @@ class PriceProvenance:
     published_on: datetime.date
     source_description: str
     source_unit: str
-    source_quantity: Decimal
+    source_quantity: Decimal | None
     awarded_unit_price: Decimal
     portal_url: str
     result_api_url: str
@@ -434,9 +434,8 @@ def _resolve_single_item(
 
     source_description = str(source_item_obj.get("descricao") or "").strip()
     source_unit = str(source_item_obj.get("unidadeMedida") or "")
+    # Quantity as the source record publishes it; absent stays None, never our own column.
     source_quantity = _parse_decimal(source_item_obj.get("quantidade"))
-    if source_quantity is None:
-        source_quantity = pi.quantity
 
     assert matched_awarded_price is not None
     provenance = PriceProvenance(

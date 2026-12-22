@@ -8,6 +8,7 @@ from django.test.utils import CaptureQueriesContext
 from quotation_map_factories import create_public_item_with_records
 
 from ingestion.models import PublicItem, RawRecord
+from pricing.canonical_form import CANONICAL_KEYS, _serialize_provenance
 from pricing.provenance import (
     ProvenanceRequest,
     resolve_price_provenance,
@@ -15,6 +16,27 @@ from pricing.provenance import (
 )
 
 pytestmark = pytest.mark.django_db
+
+
+def test_source_quantity_is_null_when_source_record_has_none_and_never_falls_back_to_our_column():
+    # The source record is PNCP's item. Our own RequestedItem/PublicItem quantity is not a
+    # substitute for the quantity the source published; a missing value stays null.
+    pi = create_public_item_with_records(
+        items_payload=[
+            {
+                "numeroItem": 1,
+                "descricao": "DEMO-Papel sulfite A4 75g/m2 resma com 500 folhas",
+                "unidadeMedida": "RESMA",
+            }
+        ],
+    )
+
+    resolution = resolve_price_provenance(pi, Decimal("27.8000"))
+
+    assert resolution.ok is True
+    assert resolution.provenance.source_quantity is None
+    assert pi.quantity == Decimal("100.0000")
+    assert _serialize_provenance(resolution.provenance)[CANONICAL_KEYS.QUANTIDADE_ORIGEM] is None
 
 
 def test_resolve_provenance_from_listing_publication_and_excludes_supplier():
