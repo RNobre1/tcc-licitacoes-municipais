@@ -202,7 +202,7 @@ def _injetar_texto_de_figuras(texto: str) -> str:
             )
         return f"\n{textos_figuras[caminho]}\n"
 
-    return re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", _trocar, texto)
+    return re.sub(r"\\includegraphics\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]+)\}", _trocar, texto)
 
 
 def _sem_comentarios(texto: str) -> str:
