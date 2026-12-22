@@ -252,7 +252,8 @@ O caminho crítico em 22/12/2026, só para orientar a leitura:
    itens cronometrados, que sai dos relatórios do conjunto de avaliação e foi
    aceito pela orientação em 22/12 (C34). Falta também reforçar a
    fundamentação da margem de 20%, por literatura ou por consulta a
-   especialistas (C41).
+   especialistas (C41), e decidir a troca do intervalo do R3, que cobre menos
+   do que diz (C42).
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede
