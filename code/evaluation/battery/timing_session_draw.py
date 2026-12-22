@@ -18,6 +18,7 @@ from evaluation.battery.draw_common import (
     load_and_verify_split,
     load_json_file,
     load_quotation_reports,
+    ordinal_label,
     parse_item_stratum_id,
     resolve_sample_exclusions,
 )
@@ -48,11 +49,16 @@ class TimingSessionCandidateItem:
 
 def _coerce_candidate(
     raw: TimingSessionCandidateItem | Mapping[str, Any],
+    *,
+    pos: int | None = None,
 ) -> TimingSessionCandidateItem:
+    pos_label = f"{ordinal_label(pos)} candidate item" if pos is not None else "candidate item"
     if isinstance(raw, TimingSessionCandidateItem):
         return raw
     if not isinstance(raw, Mapping):
-        raise ValueError(f"Candidate item must be a mapping or TimingSessionCandidateItem: {raw!r}")
+        raise ValueError(
+            f"{pos_label.capitalize()} must be a mapping or TimingSessionCandidateItem"
+        )
 
     item_id = raw.get("item_id")
     report_id = raw.get("report_id")
@@ -63,9 +69,9 @@ def _coerce_candidate(
     raw_u = raw.get("unit")
 
     if not isinstance(short_desc, str):
-        raise ValueError(f"Invalid short_description for item {item_id!r}")
+        raise ValueError(f"Invalid short_description at {pos_label}")
     if not isinstance(desc, str):
-        raise ValueError(f"Missing description for item {item_id!r}")
+        raise ValueError(f"Missing description at {pos_label}")
     query_text = raw.get("query_text")
     if query_text is None:
         query_text = compose_query_text(short_desc, desc)
@@ -104,32 +110,33 @@ def draw_timing_session_items(
     items_by_id: dict[str, TimingSessionCandidateItem] = {}
     universe_counts_by_stratum: dict[str, int] = {}
 
-    for raw_entry in items:
-        item = _coerce_candidate(raw_entry)
+    for pos, raw_entry in enumerate(items, start=1):
+        pos_label = f"{ordinal_label(pos)} candidate item"
+        item = _coerce_candidate(raw_entry, pos=pos)
         item_id = item.item_id.strip() if isinstance(item.item_id, str) else ""
         if not item_id or item_id != item.item_id:
-            raise ValueError(f"Invalid item_id: {item.item_id!r}")
+            raise ValueError(f"Invalid item_id at {pos_label}")
         if item_id in items_by_id:
-            raise ValueError(f"Duplicate item_id in universe: {item_id!r}")
+            raise ValueError(f"Duplicate item_id in universe at {pos_label}")
 
         report_id = item.report_id.strip() if isinstance(item.report_id, str) else ""
         if not report_id or report_id != item.report_id:
-            raise ValueError(f"Missing or invalid report_id for item {item_id!r}")
+            raise ValueError(f"Missing or invalid report_id at {pos_label}")
 
         if isinstance(item.item_number, bool) or not isinstance(item.item_number, int):
-            raise ValueError(f"Invalid item_number for item {item_id!r}")
+            raise ValueError(f"Invalid item_number at {pos_label}")
 
         if not isinstance(item.query_text, str) or not item.query_text.strip():
-            raise ValueError(f"Missing description for item {item_id!r}")
+            raise ValueError(f"Missing description at {pos_label}")
         # Presence check only: preserve verbatim report unit without calling strip().
         if not isinstance(item.unit, str) or not item.unit or item.unit.isspace():
-            raise ValueError(f"Missing unit for item {item_id!r}")
+            raise ValueError(f"Missing unit at {pos_label}")
         if (
             item.quantity is None
             or isinstance(item.quantity, bool)
             or (isinstance(item.quantity, str) and not item.quantity.strip())
         ):
-            raise ValueError(f"Missing quantity for item {item_id!r}")
+            raise ValueError(f"Missing quantity at {pos_label}")
 
         items_by_id[item_id] = item
         universe_counts_by_stratum[report_id] = universe_counts_by_stratum.get(report_id, 0) + 1
@@ -184,12 +191,16 @@ def draw_timing_session_items(
     }
     allocations = apportion_hamilton(eligible_counts_by_stratum, sample_size)
 
-    single_item_strata = sorted(rep for rep, quota in allocations.items() if quota == 1)
-    if single_item_strata:
+    single_item_positions = [
+        ordinal_label(pos)
+        for pos, rep in enumerate(sorted(allocations), start=1)
+        if allocations[rep] == 1
+    ]
+    if single_item_positions:
         raise ValueError(
-            "Refusing allocation yielding 1 item for report(s) "
+            "Refusing allocation yielding 1 item for stratum position(s) "
             "(timing session requires at least 2 items per procurement): "
-            + ", ".join(single_item_strata)
+            + ", ".join(single_item_positions)
         )
 
     rng = np.random.default_rng(seed)
@@ -282,21 +293,20 @@ def _load_price_guess_exclusions(
 ) -> set[str]:
     raw_anchor = load_json_file(anchor_path, label="Price guess anchor file")
     if not isinstance(raw_anchor, list) or not raw_anchor:
-        raise ValueError(f"Price guess anchor file must be a non-empty JSON list: {anchor_path}")
+        raise ValueError("Price guess anchor file must be a non-empty JSON list")
 
     pg_ids: set[str] = set()
-    for idx, entry in enumerate(raw_anchor):
+    for pos, entry in enumerate(raw_anchor, start=1):
+        entry_label = f"{ordinal_label(pos)} price guess anchor entry"
         if not isinstance(entry, Mapping):
-            raise ValueError(f"Price guess anchor entry {idx} must be a JSON object")
+            raise ValueError(f"{entry_label} must be a JSON object")
         iid = entry.get("item_id")
         if not isinstance(iid, str) or not iid.strip() or iid != iid.strip():
-            raise ValueError(f"Price guess anchor entry {idx} missing valid 'item_id'")
+            raise ValueError(f"{entry_label} missing valid 'item_id'")
         if iid in pg_ids:
-            raise ValueError(f"Duplicate item_id {iid!r} in price guess anchor file")
+            raise ValueError(f"Duplicate item_id at {entry_label}")
         if iid not in valid_split_ids:
-            raise ValueError(
-                f"Price guess anchor entry {idx} item_id {iid!r} is outside dataset split"
-            )
+            raise ValueError(f"{entry_label} item_id is outside dataset split")
         pg_ids.add(iid)
     return pg_ids
 
@@ -359,26 +369,38 @@ def run_timing_session_draw(
         resolved_eval_dir,
         report_pattern=report_pattern,
     )
+    report_pos_by_id = {rep_id: pos for pos, rep_id in enumerate(sorted(reports_by_id), start=1)}
 
     split_queries_by_id: dict[str, str] = {}
     measurement_candidates: list[TimingSessionCandidateItem] = []
     measurement_set = set(measurement_ids)
 
-    for iid in all_split_ids:
-        rep_id, item_num = parse_item_stratum_id(iid)
+    for split_pos, iid in enumerate(all_split_ids, start=1):
+        try:
+            rep_id, item_num = parse_item_stratum_id(iid)
+        except ValueError as exc:
+            raise ValueError(
+                f"Malformed item identifier at {ordinal_label(split_pos)} split item"
+            ) from exc
         if rep_id not in reports_by_id:
-            raise ValueError(f"Stratum {rep_id!r} for item {iid!r} is missing from report files")
+            raise ValueError(
+                f"Missing quotation report stratum for {ordinal_label(split_pos)} split item"
+            )
+        rep_pos_label = f"{ordinal_label(report_pos_by_id[rep_id])} quotation report"
+        item_pos_num = item_num if item_num >= 1 else split_pos
+        item_pos_label = f"{ordinal_label(item_pos_num)} item"
+
         raw_it = reports_by_id[rep_id].get(item_num)
         if raw_it is None:
-            raise ValueError(f"Item {iid!r} missing from quotation report {rep_id!r}")
+            raise ValueError(f"{item_pos_label} missing from {rep_pos_label}")
 
         raw_short = raw_it.get("short_description")
         short_desc = "" if raw_short is None else raw_short
         if not isinstance(short_desc, str):
-            raise ValueError(f"Invalid short_description in report {rep_id!r} item {item_num}")
+            raise ValueError(f"Invalid short_description at {item_pos_label} of {rep_pos_label}")
         raw_desc = raw_it.get("description")
         if not isinstance(raw_desc, str):
-            raise ValueError(f"Missing description in report {rep_id!r} item {item_num}")
+            raise ValueError(f"Missing description at {item_pos_label} of {rep_pos_label}")
         query_desc = compose_query_text(short_desc, raw_desc)
         split_queries_by_id[iid] = query_desc
 

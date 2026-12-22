@@ -19,6 +19,17 @@ DEFAULT_REPORT_PATTERN = "*Cotacao*.json"
 MANIFEST_FILENAME = "manifesto.json"
 
 
+def ordinal_label(position: int) -> str:
+    """Format a 1-based position as an English ordinal string without exposing IDs."""
+    if position < 1:
+        return str(position)
+    if 10 <= (position % 100) <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(position % 10, "th")
+    return f"{position}{suffix}"
+
+
 @dataclass(frozen=True, slots=True)
 class SplitData:
     tuning_items: tuple[str, ...]
@@ -44,10 +55,10 @@ def apportion_hamilton(
         return {}
 
     validated_counts: dict[str, int] = {}
-    for report_id, count in sorted(stratum_counts.items()):
+    for pos, (report_id, count) in enumerate(sorted(stratum_counts.items()), start=1):
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise ValueError(
-                f"Stratum {report_id!r} count must be a non-negative integer, got {count!r}"
+                f"{ordinal_label(pos)} stratum count must be a non-negative integer, got {count!r}"
             )
         validated_counts[str(report_id)] = count
 
@@ -78,21 +89,21 @@ def parse_item_stratum_id(item_id: str) -> tuple[str, int]:
     """Extract ``(report_id, item_number)`` from canonical ``<report_id>_<item_number>``."""
     report_id, separator, item_num_str = item_id.rpartition("_")
     if not separator or not report_id.strip():
-        raise ValueError(f"Malformed item_id: {item_id!r}")
+        raise ValueError("Malformed item_id")
     try:
         item_number = int(item_num_str)
     except ValueError as exc:
-        raise ValueError(f"Malformed item number in item_id: {item_id!r}") from exc
+        raise ValueError("Malformed item number in item_id") from exc
     return report_id, item_number
 
 
 def load_json_file(path: Path, *, label: str) -> Any:
     if not path.is_file():
-        raise ValueError(f"{label} does not exist: {path}")
+        raise ValueError(f"{label} does not exist")
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Invalid JSON in {label}: {path}") from exc
+        raise ValueError(f"Invalid JSON in {label}") from exc
 
 
 def resolve_code_version(repo_anchor: Path) -> dict[str, Any]:
@@ -128,10 +139,10 @@ def load_and_verify_split(split_path: Path) -> SplitData:
         measurement_items = [str(x) for x in split_data["measurement_items"]]
         split_hash = str(split_data["sha256_hash"])
     except (KeyError, TypeError) as exc:
-        raise ValueError(f"Malformed dataset split file: {split_path}") from exc
+        raise ValueError("Malformed dataset split file") from exc
 
     if not verify_split_hash(tuning_items, measurement_items, split_hash):
-        raise ValueError(f"Dataset split file failed SHA-256 verification: {split_path}")
+        raise ValueError("Dataset split file failed SHA-256 verification")
 
     overlap = set(tuning_items) & set(measurement_items)
     if overlap:
@@ -157,35 +168,35 @@ def load_quotation_reports(
     """Load quotation report JSONs matching `report_pattern` inside `eval_dir`."""
     report_files = sorted(path for path in eval_dir.glob(report_pattern) if path.is_file())
     if not report_files:
-        raise ValueError(
-            f"No quotation report files matched pattern {report_pattern!r} in {eval_dir}"
-        )
+        raise ValueError(f"No quotation report files matched pattern {report_pattern!r}")
 
     reports_by_id: dict[str, dict[int, Mapping[str, Any]]] = {}
     report_meta: list[dict[str, str]] = []
-    for report_file in report_files:
-        report_data = load_json_file(report_file, label="Quotation report")
+    for rep_pos, report_file in enumerate(report_files, start=1):
+        rep_label = f"{ordinal_label(rep_pos)} quotation report"
+        report_data = load_json_file(report_file, label=rep_label)
         if not isinstance(report_data, Mapping):
-            raise ValueError(f"Quotation report must be a JSON object: {report_file}")
+            raise ValueError(f"{rep_label} must be a JSON object")
         rep_id = str(report_data.get("report_id") or report_file.stem).strip()
         if not rep_id:
-            raise ValueError(f"Quotation report missing 'report_id': {report_file}")
+            raise ValueError(f"{rep_label} missing 'report_id'")
         if rep_id in reports_by_id:
-            raise ValueError(f"Duplicate quotation report_id {rep_id!r}")
+            raise ValueError(f"Duplicate quotation report_id in {rep_label}")
         raw_items = report_data.get("items")
         if not isinstance(raw_items, list):
-            raise ValueError(f"Quotation report missing 'items' list: {report_file}")
+            raise ValueError(f"{rep_label} missing 'items' list")
 
         by_num: dict[int, Mapping[str, Any]] = {}
-        for raw_it in raw_items:
+        for item_pos, raw_it in enumerate(raw_items, start=1):
+            item_label = f"{ordinal_label(item_pos)} item"
             if not isinstance(raw_it, Mapping):
-                raise ValueError(f"Invalid item object in report {report_file.name}")
+                raise ValueError(f"Invalid item object at {item_label} in {rep_label}")
             try:
                 num = int(raw_it["item_number"])
             except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError(f"Invalid item_number in report {report_file.name}") from exc
+                raise ValueError(f"Invalid item_number at {item_label} in {rep_label}") from exc
             if num in by_num:
-                raise ValueError(f"Duplicate item_number {num} in report {rep_id!r}")
+                raise ValueError(f"Duplicate item_number at {item_label} in {rep_label}")
             by_num[num] = raw_it
 
         reports_by_id[rep_id] = by_num
@@ -208,21 +219,22 @@ def resolve_sample_exclusions(
     """Resolve distinct judged sample item IDs 1-to-1 from `pares-amostra.json`."""
     raw_pairs = load_json_file(sample_pairs_path, label="Sample pairs file")
     if not isinstance(raw_pairs, list) or not raw_pairs:
-        raise ValueError(f"Sample pairs file must be a non-empty JSON list: {sample_pairs_path}")
+        raise ValueError("Sample pairs file must be a non-empty JSON list")
 
     query_by_code: dict[str, str] = {}
-    for idx, entry in enumerate(raw_pairs):
+    for entry_pos, entry in enumerate(raw_pairs, start=1):
+        entry_label = f"{ordinal_label(entry_pos)} sample pairs entry"
         if not isinstance(entry, Mapping):
-            raise ValueError(f"Sample pairs entry {idx} must be a JSON object")
+            raise ValueError(f"{entry_label} must be a JSON object")
         code = entry.get("item")
         query = entry.get("consulta")
         if not isinstance(code, str) or not code.strip():
-            raise ValueError(f"Sample pairs entry {idx} missing non-empty 'item' code")
+            raise ValueError(f"{entry_label} missing non-empty 'item' code")
         if not isinstance(query, str) or not query.strip():
-            raise ValueError(f"Sample pairs entry {idx} missing non-empty 'consulta'")
+            raise ValueError(f"{entry_label} missing non-empty 'consulta'")
         prev_query = query_by_code.get(code)
         if prev_query is not None and prev_query != query:
-            raise ValueError(f"Sample item code {code!r} has inconsistent 'consulta' values")
+            raise ValueError(f"{entry_label} has inconsistent 'consulta' values")
         query_by_code[code] = query
 
     ids_by_query: dict[str, list[str]] = {}
@@ -230,13 +242,16 @@ def resolve_sample_exclusions(
         ids_by_query.setdefault(query_text, []).append(item_id)
 
     excluded_ids: set[str] = set()
-    for code, query in sorted(query_by_code.items()):
+    for code_pos, (_code, query) in enumerate(sorted(query_by_code.items()), start=1):
         matches = ids_by_query.get(query, [])
         if not matches:
-            raise ValueError(f"Sample item code {code!r} could not be matched to any universe item")
+            raise ValueError(
+                f"{ordinal_label(code_pos)} sample item could not be matched to any universe item"
+            )
         if len(matches) > 1:
             raise ValueError(
-                f"Sample item code {code!r} matched {len(matches)} universe items ambiguously"
+                f"{ordinal_label(code_pos)} sample item matched {len(matches)} "
+                "universe items ambiguously"
             )
         excluded_ids.add(matches[0])
 

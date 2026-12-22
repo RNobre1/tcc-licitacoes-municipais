@@ -441,3 +441,310 @@ def test_draw_timing_session_items_refusals(tmp_path: Path):
             expected_price_guess_count=None,
             expected_eligible_count=None,
         )
+
+
+def _assert_no_sentinels(exc_msg: str, sentinels: tuple[str, ...]) -> None:
+    for s in sentinels:
+        assert s not in exc_msg, f"Sentinel {s!r} leaked into error message: {exc_msg!r}"
+
+
+def test_i1_draw_errors_omit_identifiers_and_content_and_report_positions(tmp_path: Path):
+    from evaluation.battery.draw_common import (
+        apportion_hamilton,
+        load_json_file,
+        load_quotation_reports,
+        parse_item_stratum_id,
+        resolve_sample_exclusions,
+    )
+    from evaluation.battery.timing_session_draw import (
+        draw_timing_session_items,
+        run_timing_session_draw,
+    )
+
+    sentinels = (
+        "SEGREDO_REP",
+        "SEGREDO_ITEM",
+        "SEGREDO_DESC",
+        "SEGREDO_ARQUIVO",
+        "SEGREDO_CODIGO",
+    )
+
+    # 1. apportion_hamilton & parse_item_stratum_id & load_json_file
+    with pytest.raises(ValueError, match="1st stratum") as exc:
+        apportion_hamilton({"SEGREDO_REP_A": -1, "SEGREDO_REP_B": 5}, 2)
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    with pytest.raises(ValueError) as exc:
+        parse_item_stratum_id("SEGREDO_ITEM_SEM_NUMERO")
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    missing_json = tmp_path / "SEGREDO_ARQUIVO_ausente.json"
+    with pytest.raises(ValueError) as exc:
+        load_json_file(missing_json, label="Sample pairs file")
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # 2. _coerce_candidate / draw_timing_session_items failure paths (lines 66, 111-132, 190-192)
+    valid_row = {
+        "item_id": "SEGREDO_REP_1_1",
+        "report_id": "SEGREDO_REP_1",
+        "item_number": 1,
+        "short_description": "Curta",
+        "description": "SEGREDO_DESC_1",
+        "quantity": "2",
+        "unit": "UN",
+    }
+
+    with pytest.raises(ValueError, match="2nd") as exc:
+        draw_timing_session_items(
+            [valid_row, "SEGREDO_ITEM_INVALID_RAW"],  # type: ignore[list-item]
+            judged_item_ids=[],
+            price_guess_item_ids=[],
+            sample_size=1,
+            expected_judged_count=None,
+            expected_price_guess_count=None,
+            expected_eligible_count=None,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    for bad_patch in (
+        {"short_description": 123},
+        {"description": None},
+        {"item_id": " SEGREDO_ITEM_BAD "},
+        {"item_id": "SEGREDO_REP_1_1"},  # duplicate of 1st
+        {"report_id": " SEGREDO_REP_BAD "},
+        {"item_number": "17"},
+        {"description": "   ", "short_description": ""},
+        {"unit": "   "},
+        {"quantity": None},
+    ):
+        bad_row = {
+            **valid_row,
+            "item_id": "SEGREDO_ITEM_2",
+            "item_number": 2,
+            **bad_patch,
+        }
+        with pytest.raises(ValueError, match="2nd") as exc:
+            draw_timing_session_items(
+                [valid_row, bad_row],
+                judged_item_ids=[],
+                price_guess_item_ids=[],
+                sample_size=2,
+                expected_judged_count=None,
+                expected_price_guess_count=None,
+                expected_eligible_count=None,
+            )
+        _assert_no_sentinels(str(exc.value), sentinels)
+
+    # single-item stratum refusal must print stratum ordinal, never report_id
+    one_item_universe = [
+        {
+            "item_id": f"SEGREDO_REP_A_{i}",
+            "report_id": "SEGREDO_REP_A",
+            "item_number": i,
+            "short_description": f"S1-{i}",
+            "description": f"SEGREDO_DESC_A_{i}",
+            "quantity": "1",
+            "unit": "UN",
+        }
+        for i in range(1, 53)
+    ] + [
+        {
+            "item_id": f"SEGREDO_REP_B_{i}",
+            "report_id": "SEGREDO_REP_B",
+            "item_number": i,
+            "short_description": f"S2-{i}",
+            "description": f"SEGREDO_DESC_B_{i}",
+            "quantity": "1",
+            "unit": "UN",
+        }
+        for i in range(1, 3)
+    ]
+    with pytest.raises(ValueError, match="2nd") as exc:
+        draw_timing_session_items(
+            one_item_universe,
+            judged_item_ids=[],
+            price_guess_item_ids=[],
+            sample_size=40,
+            expected_judged_count=None,
+            expected_price_guess_count=None,
+            expected_eligible_count=None,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # 3. _load_price_guess_exclusions failure paths (lines 295-298)
+    eval_base = _build_synthetic_r3_eval_dir(
+        tmp_path / "pg_errs",
+        report_specs=[("SEGREDO_REP_Alfa_Cotacao", 2, 18)],
+        judged_measurement_indices={"SEGREDO_REP_Alfa_Cotacao": [3]},
+        price_guess_measurement_indices={"SEGREDO_REP_Alfa_Cotacao": [4]},
+        extra_price_guess_tuning=0,
+    )
+    anc_path = eval_base / "palpites" / "ancora-pontuacao.json"
+    anc_path.write_text(
+        json.dumps([{"item_id": "SEGREDO_ITEM_4"}, {"item_id": "SEGREDO_ITEM_4"}]),
+        encoding="utf-8",
+    )
+    # 1st entry outside split (SEGREDO_ITEM_4 not in split)
+    with pytest.raises(ValueError, match="1st") as exc:
+        run_timing_session_draw(
+            eval_dir=eval_base,
+            output_dir=tmp_path / "out_pg_1",
+            sample_size=4,
+            expected_judged_count=1,
+            expected_price_guess_count=1,
+            expected_eligible_count=16,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # Duplicate item_id at 2nd entry
+    anc_path.write_text(
+        json.dumps(
+            [
+                {"item_id": "SEGREDO_REP_Alfa_Cotacao_4"},
+                {"item_id": "SEGREDO_REP_Alfa_Cotacao_4"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="2nd") as exc:
+        run_timing_session_draw(
+            eval_dir=eval_base,
+            output_dir=tmp_path / "out_pg_2",
+            sample_size=4,
+            expected_judged_count=1,
+            expected_price_guess_count=1,
+            expected_eligible_count=16,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # 4. run_timing_session_draw item/report validation failure paths (lines 370-381)
+    def make_sentinel_eval(sub: str) -> Path:
+        return _build_synthetic_r3_eval_dir(
+            tmp_path / sub,
+            report_specs=[
+                ("SEGREDO_REP_Alfa_Cotacao", 5, 15),
+                ("SEGREDO_REP_Beta_Cotacao", 5, 15),
+            ],
+            judged_measurement_indices={
+                "SEGREDO_REP_Alfa_Cotacao": [6],
+                "SEGREDO_REP_Beta_Cotacao": [],
+            },
+            price_guess_measurement_indices={
+                "SEGREDO_REP_Alfa_Cotacao": [7],
+                "SEGREDO_REP_Beta_Cotacao": [],
+            },
+            extra_price_guess_tuning=0,
+        )
+
+    # Missing item 17 from 1st report
+    e_miss_item = make_sentinel_eval("miss_item")
+    r1_path = e_miss_item / "SEGREDO_REP_Alfa_Cotacao.json"
+    r1_data = json.loads(r1_path.read_text(encoding="utf-8"))
+    r1_data["items"] = [it for it in r1_data["items"] if it["item_number"] != 17]
+    r1_path.write_text(json.dumps(r1_data), encoding="utf-8")
+    with pytest.raises(ValueError, match="17th.*1st") as exc:
+        run_timing_session_draw(
+            eval_dir=e_miss_item,
+            output_dir=tmp_path / "out_miss_item",
+            sample_size=10,
+            expected_judged_count=1,
+            expected_price_guess_count=1,
+            expected_eligible_count=28,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # Missing stratum (remove 2nd report file, rename another so glob finds 1st report)
+    e_miss_rep = make_sentinel_eval("miss_rep")
+    (e_miss_rep / "SEGREDO_REP_Beta_Cotacao.json").unlink()
+    with pytest.raises(ValueError, match="(?i)missing") as exc:
+        run_timing_session_draw(
+            eval_dir=e_miss_rep,
+            output_dir=tmp_path / "out_miss_rep",
+            sample_size=10,
+            expected_judged_count=1,
+            expected_price_guess_count=1,
+            expected_eligible_count=28,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # Invalid short_description at 17th item of 1st report
+    e_bad_short = make_sentinel_eval("bad_short")
+    r1_path = e_bad_short / "SEGREDO_REP_Alfa_Cotacao.json"
+    r1_data = json.loads(r1_path.read_text(encoding="utf-8"))
+    for it in r1_data["items"]:
+        if it["item_number"] == 17:
+            it["short_description"] = 999
+    r1_path.write_text(json.dumps(r1_data), encoding="utf-8")
+    with pytest.raises(ValueError, match="17th.*1st") as exc:
+        run_timing_session_draw(
+            eval_dir=e_bad_short,
+            output_dir=tmp_path / "out_bad_short",
+            sample_size=10,
+            expected_judged_count=1,
+            expected_price_guess_count=1,
+            expected_eligible_count=28,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # Missing description at 17th item of 1st report
+    e_bad_desc = make_sentinel_eval("bad_desc")
+    r1_path = e_bad_desc / "SEGREDO_REP_Alfa_Cotacao.json"
+    r1_data = json.loads(r1_path.read_text(encoding="utf-8"))
+    for it in r1_data["items"]:
+        if it["item_number"] == 17:
+            it["description"] = None
+    r1_path.write_text(json.dumps(r1_data), encoding="utf-8")
+    with pytest.raises(ValueError, match="17th.*1st") as exc:
+        run_timing_session_draw(
+            eval_dir=e_bad_desc,
+            output_dir=tmp_path / "out_bad_desc",
+            sample_size=10,
+            expected_judged_count=1,
+            expected_price_guess_count=1,
+            expected_eligible_count=28,
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    # 5. draw_common.resolve_sample_exclusions & load_quotation_reports failure paths
+    e_bad_pa = make_sentinel_eval("bad_pa")
+    pa_path = e_bad_pa / "julgamento" / "pares-amostra.json"
+    pa_path.write_text(
+        json.dumps(
+            [{"par": "P1", "item": "SEGREDO_CODIGO_1", "consulta": "SEGREDO_DESC_NAO_CASA"}]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="1st") as exc:
+        resolve_sample_exclusions(
+            sample_pairs_path=pa_path,
+            item_queries_by_id={"SEGREDO_REP_A_1": "Outra query"},
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    pa_path.write_text(
+        json.dumps(
+            [
+                {"par": "P1", "item": "SEGREDO_CODIGO_1", "consulta": "SEGREDO_DESC_1"},
+                {"par": "P2", "item": "SEGREDO_CODIGO_1", "consulta": "SEGREDO_DESC_2"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="inconsistent.*2nd|2nd.*inconsistent") as exc:
+        resolve_sample_exclusions(
+            sample_pairs_path=pa_path,
+            item_queries_by_id={"SEGREDO_REP_A_1": "SEGREDO_DESC_1"},
+        )
+    _assert_no_sentinels(str(exc.value), sentinels)
+
+    rep_err_dir = tmp_path / "rep_err_dir"
+    rep_err_dir.mkdir()
+    (rep_err_dir / "SEGREDO_ARQUIVO_1_Cotacao.json").write_text(
+        json.dumps(
+            {"report_id": "SEGREDO_REP_1", "items": [{"item_number": 1}, {"item_number": 1}]}
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="2nd.*1st|1st.*2nd") as exc:
+        load_quotation_reports(rep_err_dir)
+    _assert_no_sentinels(str(exc.value), sentinels)
