@@ -75,26 +75,32 @@ the code, not about interface text.
 
 | Portuguese | Identifier | Meaning |
 | --- | --- | --- |
-| pesquisa de preços | `PriceSurvey` | The search for reference prices that grounds the estimated value |
+| pesquisa de preços | `PriceSurvey` | Per-procurement price survey record storing the chosen statistical `estimation_method` (blank until chosen) and free-text `methodology_justification` (`created_at`, `updated_at`) |
+| estimação do item | `ItemEstimation` | Per-item estimation record (`item` nullable `SET_NULL` + snapshot copies): optional item-level `estimation_method` override, `method_justification`, `sample_justification`, `created_at`, and `updated_at` |
+| método do valor estimado | `EstimationMethod` | Closed vocabulary of regulated statistical estimation methods (`mean`, `median`, `min` — IN 65/2021, art. 6) |
+| origem do método | `EstimationMethodSource` | Origin of an item's effective `estimation_method` (`survey` for the procurement's `PriceSurvey`, `item` for an item-level override), stored as `method_source` |
 | preço candidato | `PriceCandidate` | A price found in public records that may be comparable to the requested item |
 | triagem | `screening` | The operator deciding, candidate by candidate, whether it is comparable |
-| decisão da triagem | `ScreeningDecision` | Database record of the operator's current decision (`accept` or `reject`, from `Decision`) for a candidate on a `RequestedItem`: nullable `item` (`SET_NULL`), snapshot copies (`recorded_item_id`, `item_short_description`, `item_description`), `candidate_id`, `decision`, creation timestamp, and last-changed timestamp (`updated_at`) |
+| decisão da triagem | `ScreeningDecision` | Database record of the operator's current decision (`accept` or `reject`, from `Decision`) and optional manual disregard (`manually_disregarded`, `disregard_justification`) for a candidate on a `RequestedItem`: nullable `item` (`SET_NULL`), snapshot copies (`recorded_item_id`, `item_short_description`, `item_description`), `candidate_id`, `decision`, creation timestamp, and last-changed timestamp (`updated_at`) |
 | consulta da triagem | `ScreeningQuery` | Database record of each executed screening search for a `RequestedItem`: nullable `item` (`SET_NULL`), snapshot copies (`recorded_item_id`, `item_short_description`, `item_description`), `query_text`, `is_item_text`, and creation timestamp (never `expected_price`) |
-| identificador registrado do item | `recorded_item_id` | Snapshot copy of `RequestedItem.id` stored on `ScreeningQuery` and `ScreeningDecision` at record time so records remain grouped if the item is deleted |
-| nome registrado do item | `item_short_description` | Snapshot copy of `RequestedItem.short_description` stored on `ScreeningQuery` and `ScreeningDecision` at record time |
-| descrição registrada do item | `item_description` | Snapshot copy of `RequestedItem.description` stored on `ScreeningQuery` and `ScreeningDecision` at record time |
+| identificador registrado do item | `recorded_item_id` | Snapshot copy of `RequestedItem.id` stored on `ScreeningQuery`, `ScreeningDecision`, and `ItemEstimation` at record time so records remain grouped if the item is deleted |
+| nome registrado do item | `item_short_description` | Snapshot copy of `RequestedItem.short_description` stored on `ScreeningQuery`, `ScreeningDecision`, and `ItemEstimation` at record time |
+| descrição registrada do item | `item_description` | Snapshot copy of `RequestedItem.description` stored on `ScreeningQuery`, `ScreeningDecision`, and `ItemEstimation` at record time |
 | texto do item (na consulta) | `is_item_text` | Boolean flag on `ScreeningQuery` marking whether `query_text` matches the composed item text rather than a rewritten operator query |
 | semelhança do item | `similarity` | First ranking dimension: how close the candidate's description is to the requested item |
 | proximidade de valor | `price_proximity` | Second ranking dimension: how close the candidate's price is to the expected price |
 | preço esperado | `expected_price` | The operator's own estimate, optional |
 | ordenação | `ranking` | Ordering candidates by the two dimensions above, **never merged into one score** |
-| valor estimado | `estimated_value` | The value the price survey produces |
+| valor estimado | `estimated_value` | Exact `Decimal` value the price survey produces for an item under its effective `estimation_method` when at least one price remains |
 | critério de cálculo | `estimation_method` | The statistical criterion used to reach the estimated value, among those the regulation allows |
 | média | `mean` | The arithmetic mean of the prices. One of the three methods of art. 6 of IN 65/2021 |
 | mediana | `median` | The middle price; with an even count, the mean of the two middle prices. One of the three methods of art. 6 |
 | menor valor | `min` | The lowest of the prices. One of the three methods of art. 6 |
 | justificativa | `justification` | The written reason the process needs when the estimated value rests on fewer than three prices (RN06, IN 65/2021, art. 6, § 5) |
-| memória de cálculo | `calculation_memo` | The record of how the estimated value was reached (`CalculationMemo` and `CalculationMemoEntry`) |
+| justificativa da metodologia | `methodology_justification` | Free-text justification written by the operator on `PriceSurvey` explaining the statistical methodology adopted for the procurement (IN 65/2021, art. 3, VI) |
+| justificativa da troca de método | `method_justification` | Free-text justification written by the operator on `ItemEstimation` when an item overrides the procurement's `PriceSurvey` estimation method |
+| justificativa do conjunto | `sample_justification` | Free-text justification written by the operator on `ItemEstimation` when fewer than three prices remain in the item's calculation (IN 65/2021, art. 6, § 5; RN06) |
+| memória de cálculo | `calculation_memo` | The record of how the estimated value was reached (`CalculationMemo` and `CalculationMemoEntry`), including `estimation_method`, `method_source`, and exact `estimated_value` |
 | preço discrepante | `outlier` | An accepted usable price whose log-distance from the median exceeds `threshold + distance_tolerance` |
 | desvio absoluto mediano (MAD) | `mad` | Median absolute deviation scaled by `1.4826` (`1.4826 * median(\|x - median(x)\|)`) over `x = ln(price)`, following Leys et al. (2013) |
 | limiar | `threshold` | Cutoff distance in scale units above which an accepted price is treated as an outlier (`3`) |
@@ -106,6 +112,9 @@ the code, not about interface text.
 | usado | `used` | Status of an accepted usable price included in `mean`, `median`, and `min` (`CalculationPriceStatus.USED`) |
 | desconsiderado | `discarded` | Status of an outlier price automatically excluded from `mean`, `median`, and `min` when `n >= 5` (`CalculationPriceStatus.DISCARDED`) |
 | sinalizado | `flagged` | Status of a possible outlier price marked when `n` is 3 or 4, remaining in the calculation (`CalculationPriceStatus.FLAGGED`) |
+| desconsiderado pela servidora | `manually_disregarded` | Recorded operator decision on `ScreeningDecision` (`manually_disregarded = True`) excluding a price from the calculation after single-pass screening (`CalculationPriceStatus.MANUALLY_DISREGARDED`), persisting even if the candidate set changes |
+| justificativa da desconsideração | `disregard_justification` | Mandatory non-blank free-text justification on `ScreeningDecision` explaining why the operator manually disregarded an accepted price |
+| pendência da pesquisa | `PendingRequirement` | Missing item-level or survey-level prerequisite surfaced on the procurement detail page before closing the survey (`method_not_chosen`, `methodology_justification_missing`, `method_justification_missing`, `sample_justification_missing`, `no_prices_in_calculation`) |
 | mapa de cotação | `QuotationMap` | The comparison sheet listing each accepted price and where it came from |
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |
