@@ -251,15 +251,15 @@ O caminho crítico em 22/12/2026, só para orientar a leitura:
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
    (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os
-   blocos de três itens e o sorteio dos 40 itens cronometrados, decididos em
-   22/12 (C42), estão em implementação. Falta também reforçar a fundamentação
-   da margem de 20%, com a pergunta já aprovada à servidora e a um gestor
-   (C41).
+   blocos de três itens e o sorteio dos 40 itens cronometrados (C42) também,
+   desde 22/12. Faltam a escolha da ordem dos blocos (C43) e reforçar a
+   fundamentação da margem de 20%, com a pergunta já aprovada à servidora e a
+   um gestor (C41).
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede
-   privada da Tailscale, no notebook dela (C35), configurado por volta de
-   24/12. Faltam a conta da Tailscale, essa configuração, a rotina diária de
+   privada da Tailscale, no notebook dela (C35), configurado no dia da sessão
+   do R3, prevista para 3 a 6/01. Faltam a conta da Tailscale, essa configuração, a rotina diária de
    atualização da base (A3) e o ensaio da rede da servidora. Falta também o
    sistema fechar a pesquisa de preços, com valor estimado, memória de cálculo
    e mapa de cotação (C37), para que ela não refaça o processo no banco.
