@@ -1110,3 +1110,39 @@ def test_df_below_one_yields_point_without_intervals_for_partial_and_complete(tm
     assert small_data["decisive"]["degrees_of_freedom"] == 0
     assert small_data["decisive"]["log_residual_variance"] is None
     assert "95%CI=n/a" in small_stdout.getvalue()
+
+
+def test_i2_end_to_end_tie_decided_by_ci90_while_ci95_exceeds_margin(tmp_path: Path):
+    """End-to-end tie must be decided by ci_90 inside [0.80, 1.25], not ci_95."""
+    from evaluation.battery.timing_session_analysis import analyze_timing_session
+
+    raw = [{"procurement": "P1", "item": f"I{i}", "description": f"Item {i}"} for i in range(1, 5)]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+
+    # df = 4 - 2 = 2 -> t_90 = 2.920, t_95 = 4.303
+    # delta = 0.045 -> se = 0.045 * sqrt(2) -> ci_90 inside [0.80, 1.25], ci_95 outside on both ends
+    delta = 0.045
+    sys_times = iter([math.exp(-delta), math.exp(delta)])
+    cur_times = iter([math.exp(-delta), math.exp(delta)])
+    overrides = {}
+    for entry in plan["items"]:
+        key = (entry["procurement"], entry["item"])
+        t = next(sys_times) if entry["condition"] == "system" else next(cur_times)
+        overrides[key] = {"active_seconds": t}
+
+    exp = _write_export(
+        tmp_path / "ci90_tie.json",
+        plan_sha256=plan["plan_sha256"],
+        items=_make_export_items(plan, overrides=overrides),
+    )
+    res = analyze_timing_session(
+        plan_path=tmp_path / "plano.json",
+        export_paths=[exp],
+    )
+    dec = res["decisive"]
+    assert dec["ci_95"][0] < 0.80
+    assert dec["ci_95"][1] > 1.25
+    assert dec["ci_90"][0] >= 0.80
+    assert dec["ci_90"][1] <= 1.25
+    assert dec["outcome"] == "refuted_tie"
+    assert res["outcome"] == "refuted_tie"

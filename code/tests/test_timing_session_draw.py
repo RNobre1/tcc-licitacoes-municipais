@@ -748,3 +748,95 @@ def test_i1_draw_errors_omit_identifiers_and_content_and_report_positions(tmp_pa
     with pytest.raises(ValueError, match="2nd.*1st|1st.*2nd") as exc:
         load_quotation_reports(rep_err_dir)
     _assert_no_sentinels(str(exc.value), sentinels)
+
+
+def test_i2_cadastro_stores_verbatim_report_description_not_composed_query(tmp_path: Path):
+    from evaluation.battery.timing_session_draw import run_timing_session_draw
+    from evaluation.benchmark import compose_query_text
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "verbatim_desc")
+    out_dir = eval_dir / "sessao-tempo"
+    run_timing_session_draw(eval_dir=eval_dir, output_dir=out_dir)
+
+    itens = json.loads((out_dir / "itens.json").read_text(encoding="utf-8"))
+    cadastro = json.loads((out_dir / "cadastro.json").read_text(encoding="utf-8"))
+    manifesto = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    label_to_report = manifesto["label_to_report_id"]
+
+    # Map original report items by (report_id, item_number)
+    report_items: dict[tuple[str, int], dict] = {}
+    for rep_id in label_to_report.values():
+        rep_data = json.loads((eval_dir / f"{rep_id}.json").read_text(encoding="utf-8"))
+        for entry in rep_data["items"]:
+            report_items[(rep_id, entry["item_number"])] = entry
+
+    assert len(cadastro) == 40
+    for it_row, cad_row in zip(itens, cadastro, strict=True):
+        rep_id = label_to_report[cad_row["procurement"]]
+        orig = report_items[(rep_id, cad_row["item"])]
+        assert orig["short_description"] != orig["description"]
+        expected_composed = compose_query_text(orig["short_description"], orig["description"])
+        assert expected_composed != orig["description"]
+
+        assert cad_row["short_description"] == orig["short_description"]
+        assert cad_row["description"] == orig["description"]
+        assert cad_row["description"] != expected_composed
+        assert it_row["description"] == expected_composed
+
+
+def test_i2_fixed_synthetic_sample_snapshot(tmp_path: Path):
+    from evaluation.battery.timing_session_draw import (
+        TIMING_SESSION_DRAW_SEED,
+        run_timing_session_draw,
+    )
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "snapshot")
+    out_dir = eval_dir / "sessao-tempo"
+    run_timing_session_draw(
+        eval_dir=eval_dir,
+        output_dir=out_dir,
+        seed=TIMING_SESSION_DRAW_SEED,
+    )
+    manifesto = json.loads((out_dir / "manifesto.json").read_text(encoding="utf-8"))
+    assert manifesto["drawn_item_ids"] == [
+        "Cotacao_Alfa_02_18",
+        "Cotacao_Alfa_02_22",
+        "Cotacao_Alfa_02_27",
+        "Cotacao_Alfa_02_33",
+        "Cotacao_Alfa_02_34",
+        "Cotacao_Alfa_02_38",
+        "Cotacao_Alfa_02_40",
+        "Cotacao_Alfa_02_41",
+        "Cotacao_Alfa_02_43",
+        "Cotacao_Alfa_02_46",
+        "Cotacao_Alfa_02_53",
+        "Cotacao_Alfa_02_56",
+        "Cotacao_Alfa_02_58",
+        "Cotacao_Alfa_02_59",
+        "Cotacao_Alfa_02_60",
+        "Cotacao_Alfa_02_65",
+        "Cotacao_Alfa_02_66",
+        "Cotacao_Beta_01_19",
+        "Cotacao_Beta_01_22",
+        "Cotacao_Beta_01_26",
+        "Cotacao_Beta_01_27",
+        "Cotacao_Beta_01_30",
+        "Cotacao_Beta_01_31",
+        "Cotacao_Beta_01_33",
+        "Cotacao_Beta_01_34",
+        "Cotacao_Beta_01_35",
+        "Cotacao_Beta_01_40",
+        "Cotacao_Beta_01_43",
+        "Cotacao_Beta_01_47",
+        "Cotacao_Beta_01_50",
+        "Cotacao_Beta_01_58",
+        "Cotacao_Beta_01_60",
+        "Cotacao_Beta_01_62",
+        "Cotacao_Beta_01_68",
+        "Cotacao_Beta_01_71",
+        "Cotacao_Beta_01_74",
+        "Cotacao_Beta_01_75",
+        "Cotacao_Beta_01_79",
+        "Cotacao_Beta_01_80",
+        "Cotacao_Beta_01_82",
+    ]
