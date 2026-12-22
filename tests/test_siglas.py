@@ -922,8 +922,19 @@ def test_contraprova_url_com_porcento_e_grupo_nao_fechado():
 
 
 def test_contraprova_figura_fora_de_paginas_falha():
-    with pytest.raises(AssertionError, match="gerar_figuras\\.PAGINAS"):
-        _injetar_texto_de_figuras(r"\includegraphics{figuras/desconhecida.pdf}")
+    for chamada in (
+        r"\includegraphics{figuras/desconhecida.pdf}",
+        r"\includegraphics {figuras/desconhecida.pdf}",
+        r"\includegraphics [width=\textwidth]" "\n" r"{figuras/desconhecida.pdf}",
+        r"\includegraphics*[width=\textwidth][page=1]{figuras/desconhecida.pdf}",
+    ):
+        with pytest.raises(AssertionError, match="gerar_figuras\\.PAGINAS"):
+            _injetar_texto_de_figuras(chamada)
+
+    injetado = _injetar_texto_de_figuras(
+        r"\includegraphics*[width=\textwidth][page=1]" "\n" r"{figuras/casos-de-uso.pdf}"
+    )
+    assert "PNCP" in injetado
 
 
 def test_contraprova_extrator_pega_plural_forma_mista_e_preambulo(tmp_path: Path):
