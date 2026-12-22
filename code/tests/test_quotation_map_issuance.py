@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from quotation_map_factories import closed_procurement
 
+from ingestion.models import PublicItem
 from pricing import issuance
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, EstimationMethod, PendingRequirement
 from pricing.issuance import QuotationMapIssuanceRefused
@@ -188,6 +189,27 @@ def test_change_after_issue_leaves_version_one_and_notice_asks_for_new_version(i
         price_survey=survey,
         summary=summary,
         latest=first,
+    )
+    assert notice == "A pesquisa mudou depois da versão 1. Emita uma nova versão."
+
+
+def test_later_price_unit_and_method_changes_never_alter_version_one(issuer):
+    proc = closed_procurement()
+    first = _issue(proc, issuer)
+    stored = (first.canonical_text, first.pdf_sha256)
+
+    PublicItem.objects.update(awarded_unit_price=Decimal("29.00"))
+    RequestedItem.objects.filter(procurement=proc).update(quantity=Decimal("12"))
+    PriceSurvey.objects.filter(procurement=proc).update(
+        estimation_method=EstimationMethod.MEDIAN.value
+    )
+
+    first.refresh_from_db()
+    assert (first.canonical_text, first.pdf_sha256) == stored
+    survey = PriceSurvey.objects.get(procurement=proc)
+    summary = summarize_procurement_estimation(proc, price_survey=survey)
+    notice = issuance.quotation_map_change_notice(
+        procurement=proc, price_survey=survey, summary=summary, latest=first
     )
     assert notice == "A pesquisa mudou depois da versão 1. Emita uma nova versão."
 
