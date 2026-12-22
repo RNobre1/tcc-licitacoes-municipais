@@ -1,0 +1,66 @@
+"""Emissão e downloads do mapa de cotação. Só com login (middleware global) e só POST para emitir.
+
+Nenhuma destas views registra em log a descrição, o preço ou o responsável: a resposta de erro
+diz o motivo ao usuário, e o log fica de fora.
+"""
+
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.views.decorators.http import require_GET, require_POST
+
+from pricing import issuance
+from pricing.formatting import format_decimal
+from pricing.issuance import QuotationMapIssuanceRefused
+from pricing.models import IssuedQuotationMap
+from pricing.quotation_map_pdf import render_quotation_map_pdf
+from procurement.models import Procurement
+
+DOWNLOAD_KINDS = {
+    "pdf": ("application/pdf", "pdf"),
+    "dados": ("application/json", "json"),
+}
+
+
+def _refusal_text(refused: QuotationMapIssuanceRefused) -> str:
+    lines = list(refused.reasons)
+    for gap in refused.gaps:
+        agency = gap.agency_name or "órgão não identificado"
+        lines.append(
+            f"Item {gap.item_number}, candidato {gap.candidate_id}, "
+            f"preço {format_decimal(gap.price)} ({agency}): "
+            f"{gap.missing_summary} {gap.action_hint}"
+        )
+    return "\n".join(lines)
+
+
+@require_POST
+def issue_quotation_map(request, procurement_id: int):
+    procurement = get_object_or_404(Procurement, pk=procurement_id)
+    try:
+        issuance.issue_quotation_map(
+            procurement.id,
+            user=request.user,
+            research_responsible=request.POST.get("research_responsible", ""),
+            render_pdf=render_quotation_map_pdf,
+        )
+    except QuotationMapIssuanceRefused as refused:
+        return HttpResponseBadRequest(
+            _refusal_text(refused),
+            content_type="text/plain; charset=utf-8",
+        )
+    return redirect(reverse("procurement:detail", args=[procurement.id]) + "#quotation-map")
+
+
+@require_GET
+def quotation_map_download(request, procurement_id: int, version: int, kind: str):
+    if kind not in DOWNLOAD_KINDS:
+        raise Http404("Arquivo não disponível.")
+    record = get_object_or_404(IssuedQuotationMap, procurement_id=procurement_id, version=version)
+    content_type, extension = DOWNLOAD_KINDS[kind]
+    body = bytes(record.pdf_bytes) if kind == "pdf" else record.canonical_text.encode("utf-8")
+    response = HttpResponse(body, content_type=content_type)
+    response["Content-Disposition"] = (
+        f'attachment; filename="mapa-de-cotacao-{procurement_id}-v{version}.{extension}"'
+    )
+    return response

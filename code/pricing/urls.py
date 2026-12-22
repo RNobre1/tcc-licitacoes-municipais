@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import quotation_map_views, views
 
 app_name = "pricing"
 
@@ -21,5 +21,15 @@ urlpatterns: list[object] = [
     path("procurements/<int:procurement_id>/survey/", views.survey, name="survey"),
     path(
         "procurements/<int:procurement_id>/survey/close/", views.close_survey, name="close_survey"
+    ),
+    path(
+        "procurements/<int:procurement_id>/quotation-map/",
+        quotation_map_views.issue_quotation_map,
+        name="issue_quotation_map",
+    ),
+    path(
+        "procurements/<int:procurement_id>/quotation-map/<int:version>/<str:kind>/",
+        quotation_map_views.quotation_map_download,
+        name="quotation_map_download",
     ),
 ]

@@ -827,7 +827,9 @@ def test_procurement_detail_estimation_summary_avoids_n_plus_one_queries(client)
         assert client.get(reverse("procurement:detail", args=[proc_large.id])).status_code == 200
 
     assert len(q_large) == len(q_small)
-    assert len(q_large) <= 7
+    # 7 queries before the quotation map section; +1 constant query for its versions list.
+    # The equality above is the N+1 guard; this ceiling only bounds the constant part.
+    assert len(q_large) <= 8
     assert any("itemestimation" in q["sql"].lower() for q in q_large)
 
 

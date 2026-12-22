@@ -66,7 +66,7 @@ class QuotationMapIssuanceRefused(Exception):
         super().__init__(" ".join(self.reasons))
 
 
-def _issue_blockers(
+def issue_blockers(
     price_survey: PriceSurvey | None, summary: ProcurementEstimationSummary
 ) -> list[str]:
     """Reasons the survey cannot be issued now; empty when it can. Same rule as closing."""
@@ -93,6 +93,11 @@ def _as_sentence(text: str) -> str:
     return text if text.endswith(".") else f"{text}."
 
 
+def blockers_sentence(blockers: Sequence[str]) -> str:
+    """One Portuguese sentence per reason, for the page and the change notice."""
+    return " ".join(_as_sentence(blocker) for blocker in blockers)
+
+
 def quotation_map_change_notice(
     *,
     procurement: Procurement,
@@ -107,11 +112,9 @@ def quotation_map_change_notice(
     """
     if latest is None:
         return None
-    blockers = _issue_blockers(price_survey, summary)
+    blockers = issue_blockers(price_survey, summary)
     if blockers:
-        return "A pesquisa deixou de ter condição de emitir: " + " ".join(
-            _as_sentence(blocker) for blocker in blockers
-        )
+        return "A pesquisa deixou de ter condição de emitir: " + blockers_sentence(blockers)
     fingerprint = compute_calculation_fingerprint(
         procurement=procurement,
         price_survey=price_survey,
@@ -163,7 +166,7 @@ def issue_quotation_map(
             manual_disregards_by_item=rows.manual_disregards_by_item,
             public_items=rows.public_items,
         )
-        blockers = _issue_blockers(price_survey, summary)
+        blockers = issue_blockers(price_survey, summary)
         if blockers:
             raise QuotationMapIssuanceRefused(blockers)
 
