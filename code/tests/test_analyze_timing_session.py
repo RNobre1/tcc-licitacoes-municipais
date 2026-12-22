@@ -7,8 +7,10 @@ import math
 from io import StringIO
 from pathlib import Path
 
+import numpy as np
 import pytest
 from django.core.management import CommandError, call_command
+from scipy import stats
 
 
 def _make_plan_and_dir(tmp_path: Path, items: list[dict[str, str]], seed: int = 42) -> dict:
@@ -72,6 +74,205 @@ def _write_export(
     return path
 
 
+def test_log_time_ratio_t_interval_hand_computed_with_single_item_cells():
+    from evaluation.battery.timing_session_analysis import log_time_ratio_t_interval
+
+    # Construct records with exact log-times x = ln(active_seconds):
+    # - (P1, system):       x = [1.0, 3.0] -> mean = 2.0, SS = (1-2)^2 + (3-2)^2 = 2.0
+    # - (P1, current_tool): x = [2.0, 4.0] -> mean = 3.0, SS = (2-3)^2 + (4-3)^2 = 2.0
+    # - (P2, system):       x = [2.0]      -> mean = 2.0, SS = 0.0 (1-item cell)
+    # - (P2, current_tool): x = [3.0]      -> mean = 3.0, SS = 0.0 (1-item cell)
+    #
+    # Totals:
+    # - n_sys = 3, mean_sys = (1 + 3 + 2) / 3 = 2.0 -> geom_sys = exp(2.0)
+    # - n_cur = 3, mean_cur = (2 + 4 + 3) / 3 = 3.0 -> geom_cur = exp(3.0)
+    # - d = 2.0 - 3.0 = -1.0 -> ratio = exp(-1.0)
+    # - nonempty cells = 4, n = 6 -> df = 6 - 4 = 2
+    # - SS_res = 2.0 + 2.0 + 0.0 + 0.0 = 4.0 -> s^2 = 4.0 / 2 = 2.0
+    # - se = sqrt(2.0 * (1/3 + 1/3)) = sqrt(4/3)
+    # - ci_95 = exp(-1.0 +- t(0.975, 2) * sqrt(4/3))
+    # - ci_90 = exp(-1.0 +- t(0.95, 2) * sqrt(4/3))
+    records = [
+        {"procurement": "P1", "condition": "system", "active_seconds": math.exp(1.0)},
+        {"procurement": "P1", "condition": "system", "active_seconds": math.exp(3.0)},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": math.exp(2.0)},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": math.exp(4.0)},
+        {"procurement": "P2", "condition": "system", "active_seconds": math.exp(2.0)},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": math.exp(3.0)},
+    ]
+
+    res = log_time_ratio_t_interval(records)
+
+    expected_d = -1.0
+    expected_df = 2
+    expected_s2 = 2.0
+    expected_se = math.sqrt(expected_s2 * (1.0 / 3.0 + 1.0 / 3.0))
+    t_95 = float(stats.t.ppf(0.975, expected_df))
+    t_90 = float(stats.t.ppf(0.95, expected_df))
+
+    assert res["interval_method"] == "t_on_log_time"
+    assert math.isclose(res["geom_mean_seconds"]["system"], math.exp(2.0), rel_tol=1e-12)
+    assert math.isclose(res["geom_mean_seconds"]["current_tool"], math.exp(3.0), rel_tol=1e-12)
+    assert math.isclose(res["ratio"], math.exp(expected_d), rel_tol=1e-12)
+    assert res["degrees_of_freedom"] == expected_df
+    assert math.isclose(res["log_residual_variance"], expected_s2, rel_tol=1e-12)
+    assert math.isclose(res["ci_95"][0], math.exp(expected_d - t_95 * expected_se), rel_tol=1e-12)
+    assert math.isclose(res["ci_95"][1], math.exp(expected_d + t_95 * expected_se), rel_tol=1e-12)
+    assert math.isclose(res["ci_90"][0], math.exp(expected_d - t_90 * expected_se), rel_tol=1e-12)
+    assert math.isclose(res["ci_90"][1], math.exp(expected_d + t_90 * expected_se), rel_tol=1e-12)
+    assert res["strata_sizes"] == {
+        "P1": {"current_tool": 2, "system": 2},
+        "P2": {"current_tool": 1, "system": 1},
+    }
+
+
+def test_single_item_cell_contributes_zero_residual_and_zero_df():
+    from evaluation.battery.timing_session_analysis import log_time_ratio_t_interval
+
+    base_records = [
+        {"procurement": "P1", "condition": "system", "active_seconds": 12.0},
+        {"procurement": "P1", "condition": "system", "active_seconds": 27.0},
+        {"procurement": "P1", "condition": "system", "active_seconds": 45.0},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": 30.0},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": 55.0},
+        {"procurement": "P2", "condition": "system", "active_seconds": 80.0},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": 95.0},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": 140.0},
+    ]
+    with_singleton = [
+        *base_records,
+        {"procurement": "P3", "condition": "system", "active_seconds": 500.0},
+    ]
+
+    base_res = log_time_ratio_t_interval(base_records)
+    singleton_res = log_time_ratio_t_interval(with_singleton)
+
+    assert singleton_res["degrees_of_freedom"] == base_res["degrees_of_freedom"]
+    assert math.isclose(
+        singleton_res["log_residual_variance"],
+        base_res["log_residual_variance"],
+        rel_tol=1e-12,
+    )
+
+
+def test_log_time_ratio_t_interval_matches_numpy_lstsq_order_and_scale_invariance():
+    from evaluation.battery.timing_session_analysis import log_time_ratio_t_interval
+
+    records = [
+        {"procurement": "P1", "condition": "system", "active_seconds": 18.5},
+        {"procurement": "P1", "condition": "system", "active_seconds": 31.2},
+        {"procurement": "P1", "condition": "system", "active_seconds": 24.0},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": 42.1},
+        {"procurement": "P1", "condition": "current_tool", "active_seconds": 67.8},
+        {"procurement": "P2", "condition": "system", "active_seconds": 55.0},
+        {"procurement": "P2", "condition": "system", "active_seconds": 91.4},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": 110.3},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": 145.6},
+        {"procurement": "P2", "condition": "current_tool", "active_seconds": 88.2},
+        {"procurement": "P3", "condition": "system", "active_seconds": 120.0},
+    ]
+
+    res = log_time_ratio_t_interval(records)
+
+    # Independent least-squares regression of x = ln(t) on cell indicator matrix
+    cells = sorted({(r["procurement"], r["condition"]) for r in records})
+    cell_idx = {cell: i for i, cell in enumerate(cells)}
+    design = np.zeros((len(records), len(cells)), dtype=float)
+    y = np.zeros(len(records), dtype=float)
+    for row_i, r in enumerate(records):
+        design[row_i, cell_idx[(r["procurement"], r["condition"])]] = 1.0
+        y[row_i] = math.log(float(r["active_seconds"]))
+
+    beta, *_ = np.linalg.lstsq(design, y, rcond=None)
+    residuals = y - design @ beta
+    df_ind = len(records) - len(cells)
+    s2_ind = float(np.sum(residuals**2) / df_ind)
+
+    sys_vals = np.array(
+        [math.log(r["active_seconds"]) for r in records if r["condition"] == "system"]
+    )
+    cur_vals = np.array(
+        [math.log(r["active_seconds"]) for r in records if r["condition"] == "current_tool"]
+    )
+    d_ind = float(np.mean(sys_vals) - np.mean(cur_vals))
+    se_ind = math.sqrt(s2_ind * (1.0 / len(sys_vals) + 1.0 / len(cur_vals)))
+    t95 = float(stats.t.ppf(0.975, df_ind))
+    t90 = float(stats.t.ppf(0.95, df_ind))
+
+    assert res["degrees_of_freedom"] == df_ind
+    assert math.isclose(res["log_residual_variance"], s2_ind, rel_tol=1e-12)
+    assert math.isclose(res["ratio"], math.exp(d_ind), rel_tol=1e-12)
+    assert math.isclose(res["ci_95"][0], math.exp(d_ind - t95 * se_ind), rel_tol=1e-12)
+    assert math.isclose(res["ci_95"][1], math.exp(d_ind + t95 * se_ind), rel_tol=1e-12)
+    assert math.isclose(res["ci_90"][0], math.exp(d_ind - t90 * se_ind), rel_tol=1e-12)
+    assert math.isclose(res["ci_90"][1], math.exp(d_ind + t90 * se_ind), rel_tol=1e-12)
+
+    # Order invariance
+    reversed_res = log_time_ratio_t_interval(list(reversed(records)))
+    interleaved = records[1::2] + records[::2]
+    interleaved_res = log_time_ratio_t_interval(interleaved)
+    for other in (reversed_res, interleaved_res):
+        assert other["degrees_of_freedom"] == res["degrees_of_freedom"]
+        assert other["strata_sizes"] == res["strata_sizes"]
+        assert math.isclose(other["ratio"], res["ratio"], rel_tol=1e-12)
+        assert math.isclose(
+            other["log_residual_variance"], res["log_residual_variance"], rel_tol=1e-12
+        )
+        assert math.isclose(other["ci_95"][0], res["ci_95"][0], rel_tol=1e-12)
+        assert math.isclose(other["ci_95"][1], res["ci_95"][1], rel_tol=1e-12)
+        assert math.isclose(other["ci_90"][0], res["ci_90"][0], rel_tol=1e-12)
+        assert math.isclose(other["ci_90"][1], res["ci_90"][1], rel_tol=1e-12)
+
+    # Scale invariance: doubling all active times keeps ratio, variance, and CIs identical
+    doubled = [{**r, "active_seconds": r["active_seconds"] * 2.0} for r in records]
+    doubled_res = log_time_ratio_t_interval(doubled)
+    assert doubled_res["degrees_of_freedom"] == res["degrees_of_freedom"]
+    assert math.isclose(doubled_res["ratio"], res["ratio"], rel_tol=1e-12)
+    assert math.isclose(
+        doubled_res["log_residual_variance"], res["log_residual_variance"], rel_tol=1e-12
+    )
+    assert math.isclose(doubled_res["ci_95"][0], res["ci_95"][0], rel_tol=1e-12)
+    assert math.isclose(doubled_res["ci_95"][1], res["ci_95"][1], rel_tol=1e-12)
+    assert math.isclose(doubled_res["ci_90"][0], res["ci_90"][0], rel_tol=1e-12)
+    assert math.isclose(doubled_res["ci_90"][1], res["ci_90"][1], rel_tol=1e-12)
+    assert math.isclose(
+        doubled_res["geom_mean_seconds"]["system"],
+        res["geom_mean_seconds"]["system"] * 2.0,
+        rel_tol=1e-12,
+    )
+    assert math.isclose(
+        doubled_res["geom_mean_seconds"]["current_tool"],
+        res["geom_mean_seconds"]["current_tool"] * 2.0,
+        rel_tol=1e-12,
+    )
+
+
+def test_log_time_ratio_t_interval_zero_df_and_empty_condition_cases():
+    from evaluation.battery.timing_session_analysis import log_time_ratio_t_interval
+
+    # Missing condition raises ValueError
+    with pytest.raises(ValueError, match="system.*current_tool"):
+        log_time_ratio_t_interval(
+            [{"procurement": "P1", "condition": "system", "active_seconds": 10.0}]
+        )
+
+    # df = 0 (2 items across 2 cells): point exists, intervals and variance are None
+    df_zero = log_time_ratio_t_interval(
+        [
+            {"procurement": "P1", "condition": "system", "active_seconds": 20.0},
+            {"procurement": "P1", "condition": "current_tool", "active_seconds": 50.0},
+        ]
+    )
+    assert df_zero["interval_method"] == "t_on_log_time"
+    assert df_zero["degrees_of_freedom"] == 0
+    assert df_zero["log_residual_variance"] is None
+    assert df_zero["ci_95"] is None
+    assert df_zero["ci_90"] is None
+    assert math.isclose(df_zero["ratio"], 0.4, rel_tol=1e-12)
+    assert math.isclose(df_zero["geom_mean_seconds"]["system"], 20.0, rel_tol=1e-12)
+    assert math.isclose(df_zero["geom_mean_seconds"]["current_tool"], 50.0, rel_tol=1e-12)
+
+
 def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
     from evaluation.battery.timing_session_analysis import analyze_timing_session
 
@@ -106,8 +307,6 @@ def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
         plan_path=tmp_path / "plano.json",
         export_paths=[exp_path],
         output_path=out_path,
-        n_bootstrap_resamples=500,
-        seed=42,
     )
 
     assert out_path.is_file()
@@ -116,12 +315,25 @@ def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
     assert math.isclose(dec["geom_mean_seconds"]["system"], 20.0, rel_tol=1e-9)
     assert math.isclose(dec["geom_mean_seconds"]["current_tool"], 50.0, rel_tol=1e-9)
     assert math.isclose(dec["ratio"], 0.40, rel_tol=1e-9)
-    assert dec["seed"] == 42
-    assert dec["n_resamples"] == 500
+    assert dec["interval_method"] == "t_on_log_time"
+    assert dec["degrees_of_freedom"] == 2
+    assert isinstance(dec["log_residual_variance"], float)
+    for old_key in ("n_resamples", "seed", "n_bootstrap_resamples"):
+        assert old_key not in dec
+        assert old_key not in result["provenance"]
+    assert result["provenance"]["interval_method"] == "t_on_log_time"
+    assert result["provenance"]["plan_seed"] == 10
 
     # Sensitivity excludes no_price (100.0): system=20.0, current_tool=25.0 -> ratio=0.80
+    # Remaining: (P1, sys) has 2 items, (P1, cur) has 1 item -> df = 3 - 2 = 1
     sens = result["sensitivity"]["without_no_price"]
     assert math.isclose(sens["ratio"], 0.80, rel_tol=1e-9)
+    assert sens["interval_method"] == "t_on_log_time"
+    assert sens["degrees_of_freedom"] == 1
+    assert isinstance(sens["log_residual_variance"], float)
+    for old_key in ("n_resamples", "seed", "n_bootstrap_resamples"):
+        assert old_key not in sens
+
     props = result["sensitivity"]["no_price_proportion"]
     assert props["system"]["no_price_count"] == 0
     assert math.isclose(props["system"]["proportion"], 0.0)
@@ -133,69 +345,6 @@ def test_hand_computed_geometric_mean_ratio_and_no_price_kept(tmp_path: Path):
     out_text = out_path.read_text(encoding="utf-8")
     assert "SENSITIVE_DESC" not in out_text
     assert "SEGREDO_OBS" not in out_text
-
-
-def test_stratified_bootstrap_preserves_strata_sizes_determinism_and_ci_levels():
-    from evaluation.battery.timing_session_analysis import (
-        _percentile_interval,
-        stratified_geometric_mean_ratio_bootstrap,
-    )
-
-    # Two strata with identical values within each (procurement, condition) stratum,
-    # but different across procurements.
-    records = [
-        {"procurement": "P1", "condition": "system", "active_seconds": 10.0},
-        {"procurement": "P1", "condition": "system", "active_seconds": 10.0},
-        {"procurement": "P1", "condition": "current_tool", "active_seconds": 20.0},
-        {"procurement": "P1", "condition": "current_tool", "active_seconds": 20.0},
-        {"procurement": "P2", "condition": "system", "active_seconds": 100.0},
-        {"procurement": "P2", "condition": "system", "active_seconds": 100.0},
-        {"procurement": "P2", "condition": "current_tool", "active_seconds": 200.0},
-        {"procurement": "P2", "condition": "current_tool", "active_seconds": 200.0},
-    ]
-    res1 = stratified_geometric_mean_ratio_bootstrap(records, n_resamples=1000, seed=77)
-    res2 = stratified_geometric_mean_ratio_bootstrap(records, n_resamples=1000, seed=77)
-
-    assert res1 == res2
-    assert math.isclose(res1["ratio"], 0.5, rel_tol=1e-12)
-    assert math.isclose(res1["ci_95"][0], 0.5, rel_tol=1e-12)
-    assert math.isclose(res1["ci_95"][1], 0.5, rel_tol=1e-12)
-    assert math.isclose(res1["ci_90"][0], 0.5, rel_tol=1e-12)
-    assert math.isclose(res1["ci_90"][1], 0.5, rel_tol=1e-12)
-
-    # A19, A20, A21: Exact quantile indices check (proves alpha/2 vs alpha on lower & 0.05 vs 0.10)
-    grid = [float(i) for i in range(1000)]
-    assert _percentile_interval(grid, alpha=0.05) == [25.0, 975.0]
-    assert _percentile_interval(grid, alpha=0.10) == [50.0, 950.0]
-
-    # Varied symmetric dataset around 1.0:
-    # - ci_95 strictly wider than ci_90 on both sides (kills A19, A20)
-    # - product ci_95[0]*ci_95[1] close to 1.0 (kills A21 missing /2 on lower bound)
-    # - n_resamples=5 differs from n_resamples=100 and n_resamples=500 (kills A24 hardcoded 100)
-    varied = [
-        {"procurement": "P1", "condition": "system", "active_seconds": float(x)}
-        for x in (10, 14, 19, 27, 35, 48, 62, 85)
-    ] + [
-        {"procurement": "P1", "condition": "current_tool", "active_seconds": float(x)}
-        for x in (10, 14, 19, 27, 35, 48, 62, 85)
-    ]
-    v_a1 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=1000, seed=11)
-    v_a2 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=1000, seed=11)
-    v_b = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=1000, seed=99)
-    assert v_a1 == v_a2
-    assert v_a1["ci_95"] != v_b["ci_95"]
-
-    assert v_a1["ci_95"][0] < v_a1["ci_90"][0]
-    assert v_a1["ci_90"][1] < v_a1["ci_95"][1]
-    # Symmetric logs: if lower skipped /2 (0.05 vs 0.975), ci_95[0]*ci_95[1] shifts strongly upward
-    assert math.isclose(v_a1["ci_95"][0] * v_a1["ci_95"][1], 1.0, abs_tol=0.08)
-
-    # A24: n_resamples must control the actual loop count, never a fixed constant like 100
-    v_5 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=5, seed=11)
-    v_100 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=100, seed=11)
-    v_500 = stratified_geometric_mean_ratio_bootstrap(varied, n_resamples=500, seed=11)
-    assert v_5["ci_95"] != v_100["ci_95"]
-    assert v_100["ci_95"] != v_500["ci_95"]
 
 
 @pytest.mark.parametrize(
@@ -270,8 +419,6 @@ def test_l1_floating_point_boundary_80_over_100_equals_60_over_75(tmp_path: Path
         return analyze_timing_session(
             plan_path=tmp_path / "plano.json",
             export_paths=[exp],
-            n_bootstrap_resamples=200,
-            seed=42,
         )["decisive"]
 
     res_80_100 = run_ratio("r80_100", 80.0, 100.0)
@@ -312,8 +459,6 @@ def test_candidates_never_enter_decision_and_all_four_outcomes(tmp_path: Path):
         return analyze_timing_session(
             plan_path=tmp_path / "plano.json",
             export_paths=[exp],
-            n_bootstrap_resamples=1000,
-            seed=42,
         )["decisive"]
 
     acc = run_case("accepted", [50.0] * 8, [100.0] * 8)
@@ -430,8 +575,6 @@ def test_refusals_tampered_plan_condition_mismatch_rehearsal_hash_unknown_and_mi
         str(partial_exp),
         plan=str(plan_path),
         output=str(out_file),
-        bootstrap_resamples=200,
-        seed=42,
         stdout=stdout_buf,
     )
     out_json = json.loads(out_file.read_text(encoding="utf-8"))
@@ -465,8 +608,6 @@ def test_m3_cumulative_exports_deduplicate_identical_and_refuse_conflicts(tmp_pa
     res = analyze_timing_session(
         plan_path=tmp_path / "plano.json",
         export_paths=[day1, day2_cumul],
-        n_bootstrap_resamples=200,
-        seed=42,
     )
     assert res["done_items_count"] == 8
     assert res["missing_items_count"] == 0
@@ -519,10 +660,6 @@ def test_b3_long_items_warn_on_stdout_and_record_only_indices(tmp_path: Path):
         str(exp),
         "--output",
         str(out_file),
-        "--bootstrap-resamples",
-        "200",
-        "--seed",
-        "42",
         stdout=stdout_buf,
     )
     data = json.loads(out_file.read_text(encoding="utf-8"))
@@ -555,7 +692,6 @@ def test_l4_output_privacy_refuses_git_repo_except_dados_dominio(tmp_path: Path)
             plan_path=tmp_path / "plano.json",
             export_paths=[exp],
             output_path=inside_repo,
-            n_bootstrap_resamples=50,
         )
     assert not inside_repo.exists()
 
@@ -567,7 +703,6 @@ def test_l4_output_privacy_refuses_git_repo_except_dados_dominio(tmp_path: Path)
             plan_path=tmp_path / "plano.json",
             export_paths=[exp],
             output_path=worktree_repo / "subdir" / "leaked.json",
-            n_bootstrap_resamples=50,
         )
 
     # Allowed inside dados-dominio/ under a git repo
@@ -576,7 +711,6 @@ def test_l4_output_privacy_refuses_git_repo_except_dados_dominio(tmp_path: Path)
         plan_path=tmp_path / "plano.json",
         export_paths=[exp],
         output_path=allowed_out,
-        n_bootstrap_resamples=50,
     )
     assert allowed_out.is_file()
 
@@ -628,10 +762,6 @@ def test_two_exports_merged_and_candidates_descriptives_with_zeros(tmp_path: Pat
         str(day2),
         "--output",
         str(out_path),
-        "--bootstrap-resamples",
-        "200",
-        "--seed",
-        "42",
     )
 
     data = json.loads(out_path.read_text(encoding="utf-8"))
@@ -678,6 +808,40 @@ def test_command_rejects_positional_and_flag_exports_together(tmp_path: Path):
         )
 
 
+def test_command_removed_bootstrap_and_seed_options(tmp_path: Path):
+    from evaluation.management.commands.analyze_timing_session import Command
+
+    plan = _make_plan_and_dir(
+        tmp_path,
+        [
+            {"procurement": "P1", "item": "I1", "description": "A"},
+            {"procurement": "P1", "item": "I2", "description": "B"},
+        ],
+    )
+    e1 = _write_export(
+        tmp_path / "e1.json", plan_sha256=plan["plan_sha256"], items=_make_export_items(plan)
+    )
+    parser = Command().create_parser("manage.py", "analyze_timing_session")
+    option_strings = {opt for action in parser._actions for opt in action.option_strings}
+    assert "--bootstrap-resamples" not in option_strings
+    assert "--seed" not in option_strings
+
+    with pytest.raises(TypeError, match="bootstrap_resamples"):
+        call_command(
+            "analyze_timing_session",
+            str(e1),
+            plan=str(tmp_path / "plano.json"),
+            bootstrap_resamples=100,
+        )
+    with pytest.raises(TypeError, match="seed"):
+        call_command(
+            "analyze_timing_session",
+            str(e1),
+            plan=str(tmp_path / "plano.json"),
+            seed=42,
+        )
+
+
 def test_a23_changing_only_candidates_leaves_ratio_cis_and_outcome_identical(tmp_path: Path):
     """A23: changing only examined_candidates keeps ratio, CIs, and outcome identical."""
     from evaluation.battery.timing_session_analysis import analyze_timing_session
@@ -721,14 +885,10 @@ def test_a23_changing_only_candidates_leaves_ratio_cis_and_outcome_identical(tmp
     res_low = analyze_timing_session(
         plan_path=tmp_path / "plano.json",
         export_paths=[exp_low],
-        n_bootstrap_resamples=500,
-        seed=42,
     )
     res_high = analyze_timing_session(
         plan_path=tmp_path / "plano.json",
         export_paths=[exp_high],
-        n_bootstrap_resamples=500,
-        seed=42,
     )
 
     assert res_low["complete"] is True
@@ -781,8 +941,6 @@ def test_n2_gap_items_listed_by_index_and_warned_without_changing_calculations(t
     plain_res = analyze_timing_session(
         plan_path=tmp_path / "plano.json",
         export_paths=[plain_exp],
-        n_bootstrap_resamples=300,
-        seed=42,
     )
     assert plain_res["gap_items"] == []
 
@@ -796,10 +954,6 @@ def test_n2_gap_items_listed_by_index_and_warned_without_changing_calculations(t
         str(gap_exp),
         "--output",
         str(out_file),
-        "--bootstrap-resamples",
-        "300",
-        "--seed",
-        "42",
         stdout=stdout_buf,
     )
     gap_res = json.loads(out_file.read_text(encoding="utf-8"))
@@ -840,10 +994,6 @@ def test_n5_partial_analysis_sets_complete_false_null_outcome_and_partial_labels
         str(partial_exp),
         "--output",
         str(out_file),
-        "--bootstrap-resamples",
-        "200",
-        "--seed",
-        "42",
         stdout=stdout_buf,
     )
     data = json.loads(out_file.read_text(encoding="utf-8"))
@@ -853,6 +1003,8 @@ def test_n5_partial_analysis_sets_complete_false_null_outcome_and_partial_labels
     dec = data["decisive"]
     assert dec["outcome"] is None
     assert dec["inconclusive_point_below_margin"] is None
+    assert dec["interval_method"] == "t_on_log_time"
+    assert isinstance(dec["degrees_of_freedom"], int)
     assert "partial_ratio" in dec and isinstance(dec["partial_ratio"], float)
     assert "partial_ci_95" in dec and len(dec["partial_ci_95"]) == 2
     assert "partial_ci_90" in dec and len(dec["partial_ci_90"]) == 2
@@ -863,6 +1015,7 @@ def test_n5_partial_analysis_sets_complete_false_null_outcome_and_partial_labels
 
     sens = data["sensitivity"]["without_no_price"]
     assert sens["outcome"] is None
+    assert sens["interval_method"] == "t_on_log_time"
     assert "partial_ratio" in sens
     assert "ratio" not in sens
 
@@ -870,3 +1023,90 @@ def test_n5_partial_analysis_sets_complete_false_null_outcome_and_partial_labels
     assert "incompleto: 3 itens faltam" in stdout_txt
     assert "outcome=" not in stdout_txt
     assert "HIDDEN_PARTIAL" not in stdout_txt
+
+
+def test_df_below_one_yields_point_without_intervals_for_partial_and_complete(tmp_path: Path):
+    """When df < 1, point estimates exist while CIs, variance, and outcome stay None."""
+    raw = [
+        {"procurement": "P1", "item": f"I{i}", "description": f"DF0_ITEM_{i}"} for i in range(1, 5)
+    ]
+    plan = _make_plan_and_dir(tmp_path, raw, seed=42)
+    # Pick 1 system item and 1 current_tool item -> n = 2, cells = 2, df = 0
+    sys_item = next(row for row in _make_export_items(plan) if row["condition"] == "system")
+    cur_item = next(row for row in _make_export_items(plan) if row["condition"] == "current_tool")
+    sys_item["active_seconds"] = 20.0
+    cur_item["active_seconds"] = 50.0
+
+    partial_exp = _write_export(
+        tmp_path / "df0_partial.json",
+        plan_sha256=plan["plan_sha256"],
+        items=[sys_item, cur_item],
+    )
+    out_file = tmp_path / "df0_partial_out.json"
+    stdout_buf = StringIO()
+    call_command(
+        "analyze_timing_session",
+        "--plan",
+        str(tmp_path / "plano.json"),
+        "--exports",
+        str(partial_exp),
+        "--output",
+        str(out_file),
+        stdout=stdout_buf,
+    )
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+    assert data["complete"] is False
+    assert data["outcome"] is None
+    dec = data["decisive"]
+    assert math.isclose(dec["partial_ratio"], 0.4, rel_tol=1e-9)
+    assert dec["partial_ci_95"] is None
+    assert dec["partial_ci_90"] is None
+    assert dec["degrees_of_freedom"] == 0
+    assert dec["log_residual_variance"] is None
+    assert dec["outcome"] is None
+    assert "partial_95%CI=n/a" in stdout_buf.getvalue()
+
+    # Complete 2-item plan also has df = 0 -> complete=True, point exists, CIs and outcome are None
+    small_dir = tmp_path / "small"
+    small_dir.mkdir()
+    small_plan = _make_plan_and_dir(
+        small_dir,
+        [
+            {"procurement": "P1", "item": "I1", "description": "A"},
+            {"procurement": "P1", "item": "I2", "description": "B"},
+        ],
+        seed=42,
+    )
+    small_exp = _write_export(
+        small_dir / "df0_complete.json",
+        plan_sha256=small_plan["plan_sha256"],
+        items=_make_export_items(
+            small_plan,
+            overrides={
+                ("P1", small_plan["items"][0]["item"]): {"active_seconds": 20.0},
+                ("P1", small_plan["items"][1]["item"]): {"active_seconds": 50.0},
+            },
+        ),
+    )
+    small_out = small_dir / "df0_complete_out.json"
+    small_stdout = StringIO()
+    call_command(
+        "analyze_timing_session",
+        "--plan",
+        str(small_dir / "plano.json"),
+        "--exports",
+        str(small_exp),
+        "--output",
+        str(small_out),
+        stdout=small_stdout,
+    )
+    small_data = json.loads(small_out.read_text(encoding="utf-8"))
+    assert small_data["complete"] is True
+    assert small_data["outcome"] is None
+    assert small_data["decisive"]["ratio"] is not None
+    assert small_data["decisive"]["ci_95"] is None
+    assert small_data["decisive"]["ci_90"] is None
+    assert small_data["decisive"]["outcome"] is None
+    assert small_data["decisive"]["degrees_of_freedom"] == 0
+    assert small_data["decisive"]["log_residual_variance"] is None
+    assert "95%CI=n/a" in small_stdout.getvalue()
