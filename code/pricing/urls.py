@@ -19,4 +19,7 @@ urlpatterns: list[object] = [
         name="disregard",
     ),
     path("procurements/<int:procurement_id>/survey/", views.survey, name="survey"),
+    path(
+        "procurements/<int:procurement_id>/survey/close/", views.close_survey, name="close_survey"
+    ),
 ]

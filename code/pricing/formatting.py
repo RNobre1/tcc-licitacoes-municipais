@@ -1,10 +1,37 @@
+import datetime
 import html
 import math
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.core.exceptions import SuspiciousOperation
 from django.utils.html import strip_tags
+
+ORGANIZATION_TIMEZONE = ZoneInfo("America/Santarem")
+ORGANIZATION_TIMEZONE_LABEL = "hora legal do Pará"
+
+
+def format_survey_instant(dt: datetime.datetime | None) -> str:
+    """Format a timezone-aware survey timestamp in the organization's local timezone."""
+    if dt is None:
+        return "—"
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        raise ValueError("Survey instant must be timezone-aware.")
+
+    local_dt = dt.astimezone(ORGANIZATION_TIMEZONE)
+    offset = local_dt.utcoffset()
+    assert offset is not None
+    total_minutes = round(offset.total_seconds() / 60)
+    if total_minutes == 0:
+        offset_label = "UTC"
+    else:
+        sign = "\u2212" if total_minutes < 0 else "+"
+        hours, minutes = divmod(abs(total_minutes), 60)
+        offset_label = f"UTC{sign}{hours}:{minutes:02d}" if minutes else f"UTC{sign}{hours}"
+    return (
+        f"{local_dt:%d/%m/%Y}, às {local_dt:%Hh%M} ({ORGANIZATION_TIMEZONE_LABEL}, {offset_label})"
+    )
 
 
 def format_decimal(value: Any) -> str:

@@ -7,13 +7,12 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-from django.db import connections
+from django.db import connections, transaction
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from ingestion.units import pricing_units_match
 from pricing.models import (
     ESTIMATION_METHOD_CHOICES,
     ItemEstimation,
@@ -35,6 +34,7 @@ from .candidates import (
     ON_DEMAND_FETCH_TIMEOUT_SECONDS,
     Candidate,
     apply_fetched_item_result_record,
+    as_candidate,
     candidate_from_public_item,
     fetch_awarded_price_on_demand,
     fetch_item_results_network,
@@ -48,6 +48,7 @@ from .estimation import (
     EstimationMethod,
     PendingRequirement,
     build_calculation_memo,
+    eligible_calculation_price,
     requires_justification,
     resolve_estimation_method,
 )
@@ -726,7 +727,7 @@ def _compute_item_estimate_panel(
 
     calculation_candidates = []
     for raw_candidate in candidates:
-        candidate = _as_candidate(raw_candidate)
+        candidate = as_candidate(raw_candidate)
         if not isinstance(candidate, Candidate):
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
@@ -751,8 +752,7 @@ def _compute_item_estimate_panel(
         for c in calculation_candidates
         if (
             decisions.get(c.id) == ScreeningDecision.Decision.ACCEPT
-            and pricing_units_match(c.unit, item.unit)
-            and c.usable_calculation_price is not None
+            and eligible_calculation_price(c, item.unit) is not None
         )
     ]
     memo = build_calculation_memo(
@@ -942,28 +942,24 @@ def summarize_procurement_estimation(
     )
 
 
+def can_close_price_survey(
+    price_survey: PriceSurvey | None,
+    estimation_summary: ProcurementEstimationSummary,
+) -> bool:
+    """Return whether the survey is started, has items, and has zero pending requirements."""
+    return bool(
+        price_survey is not None
+        and price_survey.started_at is not None
+        and estimation_summary.item_summaries
+        and not estimation_summary.survey_pending
+        and all(not s.pending for s in estimation_summary.item_summaries.values())
+    )
+
+
 def get_item_decisions(item) -> dict[int, str]:
     if item is None:
         return {}
     return dict(ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision"))
-
-
-def _as_candidate(candidate: Any) -> Candidate:
-    if isinstance(candidate, demo_data.PriceCandidate):
-        return Candidate(
-            id=candidate.id,
-            description=candidate.description,
-            unit=candidate.unit,
-            quantity=candidate.quantity,
-            agency=candidate.agency,
-            date=candidate.date,
-            source=candidate.source,
-            provenance=candidate.provenance,
-            similarity=candidate.similarity,
-            awarded_unit_price=candidate.price,
-            item_id=candidate.item_id,
-        )
-    return candidate
 
 
 def _resolve_accepted_candidates(
@@ -984,7 +980,7 @@ def _resolve_accepted_candidates(
     out_of_list_accepted_count = 0
     for accepted_id in accepted_ids:
         if accepted_id in current_by_id:
-            panel_candidates.append(_as_candidate(current_by_id[accepted_id]))
+            panel_candidates.append(as_candidate(current_by_id[accepted_id]))
             continue
 
         public_item = public_items.get(accepted_id)
@@ -995,7 +991,7 @@ def _resolve_accepted_candidates(
 
         demo_candidate = demo_data.get_candidate(accepted_id)
         if demo_candidate is not None and demo_candidate.item_id == item.id:
-            panel_candidates.append(_as_candidate(demo_candidate))
+            panel_candidates.append(as_candidate(demo_candidate))
             out_of_list_accepted_count += 1
 
     return panel_candidates, out_of_list_accepted_count
@@ -1126,6 +1122,8 @@ def screening(request, item_id):
         raise Http404("Item not found")
 
     procurement = get_procurement_for_item(item_id)
+    if procurement is not None:
+        PriceSurvey.record_started(procurement)
 
     raw_expected_price = request.GET.get("expected_price")
     expected_price = parse_expected_price(raw_expected_price)
@@ -1253,6 +1251,39 @@ def survey(request, procurement_id: int):
 
 
 @require_POST
+def close_survey(request, procurement_id: int):
+    """Close a procurement price survey when eligible; idempotent if already closed."""
+    procurement = get_procurement(procurement_id)
+    if procurement is None:
+        raise Http404("Procurement not found")
+
+    with transaction.atomic():
+        price_survey = (
+            PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
+        )
+        if price_survey is not None and price_survey.closed_at is not None:
+            return redirect("procurement:detail", procurement_id=procurement.id)
+
+        estimation_summary = summarize_procurement_estimation(
+            procurement, price_survey=price_survey
+        )
+        if not can_close_price_survey(price_survey, estimation_summary):
+            if price_survey is None or price_survey.started_at is None:
+                message = "Pesquisa ainda não iniciada."
+            elif not estimation_summary.item_summaries:
+                message = "Nenhum item cadastrado."
+            else:
+                message = "Há pendências na pesquisa ou nos itens."
+            return HttpResponseBadRequest(
+                message,
+                content_type="text/plain; charset=utf-8",
+            )
+
+        PriceSurvey.close(procurement)
+    return redirect("procurement:detail", procurement_id=procurement.id)
+
+
+@require_POST
 def item_method(request, item_id: int):
     """Save or reset item-level estimation method override and return OOB estimate panel."""
     item = get_item(item_id)
@@ -1333,7 +1364,7 @@ def disregard(request, item_id: int, candidate_id: int):
         candidate = candidate_from_public_item(pi, item_id=item.id)
     else:
         raw_demo = demo_data.get_candidate(candidate_id)
-        candidate = _as_candidate(raw_demo) if raw_demo is not None else None
+        candidate = as_candidate(raw_demo) if raw_demo is not None else None
 
     if candidate is None:
         raise Http404("Candidate not found")

@@ -118,6 +118,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Guia de julgamento (C29) | Embalagem diferente é não; atributo omitido é sim, salvo a quantidade da embalagem; "aproximadamente" aceita valor próximo |
 | Busca por palavra (C31) | Linha de base descritiva: nome do item com todas as palavras, e a consulta do C22 como extremo; posição esperada do primeiro e do último preço escolhido |
 | Limiar do R3 (C32) | Razão das médias geométricas do tempo por item abaixo de 0,80 no intervalo de 95%, com a regra de três desfechos do R1; o "sem preço" entra com o tempo até a desistência |
+| Intervalo, blocos e amostra do R3 (C42) | Intervalo t sobre o logaritmo do tempo, com a variância de dentro de cada relatório e condição; blocos de até três itens; 40 itens sorteados em proporção aos relatórios. Decidido em 22/12 |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 | Modelo do sistema (A2) | Arctic-embed-M v2.0, o finalista da bateria, com o `transformers` fixado em 4.57.1: é a pilha que calculou os vetores avaliados |
@@ -126,6 +127,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Uso de IA | Declarado no texto, com a ferramenta, as finalidades e o que é do autor (Resolução CNE/CP nº 1/2026, art. 28); o repositório pode mencioná-lo, e os commits seguem com autoria única. Decidido em 21/12 |
 | Versão no teste de campo (C38) | Congelada numa tag durante todo o campo; só defeito que impeça a servidora de trabalhar entra, registrado com data e processo |
 | Resumo do teste de campo (C40) | Média geométrica do tempo por item em cada condição e a razão entre as duas, ao lado dos pontos de cada cotação; só descreve, sem limiar. Decidido em 22/12 |
+| Documento da pesquisa (D27 e D28) | O PDF congela os dados do cálculo na emissão e nunca muda; mudança posterior gera versão nova. Gerado pela WeasyPrint, com os dados anexados. Decidido em 22/12 |
 | Hospedagem do teste de campo (A8) | O Mac do autor, a R$ 0, publicado pelo Tailscale Serve só na rede privada, onde entra o notebook da servidora: nenhum endereço público, e o orçamento sigiloso não sai do Mac. O Funnel saiu em 21/12 |
 
 ## Política de dados
@@ -248,12 +250,11 @@ O caminho crítico em 22/12/2026, só para orientar a leitura:
 
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
-   (RF42), com a reescrita da busca (RF43), estão prontos; falta o sorteio dos
-   itens cronometrados, que sai dos relatórios do conjunto de avaliação e foi
-   aceito pela orientação em 22/12 (C34). Falta também reforçar a
-   fundamentação da margem de 20%, por literatura ou por consulta a
-   especialistas (C41), e decidir o intervalo do R3 e o tamanho do bloco de
-   itens da sessão (C42).
+   (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os
+   blocos de três itens e o sorteio dos 40 itens cronometrados, decididos em
+   22/12 (C42), estão em implementação. Falta também reforçar a fundamentação
+   da margem de 20%, com a pergunta já aprovada à servidora e a um gestor
+   (C41).
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede

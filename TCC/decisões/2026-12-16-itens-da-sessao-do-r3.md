@@ -106,6 +106,10 @@ Na reunião de 22/12, o autor explicou à orientação como será a sessão, e e
 não fez objeção. Não volta a lista de processos antigos, e o sorteio dos itens
 pode ser feito.
 
+Na mesma noite, o autor fixou a amostra em 40 itens, divididos em proporção aos
+elegíveis de cada relatório, e os blocos em até três itens. Ver
+[[2026-12-22-intervalo-blocos-e-amostra-do-r3]].
+
 ## Backlinks
 
 - [[2026-12-08-protocolo-do-teste-de-tempo]]

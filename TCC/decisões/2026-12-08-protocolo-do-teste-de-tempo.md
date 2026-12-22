@@ -47,7 +47,7 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
 - **Proibido durante a sessão:** duplicar a cotação antiga no banco de preços e consultar o relatório antigo.
 - **Sorteio**, feito antes da sessão, com semente gravada:
   - dentro de cada processo, metade dos itens vai para "com o sistema" e metade para "como hoje";
-  - os itens se agrupam em blocos de cerca de cinco, da mesma condição;
+  - os itens se agrupam em blocos de cerca de cinco, da mesma condição; **desde 22/12, de até três** ([[2026-12-22-intervalo-blocos-e-amostra-do-r3]]);
   - a ordem dos blocos é sorteada aos pares, um de cada condição em ordem sorteada, para que cansaço e aprendizado ao longo do dia caiam igualmente nas duas.
 - **Definições**, iguais nas duas condições:
   - **início:** quando a especificação do item aparece para ela;
@@ -65,7 +65,7 @@ A pesquisa está em `docs/pesquisas/protocolo-do-teste-de-tempo.md`.
 - **Ensaio.** Antes do fim de semana, o autor faz três ou quatro itens sozinho, só para testar a página. Esses itens não entram na conta.
 - **Análise.**
   - Por item, o tempo de decisão e o número de candidatos examinados.
-  - O contraste entre as condições é a razão das médias geométricas do tempo, com intervalo por reamostragem de itens dentro de cada processo. Até 14/12 era a razão das medianas; a troca veio com o limiar ([[2026-12-14-limiar-do-r3]]).
+  - O contraste entre as condições é a razão das médias geométricas do tempo, com intervalo por reamostragem de itens dentro de cada processo. Até 14/12 era a razão das medianas; a troca veio com o limiar ([[2026-12-14-limiar-do-r3]]). Desde 22/12, o intervalo é o t sobre o logaritmo do tempo, e não por reamostragem ([[2026-12-22-intervalo-blocos-e-amostra-do-r3]]).
   - Todos os pontos aparecem num gráfico.
 - **Limiar.** Fixado em 14/12, antes da sessão, como o C11 previu para R3 a R8: o R3 é aceito se o intervalo de 95% da razão ficar inteiro abaixo de 0,80, pela mesma regra de três desfechos do R1 ([[2026-12-14-limiar-do-r3]]).
 

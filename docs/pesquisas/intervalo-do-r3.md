@@ -1,10 +1,11 @@
 ---
 tipo: pesquisa
 titulo: "O intervalo do R3 cobre menos do que diz, e o tamanho do bloco pesa mais que o método (C42)"
-status: concluída em 22/12 — medição e literatura; as escolhas são do autor, antes da sessão
+status: concluída em 22/12; decidida pelo autor no mesmo dia (só o intervalo t, blocos de três, 40 itens)
 criado: 2026-12-22
 autor: Rafael Nobre de Souza
 relacionado:
+  - TCC/decisões/2026-12-22-intervalo-blocos-e-amostra-do-r3.md
   - TCC/decisões/2026-12-14-limiar-do-r3.md
   - TCC/decisões/2026-12-08-protocolo-do-teste-de-tempo.md
   - TCC/decisões/2026-12-16-itens-da-sessao-do-r3.md
@@ -17,6 +18,8 @@ tags: [pesquisa, avaliação, r3, c42, intervalo, reamostragem, cobertura, bloco
 # O intervalo do R3 cobre menos do que diz
 
 > **Como ler.** \[Sim.] é resultado de simulação feita para esta nota; \[Inf.] é inferência; na seção 5, os números entre colchetes são as referências dela. Esta nota mede e recomenda; não decide.
+>
+> **Decidido em 22/12 pelo autor:** o intervalo t, sem a análise de sensibilidade; blocos de até três itens, e não de dois; e 40 itens na sessão. A recomendação da seção 4 fica como foi apresentada. Ver `TCC/decisões/2026-12-22-intervalo-blocos-e-amostra-do-r3.md`.
 >
 > **Correção no mesmo dia.** A primeira versão desta nota, de 22/12 às 17h30, dizia que o intervalo cobre de 84% a 89%. Ela herdou da simulação de 14/12 a suposição de 6 processos. Desde 16/12 a sessão sorteia dentro dos relatórios, e são dois na prática. Com o desenho verdadeiro, o defeito existe e é menor. Os números abaixo são os do desenho verdadeiro.
 
@@ -93,6 +96,53 @@ Cobertura do intervalo t conforme a semelhança entre itens vizinhos (correlaç�
 3. **Ninguém sabe o ρ da sessão.** Ele não foi medido, e só daria para medir com dados da própria sessão. O bloco menor protege sem precisar saber.
 
 O custo é prático: com 35 itens, a servidora trocaria de ferramenta até 17 vezes, e não até 7. A troca acontece entre itens, com o cronômetro parado. Falta saber se trocar tanto a atrapalha. Se atrapalhar igual nas duas condições, o contraste não muda.
+
+### 3.1 O desenho decidido, medido de novo na noite de 22/12
+
+A tabela acima usa 35 itens. A revisão independente do código da C42 achou dois
+pontos que ela não mostrava. Refiz a conta com o desenho decidido: 40 itens, 23
+e 17, blocos de até três \[Sim.].
+
+**1. Há até seis itens seguidos da mesma condição, e não três.** O bloco tem até
+três, mas os blocos andam aos pares, e uma moeda por par decide qual vem
+primeiro. Quando o fim de um par e o começo do seguinte são da mesma condição,
+os dois se emendam. A revisão encontrou isso em 94,5% de 20.000 planos.
+
+**2. A cobertura cai um pouco mais do que a tabela dizia.** Com uma moeda só
+para a sessão inteira, os blocos se alternam sempre, e nunca há mais de três
+itens seguidos:
+
+| Correlação entre vizinhos | Uma moeda por par (protocolo) | Uma moeda para a sessão |
+|---|---|---|
+| 0 | 95% | 95% |
+| 0,2 | 93% | 94% |
+| 0,4 | 91% | 93% |
+| 0,6 | 90% | 95% |
+| Trocas de ferramenta, em média | 10 | 13 |
+| Máximo de itens seguidos | 6 | 3 |
+
+A alternância fixa não criou viés mensurável na razão, nem com uma tendência de
+0,5 no logaritmo ao longo da sessão. O que ela perde é sorteio: a ordem dos
+pares deixa de ser independente. A escolha é a C43, do autor.
+
+**Os três desfechos da regra**, com itens independentes \[Sim.]:
+
+| Redução verdadeira | Aceito, σ = 0,5 | Aceito, σ = 0,8 |
+|---|---|---|
+| nenhuma | 0% (empate em 0,6%, perda em 3%) | 0,2% (empate em 0%, perda em 2%) |
+| 20% (não deveria aceitar) | 3% | 3% |
+| 30% | 13% | 8% |
+| 40% | 43% | 20% |
+| 50% | 83% | 44% |
+| 60% | 99% | 76% |
+
+São esses os números do texto. Os da seção 2 para 40 itens (82% e 45%) diferem
+deles dentro do erro de simulação. Sem efeito, o empate quase não aparece, porque
+o intervalo de 90% com 40 itens é largo demais para caber entre 0,80 e 1,25.
+
+Simulação de 20.000 repetições por linha para os desfechos (semente 20261228) e
+de 8.000 para a ordem dos blocos (semente 20261229), erro normal, desvio de 0,3
+entre relatórios.
 
 ## 4. Recomendação
 

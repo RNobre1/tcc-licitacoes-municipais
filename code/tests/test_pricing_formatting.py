@@ -151,3 +151,72 @@ def test_partial_corpus_note_tag_output_is_not_safe_and_is_autoescaped():
     rendered = tpl.render(Context({"info": malicious_info}))
     assert "<script>" not in rendered
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
+
+
+def test_format_survey_instant_converts_utc_to_organization_timezone_and_rolls_dates():
+    import datetime
+    from zoneinfo import ZoneInfo
+
+    from ingestion.management.commands.fetch_pncp import PNCP_TIMEZONE
+    from pricing import formatting
+
+    assert isinstance(formatting.ORGANIZATION_TIMEZONE, ZoneInfo)
+    assert formatting.ORGANIZATION_TIMEZONE.key == "America/Santarem"
+    assert formatting.ORGANIZATION_TIMEZONE_LABEL == "hora legal do Pará"
+    assert isinstance(PNCP_TIMEZONE, ZoneInfo)
+    assert PNCP_TIMEZONE.key == "America/Sao_Paulo"
+
+    afternoon_utc = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    assert (
+        formatting.format_survey_instant(afternoon_utc)
+        == "22/12/2026, às 15h42 (hora legal do Pará, UTC\u22123)"
+    )
+
+    previous_day_utc = datetime.datetime(2026, 12, 23, 1, 30, tzinfo=datetime.UTC)
+    assert (
+        formatting.format_survey_instant(previous_day_utc)
+        == "22/12/2026, às 22h30 (hora legal do Pará, UTC\u22123)"
+    )
+
+    year_rollover_utc = datetime.datetime(2027, 1, 1, 1, 30, tzinfo=datetime.UTC)
+    assert (
+        formatting.format_survey_instant(year_rollover_utc)
+        == "31/12/2026, às 22h30 (hora legal do Pará, UTC\u22123)"
+    )
+
+
+def test_format_survey_instant_computes_dynamic_fractional_offset_from_tzdb(monkeypatch):
+    import datetime
+    from zoneinfo import ZoneInfo
+
+    from pricing import formatting
+
+    dt_winter = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    monkeypatch.setattr(formatting, "ORGANIZATION_TIMEZONE", ZoneInfo("America/St_Johns"))
+    assert (
+        formatting.format_survey_instant(dt_winter)
+        == "22/12/2026, às 15h12 (hora legal do Pará, UTC\u22123:30)"
+    )
+
+    dt_summer = datetime.datetime(2026, 7, 15, 18, 42, tzinfo=datetime.UTC)
+    assert (
+        formatting.format_survey_instant(dt_summer)
+        == "15/07/2026, às 16h12 (hora legal do Pará, UTC\u22122:30)"
+    )
+
+    monkeypatch.setattr(formatting, "ORGANIZATION_TIMEZONE", ZoneInfo("Asia/Kolkata"))
+    assert (
+        formatting.format_survey_instant(dt_winter)
+        == "23/12/2026, às 00h12 (hora legal do Pará, UTC+5:30)"
+    )
+
+
+def test_format_survey_instant_template_filter():
+    import datetime
+
+    dt = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    tpl = Template("{% load pricing_extras %}{{ val|format_survey_instant }}")
+    assert (
+        tpl.render(Context({"val": dt})) == "22/12/2026, às 15h42 (hora legal do Pará, UTC\u22123)"
+    )
+    assert tpl.render(Context({"val": None})) == "—"
