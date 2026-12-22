@@ -714,21 +714,25 @@ convertida: a embalagem é unidade própria, e caixa só se compara com caixa
 O fator de proximidade aparece com duas casas decimais, e a semelhança, também,
 com vírgula decimal, como 0,89. O percentual foi descartado, porque 89\%
 sugeriria uma probabilidade de ser o mesmo item, e o cosseno não mede isso. A
-ordem usa o valor exato das duas grandezas. Por isso dois candidatos com o mesmo
-fator na tela, ou com a mesma semelhança, podem aparecer numa ordem que parece
-contrariar a regra de desempate: se as distâncias diferem só a partir da
-terceira casa, o de menor distância vem primeiro, e ``1,07$\times$ acima'' pode
-preceder ``1,07$\times$ abaixo'' com o candidato menos parecido em cima. Três
-casas reduziriam esses empates aparentes, sem eliminá-los. Duas foram mantidas
-porque a escolha não altera a ordem, e portanto não altera R1 nem R2, e porque
-mais precisão tende a dar mais peso ao atributo em que menor é melhor, o preço,
-o que atuaria contra o que a avaliação procura conter, o peso do preço sobre o
-julgamento de comparabilidade \pendente{ler por inteiro e citar Pena-Marin et
-al. (2026), de que só o resumo foi lido; até lá o argumento vale como indício, e
-nenhuma fonte mede esta tela}. Se a servidora, com o preço visível, questionar
-ou ler errado a ordem de linhas com o mesmo fator, a escolha é reaberta, e a
-alternativa seria ordenar pelo valor arredondado, o que mudaria a chave de
-ordenação e, com ela, o que R1 e R2 medem.
+ordem usa a distância e a semelhança sem o arredondamento da tela. Por isso dois
+candidatos com o mesmo fator na tela, ou com a mesma semelhança, podem aparecer
+numa ordem que parece contrariar a regra de desempate. Se as distâncias diferem
+só a partir da terceira casa, o de menor distância vem primeiro, e
+``1,07$\times$ acima'' pode preceder ``1,07$\times$ abaixo'' com o candidato
+menos parecido em cima.
+
+Três casas reduziriam esses empates aparentes, sem eliminá-los. Duas foram
+mantidas porque a escolha não altera a ordem, e portanto não altera R1 nem R2,
+e porque o ganho de três casas é pequeno: o efeito apareceu uma vez nos dados de
+demonstração, e três casas só reduzem a frequência dele
+\pendente{hipótese do autor, ainda sem fonte lida: com mais casas decimais, o
+fator de proximidade, atributo em que menor é melhor, ganharia mais peso no
+julgamento de quem usa a tela; o indício vem de Pena-Marin et al. (2026), de que
+só o resumo foi lido, e a decisão de 03/11 veda o uso da fonte antes da leitura
+integral; ler por inteiro e citar, ou tirar a frase}. Se a servidora, com o
+preço visível, questionar ou ler errado a ordem de linhas com o mesmo fator, a
+escolha é reaberta. A alternativa seria ordenar pelo valor arredondado, o que
+mudaria a chave de ordenação e, com ela, o que R1 e R2 medem.
 
 \begin{figure}[H]
   \centering
