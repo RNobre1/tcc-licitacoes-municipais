@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-TITULO_LISTA = "LISTA DE ABREVIATURAS E SIGLAS"
+TITULO_LISTA = "LISTA DE SIGLAS"
 
 
 @dataclass(frozen=True)
