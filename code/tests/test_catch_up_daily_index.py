@@ -2,7 +2,7 @@ import io
 import json
 import signal
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -18,6 +18,7 @@ from semantic_index.daily_update import (
     ListingDeadlineExceeded,
     StopFlag,
     default_daily_log_path,
+    pending_daily_days,
 )
 from tests.fake_embedding_model import FakeEmbeddingModel
 from tests.test_daily_index_update import _item_payload, _make_memory_qdrant, _pub
@@ -42,7 +43,17 @@ def _registry(*entries: tuple[str, str]) -> Path:
     path = default_daily_log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        json.dumps({"target_date": day, "status": status, "counts": {}, "failures": []})
+        json.dumps(
+            {
+                "target_date": day,
+                "status": status,
+                # A run that started the morning after the day it covers, as a real night does.
+                "started_at": f"{(date.fromisoformat(day) + timedelta(days=1)).isoformat()}"
+                "T02:00:00-03:00",
+                "counts": {},
+                "failures": [],
+            }
+        )
         for day, status in entries
     ]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -464,3 +475,75 @@ def test_each_modality_listing_gets_its_own_budget_after_a_slow_first_modality(
     new = _new_entries(1)
     assert [(e["target_date"], e["status"]) for e in new] == [("2026-12-17", "success")]
     assert "Catch-up finished: 1 day(s) completed." in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("target", "started_at", "expect_pending"),
+    [
+        # Started on the day it covers: the day was not over, so it is not a success.
+        ("2026-12-20", "2026-12-20T10:00:00-03:00", True),
+        # A future day can never be a success yet.
+        ("2026-12-22", "2026-12-21T10:00:00-03:00", True),
+        # Started just after midnight in Brasilia: the covered day was over.
+        ("2026-12-20", "2026-12-21T00:30:00-03:00", False),
+        # Stored in UTC: 02:30 UTC is 23:30 of the 20th in Brasilia, still the same day.
+        ("2026-12-20", "2026-12-21T02:30:00+00:00", True),
+        # Stored in UTC: 03:30 UTC is 00:30 of the 21st in Brasilia, after the day ended.
+        ("2026-12-20", "2026-12-21T03:30:00+00:00", False),
+    ],
+)
+def test_success_counts_only_when_the_run_started_after_its_day_ended(
+    tmp_path, target, started_at, expect_pending
+):
+    log = tmp_path / "runs.jsonl"
+    log.write_text(
+        json.dumps(
+            {
+                "target_date": target,
+                "status": "success",
+                "started_at": started_at,
+                "counts": {},
+                "failures": [],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    pending_days = [
+        day for day, _status in pending_daily_days(log, until=date.fromisoformat(target))
+    ]
+
+    assert (date.fromisoformat(target) in pending_days) is expect_pending
+
+
+def _no_publications(url: str, params: dict | None = None):
+    return 204, None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("target", "dry_run", "expect_warning"),
+    [
+        ("2026-12-21", False, True),
+        ("2026-12-22", False, True),
+        ("2026-12-20", False, False),
+        ("2026-12-21", True, False),
+    ],
+)
+def test_update_warns_when_the_day_is_not_finished_yet(
+    clock_on_21_dec, target, dry_run, expect_warning
+):
+    err = io.StringIO()
+    args = ["update_daily_index", "--date", target]
+    if dry_run:
+        args.append("--dry-run")
+
+    call_command(
+        *args,
+        transport=_no_publications,
+        stdout=io.StringIO(),
+        stderr=err,
+    )
+
+    assert ("will be redone" in err.getvalue()) is expect_warning

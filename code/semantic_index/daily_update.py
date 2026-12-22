@@ -363,22 +363,47 @@ def read_daily_index_log(
     return entries
 
 
-def pending_daily_days(log_path: Path, *, until: date) -> list[tuple[date, str | None]]:
-    """Return (day, last status) for each day from the first logged day to `until` without success.
+def _success_is_final(entry: dict[str, Any]) -> bool:
+    """A success counts only if its run started after the day it covers ended in America/Sao_Paulo.
 
-    A day with no record at all counts as pending; the status is None for it.
+    The start is compared as a local date, not by cutting the stored string: a run stored in
+    UTC can carry the next day's date while still being the same day in Brasilia.
     """
-    last_status: dict[date, str] = {}
+    started = entry.get("started_at")
+    if not isinstance(started, str):
+        return False
+    try:
+        started_at = datetime.fromisoformat(started)
+    except ValueError:
+        return False
+    if started_at.tzinfo is None:
+        return False
+    covered_day = date.fromisoformat(entry["target_date"])
+    return started_at.astimezone(PNCP_TIMEZONE).date() > covered_day
+
+
+def pending_daily_days(log_path: Path, *, until: date) -> list[tuple[date, str | None]]:
+    """Return (day, last status) for each day up to `until` without a final success.
+
+    A day with no record at all counts as pending; the status is None for it. A logged success
+    whose run started on or before the day it covers was taken before that day was over, so the
+    day stays pending and its status says so.
+    """
+    last_entry: dict[date, dict[str, Any]] = {}
     for entry in read_daily_index_log(log_path, last=0):
-        last_status[date.fromisoformat(entry["target_date"])] = entry.get("status", "")
-    if not last_status:
+        last_entry[date.fromisoformat(entry["target_date"])] = entry
+    if not last_entry:
         return []
     pending: list[tuple[date, str | None]] = []
-    day = min(last_status)
+    day = min(last_entry)
     while day <= until:
-        status = last_status.get(day)
-        if status != "success":
-            pending.append((day, status))
+        entry = last_entry.get(day)
+        if entry is None:
+            pending.append((day, None))
+        elif entry.get("status") != "success":
+            pending.append((day, entry.get("status", "")))
+        elif not _success_is_final(entry):
+            pending.append((day, "success before the day ended"))
         day += timedelta(days=1)
     return pending
 
@@ -574,6 +599,11 @@ def run_daily_index_update(
 
     day_str = target_dt.strftime("%Y%m%d")
     day_dash = target_dt.isoformat()
+    if not dry_run and target_dt >= timezone.now().astimezone(PNCP_TIMEZONE).date():
+        err_out(
+            f"{day_dash} is today or later in America/Sao_Paulo, so it is not finished: "
+            "this run will be redone by the next catch-up."
+        )
 
     out(
         f"Running daily index update for {day_dash} (modalities={modalities}, dry_run={dry_run})..."
