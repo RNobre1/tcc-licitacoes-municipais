@@ -216,6 +216,7 @@ aceitar cada resultado. Fixar antes
 deixa de testar alguma coisa.
 
 \subsubsection{Espaço de busca}
+\label{subsec:espaco-de-busca}
 
 Para cada item pedido, o espaço de busca é o conjunto dos itens publicados no
 Portal Nacional de Contratações Públicas (PNCP) nos doze meses que terminam no
@@ -410,10 +411,10 @@ super-representado, e a condição com estimativa favorece justamente esse
 candidato. Essa leitura do gabarito é inferência do autor, apoiada no que a
 servidora fez na demonstração de tela, e nenhuma fonte consultada a mede. Ela
 leva a duas providências. A âncora derivada do próprio gabarito vira oráculo e
-infla a condição favorável, e por isso o nível sem ruído é limite superior e os
-outros formam a curva. E o nível de referência do ruído precisa vir de dado
-real, e não de palpite, o que a observação do banco de preços, descrita adiante
-junto do critério de R3, faz.
+infla a condição favorável, e a curva mostra o quanto esse ganho cai quando a
+âncora deixa de ser exata. E o nível de referência do ruído precisa vir de dado
+real, e não de palpite. É o que a observação do banco de preços, descrita
+adiante junto do critério de R3, faz.
 
 R2 é aceito se as três condições valerem: R1 aceito; com o nível de referência
 $\sigma = 0{,}25$, o sistema supera a linha de base só-preço, com o limite
@@ -430,7 +431,8 @@ critério de R3, confere se o nível de referência é realista.
 
 Na escala nacional, o ensaio no subconjunto de ajuste mostrou que a linha de
 base só-preço não põe nenhum preço escolhido entre os dez primeiros, em nenhum
-nível de ruído: ordenar só pelo preço os cerca de 14,5 milhões de candidatos não
+nível de ruído: ordenar só pelo preço os cerca de 14,5 milhões de itens do
+espaço de busca de cada consulta (subseção~\ref{subsec:espaco-de-busca}) não
 acha o produto. Nenhum item sai fácil, a segunda condição passa sem separar
 nada, e a terceira repete o contraste de R1, de modo que, nessa escala, R2
 aceito se reduz a R1 aceito. O critério foi mantido como pré-registrado, porque
@@ -439,8 +441,11 @@ resultado. A pergunta de R2 segue respondida, já que o preço sozinho não acha
 nada e o ganho, portanto, não vem só dele. Se a âncora melhora a ordem, quem
 mede é o ganho $G(\sigma)$, a diferença entre o \textit{Recall}@10 com a âncora
 no nível $\sigma$ e o \textit{Recall}@10 sem âncora, relatado em todos os níveis
-e sem critério de aceitação. Ele é o resultado que discrimina, e os resultados
-o trazem com o número do ajuste e o da medição. Fica como
+e sem critério de aceitação. Ele é o resultado que discrimina, e a seção de
+resultados relata o $G(\sigma)$ em todos os níveis
+\pendente{ligar por referência cruzada à subseção do R2 em
+04a-resultados-medidos quando os dois branches entrarem; o $G(\sigma)$ da
+medição depende da C15}. Fica como
 hipótese, ainda não medida, que o efeito pequeno visto no ajuste venha de o
 preço só reordenar dentro da faixa, com os limites ainda provisórios.
 
