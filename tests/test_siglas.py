@@ -575,7 +575,10 @@ def _validar_bloco_lista_siglas(bloco: str, titulo: str) -> None:
     assert titulo in bloco
     assert r"\thispagestyle{empty}" in bloco
     proibido = re.search(
-        r"singlespace|\\(?:singlespacing|setstretch|linespread|doublespacing|baselinestretch)\b",
+        r"singlespace"
+        r"|\\(?:singlespacing|setstretch|linespread|doublespacing|baselinestretch|fontsize)(?![A-Za-z])"
+        r"|\\begin\{(?:spacing|doublespace)\}"
+        r"|\\setlength\{?\\baselineskip",
         bloco,
     )
     assert proibido is None, (
