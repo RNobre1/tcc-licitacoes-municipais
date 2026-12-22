@@ -1349,3 +1349,58 @@ def test_update_daily_index_commits_purchases_in_batches_of_200(tmp_path: Path):
     stored = _stored_item_endpoints()
     assert len(stored) == 400
     assert "/api/pncp/v1/orgaos/00000000000001/compras/2026/401/itens" not in stored
+
+
+def _day_snapshot() -> list[dict]:
+    rows = (
+        PublicItem.objects.filter(published_on=date(2026, 12, 20))
+        .order_by("cnpj", "purchase_sequence", "item_number")
+        .values()
+    )
+    return [
+        {k: v for k, v in row.items() if k not in {"id", "created_at", "updated_at"}}
+        for row in rows
+    ]
+
+
+@pytest.mark.django_db
+def test_update_daily_index_resumed_day_matches_uninterrupted_slice(tmp_path: Path):
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    def run(transport, qdrant):
+        with patch("semantic_index.get_qdrant_client", return_value=qdrant):
+            call_command(
+                "update_daily_index",
+                date="2026-12-20",
+                transport=transport,
+                embedding_model=fake_model,
+                log_file=str(log_file),
+                stdout=io.StringIO(),
+            )
+
+    clean_qdrant = _make_memory_qdrant()
+    run(_bulk_transport(250), clean_qdrant)
+    clean_slice = _day_snapshot()
+    clean_endpoints = _stored_item_endpoints()
+    assert len(clean_slice) == 250
+
+    PublicItem.objects.all().delete()
+    RawRecord.objects.all().delete()
+
+    def interrupt_on_purchase_201(url: str):
+        if "/compras/2026/201/" in url:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run(_bulk_transport(250, on_item_fetch=interrupt_on_purchase_201), _make_memory_qdrant())
+    assert len(_stored_item_endpoints()) == 200
+
+    fetched_on_resume: list[str] = []
+    resumed_qdrant = _make_memory_qdrant()
+    run(_bulk_transport(250, on_item_fetch=fetched_on_resume.append), resumed_qdrant)
+
+    assert len(fetched_on_resume) == 50
+    assert _day_snapshot() == clean_slice
+    assert _stored_item_endpoints() == clean_endpoints
+    assert len(resumed_qdrant._stored_points) == len(clean_qdrant._stored_points) == 250
