@@ -11,6 +11,7 @@ from pricing.canonical_form import (
     CANONICAL_KEYS,
     build_canonical_document,
     compute_calculation_fingerprint,
+    round_centavo,
 )
 from pricing.estimation import (
     CalculationMemo,
@@ -457,6 +458,12 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
     assert doc.canonical_sha256 == (
         "e558feece4037e1e4bafa1c19428920e87793f6d140e3ad4deb92d811d9ccad9"
     )
+
+
+def test_money_rounds_to_centavo_half_up_not_half_even():
+    # 27.815 is a tie that both rules send to 27.82; 27.825 separates them (half-even gives 27.82).
+    assert round_centavo(Decimal("27.815")) == Decimal("27.82")
+    assert round_centavo(Decimal("27.825")) == Decimal("27.83")
 
 
 def test_threshold_values_are_decimal_text_because_integers_are_only_for_counts_and_sequences():
