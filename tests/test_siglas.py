@@ -893,6 +893,22 @@ def test_contraprova_extrator_ignora_comentarios_comandos_opacos_e_pendente():
     assert achados == ["GET", "API", "PNCP", "PNCP"]
 
 
+def test_contraprova_url_com_porcento_e_grupo_nao_fechado():
+    mutante = (
+        r"Disponível em \url{https://exemplo.br/Lei%20de%20Licitacoes}. "
+        "A ZZZQ e a CPU aparecem aqui."
+    )
+    visivel = _limpar_para_texto_visivel(mutante)
+    achados = [tok for tok, _ in _extrair_ocorrencias_siglas(visivel)]
+    assert achados == ["ZZZQ", "CPU"]
+
+    with pytest.raises(AssertionError, match="grupo"):
+        _remover_comandos(r"\url{https://exemplo.br/sem-fechar", ("url",))
+
+    with pytest.raises(AssertionError, match="grupo"):
+        _remover_comandos(r"\includegraphics[width=\textwidth{fig}", ("includegraphics",))
+
+
 def test_contraprova_figura_fora_de_paginas_falha():
     with pytest.raises(AssertionError, match="gerar_figuras\\.PAGINAS"):
         _injetar_texto_de_figuras(r"\includegraphics{figuras/desconhecida.pdf}")
