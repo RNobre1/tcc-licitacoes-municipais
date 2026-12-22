@@ -1305,6 +1305,19 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "temResultado" in readme
     assert "--date" in readme
     assert "stderr" in readme
+    assert "catch_up_daily_index" in readme
+    assert "--list" in readme
+    assert "--until" in readme
+    assert "--max-days" in readme
+    assert "--rate-limit" in readme
+    assert "--concurrency" in readme
+    assert "SIGINT" in readme
+    assert "130" in readme
+    assert "143" in readme
+    assert "10 minutes" in readme
+    assert "PNCP is unreachable" in readme
+    assert "daily_index.lock" in readme
+    assert "Another daily index run is already active" in readme
 
 
 def _bulk_transport(total: int, *, on_item_fetch=None):

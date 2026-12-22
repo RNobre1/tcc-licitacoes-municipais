@@ -130,7 +130,7 @@ uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
 
 - **Idempotency & slice isolation:** Re-running `update_daily_index --date YYYY-MM-DD` skips purchases already stored in `RawRecord`, updates `PublicItem` rows idempotently within the target day without overwriting existing awarded prices or `/resultados` provenance, and upserts Qdrant points by `PublicItem.pk` without touching other dates.
 - **Estimated price only until D17:** Items entering through `update_daily_index` carry only the estimated price (`estimated_unit_price`) until D17 (awarded-price collection), because `temResultado` is captured the next day (`items_with_result` in the log) and never refreshed by this routine.
-- **Recovery after failure:** If a night fails or a modality stops partway through, re-run that date safely with `update_daily_index --date YYYY-MM-DD`.
+- **Recovery after failure:** If a night fails or a modality stops partway through, re-run that date safely with `update_daily_index --date YYYY-MM-DD`, or let `catch_up_daily_index` resume every unfinished day at once (see the next section).
 - **Dry run (`--dry-run`):** Fetches and counts the target day's publications, purchases, and items without writing to PostgreSQL, Qdrant, or the nightly log.
 - **Nightly log (`show_daily_index_log`):** Each non-dry run appends one JSON line to `~/.local/state/preparatory-phase-support/daily_index_runs.jsonl` (outside the repository; override with `--log-file`) recording `started_at`, `finished_at`, `duration_seconds`, public counts (purchases, items, `items_with_result`, points), and failure reasons (exception class and HTTP status, never raw payloads). No confidential prices (`expected_price` / `secret_budget` estimates) or user data are ever logged. If building a purchase fails, the shared builder may print the database error (which can include public PNCP item data) to `stderr` (the `launchd` error log), while the JSONL log keeps the exception class and HTTP status only. Inspect the previous night's run with:
   ```bash
@@ -138,6 +138,31 @@ uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
   uv run --env-file .env python manage.py show_daily_index_log --date 2026-12-20
   uv run --env-file .env python manage.py show_daily_index_log --last 5 --json
   ```
+
+### Catch-up, stop and resume
+
+`catch_up_daily_index` runs every day from the first logged day up to yesterday that has no successful run, in date order, one daily run per day:
+
+```bash
+uv run --env-file .env python manage.py catch_up_daily_index --list
+uv run --env-file .env python manage.py catch_up_daily_index
+uv run --env-file .env python manage.py catch_up_daily_index --until 2026-12-20 --max-days 5
+uv run --env-file .env python manage.py catch_up_daily_index --rate-limit 1 --concurrency 2
+```
+
+- `--list` shows the pending days and their last status, without fetching anything.
+- `--until YYYY-MM-DD` sets the last day to catch up (default: yesterday in `America/Sao_Paulo`; later dates are refused).
+- `--max-days N` runs at most N pending days in this pass; run the command again for the rest.
+- `--rate-limit` (PNCP requests per second, default `2.0`) and `--concurrency` (purchases fetched in parallel, from 1 to 8, default `3`) apply to both `update_daily_index` and `catch_up_daily_index`.
+- Each day prints a `start` line and an `end` line with its status, purchase and item counts, and duration.
+
+**Stopping and resuming.** Ctrl-C (SIGINT) or SIGTERM lets the purchases and indexing batches already in flight finish, records the day as `interrupted` in the log, and exits with `130` (SIGINT) or `143` (SIGTERM). Run the same command again to resume: purchases already stored are skipped, and indexing skips a Qdrant point whose stored payload already matches the current `PublicItem`. Known limit: the payload does not include the description, so a changed description alone does not refresh that point's vector.
+
+**PNCP unreachable.** The catch-up command gives each day's publications list at most 10 minutes of retries during an outage, then fails that day. Two failed days in a row stop the pass with a `PNCP is unreachable` message; run the same command later and it resumes from the first unfinished day. The nightly `update_daily_index` keeps its long retry patience (about 55 minutes of backoff per request), because it runs unattended.
+
+**Partial failures.** A day that finishes with failures does not stop a catch-up pass. Those days are listed at the end, are not `success` in the log, and are retried by the next run. `update_daily_index` exits non-zero when it finishes with failures.
+
+**One writing run at a time.** `update_daily_index` and `catch_up_daily_index` take an exclusive lock, `daily_index.lock` beside the run log. A second writing run stops at once with `Another daily index run is already active`, before it fetches anything. `--dry-run` and `--list` do not take the lock. The kernel releases the lock when its holder exits, even if killed, so a crash never leaves it behind.
 
 ### Scheduling on macOS (`launchd`)
 
