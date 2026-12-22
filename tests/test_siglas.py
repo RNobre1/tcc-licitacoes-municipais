@@ -922,6 +922,27 @@ def test_contraprova_primeira_mencao_rejeita_sigla_solta_e_tcc_ii_restrito():
     )
     assert ok_tcc
 
+    ok_tcc_i, _ = _primeira_mencao_expandida(
+        "Qualificação do projeto — Trabalho de Conclusão de Curso I (TCC I).",
+        "TCC",
+        "Trabalho de Conclusão de Curso",
+    )
+    assert ok_tcc_i
+
+    falhou_tcc_divergente, _ = _primeira_mencao_expandida(
+        "Trabalho de Conclusão de Curso I (TCC II).",
+        "TCC",
+        "Trabalho de Conclusão de Curso",
+    )
+    assert not falhou_tcc_divergente
+
+    falhou_tcc_sem_numeral, _ = _primeira_mencao_expandida(
+        "Trabalho de Conclusão de Curso I (TCC).",
+        "TCC",
+        "Trabalho de Conclusão de Curso",
+    )
+    assert not falhou_tcc_sem_numeral
+
     falhou_api_ii, _ = _primeira_mencao_expandida(
         "Usa interface de programação de aplicações (API II).",
         "API",
