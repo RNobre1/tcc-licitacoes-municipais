@@ -705,11 +705,15 @@ EMPTY_PANEL = {
 }
 
 
-def build_estimate_panel(
+def _compute_item_estimate_panel(
     item,
     decisions: dict,
     candidates: list[Any],
-) -> dict:
+    *,
+    survey_method: str = "",
+    item_estimation: ItemEstimation | None = None,
+    manual_disregards: dict[int, str] | None = None,
+) -> EstimatePanel:
     if item is None:
         return EstimatePanel(
             EMPTY_PANEL,
@@ -724,27 +728,13 @@ def build_estimate_panel(
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
 
-    survey_method = ""
-    item_method = ""
-    method_justification = ""
-    sample_justification = ""
-    manual_disregards: dict[int, str] = {}
-    if isinstance(item, RequestedItem) and item.pk is not None and not item._state.adding:
-        price_survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
-        if price_survey is not None:
-            survey_method = price_survey.estimation_method
-        item_estimation = ItemEstimation.objects.filter(item=item).first()
-        if item_estimation is not None:
-            item_method = item_estimation.estimation_method
-            method_justification = item_estimation.method_justification
-            sample_justification = item_estimation.sample_justification
-        manual_disregards = dict(
-            ScreeningDecision.objects.filter(
-                item=item,
-                decision=ScreeningDecision.Decision.ACCEPT,
-                manually_disregarded=True,
-            ).values_list("candidate_id", "disregard_justification")
-        )
+    item_method = item_estimation.estimation_method if item_estimation is not None else ""
+    method_justification = (
+        item_estimation.method_justification if item_estimation is not None else ""
+    )
+    sample_justification = (
+        item_estimation.sample_justification if item_estimation is not None else ""
+    )
 
     effective_method, method_source = resolve_estimation_method(survey_method, item_method)
     effective_method_value = effective_method.value if effective_method is not None else ""
@@ -766,7 +756,7 @@ def build_estimate_panel(
         accepted_candidates,
         estimation_method=effective_method,
         method_source=method_source,
-        manual_disregards=manual_disregards,
+        manual_disregards=manual_disregards or {},
     )
 
     if memo.remaining_count == 0:
@@ -813,6 +803,40 @@ def build_estimate_panel(
         method_justification=method_justification,
         method_justification_missing=method_justification_missing,
         sample_justification=sample_justification,
+    )
+
+
+def build_estimate_panel(
+    item,
+    decisions: dict,
+    candidates: list[Any],
+) -> dict:
+    if item is None:
+        return _compute_item_estimate_panel(None, {}, [])
+
+    survey_method = ""
+    item_estimation = None
+    manual_disregards: dict[int, str] = {}
+    if isinstance(item, RequestedItem) and item.pk is not None and not item._state.adding:
+        price_survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
+        if price_survey is not None:
+            survey_method = price_survey.estimation_method
+        item_estimation = ItemEstimation.objects.filter(item=item).first()
+        manual_disregards = dict(
+            ScreeningDecision.objects.filter(
+                item=item,
+                decision=ScreeningDecision.Decision.ACCEPT,
+                manually_disregarded=True,
+            ).values_list("candidate_id", "disregard_justification")
+        )
+
+    return _compute_item_estimate_panel(
+        item,
+        decisions,
+        candidates,
+        survey_method=survey_method,
+        item_estimation=item_estimation,
+        manual_disregards=manual_disregards,
     )
 
 
@@ -871,48 +895,35 @@ def summarize_procurement_estimation(
 
     item_summaries: dict[int, ItemEstimationSummary] = {}
     for item in items:
-        est = item_estimations.get(item.id)
-        item_method = est.estimation_method if est is not None else ""
-        method_justification = est.method_justification if est is not None else ""
-        sample_justification = est.sample_justification if est is not None else ""
-        effective_method, method_source = resolve_estimation_method(survey_method, item_method)
-
-        usable_candidates: list[Candidate] = []
-        for candidate_id in accepted_ids_by_item[item.id]:
-            public_item = public_items.get(candidate_id)
-            if public_item is not None:
-                cand = candidate_from_public_item(public_item, item_id=item.id)
-            else:
-                demo_candidate = demo_data.get_candidate(candidate_id)
-                if demo_candidate is None or demo_candidate.item_id != item.id:
-                    continue
-                cand = _as_candidate(demo_candidate)
-            if (
-                pricing_units_match(cand.unit, item.unit)
-                and cand.usable_calculation_price is not None
-            ):
-                usable_candidates.append(cand)
-
-        memo = build_calculation_memo(
-            usable_candidates,
-            estimation_method=effective_method,
-            method_source=method_source,
+        accepted_ids = accepted_ids_by_item[item.id]
+        panel_candidates, _ = _resolve_accepted_candidates(
+            item, accepted_ids, public_items=public_items
+        )
+        item_decisions = {
+            cid: ScreeningDecision.Decision.ACCEPT for cid in accepted_ids
+        }
+        panel = _compute_item_estimate_panel(
+            item,
+            item_decisions,
+            panel_candidates,
+            survey_method=survey_method,
+            item_estimation=item_estimations.get(item.id),
             manual_disregards=manual_disregards_by_item[item.id],
         )
 
         pending: list[PendingRequirement] = []
-        if effective_method is None:
+        if not panel["estimation_method"]:
             pending.append(PendingRequirement.METHOD_NOT_CHOSEN)
-        if item_method and not method_justification.strip():
+        if panel["method_justification_missing"]:
             pending.append(PendingRequirement.METHOD_JUSTIFICATION_MISSING)
-        if memo.remaining_count == 0:
+        if panel["count"] == 0:
             pending.append(PendingRequirement.NO_PRICES_IN_CALCULATION)
-        elif memo.remaining_count < 3 and not sample_justification.strip():
+        elif panel["requires_justification"] and not panel["sample_justification"].strip():
             pending.append(PendingRequirement.SAMPLE_JUSTIFICATION_MISSING)
 
         pending_tuple = tuple(pending)
         item_summaries[item.id] = ItemEstimationSummary(
-            estimated_value=memo.estimated_value,
+            estimated_value=panel["estimated_value"],
             pending=pending_tuple,
             pending_labels=tuple(PENDING_REQUIREMENT_LABELS[p] for p in pending_tuple),
         )
@@ -948,25 +959,19 @@ def _as_candidate(candidate: Any) -> Candidate:
     return candidate
 
 
-def _load_accepted_candidates(
+def _resolve_accepted_candidates(
     item,
-    current_candidates: list[Any] | None = None,
+    accepted_ids: list[int],
     *,
-    item_decisions: dict[int, str] | None = None,
-) -> tuple[dict[int, str], list[Candidate], int]:
+    current_candidates: list[Any] | None = None,
+    public_items: dict[int, Any] | None = None,
+) -> tuple[list[Candidate], int]:
     from ingestion.models import PublicItem
 
-    if item_decisions is None:
-        item_decisions = get_item_decisions(item)
-
     current_by_id = {c.id: c for c in (current_candidates or [])}
-    accepted_ids = sorted(
-        accepted_id
-        for accepted_id, value in item_decisions.items()
-        if value == ScreeningDecision.Decision.ACCEPT
-    )
-    missing_ids = [accepted_id for accepted_id in accepted_ids if accepted_id not in current_by_id]
-    public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
+    if public_items is None:
+        missing_ids = [aid for aid in accepted_ids if aid not in current_by_id]
+        public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
 
     panel_candidates: list[Candidate] = []
     out_of_list_accepted_count = 0
@@ -986,6 +991,26 @@ def _load_accepted_candidates(
             panel_candidates.append(_as_candidate(demo_candidate))
             out_of_list_accepted_count += 1
 
+    return panel_candidates, out_of_list_accepted_count
+
+
+def _load_accepted_candidates(
+    item,
+    current_candidates: list[Any] | None = None,
+    *,
+    item_decisions: dict[int, str] | None = None,
+) -> tuple[dict[int, str], list[Candidate], int]:
+    if item_decisions is None:
+        item_decisions = get_item_decisions(item)
+
+    accepted_ids = sorted(
+        accepted_id
+        for accepted_id, value in item_decisions.items()
+        if value == ScreeningDecision.Decision.ACCEPT
+    )
+    panel_candidates, out_of_list_accepted_count = _resolve_accepted_candidates(
+        item, accepted_ids, current_candidates=current_candidates
+    )
     return item_decisions, panel_candidates, out_of_list_accepted_count
 
 
