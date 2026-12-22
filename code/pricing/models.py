@@ -71,6 +71,14 @@ class PriceSurvey(models.Model):
                 condition=models.Q(estimation_method__in=_VALID_ESTIMATION_METHOD_VALUES),
                 name="valid_price_survey_estimation_method",
             ),
+            models.CheckConstraint(
+                condition=models.Q(closed_at__isnull=True)
+                | (
+                    models.Q(started_at__isnull=False)
+                    & models.Q(closed_at__gte=models.F("started_at"))
+                ),
+                name="valid_price_survey_dates",
+            ),
         ]
 
     def __str__(self) -> str:
