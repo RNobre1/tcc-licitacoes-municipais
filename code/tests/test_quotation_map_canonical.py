@@ -13,6 +13,7 @@ from pricing.canonical_form import (
     PT_METHOD_SOURCE,
     PT_PRICE_STATUS,
     PT_SCALE_SOURCE,
+    _serialize_criterion_range,
     build_canonical_document,
     compute_calculation_fingerprint,
     round_centavo,
@@ -851,3 +852,27 @@ def test_calculation_fingerprint_ignores_version_salt_issued_at_responsible_and_
         item_summaries={9: item_summary},
     )
     assert fp_changed != fp_summary
+
+
+def test_criterion_display_bounds_keep_two_places_when_they_end_in_zero():
+    # The display limits are printed to the centavo. A bound ending in zero keeps its two places:
+    # "18.50", not "18.5". (Six-place text or the simple decimal rule would print "18.5".)
+    from types import SimpleNamespace
+
+    from pricing.canonical_form import CANONICAL_KEYS as k
+
+    memo = SimpleNamespace(
+        criterion_range=SimpleNamespace(
+            lower=Decimal("9.1234565"),
+            upper=Decimal("12.0000005"),
+            display_lower=Decimal("18.50"),
+            display_upper=Decimal("42.00"),
+        ),
+        scale=Decimal("0.0745"),
+        scale_source=None,
+    )
+
+    serialized = _serialize_criterion_range(memo)
+
+    assert serialized[k.INFERIOR_EXIBICAO] == "18.50"
+    assert serialized[k.SUPERIOR_EXIBICAO] == "42.00"
