@@ -106,8 +106,7 @@ def test_sigla_ia_vem_por_extenso_na_primeira_mencao():
     main = (TEXTO / "main.tex").read_text(encoding="utf-8")
     secoes = re.findall(r"\\input\{(secoes/[^}]+)\}", main)
     texto = " ".join(
-        _visivel(_sem_comentarios((TEXTO / f"{s}.tex").read_text(encoding="utf-8")))
-        for s in secoes
+        _visivel(_sem_comentarios((TEXTO / f"{s}.tex").read_text(encoding="utf-8"))) for s in secoes
     )
     primeira = re.search(r"\bIA\b", texto)
     assert primeira, "a sigla IA não aparece no texto"
@@ -129,6 +128,9 @@ def test_readme_aponta_para_a_declaracao_no_texto() -> None:
     assert secao, "README.md sem a seção '## Uso de inteligência artificial'"
     corpo = " ".join(secao.group(1).split())
     assert METODOLOGIA.relative_to(RAIZ).as_posix() in corpo
-    titulo = re.search(r"\\subsection\{([^}]*)\}\s*\\label\{subsec:uso-de-ia\}", METODOLOGIA.read_text(encoding="utf-8"))
+    titulo = re.search(
+        r"\\subsection\{([^}]*)\}\s*\\label\{subsec:uso-de-ia\}",
+        METODOLOGIA.read_text(encoding="utf-8"),
+    )
     assert titulo, "subseção de uso de IA sem título reconhecível"
     assert f"\u201c{titulo.group(1)}\u201d" in corpo or f'"{titulo.group(1)}"' in corpo
