@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -295,6 +296,14 @@ def draw_timing_session_items(
     }
 
 
+def _restore_previous_outputs(committed: Sequence[tuple[Path, Path | None]]) -> None:
+    """Undo a partial commit: drop each new file and move its previous version back, if any."""
+    for target, aside in reversed(committed):
+        target.unlink(missing_ok=True)
+        if aside is not None:
+            os.replace(aside, target)
+
+
 def _load_price_guess_exclusions(
     *,
     anchor_path: Path,
@@ -467,6 +476,8 @@ def run_timing_session_draw(
 
     resolved_output_dir.mkdir(parents=True, exist_ok=True)
     staged_tmps: list[Path] = []
+    asides: list[Path] = []
+    committed: list[tuple[Path, Path | None]] = []
 
     def _stage_json(target: Path, data: Any) -> Path:
         fd, raw_tmp = tempfile.mkstemp(
@@ -536,9 +547,28 @@ def run_timing_session_draw(
         )
         tmp_manifest = _stage_json(manifest_path, manifest)
 
-        os.replace(tmp_items, items_path)
-        os.replace(tmp_registration, registration_path)
-        os.replace(tmp_manifest, manifest_path)
+        succeeded = False
+        try:
+            for target, staged in (
+                (items_path, tmp_items),
+                (registration_path, tmp_registration),
+                (manifest_path, tmp_manifest),
+            ):
+                aside: Path | None = None
+                if target.exists():
+                    aside = target.with_name(f".{target.name}.{uuid.uuid4().hex}.old")
+                    os.replace(target, aside)
+                    asides.append(aside)
+                committed.append((target, aside))
+                os.replace(staged, target)
+            succeeded = True
+        except BaseException:
+            _restore_previous_outputs(committed)
+            raise
+        finally:
+            if succeeded:
+                for aside_path in asides:
+                    aside_path.unlink(missing_ok=True)
     finally:
         for tmp_path in staged_tmps:
             tmp_path.unlink(missing_ok=True)

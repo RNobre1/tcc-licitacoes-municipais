@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 from decimal import Decimal
 from pathlib import Path
@@ -956,3 +957,63 @@ def test_d3_itens_json_includes_raw_report_unit_and_quantity(tmp_path: Path):
     # create_timing_session_plan accepts itens.json directly and carries unit/quantity
     plan = create_timing_session_plan(itens, seed=42)
     assert all("unit" in entry and "quantity" in entry for entry in plan["items"])
+
+
+def _staged_replace_failing_on(fail_idx: int, out_dir: Path, real_replace):
+    """Fail the Nth replacement of a staged temporary file into out_dir, pass every other call."""
+    calls = 0
+
+    def _flaky(src, dst, *args, **kwargs):
+        nonlocal calls
+        if Path(src).suffix == ".tmp" and Path(dst).parent == out_dir:
+            calls += 1
+            if calls == fail_idx:
+                raise OSError(f"simulated replace failure #{fail_idx}")
+        return real_replace(src, dst, *args, **kwargs)
+
+    return _flaky
+
+
+def test_os_replace_failure_on_second_or_third_file_restores_previous_outputs(
+    tmp_path: Path, monkeypatch
+):
+    from evaluation.battery.timing_session_draw import run_timing_session_draw
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "replace_draw")
+    out_dir = eval_dir / "sessao-tempo"
+    run_timing_session_draw(eval_dir=eval_dir, output_dir=out_dir, seed=101)
+
+    orig = {
+        name: (out_dir / name).read_bytes()
+        for name in ("itens.json", "cadastro.json", "manifesto.json")
+    }
+
+    real_replace = os.replace
+    for fail_on_call in (2, 3):
+        monkeypatch.setattr(
+            os, "replace", _staged_replace_failing_on(fail_on_call, out_dir, real_replace)
+        )
+        with pytest.raises(OSError, match="simulated replace failure"):
+            run_timing_session_draw(eval_dir=eval_dir, output_dir=out_dir, seed=202, force=True)
+        monkeypatch.setattr(os, "replace", real_replace)
+
+        for name, data in orig.items():
+            assert (out_dir / name).read_bytes() == data, (
+                f"{name} changed after call {fail_on_call}"
+            )
+        assert sorted(f.name for f in out_dir.iterdir()) == sorted(orig)
+
+
+def test_os_replace_failure_without_previous_outputs_leaves_no_file(tmp_path: Path, monkeypatch):
+    from evaluation.battery.timing_session_draw import run_timing_session_draw
+
+    eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "replace_fresh")
+    out_dir = eval_dir / "sessao-tempo"
+
+    real_replace = os.replace
+    monkeypatch.setattr(os, "replace", _staged_replace_failing_on(2, out_dir, real_replace))
+    with pytest.raises(OSError, match="simulated replace failure"):
+        run_timing_session_draw(eval_dir=eval_dir, output_dir=out_dir, seed=101)
+    monkeypatch.setattr(os, "replace", real_replace)
+
+    assert not out_dir.exists() or not any(f.is_file() for f in out_dir.iterdir())
