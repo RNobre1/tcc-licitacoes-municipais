@@ -19,6 +19,8 @@ VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 MAX_BLOCK_ITEMS = 3
 # Optional report fields shown with the description once the item starts.
 OPTIONAL_ITEM_FIELDS: tuple[str, str] = ("unit", "quantity")
+# "per-pair": one coin per pair, as before. "per-session": one coin for the whole session.
+PAIR_ORDERS: tuple[str, str] = ("per-pair", "per-session")
 
 
 def _find_git_repo_root(path: Path) -> Path | None:
@@ -168,8 +170,11 @@ def create_timing_session_plan(
     *,
     seed: int = 42,
     rehearsal: bool = False,
+    pair_order: str = "per-pair",
 ) -> dict[str, Any]:
     """Build the seeded R3 timing session plan according to the pre-registered rules."""
+    if pair_order not in PAIR_ORDERS:
+        raise ValueError(f"pair_order must be one of {', '.join(PAIR_ORDERS)}, got {pair_order!r}")
     items = validate_timing_session_input(list(raw_items))
     input_sha256 = compute_input_sha256(items)
 
@@ -178,6 +183,8 @@ def create_timing_session_plan(
         by_procurement.setdefault(entry["procurement"], []).append(entry)
 
     rng = random.Random(seed)
+    # Kept apart from rng so both pair orders draw the same pairs for the same seed.
+    session_system_first = random.Random(f"timing-session-pair-order:{seed}").random() < 0.5
     raw_pairs: list[dict[str, Any]] = []
 
     for proc in sorted(by_procurement):
@@ -201,7 +208,11 @@ def create_timing_session_plan(
             has_sys = i < len(sys_blocks)
             has_cur = i < len(cur_blocks)
             if has_sys and has_cur:
-                if rng.random() < 0.5:
+                pair_coin_system_first = rng.random() < 0.5  # drawn in both orders
+                system_first = (
+                    session_system_first if pair_order == "per-session" else pair_coin_system_first
+                )
+                if system_first:
                     blocks_spec = [
                         ("system", sys_blocks[i]),
                         ("current_tool", cur_blocks[i]),
@@ -268,6 +279,7 @@ def create_timing_session_plan(
     plan_body: dict[str, Any] = {
         "seed": int(seed),
         "rehearsal": bool(rehearsal),
+        "pair_order": pair_order,
         "input_sha256": input_sha256,
         "items_count": len(plan_items),
         "blocks_count": block_counter,
@@ -2016,6 +2028,7 @@ def build_timing_session_page(
     output_path: Path | str | None = None,
     seed: int = 42,
     rehearsal: bool = False,
+    pair_order: str = "per-pair",
 ) -> dict[str, Any]:
     """Generate and write the seeded timing session plan JSON, then build the offline HTML page."""
     in_path = Path(input_path)
@@ -2027,7 +2040,9 @@ def build_timing_session_page(
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"Invalid timing session input JSON file: {in_path}") from exc
 
-    plan = create_timing_session_plan(raw_items, seed=seed, rehearsal=rehearsal)
+    plan = create_timing_session_plan(
+        raw_items, seed=seed, rehearsal=rehearsal, pair_order=pair_order
+    )
 
     out_html = (
         Path(output_path)
@@ -2082,6 +2097,7 @@ def build_timing_session_page(
         "output_path": str(out_html),
         "seed": int(seed),
         "rehearsal": bool(rehearsal),
+        "pair_order": plan["pair_order"],
         "items_count": plan["items_count"],
         "blocks_count": plan["blocks_count"],
         "pairs_count": plan["pairs_count"],

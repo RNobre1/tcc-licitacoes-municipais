@@ -1,0 +1,1119 @@
+{
+  "source_commit": "154baba",
+  "input": "23 items PROC-A + 17 items PROC-B, synthetic",
+  "seeds": {
+    "7": {
+      "items": [
+        {
+          "index": 1,
+          "procurement": "PROC-A",
+          "item": "I17",
+          "description": "Item sintetico A 17",
+          "condition": "current_tool",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 2,
+          "procurement": "PROC-A",
+          "item": "I09",
+          "description": "Item sintetico A 09",
+          "condition": "current_tool",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 3,
+          "procurement": "PROC-A",
+          "item": "I01",
+          "description": "Item sintetico A 01",
+          "condition": "current_tool",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 4,
+          "procurement": "PROC-A",
+          "item": "I06",
+          "description": "Item sintetico A 06",
+          "condition": "system",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 5,
+          "procurement": "PROC-A",
+          "item": "I19",
+          "description": "Item sintetico A 19",
+          "condition": "system",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 6,
+          "procurement": "PROC-A",
+          "item": "I22",
+          "description": "Item sintetico A 22",
+          "condition": "system",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 7,
+          "procurement": "PROC-A",
+          "item": "I23",
+          "description": "Item sintetico A 23",
+          "condition": "system",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 8,
+          "procurement": "PROC-A",
+          "item": "I21",
+          "description": "Item sintetico A 21",
+          "condition": "system",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 9,
+          "procurement": "PROC-A",
+          "item": "I07",
+          "description": "Item sintetico A 07",
+          "condition": "system",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 10,
+          "procurement": "PROC-A",
+          "item": "I18",
+          "description": "Item sintetico A 18",
+          "condition": "current_tool",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 11,
+          "procurement": "PROC-A",
+          "item": "I03",
+          "description": "Item sintetico A 03",
+          "condition": "current_tool",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 12,
+          "procurement": "PROC-A",
+          "item": "I02",
+          "description": "Item sintetico A 02",
+          "condition": "current_tool",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 13,
+          "procurement": "PROC-B",
+          "item": "I12",
+          "description": "Item sintetico B 12",
+          "condition": "system",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 14,
+          "procurement": "PROC-B",
+          "item": "I17",
+          "description": "Item sintetico B 17",
+          "condition": "system",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 15,
+          "procurement": "PROC-B",
+          "item": "I02",
+          "description": "Item sintetico B 02",
+          "condition": "system",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 16,
+          "procurement": "PROC-B",
+          "item": "I01",
+          "description": "Item sintetico B 01",
+          "condition": "current_tool",
+          "block": 6,
+          "pair": 3
+        },
+        {
+          "index": 17,
+          "procurement": "PROC-B",
+          "item": "I08",
+          "description": "Item sintetico B 08",
+          "condition": "current_tool",
+          "block": 6,
+          "pair": 3
+        },
+        {
+          "index": 18,
+          "procurement": "PROC-B",
+          "item": "I16",
+          "description": "Item sintetico B 16",
+          "condition": "system",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 19,
+          "procurement": "PROC-B",
+          "item": "I11",
+          "description": "Item sintetico B 11",
+          "condition": "system",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 20,
+          "procurement": "PROC-B",
+          "item": "I10",
+          "description": "Item sintetico B 10",
+          "condition": "system",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 21,
+          "procurement": "PROC-B",
+          "item": "I05",
+          "description": "Item sintetico B 05",
+          "condition": "current_tool",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 22,
+          "procurement": "PROC-B",
+          "item": "I03",
+          "description": "Item sintetico B 03",
+          "condition": "current_tool",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 23,
+          "procurement": "PROC-B",
+          "item": "I09",
+          "description": "Item sintetico B 09",
+          "condition": "current_tool",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 24,
+          "procurement": "PROC-B",
+          "item": "I14",
+          "description": "Item sintetico B 14",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 25,
+          "procurement": "PROC-B",
+          "item": "I13",
+          "description": "Item sintetico B 13",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 26,
+          "procurement": "PROC-B",
+          "item": "I07",
+          "description": "Item sintetico B 07",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 27,
+          "procurement": "PROC-B",
+          "item": "I04",
+          "description": "Item sintetico B 04",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 28,
+          "procurement": "PROC-B",
+          "item": "I06",
+          "description": "Item sintetico B 06",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 29,
+          "procurement": "PROC-B",
+          "item": "I15",
+          "description": "Item sintetico B 15",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 30,
+          "procurement": "PROC-A",
+          "item": "I13",
+          "description": "Item sintetico A 13",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 31,
+          "procurement": "PROC-A",
+          "item": "I05",
+          "description": "Item sintetico A 05",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 32,
+          "procurement": "PROC-A",
+          "item": "I11",
+          "description": "Item sintetico A 11",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 33,
+          "procurement": "PROC-A",
+          "item": "I20",
+          "description": "Item sintetico A 20",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 34,
+          "procurement": "PROC-A",
+          "item": "I14",
+          "description": "Item sintetico A 14",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 35,
+          "procurement": "PROC-A",
+          "item": "I10",
+          "description": "Item sintetico A 10",
+          "condition": "current_tool",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 36,
+          "procurement": "PROC-A",
+          "item": "I12",
+          "description": "Item sintetico A 12",
+          "condition": "current_tool",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 37,
+          "procurement": "PROC-A",
+          "item": "I04",
+          "description": "Item sintetico A 04",
+          "condition": "current_tool",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 38,
+          "procurement": "PROC-A",
+          "item": "I16",
+          "description": "Item sintetico A 16",
+          "condition": "system",
+          "block": 14,
+          "pair": 7
+        },
+        {
+          "index": 39,
+          "procurement": "PROC-A",
+          "item": "I08",
+          "description": "Item sintetico A 08",
+          "condition": "system",
+          "block": 14,
+          "pair": 7
+        },
+        {
+          "index": 40,
+          "procurement": "PROC-A",
+          "item": "I15",
+          "description": "Item sintetico A 15",
+          "condition": "system",
+          "block": 14,
+          "pair": 7
+        }
+      ],
+      "blocks_count": 14,
+      "pairs_count": 7,
+      "break_after_pairs": [
+        2,
+        4,
+        6
+      ]
+    },
+    "42": {
+      "items": [
+        {
+          "index": 1,
+          "procurement": "PROC-B",
+          "item": "I05",
+          "description": "Item sintetico B 05",
+          "condition": "current_tool",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 2,
+          "procurement": "PROC-B",
+          "item": "I16",
+          "description": "Item sintetico B 16",
+          "condition": "current_tool",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 3,
+          "procurement": "PROC-B",
+          "item": "I07",
+          "description": "Item sintetico B 07",
+          "condition": "current_tool",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 4,
+          "procurement": "PROC-B",
+          "item": "I11",
+          "description": "Item sintetico B 11",
+          "condition": "system",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 5,
+          "procurement": "PROC-B",
+          "item": "I14",
+          "description": "Item sintetico B 14",
+          "condition": "system",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 6,
+          "procurement": "PROC-B",
+          "item": "I10",
+          "description": "Item sintetico B 10",
+          "condition": "system",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 7,
+          "procurement": "PROC-A",
+          "item": "I15",
+          "description": "Item sintetico A 15",
+          "condition": "system",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 8,
+          "procurement": "PROC-A",
+          "item": "I06",
+          "description": "Item sintetico A 06",
+          "condition": "system",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 9,
+          "procurement": "PROC-A",
+          "item": "I14",
+          "description": "Item sintetico A 14",
+          "condition": "system",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 10,
+          "procurement": "PROC-A",
+          "item": "I11",
+          "description": "Item sintetico A 11",
+          "condition": "current_tool",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 11,
+          "procurement": "PROC-A",
+          "item": "I22",
+          "description": "Item sintetico A 22",
+          "condition": "current_tool",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 12,
+          "procurement": "PROC-A",
+          "item": "I05",
+          "description": "Item sintetico A 05",
+          "condition": "current_tool",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 13,
+          "procurement": "PROC-B",
+          "item": "I12",
+          "description": "Item sintetico B 12",
+          "condition": "current_tool",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 14,
+          "procurement": "PROC-B",
+          "item": "I06",
+          "description": "Item sintetico B 06",
+          "condition": "current_tool",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 15,
+          "procurement": "PROC-B",
+          "item": "I01",
+          "description": "Item sintetico B 01",
+          "condition": "current_tool",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 16,
+          "procurement": "PROC-B",
+          "item": "I17",
+          "description": "Item sintetico B 17",
+          "condition": "system",
+          "block": 6,
+          "pair": 3
+        },
+        {
+          "index": 17,
+          "procurement": "PROC-B",
+          "item": "I02",
+          "description": "Item sintetico B 02",
+          "condition": "system",
+          "block": 6,
+          "pair": 3
+        },
+        {
+          "index": 18,
+          "procurement": "PROC-A",
+          "item": "I18",
+          "description": "Item sintetico A 18",
+          "condition": "system",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 19,
+          "procurement": "PROC-A",
+          "item": "I13",
+          "description": "Item sintetico A 13",
+          "condition": "system",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 20,
+          "procurement": "PROC-A",
+          "item": "I23",
+          "description": "Item sintetico A 23",
+          "condition": "system",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 21,
+          "procurement": "PROC-A",
+          "item": "I19",
+          "description": "Item sintetico A 19",
+          "condition": "current_tool",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 22,
+          "procurement": "PROC-A",
+          "item": "I08",
+          "description": "Item sintetico A 08",
+          "condition": "current_tool",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 23,
+          "procurement": "PROC-A",
+          "item": "I09",
+          "description": "Item sintetico A 09",
+          "condition": "current_tool",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 24,
+          "procurement": "PROC-B",
+          "item": "I13",
+          "description": "Item sintetico B 13",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 25,
+          "procurement": "PROC-B",
+          "item": "I04",
+          "description": "Item sintetico B 04",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 26,
+          "procurement": "PROC-B",
+          "item": "I03",
+          "description": "Item sintetico B 03",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 27,
+          "procurement": "PROC-B",
+          "item": "I15",
+          "description": "Item sintetico B 15",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 28,
+          "procurement": "PROC-B",
+          "item": "I09",
+          "description": "Item sintetico B 09",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 29,
+          "procurement": "PROC-B",
+          "item": "I08",
+          "description": "Item sintetico B 08",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 30,
+          "procurement": "PROC-A",
+          "item": "I02",
+          "description": "Item sintetico A 02",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 31,
+          "procurement": "PROC-A",
+          "item": "I20",
+          "description": "Item sintetico A 20",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 32,
+          "procurement": "PROC-A",
+          "item": "I12",
+          "description": "Item sintetico A 12",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 33,
+          "procurement": "PROC-A",
+          "item": "I17",
+          "description": "Item sintetico A 17",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 34,
+          "procurement": "PROC-A",
+          "item": "I16",
+          "description": "Item sintetico A 16",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 35,
+          "procurement": "PROC-A",
+          "item": "I03",
+          "description": "Item sintetico A 03",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 36,
+          "procurement": "PROC-A",
+          "item": "I07",
+          "description": "Item sintetico A 07",
+          "condition": "system",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 37,
+          "procurement": "PROC-A",
+          "item": "I10",
+          "description": "Item sintetico A 10",
+          "condition": "system",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 38,
+          "procurement": "PROC-A",
+          "item": "I01",
+          "description": "Item sintetico A 01",
+          "condition": "current_tool",
+          "block": 14,
+          "pair": 7
+        },
+        {
+          "index": 39,
+          "procurement": "PROC-A",
+          "item": "I04",
+          "description": "Item sintetico A 04",
+          "condition": "current_tool",
+          "block": 14,
+          "pair": 7
+        },
+        {
+          "index": 40,
+          "procurement": "PROC-A",
+          "item": "I21",
+          "description": "Item sintetico A 21",
+          "condition": "current_tool",
+          "block": 14,
+          "pair": 7
+        }
+      ],
+      "blocks_count": 14,
+      "pairs_count": 7,
+      "break_after_pairs": [
+        2,
+        4,
+        6
+      ]
+    },
+    "20241": {
+      "items": [
+        {
+          "index": 1,
+          "procurement": "PROC-A",
+          "item": "I09",
+          "description": "Item sintetico A 09",
+          "condition": "system",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 2,
+          "procurement": "PROC-A",
+          "item": "I13",
+          "description": "Item sintetico A 13",
+          "condition": "system",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 3,
+          "procurement": "PROC-A",
+          "item": "I14",
+          "description": "Item sintetico A 14",
+          "condition": "system",
+          "block": 1,
+          "pair": 1
+        },
+        {
+          "index": 4,
+          "procurement": "PROC-A",
+          "item": "I06",
+          "description": "Item sintetico A 06",
+          "condition": "current_tool",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 5,
+          "procurement": "PROC-A",
+          "item": "I19",
+          "description": "Item sintetico A 19",
+          "condition": "current_tool",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 6,
+          "procurement": "PROC-A",
+          "item": "I07",
+          "description": "Item sintetico A 07",
+          "condition": "current_tool",
+          "block": 2,
+          "pair": 1
+        },
+        {
+          "index": 7,
+          "procurement": "PROC-B",
+          "item": "I15",
+          "description": "Item sintetico B 15",
+          "condition": "current_tool",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 8,
+          "procurement": "PROC-B",
+          "item": "I13",
+          "description": "Item sintetico B 13",
+          "condition": "current_tool",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 9,
+          "procurement": "PROC-B",
+          "item": "I16",
+          "description": "Item sintetico B 16",
+          "condition": "current_tool",
+          "block": 3,
+          "pair": 2
+        },
+        {
+          "index": 10,
+          "procurement": "PROC-B",
+          "item": "I03",
+          "description": "Item sintetico B 03",
+          "condition": "system",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 11,
+          "procurement": "PROC-B",
+          "item": "I05",
+          "description": "Item sintetico B 05",
+          "condition": "system",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 12,
+          "procurement": "PROC-B",
+          "item": "I06",
+          "description": "Item sintetico B 06",
+          "condition": "system",
+          "block": 4,
+          "pair": 2
+        },
+        {
+          "index": 13,
+          "procurement": "PROC-A",
+          "item": "I02",
+          "description": "Item sintetico A 02",
+          "condition": "current_tool",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 14,
+          "procurement": "PROC-A",
+          "item": "I15",
+          "description": "Item sintetico A 15",
+          "condition": "current_tool",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 15,
+          "procurement": "PROC-A",
+          "item": "I23",
+          "description": "Item sintetico A 23",
+          "condition": "current_tool",
+          "block": 5,
+          "pair": 3
+        },
+        {
+          "index": 16,
+          "procurement": "PROC-A",
+          "item": "I08",
+          "description": "Item sintetico A 08",
+          "condition": "system",
+          "block": 6,
+          "pair": 3
+        },
+        {
+          "index": 17,
+          "procurement": "PROC-A",
+          "item": "I20",
+          "description": "Item sintetico A 20",
+          "condition": "system",
+          "block": 6,
+          "pair": 3
+        },
+        {
+          "index": 18,
+          "procurement": "PROC-A",
+          "item": "I01",
+          "description": "Item sintetico A 01",
+          "condition": "system",
+          "block": 6,
+          "pair": 3
+        },
+        {
+          "index": 19,
+          "procurement": "PROC-B",
+          "item": "I11",
+          "description": "Item sintetico B 11",
+          "condition": "current_tool",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 20,
+          "procurement": "PROC-B",
+          "item": "I02",
+          "description": "Item sintetico B 02",
+          "condition": "current_tool",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 21,
+          "procurement": "PROC-B",
+          "item": "I01",
+          "description": "Item sintetico B 01",
+          "condition": "current_tool",
+          "block": 7,
+          "pair": 4
+        },
+        {
+          "index": 22,
+          "procurement": "PROC-B",
+          "item": "I04",
+          "description": "Item sintetico B 04",
+          "condition": "system",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 23,
+          "procurement": "PROC-B",
+          "item": "I10",
+          "description": "Item sintetico B 10",
+          "condition": "system",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 24,
+          "procurement": "PROC-B",
+          "item": "I14",
+          "description": "Item sintetico B 14",
+          "condition": "system",
+          "block": 8,
+          "pair": 4
+        },
+        {
+          "index": 25,
+          "procurement": "PROC-B",
+          "item": "I07",
+          "description": "Item sintetico B 07",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 26,
+          "procurement": "PROC-B",
+          "item": "I09",
+          "description": "Item sintetico B 09",
+          "condition": "current_tool",
+          "block": 9,
+          "pair": 5
+        },
+        {
+          "index": 27,
+          "procurement": "PROC-B",
+          "item": "I08",
+          "description": "Item sintetico B 08",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 28,
+          "procurement": "PROC-B",
+          "item": "I12",
+          "description": "Item sintetico B 12",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 29,
+          "procurement": "PROC-B",
+          "item": "I17",
+          "description": "Item sintetico B 17",
+          "condition": "system",
+          "block": 10,
+          "pair": 5
+        },
+        {
+          "index": 30,
+          "procurement": "PROC-A",
+          "item": "I10",
+          "description": "Item sintetico A 10",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 31,
+          "procurement": "PROC-A",
+          "item": "I05",
+          "description": "Item sintetico A 05",
+          "condition": "current_tool",
+          "block": 11,
+          "pair": 6
+        },
+        {
+          "index": 32,
+          "procurement": "PROC-A",
+          "item": "I16",
+          "description": "Item sintetico A 16",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 33,
+          "procurement": "PROC-A",
+          "item": "I12",
+          "description": "Item sintetico A 12",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 34,
+          "procurement": "PROC-A",
+          "item": "I22",
+          "description": "Item sintetico A 22",
+          "condition": "system",
+          "block": 12,
+          "pair": 6
+        },
+        {
+          "index": 35,
+          "procurement": "PROC-A",
+          "item": "I04",
+          "description": "Item sintetico A 04",
+          "condition": "current_tool",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 36,
+          "procurement": "PROC-A",
+          "item": "I18",
+          "description": "Item sintetico A 18",
+          "condition": "current_tool",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 37,
+          "procurement": "PROC-A",
+          "item": "I11",
+          "description": "Item sintetico A 11",
+          "condition": "current_tool",
+          "block": 13,
+          "pair": 7
+        },
+        {
+          "index": 38,
+          "procurement": "PROC-A",
+          "item": "I21",
+          "description": "Item sintetico A 21",
+          "condition": "system",
+          "block": 14,
+          "pair": 7
+        },
+        {
+          "index": 39,
+          "procurement": "PROC-A",
+          "item": "I03",
+          "description": "Item sintetico A 03",
+          "condition": "system",
+          "block": 14,
+          "pair": 7
+        },
+        {
+          "index": 40,
+          "procurement": "PROC-A",
+          "item": "I17",
+          "description": "Item sintetico A 17",
+          "condition": "system",
+          "block": 14,
+          "pair": 7
+        }
+      ],
+      "blocks_count": 14,
+      "pairs_count": 7,
+      "break_after_pairs": [
+        2,
+        4,
+        6
+      ]
+    }
+  }
+}
