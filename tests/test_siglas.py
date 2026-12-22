@@ -270,12 +270,11 @@ def _expandir_inputs(
     return partes
 
 
-def _normalizar_para_comparacao(texto: str) -> str:
-    """Normaliza formatação LaTeX leve e espaços para comparar forma por extenso."""
+def _normalizar_espacos_e_comandos(texto: str) -> str:
+    """Remove formatação LaTeX leve e normaliza espaços preservando a caixa."""
     t = re.sub(r"\\(?:textit|emph|textbf)\{([^}]*)\}", r"\1", texto)
     t = t.replace("~", " ").replace(r"\,", " ")
-    t = re.sub(r"\s+", " ", t).strip()
-    return t.casefold()
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def _e_codigo_de_projeto(token: str, contexto_antes: str) -> bool:
@@ -287,10 +286,9 @@ def _e_codigo_de_projeto(token: str, contexto_antes: str) -> bool:
 
 def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> tuple[bool, str]:
     """Confere se a primeira menção visível de ``sigla`` vem precedida de ``extenso (SIGLA)``."""
-    normalizado = _normalizar_para_comparacao(texto_visivel)
-    extenso_norm = _normalizar_para_comparacao(extenso)
-    sigla_norm = sigla.casefold()
-    padrao_token = re.compile(rf"(?<![a-zà-ú0-9]){re.escape(sigla_norm)}(?![a-zà-ú0-9])")
+    normalizado = _normalizar_espacos_e_comandos(texto_visivel)
+    extenso_norm = _normalizar_espacos_e_comandos(extenso).casefold()
+    padrao_token = re.compile(rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(sigla)}(?![A-Za-zÀ-ú0-9])")
     m = padrao_token.search(normalizado)
     if m is None:
         return False, "sigla não encontrada no texto"
@@ -300,7 +298,7 @@ def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> 
     inicio_token = m.start()
     fim_token = m.end()
     depois = normalizado[fim_token:]
-    if not re.match(r"^(?:\s+[ivx]+)?\)", depois):
+    if not re.match(r"^(?:\s+[IVX]+)?\)", depois):
         trecho = normalizado[max(0, inicio_token - 45) : min(len(normalizado), fim_token + 25)]
         return False, f"primeira menção não está entre parênteses: ...{trecho}..."
 
@@ -309,7 +307,7 @@ def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> 
         trecho = normalizado[max(0, inicio_token - 45) : min(len(normalizado), fim_token + 25)]
         return False, f"primeira menção não abre parênteses antes da sigla: ...{trecho}..."
 
-    antes_paren = antes[:-1].rstrip()
+    antes_paren = antes[:-1].rstrip().casefold()
     if not antes_paren.endswith(extenso_norm):
         trecho = normalizado[max(0, inicio_token - 65) : min(len(normalizado), fim_token + 25)]
         return False, (
