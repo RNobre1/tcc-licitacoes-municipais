@@ -10,16 +10,19 @@ O que esta guarda verifica:
 
 1. **Integridade do manifesto:** chaves únicas, forma por extenso não vazia,
    exceções com motivo explícito, ausência de interseção entre siglas e
-   exceções, e uso efetivo no texto de toda sigla listada (guia, §3.2.9.3).
+   exceções, reutilização de ``GUIA_CITACAO_ABNT`` de ``scripts/normas_ufopa.py``
+   e uso efetivo no texto de toda sigla listada (guia, §3.2.9.3).
 2. **Frescor do gerado:** ``texto/comum/siglas-lista.tex`` existe, é idêntico
-   ao que ``scripts/gerar_siglas.py`` produz e lista as siglas em ordem
-   alfabética, sem números de página.
+   ao que ``scripts/gerar_siglas.py`` produz, tem pontuação limpa e lista as
+   siglas em ordem alfabética, sem números de página.
 3. **Posicionamento nos layouts:** o alvo do SIBI (``texto/tcc1/main.tex``)
    inclui ``\\ufopalistasiglas`` após ``\\ufopaabstract`` e antes de
-   ``\\ufopasumario`` (guia, §3.2); os alvos em formato de artigo
-   (``main-sbc.tex`` e ``main-curso.tex``) não incluem a lista (§3.3).
+   ``\\ufopasumario`` (guia, §3.2), sem ``singlespace`` (guia, PDF p. 37); os
+   alvos em formato de artigo (``main-sbc.tex`` e ``main-curso.tex``) não
+   incluem a lista (§3.3).
 4. **Conformidade no texto em ordem de leitura:** lendo ``texto/tcc1/main.tex``
-   na ordem exata dos ``\\input``, toda sigla em caixa alta pertence ao
+   na ordem exata dos ``\\input`` e dos ``\\includegraphics`` (pelas fontes
+   versionadas em ``docs/arquitetura/``), toda sigla em caixa alta pertence ao
    manifesto ou às exceções justificadas, e sua primeira menção visível traz a
    forma por extenso seguida da sigla entre parênteses (§2.8).
 5. **Códigos do projeto antes da definição:** códigos (R1–R8, RN, RF, RNF, UC,
@@ -29,8 +32,11 @@ O que esta guarda verifica:
 
 from __future__ import annotations
 
+import html
 import importlib
 import re
+import xml.etree.ElementTree as ET
+from functools import cache
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -39,14 +45,16 @@ UFOPA_STY = RAIZ / "texto" / "comum" / "ufopa-tcc.sty"
 MAIN_SIBI = RAIZ / "texto" / "tcc1" / "main.tex"
 MAIN_SBC = RAIZ / "texto" / "tcc1" / "main-sbc.tex"
 MAIN_CURSO = RAIZ / "texto" / "tcc1" / "main-curso.tex"
+ARQUITETURA_DRAWIO = RAIZ / "docs" / "arquitetura" / "arquitetura.drawio"
 
 # Arquivos incluídos via \input cujo conteúdo não faz parte do corpo textual
 # para conferência de primeira menção (a própria lista e macros de contagem).
 INPUTS_IGNORADOS = {"siglas-lista", "requisitos-contagem"}
 
 # Comandos cujos argumentos não aparecem como prosa visível na leitura final
-# (rótulos, referências cruzadas, citações bibliográficas, caminhos e URLs)
+# (rótulos, referências cruzadas, citações bibliográficas e comandos de inclusão)
 # ou são bilhetes editoriais suprimidos no modo limpo (\pendente).
+# Nota: `\url` NÃO entra aqui porque imprime o endereço visivelmente no PDF.
 COMANDOS_ARGUMENTO_OPACO = (
     "pendente",
     "label",
@@ -65,7 +73,6 @@ COMANDOS_ARGUMENTO_OPACO = (
     "addbibresource",
     "bibliography",
     "bibliographystyle",
-    "url",
     "begin",
     "end",
 )
@@ -105,6 +112,44 @@ def _carregar_siglas():
 
 def _carregar_gerador():
     return importlib.import_module("scripts.gerar_siglas")
+
+
+@cache
+def _textos_figuras_drawio() -> dict[str, str]:
+    """Lê os textos de cada página de ``arquitetura.drawio`` sem depender de poppler."""
+    gerar_figuras = importlib.import_module("scripts.gerar_figuras")
+    raiz_xml = ET.fromstring(ARQUITETURA_DRAWIO.read_text(encoding="utf-8"))
+    diagramas = raiz_xml.findall(".//diagram")
+    mapa: dict[str, str] = {}
+    for pagina, nome_pdf in gerar_figuras.PAGINAS.items():
+        if pagina - 1 >= len(diagramas):
+            continue
+        pedacos: list[str] = []
+        for elem in diagramas[pagina - 1].iter():
+            for atributo in ("value", "label"):
+                bruto = elem.attrib.get(atributo)
+                if not bruto:
+                    continue
+                limpo = html.unescape(bruto)
+                limpo = re.sub(r"<[^>]+>", " ", limpo)
+                limpo = " ".join(limpo.split())
+                if limpo:
+                    pedacos.append(limpo)
+        mapa[f"figuras/{nome_pdf}"] = "\n".join(pedacos)
+    return mapa
+
+
+def _injetar_texto_de_figuras(texto: str) -> str:
+    """Substitui ``\\includegraphics{figuras/...}`` pelo texto da fonte versionada."""
+    textos_figuras = _textos_figuras_drawio()
+
+    def _trocar(casamento: re.Match[str]) -> str:
+        caminho = casamento.group(1).strip()
+        if caminho in textos_figuras:
+            return f"\n{textos_figuras[caminho]}\n"
+        return casamento.group(0)
+
+    return re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", _trocar, texto)
 
 
 def _sem_comentarios(texto: str) -> str:
@@ -178,8 +223,9 @@ def _remover_comandos(texto: str, comandos: tuple[str, ...]) -> str:
 
 
 def _limpar_para_texto_visivel(texto: str) -> str:
-    """Extrai apenas o texto visível em prosa/tabelas, ignorando marcação opaca."""
+    """Extrai apenas o texto visível em prosa/tabelas/figuras, ignorando marcação opaca."""
     limpo = _sem_comentarios(texto)
+    limpo = _injetar_texto_de_figuras(limpo)
     # Remove \hyperref[rotulo] mantendo o texto visível {conteudo}.
     limpo = re.sub(r"\\hyperref\[[^\]]*\]", " ", limpo)
     # Em \href{url}{texto}, descarta {url} e mantém {texto}.
@@ -191,9 +237,10 @@ def _limpar_para_texto_visivel(texto: str) -> str:
 
 
 def _limpar_preservando_refs(texto: str) -> str:
-    """Remove comentários e \\pendente{}, mantendo \\ref e \\label para checar códigos."""
+    """Remove comentários e \\pendente{}, mantendo \\ref, \\label e texto de figuras."""
     limpo = _sem_comentarios(texto)
     limpo = _remover_comandos(limpo, ("pendente",))
+    limpo = _injetar_texto_de_figuras(limpo)
     return limpo
 
 
@@ -232,11 +279,10 @@ def _normalizar_para_comparacao(texto: str) -> str:
 
 
 def _e_codigo_de_projeto(token: str, contexto_antes: str) -> bool:
-    if re.fullmatch(r"(?:R|A)[1-8]|RN\d{2}|RF\d{2}|RNF\d{2}|UC\d{2}", token):
-        if token == "A4" and contexto_antes.rstrip().endswith("papel sulfite"):
-            return False
-        return True
-    return False
+    return bool(
+        re.fullmatch(r"(?:R|A)[1-8]|RN\d{2}|RF\d{2}|RNF\d{2}|UC\d{2}", token)
+        and not (token == "A4" and contexto_antes.rstrip().endswith("papel sulfite"))
+    )
 
 
 def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> tuple[bool, str]:
@@ -244,9 +290,7 @@ def _primeira_mencao_expandida(texto_visivel: str, sigla: str, extenso: str) -> 
     normalizado = _normalizar_para_comparacao(texto_visivel)
     extenso_norm = _normalizar_para_comparacao(extenso)
     sigla_norm = sigla.casefold()
-    padrao_token = re.compile(
-        rf"(?<![a-zà-ú0-9]){re.escape(sigla_norm)}(?![a-zà-ú0-9])"
-    )
+    padrao_token = re.compile(rf"(?<![a-zà-ú0-9]){re.escape(sigla_norm)}(?![a-zà-ú0-9])")
     m = padrao_token.search(normalizado)
     if m is None:
         return False, "sigla não encontrada no texto"
@@ -293,11 +337,37 @@ def _sentenca_do_indice(texto: str, indice: int) -> str:
     return texto[inicio:fim]
 
 
-def _verificar_codigos_antes_da_definicao(texto_com_refs: str) -> list[str]:
-    """Verifica que código citado antes de sua definição carrega ``\\ref`` na primeira menção."""
+def _posicoes_ancoras(texto_com_refs: str) -> dict[str, int]:
+    """Mapeia cada ``\\label`` à posição do bloco que o define (figure/table ou próprio label)."""
     pos_definicao: dict[str, int] = {}
     for m in re.finditer(r"\\label\{([^}]+)\}", texto_com_refs):
-        pos_definicao.setdefault(m.group(1), m.start())
+        rotulo = m.group(1)
+        pos = m.start()
+        inicio_amb = max(
+            texto_com_refs.rfind(r"\begin{figure}", 0, pos),
+            texto_com_refs.rfind(r"\begin{table}", 0, pos),
+        )
+        if inicio_amb != -1:
+            fim_amb = min(
+                (
+                    p
+                    for p in (
+                        texto_com_refs.find(r"\end{figure}", inicio_amb),
+                        texto_com_refs.find(r"\end{table}", inicio_amb),
+                    )
+                    if p != -1
+                ),
+                default=-1,
+            )
+            if fim_amb == -1 or pos < fim_amb:
+                pos = inicio_amb
+        pos_definicao.setdefault(rotulo, pos)
+    return pos_definicao
+
+
+def _verificar_codigos_antes_da_definicao(texto_com_refs: str) -> list[str]:
+    """Verifica que código citado antes de sua definição carrega ``\\ref`` na primeira menção."""
+    pos_definicao = _posicoes_ancoras(texto_com_refs)
 
     violacoes: list[str] = []
     vistos: set[str] = set()
@@ -345,6 +415,17 @@ def test_excecoes_tem_motivo_e_nao_colidem_com_manifesto():
     assert conflitos == set(), f"termos em SIGLAS e EXCECOES ao mesmo tempo: {sorted(conflitos)}"
 
 
+def test_manifesto_reaproveita_citacao_de_normas_e_titulo_unico():
+    """FONTE ÚNICA: ``GUIA_CITACAO_ABNT`` vem de ``scripts/normas_ufopa.py`` sem repetição."""
+    siglas = _carregar_siglas()
+    assert not hasattr(siglas, "GUIA_CITACAO_ABNT"), (
+        "GUIA_CITACAO_ABNT não deve ser repetida em scripts/siglas.py; "
+        "importe de scripts/normas_ufopa.py"
+    )
+    assert hasattr(siglas, "TITULO_LISTA"), "TITULO_LISTA deve viver em scripts/siglas.py"
+    assert siglas.TITULO_LISTA.strip()
+
+
 def test_toda_sigla_do_manifesto_aparece_no_texto():
     """Guia da UFOPA (§3.2.9.3): a lista contém apenas siglas utilizadas no texto."""
     siglas = _carregar_siglas()
@@ -353,7 +434,9 @@ def test_toda_sigla_do_manifesto_aparece_no_texto():
     ausentes = [
         s.sigla
         for s in siglas.TODAS
-        if not re.search(rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(s.sigla)}(?![A-Za-zÀ-ú0-9])", texto_visivel)
+        if not re.search(
+            rf"(?<![\\A-Za-zÀ-ú0-9]){re.escape(s.sigla)}(?![A-Za-zÀ-ú0-9])", texto_visivel
+        )
     ]
     assert ausentes == [], (
         f"siglas no manifesto que não aparecem no texto: {ausentes}. "
@@ -371,9 +454,14 @@ def test_lista_gerada_esta_atualizada():
     assert ALVO_GERADO.is_file(), (
         f"{ALVO_GERADO.relative_to(RAIZ)} não existe. Rode `python scripts/gerar_siglas.py`."
     )
-    assert ALVO_GERADO.read_text(encoding="utf-8") == gerador.gerar_tex(), (
+    gerado = gerador.gerar_tex()
+    assert ALVO_GERADO.read_text(encoding="utf-8") == gerado, (
         f"{ALVO_GERADO.relative_to(RAIZ)} divergiu de scripts/siglas.py. "
         "Não edite à mão: ajuste o manifesto e rode `python scripts/gerar_siglas.py`."
+    )
+    cabecalho = "\n".join(linha for linha in gerado.splitlines() if linha.startswith("%"))
+    assert ". (" not in cabecalho and ".." not in cabecalho, (
+        f"pontuação redundante no cabeçalho gerado:\n{cabecalho}"
     )
 
 
@@ -389,12 +477,17 @@ def test_lista_gerada_esta_em_ordem_alfabetica_e_sem_pagina():
 
 
 def test_ufopa_sty_define_lista_de_siglas_conforme_guia():
-    """Título centralizado sem indicativo numérico (§2.5.1), página pré-textual sem número (§2.6)."""
+    """Título centralizado sem número (§2.5.1), sem número de página (§2.6) e em espaço 1,5."""
+    siglas = _carregar_siglas()
+    titulo = getattr(siglas, "TITULO_LISTA", "LISTA DE ABREVIATURAS E SIGLAS")
     conteudo = UFOPA_STY.read_text(encoding="utf-8")
     assert r"\newcommand{\ufopalistasiglas}" in conteudo
     bloco = conteudo.split(r"\newcommand{\ufopalistasiglas}", 1)[1].split(r"\newcommand", 1)[0]
-    assert "LISTA DE ABREVIATURAS E SIGLAS" in bloco
+    assert titulo in bloco
     assert r"\thispagestyle{empty}" in bloco
+    assert "singlespace" not in bloco, (
+        "a lista de siglas usa o espaçamento 1,5 global (guia, PDF p. 37), sem singlespace"
+    )
     assert r"\input{siglas-lista}" in bloco
     assert r"\clearpage" in bloco
 
@@ -413,7 +506,9 @@ def test_posicionamento_nos_tres_alvos():
     sbc = _sem_comentarios(MAIN_SBC.read_text(encoding="utf-8"))
     curso = _sem_comentarios(MAIN_CURSO.read_text(encoding="utf-8"))
     assert r"\ufopalistasiglas" not in sbc, "alvo SBC é artigo (§3.3) e não leva lista de siglas"
-    assert r"\ufopalistasiglas" not in curso, "alvo do curso é artigo (§3.3) e não leva lista de siglas"
+    assert r"\ufopalistasiglas" not in curso, (
+        "alvo do curso é artigo (§3.3) e não leva lista de siglas"
+    )
 
 
 # --- Conformidade no texto em ordem de leitura --------------------------------
@@ -439,8 +534,7 @@ def test_toda_sigla_em_caixa_alta_esta_no_manifesto_ou_excecoes():
                 desconhecidas.append(f"{arquivo}:{linha}: {token}")
 
     assert desconhecidas == [], (
-        "siglas em caixa alta fora do manifesto e das exceções:\n  "
-        + "\n  ".join(desconhecidas)
+        "siglas em caixa alta fora do manifesto e das exceções:\n  " + "\n  ".join(desconhecidas)
     )
 
 
@@ -478,15 +572,19 @@ def test_codigos_do_projeto_antes_da_definicao_apontam_para_tabela():
 def test_contraprova_extrator_ignora_comentarios_comandos_opacos_e_pendente():
     amostra = (
         "% COMENTARIO COM XYZ\n"
-        r"\pendente{Nota interna com ETP e TR e \code{TCC/papers/}}" "\n"
-        r"Ver seção~\ref{sec:XYZ} \label{tab:ABC} \cite{silva2024FOO}." "\n"
-        r"Consultar \url{https://exemplo.br/ABC/DEF} e \href{https://x.br/QWE}{texto}." "\n"
-        r"\begin{tabularx}{\textwidth}{@{}lXXl@{}} item & \end{tabularx}" "\n"
+        r"\pendente{Nota interna com ETP e TR e \code{TCC/papers/}}"
+        "\n"
+        r"Ver seção~\ref{sec:XYZ} \label{tab:ABC} \cite{silva2024FOO}."
+        "\n"
+        r"Consultar \url{https://exemplo.br/README.md} e \href{https://x.br/QWE}{texto}."
+        "\n"
+        r"\begin{tabularx}{\textwidth}{@{}lXXl@{}} item & \end{tabularx}"
+        "\n"
         r"O Portal Nacional de Contratações Públicas (PNCP) publica dados."
     )
     visivel = _limpar_para_texto_visivel(amostra)
     achados = [m.group(1) for m in PADRAO_CAIXA_ALTA.finditer(visivel)]
-    assert achados == ["PNCP"]
+    assert achados == ["README", "PNCP"]
 
 
 def test_contraprova_primeira_mencao_rejeita_sigla_solta_e_aceita_expandida():
@@ -513,7 +611,8 @@ def test_contraprova_codigos_detectam_mencao_precoce_sem_ref():
     assert _verificar_codigos_antes_da_definicao(sem_ref)
 
     com_ref = (
-        r"No R1 (Tabela~\ref{tab:resultados-esperados}), a medição usa precisão." "\n"
+        r"No R1 (Tabela~\ref{tab:resultados-esperados}), a medição usa precisão."
+        "\n"
         r"\begin{table}\label{tab:resultados-esperados} R1 & desc \end{table}"
     )
     assert _verificar_codigos_antes_da_definicao(com_ref) == []
