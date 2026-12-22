@@ -1,6 +1,7 @@
 import datetime
 import re
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from django.test import Client
@@ -659,13 +660,29 @@ def test_pre_closing_changes_keep_closed_at_none_and_closing_never_moves_backwar
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
 
 
-def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
+def _scan_codebase_orm_and_awarded_price_writes(
+    code_dir: Path | None = None,
+) -> tuple[
     list[tuple[str, str, int, str]],
     set[tuple[str, str]],
     dict[tuple[str, str], list[tuple[int, str]]],
 ]:
+    """Static AST guard for survey/estimation/decision and awarded_unit_price writes.
+
+    Tracks direct calls, aliased imports, type-annotated variables, assignments,
+    annotated assignments (AnnAssign), tuple/list unpacking, walrus bindings
+    (NamedExpr), with-statement targets, for/async-for/comprehension loop targets,
+    setattr/getattr on protected attributes/methods, attribute/subscript stores,
+    and SQL literals.
+
+    Known limitations (intentionally outside static AST analysis):
+    - Dynamic model resolution via apps.get_model(...) or importlib
+    - Dynamically built SQL (f-strings / JoinedStr, .format(), %, string concat)
+    - Dynamic **kwargs dictionaries passed to ORM methods or setattr
+    - bulk_update / save(..., update_fields=...) where fields is a dynamic variable
+    - Unannotated external helper functions returning ORM instances or querysets
+    """
     import ast
-    from pathlib import Path
 
     target_models = {"PriceSurvey", "ItemEstimation", "ScreeningDecision"}
     pricing_model_classes = {
@@ -700,6 +717,28 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
     target_tables_re = re.compile(
         r"\b(pricing_pricesurvey|pricing_itemestimation|pricing_screeningdecision)\b", re.I
     )
+    protected_target_attrs = {
+        "closed_at",
+        "started_at",
+        "estimation_method",
+        "methodology_justification",
+        "method_justification",
+        "sample_justification",
+        "decision",
+        "manually_disregarded",
+        "disregard_justification",
+    }
+    passthrough_iter_wrappers = {
+        "enumerate",
+        "list",
+        "tuple",
+        "set",
+        "iter",
+        "reversed",
+        "sorted",
+        "zip",
+        "filter",
+    }
 
     def _iter_scope_nodes(stmts):
         stack = [
@@ -764,6 +803,24 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
                         module_aliases.add(alias.asname or alias.name)
         return model_aliases, module_aliases
 
+    def _extract_target_names(target) -> list[str]:
+        if isinstance(target, ast.Name):
+            return [target.id]
+        if isinstance(target, (ast.Tuple, ast.List)):
+            names: list[str] = []
+            for elt in target.elts:
+                names.extend(_extract_target_names(elt))
+            return names
+        if isinstance(target, ast.Starred):
+            return _extract_target_names(target.value)
+        return []
+
+    def _annotation_refs(ann_node, targets) -> bool:
+        if ann_node is None:
+            return False
+        ann_src = ast.unparse(ann_node)
+        return any(re.search(rf"\b{re.escape(m)}\b", ann_src) for m in targets)
+
     def _expr_refs(expr, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets):
         if expr is None:
             return False
@@ -780,12 +837,51 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
                 expr.value, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
             )
         if isinstance(expr, ast.Call):
-            return _expr_refs(
+            if _expr_refs(
                 expr.func, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
-            )
+            ):
+                return True
+            if _call_name(expr.func) in passthrough_iter_wrappers:
+                return any(
+                    _expr_refs(
+                        arg,
+                        tainted_vars,
+                        model_aliases,
+                        module_aliases,
+                        enclosing_cls,
+                        targets,
+                    )
+                    for arg in expr.args
+                )
+            return False
         if isinstance(expr, ast.Subscript):
             return _expr_refs(
                 expr.value, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+            )
+        if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
+            return any(
+                _expr_refs(elt, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets)
+                for elt in expr.elts
+            )
+        if isinstance(expr, ast.IfExp):
+            return _expr_refs(
+                expr.body, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+            ) or _expr_refs(
+                expr.orelse, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+            )
+        if isinstance(expr, ast.BoolOp):
+            return any(
+                _expr_refs(val, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets)
+                for val in expr.values
+            )
+        if isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            return _expr_refs(
+                expr.elt, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+            ) or any(
+                _expr_refs(
+                    gen.iter, tainted_vars, model_aliases, module_aliases, enclosing_cls, targets
+                )
+                for gen in expr.generators
             )
         return False
 
@@ -809,7 +905,8 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
                 return val.func.attr.endswith("Field")
         return False
 
-    code_dir = Path(__file__).resolve().parent.parent
+    if code_dir is None:
+        code_dir = Path(__file__).resolve().parent.parent
     target_writes_outside: list[tuple[str, str, int, str]] = []
     model_writers: set[tuple[str, str]] = set()
     awarded_writes: dict[tuple[str, str], list[tuple[int, str]]] = {}
@@ -843,6 +940,10 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
                             tainted_targets.add(arg.arg)
                         if any(m in ann_src for m in pricing_model_classes):
                             tainted_all_models.add(arg.arg)
+
+            def _taint_from_targets(target_node, bucket: set[str]) -> None:
+                bucket.update(_extract_target_names(target_node))
+
             for _ in range(4):
                 for node in _iter_scope_nodes(effective_stmts):
                     if isinstance(node, ast.Assign):
@@ -855,8 +956,7 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
                             target_models,
                         ):
                             for tgt in node.targets:
-                                if isinstance(tgt, ast.Name):
-                                    tainted_targets.add(tgt.id)
+                                _taint_from_targets(tgt, tainted_targets)
                         if rel == "pricing/models.py" and _expr_refs(
                             node.value,
                             tainted_all_models,
@@ -866,8 +966,89 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
                             pricing_model_classes,
                         ):
                             for tgt in node.targets:
-                                if isinstance(tgt, ast.Name):
-                                    tainted_all_models.add(tgt.id)
+                                _taint_from_targets(tgt, tainted_all_models)
+                    elif isinstance(node, ast.AnnAssign):
+                        if _annotation_refs(node.annotation, target_models) or _expr_refs(
+                            node.value,
+                            tainted_targets,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            target_models,
+                        ):
+                            _taint_from_targets(node.target, tainted_targets)
+                        if rel == "pricing/models.py" and (
+                            _annotation_refs(node.annotation, pricing_model_classes)
+                            or _expr_refs(
+                                node.value,
+                                tainted_all_models,
+                                model_aliases,
+                                module_aliases,
+                                enclosing_cls,
+                                pricing_model_classes,
+                            )
+                        ):
+                            _taint_from_targets(node.target, tainted_all_models)
+                    elif isinstance(node, ast.NamedExpr):
+                        if _expr_refs(
+                            node.value,
+                            tainted_targets,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            target_models,
+                        ):
+                            _taint_from_targets(node.target, tainted_targets)
+                        if rel == "pricing/models.py" and _expr_refs(
+                            node.value,
+                            tainted_all_models,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            pricing_model_classes,
+                        ):
+                            _taint_from_targets(node.target, tainted_all_models)
+                    elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+                        if _expr_refs(
+                            node.iter,
+                            tainted_targets,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            target_models,
+                        ):
+                            _taint_from_targets(node.target, tainted_targets)
+                        if rel == "pricing/models.py" and _expr_refs(
+                            node.iter,
+                            tainted_all_models,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            pricing_model_classes,
+                        ):
+                            _taint_from_targets(node.target, tainted_all_models)
+                    elif isinstance(node, (ast.With, ast.AsyncWith)):
+                        for item_ctx in node.items:
+                            if item_ctx.optional_vars is None:
+                                continue
+                            if _expr_refs(
+                                item_ctx.context_expr,
+                                tainted_targets,
+                                model_aliases,
+                                module_aliases,
+                                enclosing_cls,
+                                target_models,
+                            ):
+                                _taint_from_targets(item_ctx.optional_vars, tainted_targets)
+                            if rel == "pricing/models.py" and _expr_refs(
+                                item_ctx.context_expr,
+                                tainted_all_models,
+                                model_aliases,
+                                module_aliases,
+                                enclosing_cls,
+                                pricing_model_classes,
+                            ):
+                                _taint_from_targets(item_ctx.optional_vars, tainted_all_models)
 
             writer_cls = enclosing_cls or "<module>"
             writer_name = qualname.split(".")[-1]
@@ -928,15 +1109,61 @@ def _scan_codebase_orm_and_awarded_price_writes() -> tuple[
                     ):
                         model_writers.add((writer_cls, writer_name))
 
-                    if (
-                        cname == "setattr"
+                    if cname == "setattr" and node.args:
+                        attr_arg = (
+                            node.args[1].value
+                            if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant)
+                            else None
+                        )
+                        if attr_arg == "awarded_unit_price":
+                            awarded_writes.setdefault((rel, qualname), []).append(
+                                (node.lineno, "setattr")
+                            )
+                        if rel != "pricing/models.py" and (
+                            attr_arg in protected_target_attrs
+                            or _expr_refs(
+                                node.args[0],
+                                tainted_targets,
+                                model_aliases,
+                                module_aliases,
+                                enclosing_cls,
+                                target_models,
+                            )
+                        ):
+                            target_writes_outside.append(
+                                (rel, qualname, node.lineno, f"setattr:{attr_arg or '*'}")
+                            )
+                    elif (
+                        cname == "getattr"
                         and len(node.args) >= 2
                         and isinstance(node.args[1], ast.Constant)
-                        and node.args[1].value == "awarded_unit_price"
+                        and node.args[1].value in orm_write_methods
                     ):
-                        awarded_writes.setdefault((rel, qualname), []).append(
-                            (node.lineno, "setattr")
-                        )
+                        if rel != "pricing/models.py" and _expr_refs(
+                            node.args[0],
+                            tainted_targets,
+                            model_aliases,
+                            module_aliases,
+                            enclosing_cls,
+                            target_models,
+                        ):
+                            target_writes_outside.append(
+                                (rel, qualname, node.lineno, f"getattr:{node.args[1].value}")
+                            )
+                        if (
+                            rel == "pricing/models.py"
+                            and not is_class_body
+                            and qualname != "<module>"
+                            and _expr_refs(
+                                node.args[0],
+                                tainted_all_models,
+                                model_aliases,
+                                module_aliases,
+                                enclosing_cls,
+                                pricing_model_classes,
+                            )
+                        ):
+                            model_writers.add((writer_cls, writer_name))
                     elif cname not in value_dataclasses:
                         for kw in node.keywords:
                             if kw.arg == "awarded_unit_price":
@@ -1993,3 +2220,62 @@ def test_late_on_demand_awarded_price_advances_every_affected_closed_survey(monk
 
     assert PriceSurvey.objects.get(procurement=proc_a).closed_at == t_late
     assert PriceSurvey.objects.get(procurement=proc_b).closed_at == t_late
+
+
+def test_ast_guard_catches_loop_annotation_with_walrus_and_setattr_loopholes(tmp_path):
+    sample = tmp_path / "pricing" / "sneaky.py"
+    sample.parent.mkdir(parents=True)
+    sample.write_text(
+        """from pricing.models import PriceSurvey
+
+def via_for_loop():
+    for s in PriceSurvey.objects.all():
+        s.save()
+
+def via_enumerated_for_loop():
+    for _, s in enumerate(PriceSurvey.objects.all()):
+        s.delete()
+
+def via_annotated_assign(helper):
+    s: PriceSurvey = helper()
+    s.save()
+
+def via_annotated_value():
+    s: object = PriceSurvey.objects.first()
+    s.save()
+
+def via_setattr_protected_attr(obj, val):
+    setattr(obj, "closed_at", val)
+
+def via_setattr_tainted_target(val):
+    s = PriceSurvey.objects.first()
+    setattr(s, "estimation_method", val)
+
+def via_comprehension():
+    return [s.save() for s in PriceSurvey.objects.all()]
+
+def via_with_and_walrus():
+    with PriceSurvey.objects.first() as s:
+        s.save()
+    if (w := PriceSurvey.objects.first()) is not None:
+        w.delete()
+
+def via_getattr():
+    s = PriceSurvey.objects.first()
+    getattr(s, "save")()
+"""
+    )
+
+    outside_writes, _, _ = _scan_codebase_orm_and_awarded_price_writes(code_dir=tmp_path)
+    flagged_fns = {qual for _, qual, _, _ in outside_writes}
+    assert flagged_fns == {
+        "via_for_loop",
+        "via_enumerated_for_loop",
+        "via_annotated_assign",
+        "via_annotated_value",
+        "via_setattr_protected_attr",
+        "via_setattr_tainted_target",
+        "via_comprehension",
+        "via_with_and_walrus",
+        "via_getattr",
+    }
