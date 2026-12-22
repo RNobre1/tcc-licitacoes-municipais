@@ -990,6 +990,13 @@ def test_contraprova_primeira_mencao_rejeita_sigla_solta_e_tcc_ii_restrito():
     )
     assert ok_tcc_i
 
+    ok_tcc_ii, _ = _primeira_mencao_expandida(
+        "Redação final e defesa — Trabalho de Conclusão de Curso II (TCC II).",
+        "TCC",
+        "Trabalho de Conclusão de Curso",
+    )
+    assert ok_tcc_ii
+
     falhou_tcc_divergente, _ = _primeira_mencao_expandida(
         "Trabalho de Conclusão de Curso I (TCC II).",
         "TCC",
