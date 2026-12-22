@@ -11,6 +11,7 @@ from django.test import RequestFactory
 from django.utils import timezone
 
 from ingestion.models import PublicItem, RawRecord
+from pricing import views
 from pricing.candidates import apply_fetched_item_result_record
 from pricing.estimation import EstimationMethod
 from pricing.models import ItemEstimation, PriceSurvey, ScreeningDecision
@@ -913,3 +914,186 @@ def test_awarded_price_exhausted_lock_retries_raises_generic_runtime_error_and_r
         pks = [pi.pk for pi in seeded] + ([pending.pk] if pending is not None else [])
         if pks:
             PublicItem.objects.filter(pk__in=pks).delete()
+
+
+def test_concurrent_accept_between_survey_and_decision_locks_retries_and_advances():
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_decision = datetime.datetime(2026, 12, 22, 14, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    thread_now: dict[int, datetime.datetime] = {}
+    base_now = [t_start]
+
+    proc = None
+    seeded: list[PublicItem] = []
+    pending = None
+    raw_result = None
+    try:
+        with patch.object(
+            timezone,
+            "now",
+            side_effect=lambda: thread_now.get(threading.get_ident(), base_now[0]),
+        ):
+            proc, item, seeded = _setup_closed_survey_for_awarded_race(
+                9870,
+                t_start=t_start,
+                t_close=t_close,
+                now_ref=base_now,
+            )
+            pending = PublicItem.objects.create(
+                id=9879,
+                cnpj="00000000000008",
+                year=2026,
+                purchase_sequence=29879,
+                item_number=1,
+                description="Candidato pendente corrida decisão",
+                unit="pacote",
+                quantity=Decimal("10"),
+                estimated_unit_price=Decimal("20.00"),
+                awarded_unit_price=None,
+                has_result=True,
+                secret_budget=False,
+                published_on=datetime.date(2026, 11, 1),
+                agency_name="Órgão 9879",
+                agency_cnpj="00000000000008",
+                state="PA",
+                modality=6,
+                item_kind="product",
+            )
+            raw_result = RawRecord(
+                endpoint="/api/pncp/v1/orgaos/00000000000008/compras/2026/29879/itens/1/resultados",
+                fetched_at=t_late,
+                status_code=200,
+                payload=[
+                    {
+                        "numeroItem": 1,
+                        "situacaoCompraItemResultadoNome": "Informado",
+                        "dataCancelamento": None,
+                        "valorUnitarioHomologado": 40.00,
+                    }
+                ],
+            )
+
+            orig_select_for_update = ScreeningDecision.objects.select_for_update
+            main_ident = threading.get_ident()
+            fired = False
+            errors: list[BaseException] = []
+
+            def inject_first_accept_before_decision_lock(*args, **kwargs):
+                nonlocal fired
+                if threading.get_ident() == main_ident and not fired:
+                    fired = True
+
+                    def accept_in_closed_survey() -> None:
+                        try:
+                            thread_now[threading.get_ident()] = t_decision
+                            ScreeningDecision.record(
+                                item=item,
+                                candidate_id=pending.pk,
+                                decision="accept",
+                            )
+                        except BaseException as exc:
+                            errors.append(exc)
+                        finally:
+                            connections.close_all()
+
+                    t = threading.Thread(target=accept_in_closed_survey)
+                    t.start()
+                    t.join(timeout=5)
+                    assert not t.is_alive()
+                return orig_select_for_update(*args, **kwargs)
+
+            base_now[0] = t_late
+            with patch.object(
+                ScreeningDecision.objects,
+                "select_for_update",
+                side_effect=inject_first_accept_before_decision_lock,
+            ):
+                apply_fetched_item_result_record(pending, raw_result)
+
+        assert fired
+        assert not errors
+        assert PriceSurvey.objects.get(procurement=proc).closed_at == t_late
+    finally:
+        if raw_result is not None and raw_result.pk is not None:
+            raw_result.delete()
+        if proc is not None:
+            proc.delete()
+        pks = [pi.pk for pi in seeded] + ([pending.pk] if pending is not None else [])
+        if pks:
+            PublicItem.objects.filter(pk__in=pks).delete()
+
+
+@pytest.mark.parametrize("operation", ["reject", "disregard", "restore"])
+def test_close_survey_lock_serializes_concurrent_screening_decision_writes(operation: str):
+    proc = None
+    pks = (9880, 9881, 9882, 9883)
+    try:
+        proc = Procurement.objects.create(title=f"Bloqueio de encerramento {operation}")
+        item = RequestedItem.objects.create(
+            procurement=proc,
+            short_description="Papel A4",
+            description="Papel sulfite A4",
+            quantity=Decimal("10"),
+            unit="CAT:PCT",
+        )
+        PriceSurvey.record_started(proc)
+        PriceSurvey.record(
+            proc,
+            estimation_method=EstimationMethod.MEAN.value,
+            methodology_justification="Média para amostra.",
+        )
+        for pk, price in zip(pks, ("10.00", "10.00", "10.00", "90.00"), strict=True):
+            pi = _make_integration_public_item(pk, price=price)
+            ScreeningDecision.record(item=item, candidate_id=pi.pk, decision="accept")
+        ItemEstimation.record_sample_justification(item=item, sample_justification="Justificativa.")
+        if operation == "restore":
+            ScreeningDecision.disregard(
+                item=item, candidate_id=pks[3], justification="Discrepante."
+            )
+
+        def concurrent_write() -> None:
+            try:
+                if operation == "reject":
+                    ScreeningDecision.record(item=item, candidate_id=pks[0], decision="reject")
+                elif operation == "disregard":
+                    ScreeningDecision.disregard(
+                        item=item, candidate_id=pks[3], justification="Discrepante."
+                    )
+                else:
+                    ScreeningDecision.restore_disregarded(item=item, candidate_id=pks[3])
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                connections.close_all()
+
+        real_can_close = views.can_close_price_survey
+        errors: list[BaseException] = []
+        writer_state: list[tuple[threading.Thread, bool]] = []
+
+        def check_while_holding_survey_lock(*args, **kwargs):
+            ok = real_can_close(*args, **kwargs)
+            t = threading.Thread(target=concurrent_write)
+            t.start()
+            t.join(timeout=0.5)
+            writer_state.append((t, t.is_alive()))
+            return ok
+
+        with patch.object(views, "can_close_price_survey", check_while_holding_survey_lock):
+            response = close_survey(
+                RequestFactory().post(f"/pricing/survey/{proc.id}/close/"), proc.id
+            )
+
+        assert len(writer_state) == 1
+        writer_thread, blocked_while_locked = writer_state[0]
+        writer_thread.join(timeout=5)
+        assert not writer_thread.is_alive()
+        assert blocked_while_locked, (
+            "writer was not serialized by the survey lock held by close_survey"
+        )
+        assert response.status_code == 302
+        assert not errors
+    finally:
+        if proc is not None:
+            proc.delete()
+        PublicItem.objects.filter(pk__in=pks).delete()

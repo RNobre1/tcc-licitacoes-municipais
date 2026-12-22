@@ -1783,3 +1783,213 @@ def test_awarded_price_persistence_runtime_error_leaves_candidate_as_estimated_o
     assert response.status_code == 200
     html = response.content.decode()
     assert "estimado" in html
+
+
+def test_late_on_demand_awarded_price_links_result_raw_record(monkeypatch):
+    from ingestion.models import RawRecord
+    from pricing.candidates import apply_fetched_item_result_record
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    for pk in (9491, 9492, 9493):
+        ScreeningDecision.record(
+            item=item, candidate_id=_make_public_item(pk, price="10.00").id, decision="accept"
+        )
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    pi_pending = PublicItem.objects.create(
+        id=9494,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19494,
+        item_number=1,
+        description="Pendente para vincular RawRecord",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("20.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9494",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    ScreeningDecision.record(item=item, candidate_id=pi_pending.id, decision="accept")
+
+    now[0] = t_late
+    raw_result = RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19494/itens/1/resultados",
+        fetched_at=t_late,
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 40.00,
+            }
+        ],
+    )
+    apply_fetched_item_result_record(pi_pending, raw_result)
+    assert pi_pending.raw_records.filter(endpoint__endswith="/resultados").count() == 1
+
+
+def test_late_on_demand_awarded_price_rolls_back_when_advance_closing_fails(monkeypatch):
+    from ingestion.models import RawRecord
+    from pricing.candidates import apply_fetched_item_result_record
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    for pk in (9501, 9502, 9503):
+        ScreeningDecision.record(
+            item=item, candidate_id=_make_public_item(pk, price="10.00").id, decision="accept"
+        )
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    pi_pending = PublicItem.objects.create(
+        id=9504,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19504,
+        item_number=1,
+        description="Pendente rollback transacional",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("20.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9504",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    ScreeningDecision.record(item=item, candidate_id=pi_pending.id, decision="accept")
+
+    now[0] = t_late
+    raw_result = RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19504/itens/1/resultados",
+        fetched_at=t_late,
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 40.00,
+            }
+        ],
+    )
+
+    def raise_boom(cls, *args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(PriceSurvey, "advance_closing", classmethod(raise_boom))
+    with pytest.raises(RuntimeError, match="boom"):
+        apply_fetched_item_result_record(pi_pending, raw_result)
+
+    pi_pending.refresh_from_db()
+    assert pi_pending.awarded_unit_price is None
+    assert pi_pending.raw_records.count() == 0
+    assert RawRecord.objects.filter(endpoint=raw_result.endpoint).count() == 0
+
+
+def test_late_on_demand_awarded_price_advances_every_affected_closed_survey(monkeypatch):
+    from ingestion.models import RawRecord
+    from pricing.candidates import apply_fetched_item_result_record
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc_a, [item_a] = _make_procurement_with_items(1)
+    proc_b, [item_b] = _make_procurement_with_items(1)
+    for idx, (proc, item) in enumerate(((proc_a, item_a), (proc_b, item_b))):
+        PriceSurvey.record_started(proc)
+        PriceSurvey.record(
+            proc,
+            estimation_method=EstimationMethod.MEAN.value,
+            methodology_justification="Média.",
+        )
+        base = 9510 + idx * 10
+        for pk in (base, base + 1, base + 2):
+            ScreeningDecision.record(
+                item=item, candidate_id=_make_public_item(pk, price="10.00").id, decision="accept"
+            )
+
+    pi_shared = PublicItem.objects.create(
+        id=9530,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19530,
+        item_number=1,
+        description="Pendente em duas pesquisas encerradas",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("20.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9530",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    for item in (item_a, item_b):
+        ScreeningDecision.record(item=item, candidate_id=pi_shared.id, decision="accept")
+
+    now[0] = t_close
+    PriceSurvey.close(proc_a)
+    PriceSurvey.close(proc_b)
+
+    now[0] = t_late
+    raw_result = RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/19530/itens/1/resultados",
+        fetched_at=t_late,
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 40.00,
+            }
+        ],
+    )
+    apply_fetched_item_result_record(pi_shared, raw_result)
+
+    assert PriceSurvey.objects.get(procurement=proc_a).closed_at == t_late
+    assert PriceSurvey.objects.get(procurement=proc_b).closed_at == t_late
