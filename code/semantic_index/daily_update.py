@@ -270,6 +270,21 @@ def _existing_item_endpoints(candidate_endpoints: Sequence[str]) -> set[str]:
     return found
 
 
+def _endpoints_answered_404(endpoints: Sequence[str]) -> set[str]:
+    """Items endpoints whose stored record is the 404 sentinel: the PNCP purchase had no items."""
+    if not endpoints:
+        return set()
+    unique = list(dict.fromkeys(endpoints))
+    found: set[str] = set()
+    for chunk in _chunked(unique, 2000):
+        found.update(
+            RawRecord.objects.filter(endpoint__in=chunk, status_code=404).values_list(
+                "endpoint", flat=True
+            )
+        )
+    return found
+
+
 def _count_stored_items_for_endpoints(endpoints: Sequence[str]) -> tuple[int, int]:
     """Count deduplicated PNCP items and items with temResultado=True in RawRecord (read-only)."""
     if not endpoints:
@@ -480,6 +495,7 @@ def format_daily_log_entry(entry: dict[str, Any]) -> str:
             f"skipped={counts.get('purchases_skipped', 0)}, "
             f"failed={counts.get('purchases_failed', 0)}"
         ),
+        (f"Purchases without items (PNCP 404): {counts.get('purchases_without_items_404', 'n/a')}"),
         (
             f"Items: fetched={counts.get('items_fetched', 0)}, "
             f"with_result={counts.get('items_with_result', 0)}, "
@@ -627,6 +643,7 @@ def run_daily_index_update(
     purchases_fetched = 0
     purchases_skipped = 0
     purchases_failed = 0
+    purchases_without_items_404 = 0
     items_fetched = 0
     items_with_result = 0
     items_built = 0
@@ -752,6 +769,9 @@ def run_daily_index_update(
                 else:
                     pending_pubs.append((pkey[0], pkey[1], pkey[2], controle))
 
+            if already_stored_eps:
+                purchases_without_items_404 += len(_endpoints_answered_404(already_stored_eps))
+
             if dry_run and already_stored_eps:
                 stored_cnt, stored_with_res = _count_stored_items_for_endpoints(already_stored_eps)
                 items_fetched += stored_cnt
@@ -811,6 +831,8 @@ def run_daily_index_update(
                                 "reason": reason,
                             }
                         )
+                        if is_404:
+                            purchases_without_items_404 += 1
                         if is_404 and not dry_run:
                             records_to_save.append(
                                 RawRecord(
@@ -988,6 +1010,7 @@ def run_daily_index_update(
                 "items_in_slice": items_in_slice,
                 "points_indexed": points_indexed,
                 "points_skipped": points_skipped,
+                "purchases_without_items_404": purchases_without_items_404,
             },
             "failures": failures,
         }
@@ -1018,6 +1041,7 @@ def run_daily_index_update(
         out(f"Built items: {items_built}")
     out(f"Points indexed: {points_indexed}")
     out(f"Points skipped (already indexed): {points_skipped}")
+    out(f"Purchases without items (PNCP 404): {purchases_without_items_404}")
     out(f"Failures: {len(failures)}")
     out(f"Elapsed: {duration_seconds:.2f}s")
 

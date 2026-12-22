@@ -894,6 +894,10 @@ def test_update_daily_index_writes_404_sentinel_without_payload_and_skips_on_rer
     assert payload_marker not in log_file.read_text(encoding="utf-8")
     assert payload_marker not in err_buf.getvalue()
     assert calls_for_purchase_2 == 1
+    first_pass = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()][
+        -1
+    ]
+    assert first_pass["counts"]["purchases_without_items_404"] == 1
 
     # Rerun must skip purchase 2 via the 404 sentinel and succeed
     with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
@@ -912,6 +916,11 @@ def test_update_daily_index_writes_404_sentinel_without_payload_and_skips_on_rer
     ]
     assert entries[-1]["status"] == "success"
     assert entries[-1]["counts"]["purchases_skipped"] == 2
+    # The skipped purchase had no items on PNCP; the count is kept although the day closed success.
+    assert entries[-1]["counts"]["purchases_without_items_404"] == 1
+    shown = io.StringIO()
+    call_command("show_daily_index_log", log_file=str(log_file), stdout=shown)
+    assert "Purchases without items (PNCP 404): 1" in shown.getvalue()
 
 
 @pytest.mark.django_db
