@@ -66,5 +66,5 @@
     {% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True %}
 {% endfor %}
 {% if oob_estimate %}
-    {% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}
+<template>{% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}</template>
 {% endif %}
