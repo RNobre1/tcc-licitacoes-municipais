@@ -206,7 +206,7 @@ def _injetar_texto_de_figuras(texto: str) -> str:
 
 
 def _sem_comentarios(texto: str) -> str:
-    padrao = re.compile(r"(\\url\{[^{}]*\})|(?<!\\)%.*")
+    padrao = re.compile(r"(\\(?:url|href)\{[^{}]*\})|(?<!\\)%.*")
     return "\n".join(padrao.sub(lambda m: m.group(1) or "", linha) for linha in texto.splitlines())
 
 
@@ -913,6 +913,14 @@ def test_contraprova_url_com_porcento_e_grupo_nao_fechado():
     visivel = _limpar_para_texto_visivel(mutante)
     achados = [tok for tok, _ in _extrair_ocorrencias_siglas(visivel)]
     assert achados == ["ZZZQ", "CPU"]
+
+    mutante_href = (
+        r"Consultar \href{https://exemplo.br/Lei%20de%20Licitacoes}{texto}. "
+        "A ZZZQ e a CPU aparecem aqui."
+    )
+    visivel_href = _limpar_para_texto_visivel(mutante_href)
+    achados_href = [tok for tok, _ in _extrair_ocorrencias_siglas(visivel_href)]
+    assert achados_href == ["ZZZQ", "CPU"]
 
     with pytest.raises(AssertionError, match="grupo"):
         _remover_comandos(r"\url{https://exemplo.br/sem-fechar", ("url",))
