@@ -59,9 +59,8 @@ A ordem medida não repete a que orientou parte da escolha dos candidatos. O
 EmbeddingGemma, que entrou pelo desempenho em português entre os modelos
 pequenos, ficou atrás do Arctic nas duas métricas e atrás do E5 no
 \textit{Recall}@10, embora à frente dele no MRR@20. A diferença entre o E5, o
-EmbeddingGemma e o Serafim não foi testada par a par, e a ordem entre os três não
-se afirma aqui. A bateria também não mede por que um modelo ficou à frente de outro. O Arctic e o
-E5 diferem na receita de treino, mas também na base de partida, no número de
+EmbeddingGemma e o Serafim não foi testada par a par. A bateria também não mede
+por que um modelo ficou à frente de outro. O Arctic e o E5 diferem na receita de treino, mas também na base de partida, no número de
 parâmetros, no formato de entrada das descrições e no comprimento máximo, e esses
 fatores não foram separados. Para o
 Serafim, último nas duas métricas, o corte em 128 \textit{tokens}, o vocabulário
@@ -94,8 +93,8 @@ $b = 0{,}75$. A grade é quase plana: entre a pior e a melhor combinação, o
 \textit{Recall}@10 varia 0,0054, o equivalente a meio item em 92, e o BM25 fica
 entre 0,027 e 0,033 em qualquer uma delas. A combinação padrão da biblioteca,
 $k_1 = 1{,}5$ e $b = 0{,}75$, ficou em 0,0272. O $k_1$ escolhido está na borda
-da grade, e o melhor valor pode estar acima dela. Como os degraus são de meio
-item, o custo disso é pequeno.
+da grade, e o melhor valor pode estar acima dela. Com degraus de meio item, o
+custo de não estender a grade é pequeno.
 
 A tabela não permite dizer que o Arctic é o melhor modelo em geral. Ele foi
 escolhido nos mesmos 92 itens em que é descrito, e a vantagem dele aqui tende a
