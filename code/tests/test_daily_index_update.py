@@ -1327,6 +1327,11 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "PNCP is unreachable" in readme
     assert "daily_index.lock" in readme
     assert "Another daily index run is already active" in readme
+    # Stop: a purchase still waiting for another request is abandoned, not waited for.
+    assert "is abandoned, not waited for" in readme
+    assert "fetched again on resume" in readme
+    # PNCP outage: the budget belongs to each listing call, one per modality.
+    assert "each publications listing call" in readme
 
 
 def _bulk_transport(total: int, *, on_item_fetch=None):
