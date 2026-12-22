@@ -1,6 +1,8 @@
 import io
 import json
 import plistlib
+import threading
+import time
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -1404,3 +1406,38 @@ def test_update_daily_index_resumed_day_matches_uninterrupted_slice(tmp_path: Pa
     assert _day_snapshot() == clean_slice
     assert _stored_item_endpoints() == clean_endpoints
     assert len(resumed_qdrant._stored_points) == len(clean_qdrant._stored_points) == 250
+
+
+def test_clean_stop_wakes_rate_limit_backoff_wait_at_once():
+    from ingestion.management.commands.fetch_pncp import create_retrying_transport
+    from semantic_index.daily_update import StopFlag, StopRequested
+
+    stop = StopFlag()
+    transport = create_retrying_transport(
+        base_transport=lambda url, params=None: (429, {"retry_after": 600}),
+        sleep_func=stop.sleep,
+        rate_limit=0,
+    )
+    threading.Timer(0.1, stop.request).start()
+
+    started = time.monotonic()
+    with pytest.raises(StopRequested):
+        transport("https://pncp.invalid/api/unused", None)
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.django_db
+def test_update_daily_index_wires_clean_stop_into_retry_backoff(tmp_path: Path):
+    from semantic_index.daily_update import StopFlag
+
+    retrying = MagicMock(return_value=lambda url, params=None: (204, None))
+    with patch("semantic_index.daily_update.create_retrying_transport", retrying):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            log_file=str(tmp_path / "daily_runs.jsonl"),
+            stdout=io.StringIO(),
+        )
+
+    sleep_func = retrying.call_args.kwargs["sleep_func"]
+    assert isinstance(sleep_func.__self__, StopFlag)

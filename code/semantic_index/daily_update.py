@@ -6,6 +6,7 @@ import concurrent.futures
 import functools
 import json
 import re
+import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -48,6 +49,36 @@ DEFAULT_REQUEST_TIMEOUT = 30.0
 DEFAULT_BATCH_SIZE = 256
 PURCHASE_BATCH_SIZE = 200
 _BUILD_FAIL_RE = re.compile(r"^Failed building purchase (?P<key>[^\s]+)\s+\((?P<exc>[^)]+)\):")
+
+
+class StopRequested(Exception):
+    """A clean stop was requested while this work was waiting or not started yet."""
+
+
+class StopFlag:
+    """Clean-stop request shared by a daily run: waits wake at once, no new purchase starts."""
+
+    def __init__(self) -> None:
+        self._event = threading.Event()
+        self.signum: int | None = None
+
+    def request(self, signum: int | None = None) -> None:
+        if self.signum is None:
+            self.signum = signum
+        self._event.set()
+
+    @property
+    def requested(self) -> bool:
+        return self._event.is_set()
+
+    def raise_if_requested(self) -> None:
+        if self._event.is_set():
+            raise StopRequested
+
+    def sleep(self, seconds: float) -> None:
+        """Sleep up to `seconds`; raise StopRequested as soon as a stop is requested."""
+        if self._event.wait(seconds):
+            raise StopRequested
 
 
 def default_target_date(now: datetime | None = None) -> date:
@@ -236,10 +267,12 @@ def run_daily_index_update(
     qdrant_client: Any = None,
     stdout_write: Callable[[str], None] | None = None,
     stderr_write: Callable[[str], None] | None = None,
+    stop: StopFlag | None = None,
 ) -> dict[str, Any]:
     """Execute one daily PNCP fetch, PublicItem build, and Qdrant index update for a date slice."""
     out = stdout_write or (lambda _msg: None)
     err_out = stderr_write or (lambda _msg: None)
+    stop_flag = stop if stop is not None else StopFlag()
 
     target_dt = parse_target_date(target_date_raw)
     modalities = list(DEFAULT_MODALITIES)
@@ -251,6 +284,7 @@ def run_daily_index_update(
             base_transport=functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT),
             rate_limit=DEFAULT_RATE_LIMIT,
             log_func=out,
+            sleep_func=stop_flag.sleep,
         )
     elif hasattr(active_transport, "log_func") and active_transport.log_func is None:
         active_transport.log_func = out
