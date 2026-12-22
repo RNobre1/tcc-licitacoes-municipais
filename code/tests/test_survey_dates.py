@@ -1203,3 +1203,95 @@ def test_late_on_demand_awarded_price_updates_only_affected_closed_surveys_in_sa
     assert PriceSurvey.objects.get(procurement=proc_b).closed_at == t_close
     assert PriceSurvey.objects.get(procurement=proc_c).closed_at == t_close
     assert PriceSurvey.objects.get(procurement=proc_d).closed_at is None
+
+
+def test_survey_only_pending_requirement_hides_close_button_and_rejects_post_400(
+    client, monkeypatch
+):
+    from pricing.estimation import PendingRequirement
+    from pricing.views import summarize_procurement_estimation
+
+    proc, [item] = _make_procurement_with_items(1)
+    t_start = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    monkeypatch.setattr(timezone, "now", lambda: t_start)
+    _mock_empty_screening(monkeypatch)
+
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+    survey = PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="",
+    )
+    for pk in (9451, 9452, 9453):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    summary = summarize_procurement_estimation(proc, price_survey=survey)
+    assert summary.survey_pending == (PendingRequirement.METHODOLOGY_JUSTIFICATION_MISSING,)
+    assert all(not item_summary.pending for item_summary in summary.item_summaries.values())
+
+    html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    section = _survey_section(html)
+    assert "Em andamento" in section
+    assert "Encerrar" not in section
+
+    close_resp = client.post(reverse("pricing:close_survey", args=[proc.id]))
+    assert close_resp.status_code == 400
+    assert PriceSurvey.objects.get(procurement=proc).closed_at is None
+
+
+def test_item_only_pending_requirement_hides_close_button_and_rejects_post_400(
+    client, monkeypatch
+):
+    from pricing.estimation import PendingRequirement
+    from pricing.views import summarize_procurement_estimation
+
+    proc, [item] = _make_procurement_with_items(1)
+    t_start = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    monkeypatch.setattr(timezone, "now", lambda: t_start)
+    _mock_empty_screening(monkeypatch)
+
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+    survey = PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média para série homogênea.",
+    )
+    for pk in (9461, 9462):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    summary = summarize_procurement_estimation(proc, price_survey=survey)
+    assert summary.survey_pending == ()
+    assert summary.item_summaries[item.id].pending == (
+        PendingRequirement.SAMPLE_JUSTIFICATION_MISSING,
+    )
+
+    html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    section = _survey_section(html)
+    assert "Em andamento" in section
+    assert "Encerrar" not in section
+
+    close_resp = client.post(reverse("pricing:close_survey", args=[proc.id]))
+    assert close_resp.status_code == 400
+    assert PriceSurvey.objects.get(procurement=proc).closed_at is None
+
+
+def test_price_survey_close_called_twice_at_model_layer_preserves_first_instant(monkeypatch):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_again = datetime.datetime(2026, 12, 22, 19, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, _ = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+
+    now[0] = t_close
+    first = PriceSurvey.close(proc)
+    assert first.closed_at == t_close
+
+    now[0] = t_again
+    second = PriceSurvey.close(proc)
+    assert second.closed_at == t_close
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
