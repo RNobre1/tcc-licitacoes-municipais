@@ -336,7 +336,11 @@ class ImmutableIssuedQuotationMapError(RuntimeError):
 
 
 class IssuedQuotationMap(models.Model):
-    """Append-only snapshot of a quotation map issued for a procurement."""
+    """Append-only snapshot of a quotation map issued for a procurement.
+
+    The trigger from migration 0005 refuses UPDATE and DELETE, not TRUNCATE, and the database
+    owner can remove it; the app refuses save() and delete() as well.
+    """
 
     procurement = models.ForeignKey(
         Procurement,

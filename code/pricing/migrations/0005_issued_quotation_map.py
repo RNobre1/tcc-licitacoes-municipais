@@ -6,6 +6,8 @@ from django.db import migrations, models
 
 # The trigger is the database half of the append-only rule: the model already refuses
 # save() and delete(), but queryset updates and raw SQL bypass the model.
+# Known limit: the trigger fires on UPDATE and DELETE only; TRUNCATE is not covered, and the
+# database owner can drop the trigger. Both are accepted; the append-only rule holds for the app.
 REFUSE_CHANGE_FUNCTION_SQL = """
 CREATE OR REPLACE FUNCTION pricing_refuse_issued_quotation_map_change()
 RETURNS trigger
