@@ -1,4 +1,5 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import Q
@@ -51,6 +52,15 @@ def build_public_item_payload(item: Any) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class IndexOutcome:
+    """What one indexing pass did: points written, points skipped as unchanged, stop reached."""
+
+    indexed: int
+    skipped: int = 0
+    interrupted: bool = False
+
+
 def index_public_items(
     model: EmbeddingModel,
     items: Sequence[Any] | Iterable[Any],
@@ -58,6 +68,25 @@ def index_public_items(
     batch_size: int = 256,
 ) -> int:
     """Index public items into a Qdrant collection named for the given model and revision."""
+    return index_public_items_resumable(model, items, client, batch_size).indexed
+
+
+def index_public_items_resumable(
+    model: EmbeddingModel,
+    items: Sequence[Any] | Iterable[Any],
+    client: Any = None,
+    batch_size: int = 256,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+    skip_unchanged: bool = False,
+) -> IndexOutcome:
+    """Index public items, stopping between batches when `should_stop` reports a request.
+
+    A batch already embedded and upserted is never cut in half: the stop is checked before
+    each new batch starts, so the outcome reports how many points were written so far.
+    With `skip_unchanged`, a point already stored under the same id with exactly the payload
+    that would be written now is not embedded again and is counted as skipped.
+    """
     if (
         hasattr(items, "filter")
         and hasattr(items, "query")
@@ -86,7 +115,7 @@ def index_public_items(
         try:
             first_item = next(iterator)
         except StopIteration:
-            return 0
+            return IndexOutcome(indexed=0)
 
         from semantic_index import create_collection, get_qdrant_client
 
@@ -101,39 +130,80 @@ def index_public_items(
         )
 
         total_indexed = 0
+        total_skipped = 0
         batch = [first_item]
 
-        def _flush_batch(current_batch: list[Any]) -> int:
-            validate_normalized_units(current_batch)
-            descriptions = [getattr(it, "description", "") for it in current_batch]
-            vectors = model.embed_passages(descriptions)
+        def _stored_payloads(ids: list[int]) -> dict[int, dict[str, Any]]:
+            if not ids:
+                return {}
+            records = qdrant_client.retrieve(
+                collection_name=collection_name,
+                ids=ids,
+                with_payload=True,
+                with_vectors=False,
+            )
+            return {int(record.id): record.payload for record in records}
 
+        def _flush_batch(current_batch: list[Any]) -> tuple[int, int]:
+            validate_normalized_units(current_batch)
+            payloads = [build_public_item_payload(it) for it in current_batch]
+            if skip_unchanged:
+                stored = _stored_payloads([int(it.pk) for it in current_batch])
+                pending = [
+                    (it, payload)
+                    for it, payload in zip(current_batch, payloads, strict=True)
+                    if stored.get(int(it.pk)) != payload
+                ]
+                skipped = len(current_batch) - len(pending)
+            else:
+                pending = list(zip(current_batch, payloads, strict=True))
+                skipped = 0
+            if not pending:
+                return 0, skipped
+
+            descriptions = [getattr(it, "description", "") for it, _ in pending]
+            vectors = model.embed_passages(descriptions)
             points = [
-                models.PointStruct(
-                    id=int(it.pk),
-                    vector=vec,
-                    payload=build_public_item_payload(it),
-                )
-                for it, vec in zip(current_batch, vectors, strict=True)
+                models.PointStruct(id=int(it.pk), vector=vec, payload=payload)
+                for (it, payload), vec in zip(pending, vectors, strict=True)
             ]
 
             qdrant_client.upsert(
                 collection_name=collection_name,
                 points=points,
             )
-            return len(points)
+            return len(points), skipped
 
+        def _write(current_batch: list[Any]) -> None:
+            nonlocal total_indexed, total_skipped
+            written, skipped = _flush_batch(current_batch)
+            total_indexed += written
+            total_skipped += skipped
+            current_batch.clear()
+
+        def _stop_requested() -> bool:
+            return should_stop is not None and should_stop()
+
+        interrupted = False
         for it in iterator:
             batch.append(it)
             if len(batch) >= batch_size:
-                total_indexed += _flush_batch(batch)
-                batch.clear()
+                if _stop_requested():
+                    interrupted = True
+                    break
+                _write(batch)
 
-        if batch:
-            total_indexed += _flush_batch(batch)
-            batch.clear()
+        if batch and not interrupted:
+            if _stop_requested():
+                interrupted = True
+            else:
+                _write(batch)
 
-        return total_indexed
+        return IndexOutcome(
+            indexed=total_indexed,
+            skipped=total_skipped,
+            interrupted=interrupted,
+        )
     finally:
         close_iter = getattr(iterator, "close", None)
         if close_iter is not None:

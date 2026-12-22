@@ -1,9 +1,13 @@
 import io
 import json
 import plistlib
+import signal
+import threading
+import time
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -73,8 +77,14 @@ def _make_memory_qdrant():
         for p in points:
             points_store[int(p.id)] = p
 
+    def _retrieve(collection_name: str, ids, with_payload=True, with_vectors=False):
+        return [
+            SimpleNamespace(id=i, payload=points_store[i].payload) for i in ids if i in points_store
+        ]
+
     points_store = points
     client.upsert.side_effect = _upsert
+    client.retrieve.side_effect = _retrieve
     client._stored_points = points_store
     return client
 
@@ -101,8 +111,6 @@ def test_update_daily_index_invalid_date_raises_command_error():
     [
         "--uf",
         "--modality",
-        "--concurrency",
-        "--rate-limit",
         "--request-timeout",
         "--base-url",
         "--refetch-listings",
@@ -290,7 +298,7 @@ def test_update_daily_index_dry_run_collects_and_counts_without_writing_db_or_qd
             side_effect=AssertionError("build_public_items must not be called during --dry-run"),
         ),
         patch(
-            "semantic_index.daily_update.index_public_items",
+            "semantic_index.daily_update.index_public_items_resumable",
             side_effect=AssertionError("index_public_items must not be called during --dry-run"),
         ),
         patch(
@@ -400,7 +408,7 @@ def test_update_daily_index_dry_run_on_already_collected_and_built_day(tmp_path:
             side_effect=AssertionError("build_public_items must not be called during --dry-run"),
         ),
         patch(
-            "semantic_index.daily_update.index_public_items",
+            "semantic_index.daily_update.index_public_items_resumable",
             side_effect=AssertionError("index_public_items must not be called during --dry-run"),
         ),
         patch(
@@ -498,7 +506,9 @@ def test_update_daily_index_is_idempotent_across_reruns_on_same_date(tmp_path: P
     assert len(entries) == 2
     assert entries[1]["counts"]["purchases_fetched"] == 0
     assert entries[1]["counts"]["purchases_skipped"] == 1
-    assert entries[1]["counts"]["points_indexed"] == 2
+    # The rerun finds the same points with the same payload in Qdrant and skips them.
+    assert entries[1]["counts"]["points_indexed"] == 0
+    assert entries[1]["counts"]["points_skipped"] == 2
 
 
 @pytest.mark.django_db
@@ -884,6 +894,10 @@ def test_update_daily_index_writes_404_sentinel_without_payload_and_skips_on_rer
     assert payload_marker not in log_file.read_text(encoding="utf-8")
     assert payload_marker not in err_buf.getvalue()
     assert calls_for_purchase_2 == 1
+    first_pass = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()][
+        -1
+    ]
+    assert first_pass["counts"]["purchases_without_items_404"] == 1
 
     # Rerun must skip purchase 2 via the 404 sentinel and succeed
     with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
@@ -902,6 +916,11 @@ def test_update_daily_index_writes_404_sentinel_without_payload_and_skips_on_rer
     ]
     assert entries[-1]["status"] == "success"
     assert entries[-1]["counts"]["purchases_skipped"] == 2
+    # The skipped purchase had no items on PNCP; the count is kept although the day closed success.
+    assert entries[-1]["counts"]["purchases_without_items_404"] == 1
+    shown = io.StringIO()
+    call_command("show_daily_index_log", log_file=str(log_file), stdout=shown)
+    assert "Purchases without items (PNCP 404): 1" in shown.getvalue()
 
 
 @pytest.mark.django_db
@@ -1295,3 +1314,404 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "temResultado" in readme
     assert "--date" in readme
     assert "stderr" in readme
+    assert "catch_up_daily_index" in readme
+    assert "--list" in readme
+    assert "--until" in readme
+    assert "--max-days" in readme
+    assert "--rate-limit" in readme
+    assert "--concurrency" in readme
+    assert "SIGINT" in readme
+    assert "130" in readme
+    assert "143" in readme
+    assert "10 minutes" in readme
+    assert "PNCP is unreachable" in readme
+    assert "daily_index.lock" in readme
+    assert "Another daily index run is already active" in readme
+    # Stop: a purchase still waiting for another request is abandoned, not waited for.
+    assert "is abandoned, not waited for" in readme
+    assert "fetched again on resume" in readme
+    # PNCP outage: the budget belongs to each listing call, one per modality.
+    assert "each publications listing call" in readme
+    # Known limit: restoring PostgreSQL alone can leave old vectors under other items.
+    assert "restoring a PostgreSQL copy" in readme
+    assert "which skips nothing" in readme
+
+
+def _bulk_transport(total: int, *, on_item_fetch=None):
+    """Transport with `total` purchases in modality 6 for 2026-12-20, one item each."""
+
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [
+                        _pub(seq, published_at="2026-12-20T09:00:00") for seq in range(1, total + 1)
+                    ],
+                    "totalRegistros": total,
+                    **ENVELOPE,
+                }
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 1
+        if url.endswith("/itens"):
+            if on_item_fetch is not None:
+                on_item_fetch(url)
+            seq = url.split("/compras/2026/")[1].split("/")[0]
+            return 200, [_item_payload(1, desc=f"DEMO-Item sintetico {seq}", has_result=True)]
+        return 404, {}
+
+    return transport
+
+
+def _stored_item_endpoints() -> set[str]:
+    return set(
+        RawRecord.objects.filter(endpoint__endswith="/itens").values_list("endpoint", flat=True)
+    )
+
+
+@pytest.mark.django_db
+def test_update_daily_index_commits_purchases_in_batches_of_200(tmp_path: Path):
+    def interrupt_on_purchase_401(url: str):
+        if "/compras/2026/401/" in url:
+            raise KeyboardInterrupt
+
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=_make_memory_qdrant()),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=_bulk_transport(450, on_item_fetch=interrupt_on_purchase_401),
+            log_file=str(tmp_path / "daily_runs.jsonl"),
+            stdout=io.StringIO(),
+        )
+
+    stored = _stored_item_endpoints()
+    assert len(stored) == 400
+    assert "/api/pncp/v1/orgaos/00000000000001/compras/2026/401/itens" not in stored
+
+
+def _day_snapshot() -> list[dict]:
+    rows = (
+        PublicItem.objects.filter(published_on=date(2026, 12, 20))
+        .order_by("cnpj", "purchase_sequence", "item_number")
+        .values()
+    )
+    return [
+        {k: v for k, v in row.items() if k not in {"id", "created_at", "updated_at"}}
+        for row in rows
+    ]
+
+
+@pytest.mark.django_db
+def test_update_daily_index_resumed_day_matches_uninterrupted_slice(tmp_path: Path):
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    def run(transport, qdrant):
+        with patch("semantic_index.get_qdrant_client", return_value=qdrant):
+            call_command(
+                "update_daily_index",
+                date="2026-12-20",
+                transport=transport,
+                embedding_model=fake_model,
+                log_file=str(log_file),
+                stdout=io.StringIO(),
+            )
+
+    clean_qdrant = _make_memory_qdrant()
+    run(_bulk_transport(250), clean_qdrant)
+    clean_slice = _day_snapshot()
+    clean_endpoints = _stored_item_endpoints()
+    assert len(clean_slice) == 250
+
+    PublicItem.objects.all().delete()
+    RawRecord.objects.all().delete()
+
+    def interrupt_on_purchase_201(url: str):
+        if "/compras/2026/201/" in url:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run(_bulk_transport(250, on_item_fetch=interrupt_on_purchase_201), _make_memory_qdrant())
+    assert len(_stored_item_endpoints()) == 200
+
+    fetched_on_resume: list[str] = []
+    resumed_qdrant = _make_memory_qdrant()
+    run(_bulk_transport(250, on_item_fetch=fetched_on_resume.append), resumed_qdrant)
+
+    assert len(fetched_on_resume) == 50
+    assert _day_snapshot() == clean_slice
+    assert _stored_item_endpoints() == clean_endpoints
+    assert len(resumed_qdrant._stored_points) == len(clean_qdrant._stored_points) == 250
+
+
+def test_clean_stop_wakes_rate_limit_backoff_wait_at_once():
+    from ingestion.management.commands.fetch_pncp import create_retrying_transport
+    from semantic_index.daily_update import StopFlag, StopRequested
+
+    stop = StopFlag()
+    transport = create_retrying_transport(
+        base_transport=lambda url, params=None: (429, {"retry_after": 600}),
+        sleep_func=stop.sleep,
+        rate_limit=0,
+    )
+    threading.Timer(0.1, stop.request).start()
+
+    started = time.monotonic()
+    with pytest.raises(StopRequested):
+        transport("https://pncp.invalid/api/unused", None)
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.django_db
+def test_update_daily_index_wires_clean_stop_into_retry_backoff(tmp_path: Path):
+    from semantic_index.daily_update import StopFlag
+
+    retrying = MagicMock(return_value=lambda url, params=None: (204, None))
+    with patch("semantic_index.daily_update.create_retrying_transport", retrying):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            log_file=str(tmp_path / "daily_runs.jsonl"),
+            stdout=io.StringIO(),
+        )
+
+    sleep_func = retrying.call_args.kwargs["sleep_func"]
+    assert isinstance(sleep_func.__self__, StopFlag)
+
+
+@pytest.mark.parametrize(("signum", "exit_code"), [(signal.SIGINT, 130), (signal.SIGTERM, 143)])
+@pytest.mark.django_db
+def test_update_daily_index_stop_signal_finishes_in_flight_purchases_and_exits_nonzero(
+    tmp_path: Path, signum: int, exit_code: int
+):
+    # Purchases 1, 2 and 3 must all be in flight before the signal; purchases 2 and 3
+    # then finish, while purchase 4 is still queued and must not start.
+    in_flight = threading.Barrier(3)
+    release = threading.Event()
+
+    def on_item_fetch(url: str):
+        if "/compras/2026/1/" in url:
+            try:
+                in_flight.wait(10)
+                if signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler):
+                    raise AssertionError("no clean-stop handler installed for this signal")
+                signal.raise_signal(signum)
+                time.sleep(0.5)
+            finally:
+                release.set()
+        elif "/compras/2026/2/" in url or "/compras/2026/3/" in url:
+            in_flight.wait(10)
+            release.wait(10)
+
+    log_file = tmp_path / "daily_runs.jsonl"
+    out = io.StringIO()
+    err = io.StringIO()
+    qdrant = _make_memory_qdrant()
+
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=qdrant),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=_bulk_transport(250, on_item_fetch=on_item_fetch),
+            log_file=str(log_file),
+            stdout=out,
+            stderr=err,
+        )
+
+    assert exit_info.value.code == exit_code
+    assert _stored_item_endpoints() == {
+        f"/api/pncp/v1/orgaos/00000000000001/compras/2026/{seq}/itens" for seq in (1, 2, 3)
+    }
+    entry = json.loads(log_file.read_text(encoding="utf-8").strip())
+    assert entry["status"] == "interrupted"
+    assert entry["counts"]["purchases_fetched"] == 3
+    assert entry["failures"] == []
+    assert PublicItem.objects.count() == 0
+    assert len(qdrant._stored_points) == 0
+    assert "Run the same command again" in out.getvalue()
+    assert err.getvalue() == ""
+
+
+def test_update_daily_index_rate_limit_and_concurrency_defaults_are_unchanged():
+    from semantic_index.management.commands.update_daily_index import Command
+
+    parser = Command().create_parser("manage.py", "update_daily_index")
+    assert parser.get_default("rate_limit") == 2.0
+    assert parser.get_default("concurrency") == 3
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--rate-limit", "0"],
+        ["--rate-limit", "-1"],
+        ["--rate-limit", "nan"],
+        ["--rate-limit", "fast"],
+        ["--concurrency", "0"],
+        ["--concurrency", "9"],
+        ["--concurrency", "two"],
+        ["--concurrency", "2.5"],
+    ],
+)
+def test_update_daily_index_refuses_invalid_rate_limit_and_concurrency(args: list[str]):
+    with (
+        patch(
+            "semantic_index.daily_update.create_retrying_transport",
+            side_effect=AssertionError("no request may be prepared for an invalid option"),
+        ),
+        pytest.raises(CommandError, match="must be"),
+    ):
+        call_command("update_daily_index", *args, date="2026-12-20", stdout=io.StringIO())
+
+
+def test_run_daily_index_update_refuses_invalid_rate_limit_before_any_work():
+    from semantic_index.daily_update import run_daily_index_update
+
+    with pytest.raises(CommandError, match="--rate-limit must be"):
+        run_daily_index_update(
+            target_date_raw="2026-12-20",
+            rate_limit=0,
+            transport=lambda u, p=None: (204, None),
+        )
+
+
+@pytest.mark.django_db
+def test_update_daily_index_passes_rate_limit_and_concurrency_to_transport_and_pool(
+    tmp_path: Path,
+):
+    import concurrent.futures
+
+    retrying = MagicMock(return_value=_bulk_transport(3))
+    pool = MagicMock(wraps=concurrent.futures.ThreadPoolExecutor)
+    with (
+        patch("semantic_index.daily_update.create_retrying_transport", retrying),
+        patch("semantic_index.daily_update.concurrent.futures.ThreadPoolExecutor", pool),
+        patch("semantic_index.get_qdrant_client", return_value=_make_memory_qdrant()),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            rate_limit=0.5,
+            concurrency=5,
+            embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+            log_file=str(tmp_path / "daily_runs.jsonl"),
+            stdout=io.StringIO(),
+        )
+
+    assert retrying.call_args.kwargs["rate_limit"] == 0.5
+    assert pool.call_args.kwargs["max_workers"] == 5
+
+
+class _StopAfterFirstEmbedding(FakeEmbeddingModel):
+    """Fake model that requests a clean stop as soon as its first batch is embedded."""
+
+    def __init__(self, stop, **kwargs):
+        super().__init__(**kwargs)
+        self._stop = stop
+        self._batches = 0
+
+    def embed_passages(self, passages):
+        vectors = super().embed_passages(passages)
+        self._batches += 1
+        if self._batches == 1:
+            self._stop.request()
+        return vectors
+
+
+def _run_day(tmp_path: Path, *, qdrant, model, stop=None) -> dict:
+    from semantic_index.daily_update import run_daily_index_update
+
+    return run_daily_index_update(
+        target_date_raw="2026-12-20",
+        transport=_bulk_transport(5),
+        embedding_model=model,
+        qdrant_client=qdrant,
+        log_file=tmp_path / "daily_runs.jsonl",
+        stop=stop,
+    )
+
+
+@pytest.mark.django_db
+def test_stop_during_indexing_finishes_batch_in_flight_and_records_interrupted(tmp_path: Path):
+    from semantic_index.daily_update import StopFlag
+
+    stop = StopFlag()
+    model = _StopAfterFirstEmbedding(stop, name="test-a3-model", revision="rev1", dimension=16)
+    qdrant = _make_memory_qdrant()
+
+    with patch("semantic_index.daily_update.DEFAULT_BATCH_SIZE", 2):
+        entry = _run_day(tmp_path, qdrant=qdrant, model=model, stop=stop)
+
+    assert entry["status"] == "interrupted"
+    assert entry["counts"]["points_indexed"] == 2
+    assert len(model.embedded_passages) == 2
+    assert len(qdrant._stored_points) == 2
+
+
+def _point_snapshot(client) -> dict:
+    return {pid: (point.payload, point.vector) for pid, point in client._stored_points.items()}
+
+
+@pytest.mark.django_db
+def test_resumed_indexing_embeds_only_remaining_items_and_matches_clean_collection(
+    tmp_path: Path,
+):
+    from semantic_index.daily_update import StopFlag
+
+    with patch("semantic_index.daily_update.DEFAULT_BATCH_SIZE", 2):
+        clean_qdrant = _make_memory_qdrant()
+        clean = _run_day(
+            tmp_path,
+            qdrant=clean_qdrant,
+            model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+        )
+        assert clean["status"] == "success"
+        clean_points = _point_snapshot(clean_qdrant)
+        assert len(clean_points) == 5
+        descriptions = list(
+            PublicItem.objects.filter(published_on=date(2026, 12, 20))
+            .order_by("pk")
+            .values_list("description", flat=True)
+        )
+
+        stop = StopFlag()
+        qdrant = _make_memory_qdrant()
+        first = _StopAfterFirstEmbedding(stop, name="test-a3-model", revision="rev1", dimension=16)
+        interrupted = _run_day(tmp_path, qdrant=qdrant, model=first, stop=stop)
+        assert interrupted["status"] == "interrupted"
+
+        second_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+        resumed = _run_day(tmp_path, qdrant=qdrant, model=second_model)
+
+    assert second_model.embedded_passages == descriptions[2:]
+    assert resumed["status"] == "success"
+    assert resumed["counts"]["points_indexed"] == 3
+    assert resumed["counts"]["points_skipped"] == 2
+    assert _point_snapshot(qdrant) == clean_points
+
+
+@pytest.mark.django_db
+def test_indexing_embeds_again_only_points_whose_stored_payload_differs(tmp_path: Path):
+    with patch("semantic_index.daily_update.DEFAULT_BATCH_SIZE", 2):
+        qdrant = _make_memory_qdrant()
+        _run_day(
+            tmp_path,
+            qdrant=qdrant,
+            model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+        )
+        changed_id = min(qdrant._stored_points)
+        qdrant._stored_points[changed_id].payload["state"] = "XX"
+
+        model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+        entry = _run_day(tmp_path, qdrant=qdrant, model=model)
+
+    assert len(model.embedded_passages) == 1
+    assert entry["counts"]["points_indexed"] == 1
+    assert entry["counts"]["points_skipped"] == 4
+    assert qdrant._stored_points[changed_id].payload["state"] == "PA"

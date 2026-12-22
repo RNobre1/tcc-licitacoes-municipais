@@ -377,8 +377,8 @@ def _build_definitions_block(
     return {
         "unit": "public item (one price line)",
         "search_space": (
-            "C(q): calendar year prior to survey_date (survey_date_window: start = previous "
-            "year with Feb 29 mapped to Feb 28, start <= published_on <= survey_date) and "
+            "C(q): twelve months up to survey_date (survey_date_window: start = same day one "
+            "year earlier, Feb 29 mapped to Feb 28; start <= published_on <= survey_date) and "
             "allowed modalities"
         ),
         "queries": {
