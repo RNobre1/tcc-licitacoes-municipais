@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from quotation_map_factories import create_public_item_with_records
 
 from ingestion.models import PublicItem, RawRecord
 from pricing.provenance import (
@@ -16,141 +17,9 @@ from pricing.provenance import (
 pytestmark = pytest.mark.django_db
 
 
-def _create_public_item_with_records(
-    *,
-    cnpj: str = "00000000000000",
-    year: int = 2026,
-    purchase_sequence: int = 1,
-    item_number: int = 1,
-    awarded_price: Decimal = Decimal("27.8000"),
-    listing_payload: dict | None = None,
-    single_purchase_payload: dict | None = None,
-    items_payload: list | None = None,
-    results_payload: list | None = None,
-    pub_fetched_at: datetime.datetime | None = None,
-    items_fetched_at: datetime.datetime | None = None,
-    results_fetched_at: datetime.datetime | None = None,
-    include_pub: bool = True,
-    include_items: bool = True,
-    include_results: bool = True,
-) -> PublicItem:
-    pi = PublicItem.objects.create(
-        cnpj=cnpj,
-        year=year,
-        purchase_sequence=purchase_sequence,
-        item_number=item_number,
-        description="DEMO-Papel sulfite A4 75g/m2",
-        unit="UNIDADE",
-        unit_normalized="UNIDADE",
-        quantity=Decimal("100.0000"),
-        estimated_unit_price=Decimal("28.5000"),
-        awarded_unit_price=awarded_price,
-        has_result=True,
-        secret_budget=False,
-        published_on=datetime.date(2026, 11, 1),
-        agency_name="Prefeitura Fictícia A",
-        agency_cnpj=cnpj,
-        state="PA",
-        modality=6,
-        item_kind="product",
-    )
-    t_pub = pub_fetched_at or datetime.datetime(2026, 11, 2, 10, 0, tzinfo=datetime.UTC)
-    t_items = items_fetched_at or datetime.datetime(2026, 11, 2, 10, 5, tzinfo=datetime.UTC)
-    t_res = results_fetched_at or datetime.datetime(2026, 11, 2, 10, 10, tzinfo=datetime.UTC)
-
-    control = f"{cnpj}-1-{purchase_sequence:06d}/{year}"
-
-    if include_pub:
-        if single_purchase_payload is not None:
-            pub_rec = RawRecord.objects.create(
-                endpoint=f"/api/consulta/v1/orgaos/{cnpj}/compras/{year}/{purchase_sequence}",
-                params={},
-                fetched_at=t_pub,
-                payload=single_purchase_payload,
-                status_code=200,
-            )
-        else:
-            payload = listing_payload or {
-                "data": [
-                    {
-                        "orgaoEntidade": {
-                            "cnpj": cnpj,
-                            "razaoSocial": "Prefeitura Fictícia A",
-                        },
-                        "anoCompra": year,
-                        "sequencialCompra": purchase_sequence,
-                        "numeroControlePNCP": control,
-                        "dataPublicacaoPncp": "2026-11-01T08:30:00",
-                        "modalidadeId": 6,
-                        "unidadeOrgao": {
-                            "nomeUnidade": "Secretaria Municipal de Administração Fictícia",
-                            "municipioNome": "Município Fictício Alfa",
-                            "ufSigla": "PA",
-                        },
-                    }
-                ]
-            }
-            pub_rec = RawRecord.objects.create(
-                endpoint="/api/consulta/v1/contratacoes/publicacao",
-                params={"dataInicial": "20261101", "dataFinal": "20261101", "pagina": 1},
-                fetched_at=t_pub,
-                payload=payload,
-                status_code=200,
-            )
-        pi.raw_records.add(pub_rec)
-
-    if include_items:
-        it_rec = RawRecord.objects.create(
-            endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/{year}/{purchase_sequence}/itens",
-            params={"pagina": 1, "tamanhoPagina": 500},
-            fetched_at=t_items,
-            payload=items_payload
-            if items_payload is not None
-            else [
-                {
-                    "numeroItem": item_number,
-                    "descricao": "DEMO-Papel sulfite A4 75g/m2 resma com 500 folhas",
-                    "unidadeMedida": "RESMA",
-                    "quantidade": 100.25,
-                }
-            ],
-            status_code=200,
-        )
-        pi.raw_records.add(it_rec)
-
-    if include_results:
-        res_rec = RawRecord.objects.create(
-            endpoint=(
-                f"/api/pncp/v1/orgaos/{cnpj}/compras/{year}/{purchase_sequence}"
-                f"/itens/{item_number}/resultados"
-            ),
-            params={},
-            fetched_at=t_res,
-            payload=results_payload
-            if results_payload is not None
-            else [
-                {
-                    "numeroItem": item_number,
-                    "sequencialResultado": 2,
-                    "dataResultado": "2026-10-28",
-                    "numeroControlePNCPCompra": control,
-                    "valorUnitarioHomologado": 27.8,
-                    "situacaoCompraItemResultadoNome": "Informado",
-                    "dataCancelamento": None,
-                    "niFornecedor": "99999999999",
-                    "nomeRazaoSocialFornecedor": "DEMO-Pessoa Física Sigilosa",
-                }
-            ],
-            status_code=200,
-        )
-        pi.raw_records.add(res_rec)
-
-    return pi
-
-
 def test_resolve_provenance_from_listing_publication_and_excludes_supplier():
     t_res = datetime.datetime(2026, 11, 2, 13, 45, tzinfo=datetime.UTC)
-    pi = _create_public_item_with_records(results_fetched_at=t_res)
+    pi = create_public_item_with_records(results_fetched_at=t_res)
 
     resolution = resolve_price_provenance(pi, Decimal("27.8000"))
 
@@ -187,7 +56,7 @@ def test_resolve_provenance_from_listing_publication_and_excludes_supplier():
 
 
 def test_resolve_provenance_from_single_purchase_record():
-    pi = _create_public_item_with_records(
+    pi = create_public_item_with_records(
         cnpj="99999999999999",
         purchase_sequence=12,
         item_number=3,
@@ -236,7 +105,7 @@ def test_resolve_provenance_from_single_purchase_record():
 
 
 def test_resolve_provenance_picks_most_recent_result_matching_calculation_price():
-    pi = _create_public_item_with_records(
+    pi = create_public_item_with_records(
         awarded_price=Decimal("20.0000"),
         include_results=False,
     )
@@ -316,7 +185,7 @@ def test_resolve_provenance_refuses_demo_candidate():
 
 
 def test_resolve_provenance_refuses_missing_control_number():
-    pi = _create_public_item_with_records(
+    pi = create_public_item_with_records(
         listing_payload={
             "data": [
                 {
@@ -337,7 +206,7 @@ def test_resolve_provenance_refuses_missing_control_number():
 
 
 def test_resolve_provenance_refuses_missing_result_control_number():
-    pi = _create_public_item_with_records(
+    pi = create_public_item_with_records(
         results_payload=[
             {
                 "numeroItem": 1,
@@ -356,7 +225,7 @@ def test_resolve_provenance_refuses_missing_result_control_number():
 
 
 def test_resolve_provenance_refuses_mismatched_control_numbers():
-    pi = _create_public_item_with_records(
+    pi = create_public_item_with_records(
         results_payload=[
             {
                 "numeroItem": 1,
@@ -376,7 +245,7 @@ def test_resolve_provenance_refuses_mismatched_control_numbers():
 
 
 def test_resolve_provenance_refuses_missing_result_sequence():
-    pi = _create_public_item_with_records(
+    pi = create_public_item_with_records(
         results_payload=[
             {
                 "numeroItem": 1,
@@ -395,7 +264,7 @@ def test_resolve_provenance_refuses_missing_result_sequence():
 
 
 def test_resolve_provenance_refuses_missing_item_number_in_result_or_missing_items_record():
-    pi_no_res_item = _create_public_item_with_records(
+    pi_no_res_item = create_public_item_with_records(
         purchase_sequence=10,
         results_payload=[
             {
@@ -413,7 +282,7 @@ def test_resolve_provenance_refuses_missing_item_number_in_result_or_missing_ite
     assert res1.failure is not None
     assert res1.failure.reason_code == "missing_item_number"
 
-    pi_no_items_rec = _create_public_item_with_records(
+    pi_no_items_rec = create_public_item_with_records(
         purchase_sequence=11,
         include_items=False,
     )
@@ -424,7 +293,7 @@ def test_resolve_provenance_refuses_missing_item_number_in_result_or_missing_ite
 
 
 def test_resolve_provenance_refuses_when_no_stored_result_matches_calculation_price():
-    pi = _create_public_item_with_records(awarded_price=Decimal("27.8000"))
+    pi = create_public_item_with_records(awarded_price=Decimal("27.8000"))
     resolution = resolve_price_provenance(pi, Decimal("29.0000"))
     assert resolution.ok is False
     assert resolution.failure is not None
@@ -471,7 +340,7 @@ def test_batch_provenance_uses_constant_query_count_and_extracts_listing_in_post
 
     items = []
     for i in range(1, 6):
-        pi = _create_public_item_with_records(
+        pi = create_public_item_with_records(
             purchase_sequence=100 + i,
             item_number=1,
             awarded_price=Decimal(f"{10 + i}.0000"),
@@ -596,7 +465,7 @@ def test_provenance_never_confuses_other_purchases_or_items_with_the_right_one()
             ),
         ]
     }
-    pi = _create_public_item_with_records(listing_payload=listing)
+    pi = create_public_item_with_records(listing_payload=listing)
     later = datetime.datetime(2026, 11, 3, 10, 0, tzinfo=datetime.UTC)
 
     # One foreign record of each kind, all fetched after the right ones and all carrying the
@@ -663,7 +532,7 @@ def test_provenance_refuses_result_whose_item_number_diverges_from_the_item():
             "dataCancelamento": None,
         }
     ]
-    pi = _create_public_item_with_records(results_payload=diverging_result)
+    pi = create_public_item_with_records(results_payload=diverging_result)
 
     resolution = resolve_price_provenance(pi, Decimal("27.8000"))
 
