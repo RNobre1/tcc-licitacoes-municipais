@@ -942,6 +942,20 @@ def summarize_procurement_estimation(
     )
 
 
+def can_close_price_survey(
+    price_survey: PriceSurvey | None,
+    estimation_summary: ProcurementEstimationSummary,
+) -> bool:
+    """Return whether the survey is started, has items, and has zero pending requirements."""
+    return bool(
+        price_survey is not None
+        and price_survey.started_at is not None
+        and estimation_summary.item_summaries
+        and not estimation_summary.survey_pending
+        and all(not s.pending for s in estimation_summary.item_summaries.values())
+    )
+
+
 def get_item_decisions(item) -> dict[int, str]:
     if item is None:
         return {}
@@ -1251,6 +1265,27 @@ def survey(request, procurement_id: int):
         estimation_method=estimation_method,
         methodology_justification=methodology_justification,
     )
+    return redirect("procurement:detail", procurement_id=procurement.id)
+
+
+@require_POST
+def close_survey(request, procurement_id: int):
+    """Close a procurement price survey when eligible; idempotent if already closed."""
+    procurement = get_procurement(procurement_id)
+    if procurement is None:
+        raise Http404("Procurement not found")
+
+    price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
+    if price_survey is not None and price_survey.closed_at is not None:
+        return redirect("procurement:detail", procurement_id=procurement.id)
+
+    estimation_summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
+    if not can_close_price_survey(price_survey, estimation_summary):
+        return HttpResponseBadRequest(
+            b"Price survey cannot be closed while pending requirements remain."
+        )
+
+    PriceSurvey.close(procurement)
     return redirect("procurement:detail", procurement_id=procurement.id)
 
 

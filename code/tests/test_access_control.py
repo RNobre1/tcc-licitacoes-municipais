@@ -19,6 +19,7 @@ REQUIRED_ROUTE_NAMES = {
     "pricing:screening",
     "pricing:decide",
     "pricing:survey",
+    "pricing:close_survey",
     "pricing:item_method",
     "pricing:sample_justification",
     "pricing:disregard",

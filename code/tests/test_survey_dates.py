@@ -1,13 +1,16 @@
 import datetime
+import re
 from decimal import Decimal
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from ingestion.models import PublicItem
 from pricing import views
 from pricing.estimation import EstimationMethod
-from pricing.models import PriceSurvey
+from pricing.models import PriceSurvey, ScreeningDecision
 from procurement.models import Procurement, RequestedItem
 
 pytestmark = pytest.mark.django_db
@@ -28,18 +31,51 @@ def _make_procurement_with_items(count: int = 1) -> tuple[Procurement, list[Requ
     return proc, items
 
 
-def test_first_screening_records_started_at_and_creates_price_survey_if_missing(
-    client, monkeypatch
-):
-    proc, [item] = _make_procurement_with_items(1)
-    t0 = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
-    monkeypatch.setattr(timezone, "now", lambda: t0)
+def _make_public_item(pk: int, *, price: str = "20.00", unit: str = "pacote") -> PublicItem:
+    return PublicItem.objects.create(
+        id=pk,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=100 + pk,
+        item_number=1,
+        description=f"Papel sulfite candidato {pk}",
+        unit=unit,
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("30.00"),
+        awarded_unit_price=Decimal(price),
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name=f"Órgão {pk}",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+
+def _survey_section(html: str) -> str:
+    match = re.search(r'<section[^>]*id="price-survey"[^>]*>.*?</section>', html, re.S)
+    assert match is not None
+    return match.group(0)
+
+
+def _mock_empty_screening(monkeypatch) -> None:
     monkeypatch.setattr(views, "search_function", lambda **kwargs: [])
     monkeypatch.setattr(
         views,
         "corpus_info_function",
         lambda: views.CorpusInfo(0, None, None, is_partial=False),
     )
+
+
+def test_first_screening_records_started_at_and_creates_price_survey_if_missing(
+    client, monkeypatch
+):
+    proc, [item] = _make_procurement_with_items(1)
+    t0 = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    monkeypatch.setattr(timezone, "now", lambda: t0)
+    _mock_empty_screening(monkeypatch)
 
     assert not PriceSurvey.objects.filter(procurement=proc).exists()
 
@@ -57,12 +93,7 @@ def test_second_screening_on_another_item_does_not_change_started_at(client, mon
     t1 = datetime.datetime(2026, 12, 22, 16, 30, tzinfo=datetime.UTC)
     now = [t0]
     monkeypatch.setattr(timezone, "now", lambda: now[0])
-    monkeypatch.setattr(views, "search_function", lambda **kwargs: [])
-    monkeypatch.setattr(
-        views,
-        "corpus_info_function",
-        lambda: views.CorpusInfo(0, None, None, is_partial=False),
-    )
+    _mock_empty_screening(monkeypatch)
 
     assert client.get(reverse("pricing:screening", args=[item_a.id])).status_code == 200
     assert PriceSurvey.objects.get(procurement=proc).started_at == t0
@@ -122,12 +153,7 @@ def test_first_screening_fills_started_at_on_existing_price_survey_without_overw
     t1 = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
     now = [t0]
     monkeypatch.setattr(timezone, "now", lambda: now[0])
-    monkeypatch.setattr(views, "search_function", lambda **kwargs: [])
-    monkeypatch.setattr(
-        views,
-        "corpus_info_function",
-        lambda: views.CorpusInfo(0, None, None, is_partial=False),
-    )
+    _mock_empty_screening(monkeypatch)
 
     PriceSurvey.record(
         proc,
@@ -164,3 +190,133 @@ def test_procurement_and_item_registration_do_not_record_started_at(client):
     )
     assert add_resp.status_code == 302
     assert not PriceSurvey.objects.filter(procurement=proc).exists()
+
+
+def test_procurement_detail_displays_not_started_state_without_close_button(client):
+    proc, _ = _make_procurement_with_items(1)
+    html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    section = _survey_section(html)
+
+    assert "Pesquisa ainda não iniciada" in section
+    assert "Iniciada em" not in section
+    assert "Encerrada em" not in section
+    assert "Em andamento" not in section
+    assert "Encerrar" not in section
+
+
+def test_procurement_detail_pending_survey_hides_close_button_and_rejects_post_400(
+    client, monkeypatch
+):
+    proc, [item] = _make_procurement_with_items(1)
+    t_start = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    monkeypatch.setattr(timezone, "now", lambda: t_start)
+    _mock_empty_screening(monkeypatch)
+
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+
+    html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    section = _survey_section(html)
+    assert "Iniciada em 22/12/2026, às 15h42 (hora legal do Pará, UTC−3)" in section
+    assert "Em andamento" in section
+    assert "Encerrada em" not in section
+    assert "Encerrar" not in section
+
+    close_url = reverse("pricing:close_survey", args=[proc.id])
+    assert client.post(close_url).status_code == 400
+    assert PriceSurvey.objects.get(procurement=proc).closed_at is None
+
+
+def test_started_survey_with_zero_items_hides_close_button_shows_reason_and_rejects_post_400(
+    client, monkeypatch
+):
+    proc, [item] = _make_procurement_with_items(1)
+    t_start = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    monkeypatch.setattr(timezone, "now", lambda: t_start)
+    _mock_empty_screening(monkeypatch)
+
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média para série homogênea.",
+    )
+    item.delete()
+
+    html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    section = _survey_section(html)
+    assert "Iniciada em 22/12/2026, às 15h42 (hora legal do Pará, UTC−3)" in section
+    assert "Em andamento" in section
+    assert "Nenhum item cadastrado" in section
+    assert "Encerrar" not in section
+
+    assert client.post(reverse("pricing:close_survey", args=[proc.id])).status_code == 400
+    assert PriceSurvey.objects.get(procurement=proc).closed_at is None
+
+
+def test_close_survey_validation_not_started_404_405_and_csrf(client):
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    for pk in (9101, 9102, 9103):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    close_url = reverse("pricing:close_survey", args=[proc.id])
+    # Not started yet -> 400
+    assert client.post(close_url).status_code == 400
+    assert client.get(close_url).status_code == 405
+    assert client.post(reverse("pricing:close_survey", args=[999999])).status_code == 404
+
+    csrf_client = Client(enforce_csrf_checks=True)
+    assert csrf_client.post(close_url).status_code == 403
+
+
+def test_close_survey_succeeds_when_ready_renders_closed_state_and_is_idempotent(
+    client, monkeypatch
+):
+    proc, [item] = _make_procurement_with_items(1)
+    t_start = datetime.datetime(2026, 12, 22, 18, 42, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 20, 15, tzinfo=datetime.UTC)
+    t_again = datetime.datetime(2026, 12, 23, 12, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+    _mock_empty_screening(monkeypatch)
+
+    assert client.get(reverse("pricing:screening", args=[item.id])).status_code == 200
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    for pk in (9111, 9112, 9113):
+        pi = _make_public_item(pk, price="15.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    ready_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    ready_section = _survey_section(ready_html)
+    close_url = reverse("pricing:close_survey", args=[proc.id])
+    assert "Em andamento" in ready_section
+    assert f'action="{close_url}"' in ready_section
+    assert "Encerrar pesquisa" in ready_section
+
+    now[0] = t_close
+    close_resp = client.post(close_url)
+    assert close_resp.status_code == 302
+    assert close_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
+
+    closed_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    closed_section = _survey_section(closed_html)
+    assert "Iniciada em 22/12/2026, às 15h42 (hora legal do Pará, UTC−3)" in closed_section
+    assert "Encerrada em 22/12/2026, às 17h15 (hora legal do Pará, UTC−3)" in closed_section
+    assert "Em andamento" not in closed_section
+    assert "Encerrar" not in closed_section
+
+    # Re-closing at a later time leaves closed_at unchanged
+    now[0] = t_again
+    reclose_resp = client.post(close_url)
+    assert reclose_resp.status_code == 302
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close

@@ -95,6 +95,19 @@ class PriceSurvey(models.Model):
             ).update(started_at=now, updated_at=now)
         return cls.objects.get(procurement_id=procurement_id)
 
+    @classmethod
+    def close(cls, procurement: Procurement | int) -> PriceSurvey:
+        """Record the survey closing timestamp once started; idempotent if already closed."""
+        procurement_id = procurement.pk if isinstance(procurement, Procurement) else procurement
+        now = timezone.now()
+        with transaction.atomic():
+            cls.objects.filter(
+                procurement_id=procurement_id,
+                started_at__isnull=False,
+                closed_at__isnull=True,
+            ).update(closed_at=now, updated_at=now)
+        return cls.objects.get(procurement_id=procurement_id)
+
 
 class ItemEstimation(models.Model):
     item = models.OneToOneField(
