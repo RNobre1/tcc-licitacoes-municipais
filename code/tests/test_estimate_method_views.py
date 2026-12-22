@@ -1190,3 +1190,13 @@ def test_panel_and_procurement_summary_agree_across_estimation_combinations():
                         combinations_checked += 1
 
     assert combinations_checked == 4 * 4 * 2 * (1 + 6 * 2)
+
+
+def test_demo_procurement_detail_marks_only_items_as_read_only(client):
+    call_command("load_demo_procurements")
+    demo_proc = Procurement.objects.filter(is_demo=True).first()
+    assert demo_proc is not None
+
+    html = client.get(reverse("procurement:detail", args=[demo_proc.id])).content.decode()
+    assert "Processo de demonstração (itens somente leitura)." in html
+    assert "Processo de demonstração (somente leitura)." not in html
