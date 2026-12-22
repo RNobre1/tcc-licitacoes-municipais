@@ -1052,6 +1052,12 @@ def test_contraprova_espacamento_bloco_lista_siglas():
         r"\linespread{1.0}",
         r"\doublespacing",
         r"\renewcommand{\baselinestretch}{1.0}",
+        r"\linespread1\selectfont",
+        r"\setstretch1",
+        r"\begin{spacing}{1.0}",
+        r"\begin{doublespace}",
+        r"\setlength{\baselineskip}{12pt}",
+        r"\fontsize{12}{12}\selectfont",
     ):
         with pytest.raises(AssertionError):
             _validar_bloco_lista_siglas(f"{bloco_valido}\n{instrucao}", siglas.TITULO_LISTA)
