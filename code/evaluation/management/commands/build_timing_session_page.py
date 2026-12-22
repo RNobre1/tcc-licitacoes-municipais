@@ -36,8 +36,10 @@ class Command(BaseCommand):
             default="per-pair",
             help=(
                 "per-pair (default): one coin per pair for the order of its two blocks. "
-                "per-session: one coin for the whole session, so no more than three items of "
-                "one condition follow each other."
+                "per-session: one coin for the whole session, so every pair starts with the same "
+                "condition. When every block has a pair (as with 23 and 17 items), no more than "
+                "three items of one condition follow each other; an unpaired block can make a "
+                "longer run."
             ),
         )
         parser.add_argument(
