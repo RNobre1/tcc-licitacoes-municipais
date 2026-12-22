@@ -729,7 +729,7 @@ def build_estimate_panel(
     method_justification = ""
     sample_justification = ""
     manual_disregards: dict[int, str] = {}
-    if isinstance(item, RequestedItem) and item.pk is not None:
+    if isinstance(item, RequestedItem) and item.pk is not None and not item._state.adding:
         price_survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
         if price_survey is not None:
             survey_method = price_survey.estimation_method
