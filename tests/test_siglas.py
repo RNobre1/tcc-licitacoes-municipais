@@ -195,9 +195,11 @@ def _injetar_texto_de_figuras(texto: str) -> str:
 
     def _trocar(casamento: re.Match[str]) -> str:
         caminho = casamento.group(1).strip()
-        if caminho in textos_figuras:
-            return f"\n{textos_figuras[caminho]}\n"
-        return casamento.group(0)
+        if caminho not in textos_figuras:
+            raise AssertionError(
+                f"figura incluída sem fonte em scripts/gerar_figuras.PAGINAS: {caminho}"
+            )
+        return f"\n{textos_figuras[caminho]}\n"
 
     return re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", _trocar, texto)
 
