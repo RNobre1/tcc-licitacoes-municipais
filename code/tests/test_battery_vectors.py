@@ -1,11 +1,13 @@
 import gzip
 import hashlib
+import importlib.metadata
 import json
 import subprocess
 import sys
 import time
 import zlib
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import patch
 
 import numpy as np
@@ -346,6 +348,33 @@ def test_encode_version_refusal_lists_each_differing_field(tmp_path: Path):
     assert "transformers: '4.0.0-old'" in msg
     assert "torch:" not in msg
     assert "sentence_transformers:" not in msg
+
+
+def test_package_version_uses_metadata_even_when_module_is_in_sys_modules(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from evaluation.battery.vectors import _collect_library_versions, _package_version
+
+    real_version = importlib.metadata.version
+
+    def fake_metadata_version(package_name: str) -> str:
+        if package_name == "torch":
+            return "2.15.0"
+        return real_version(package_name)
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_metadata_version)
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    expected = _package_version("torch")
+    assert expected == "2.15.0"
+    assert _collect_library_versions()["torch"] == expected
+
+    fake_torch = ModuleType("torch")
+    fake_torch.__version__ = "2.15.0+cu132"
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+
+    assert _package_version("torch") == expected
+    assert _collect_library_versions()["torch"] == expected
+    assert _package_version("nonexistent-battery-pkg") is None
 
 
 def test_encode_writes_run_json_before_first_chunk(tmp_path: Path):
