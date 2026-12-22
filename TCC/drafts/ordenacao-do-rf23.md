@@ -24,7 +24,7 @@ texto; *código* é o comportamento do sistema hoje.
 | Proximidade | \|ln(p/e)\|, fator com sentido | **Vigente.** O 03/11 fixou duas casas na tela; 27/11 estendeu à semelhança | Arquitetura, parágrafos 5 a 8 |
 | P1, R2 como curva | Sem estimativa mais estimativa = gabarito com ruído log-normal, σ = 0 como limite superior | **Vigente**, com a grade fixada em 24/11 (σ em {0; 0,10; 0,25; 0,50; 1,00}, referência 0,25) e a linha de base só-preço. **Mudou o alcance:** na escala nacional, o R2 se reduz ao R1 e o G(σ) é o resultado que discrimina (C24, 05/12) | Metodologia, critério de R2 |
 | P2, preço esperado antes dos candidatos na C5 | Pedir o preço esperado antes de mostrar os candidatos, na sessão C5, e registrar a origem | **Superada pela C33 (15/12).** O palpite sai de cerca de 20 itens já cotados, fora do relógio e depois do último item cronometrado, na sessão do R3 de janeiro, sem candidatos à vista. A origem continua registrada, em quatro classes. O erro se mede contra a média geométrica dos preços escolhidos, e não contra o preço que ela escolhe ao buscar. Pedi-lo antes dos candidatos dentro dos itens cronometrados mudaria a definição do tempo da C19 | Metodologia, observação de uso, e a frase final do critério de R2 |
-| P3, preço visível ou oculto sorteado por item | No julgamento às cegas da C5 | **Sem decisão registrada.** O julgamento do R1 é cego a preço em todos os pares desde 05/12 (C23), e por isso não estima a ancoragem. O destino da P3 é a C39, aberta em 22/12, que vai ao autor. O texto a descreve como planejada e ainda não executada, dentro de `\pendente` | Metodologia, fim do critério de R2 |
+| P3, preço visível ou oculto sorteado por item | No julgamento às cegas da C5 | **Retirada do texto** por decisão do autor em 22/12 (C39). Não se declara limitação no lugar | Não consta no texto |
 | R1 declara a chave que mede | R1 passa a declarar a chave de ordenação | **Vigente.** R1 conta a ordem do escore do método, sem preço esperado; a ordem do RF23 sem preço é a da semelhança | Metodologia, critério de R1 |
 | Informar a orientação | Reunião de 07/11 | **Fechada em 08/12** por decisão do autor: a orientação lê a decisão no texto, e este item é o que a cobre | Não entra no texto |
 
@@ -83,9 +83,6 @@ texto; *código* é o comportamento do sistema hoje.
 | M11 | G(σ) é o Recall@10 com a âncora no nível σ menos o Recall@10 sem âncora, relatado em todos os níveis, sem critério de aceitação | [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]] ("Relata-se G(σ) ..."); [[../decisões/2026-12-05-r2-se-reduz-ao-r1-na-escala-nacional]] | decisão |
 | M12 | Hipótese não medida: o efeito pequeno vem de o preço só reordenar dentro da faixa, com limites provisórios | [[../decisões/2026-12-05-r2-se-reduz-ao-r1-na-escala-nacional]], consequência; validação de 05/12, "Observações" | inferência |
 | M13 | A seção de resultados relata o G(σ) em todos os níveis | A decisão de 05/12 mandava a declaração ao TCC II; [[../decisões/2026-12-16-texto-unico-do-tcc]] a traz para o texto único. No `master` não existe seção de resultados; o ramo `docs/capitulo-de-resultados` tem `04a-resultados-medidos.tex`. `\pendente`: ligar por referência cruzada quando os dois ramos entrarem; o G(σ) da medição depende da C15. **Os números do G(σ) ficam para o redator do capítulo de resultados** | decisão, `\pendente` |
-| M14 | O julgamento do R1 é cego a preço em todos os pares | [[../decisões/2026-12-05-r1-por-precisao-julgada]], "Cegueira" | decisão |
-| M15 | A literatura de ancoragem lida trata de estimativas numéricas; nenhuma fonte lida mede se o preço exibido enviesa um julgamento categórico | Nota de pesquisa, seções 5.3 e 9. **Sem entradas em `refs.bib`** | fonte, `\pendente` |
-| M16 | P3: parte dos itens com o preço visível e parte oculto, sorteados por item; planejada, não executada | [[../decisões/2026-10-28-ordenacao-rf23]], P3; [[../decisões/2026-11-24-limiares-de-aceitacao-r1-r2]]; `docs/tasks/backlog.md`, C39 (em `master`, e9b8b10). Dentro de `\pendente` | decisão aberta |
 | M17 | O palpite é dado sem candidatos à vista, com a origem em quatro classes, e "sem ideia" conta como dado faltante | Roteiro do C6, parte D (`TCC/requisitos/`, não versionado); [[../decisões/2026-12-15-desenho-da-observacao-do-banco-de-precos]], item 3 | decisão |
 | M18 | Pedir o palpite dentro dos itens cronometrados, antes dos candidatos, acrescentaria um passo ao tempo e mudaria a definição de início e fim | [[../decisões/2026-12-15-desenho-da-observacao-do-banco-de-precos]], tabela de opções | decisão |
 
@@ -110,13 +107,10 @@ siglas; está no recibo.
 3. Pena-Marin et al. (2026), no argumento das duas casas: premissa escrita como
    hipótese do autor sem fonte lida, inteira dentro do marcador; ler por inteiro e
    citar, ou tirar a frase.
-4. Citar Schley e Weingarten (2026), Kazak et al. (2026) e Azzopardi (2021), na
-   ancoragem.
-5. P3, destino aberto na C39.
-6. Ligar por referência cruzada à subseção do R2 em `04a-resultados-medidos`,
+4. Ligar por referência cruzada à subseção do R2 em `04a-resultados-medidos`,
    quando os dois ramos entrarem; o G(σ) da medição depende da C15.
 
-As quatro primeiras exigem, antes de a citação entrar: texto completo lido, PDF
+As três primeiras exigem, antes de a citação entrar: texto completo lido, PDF
 em `TCC/papers/`, metadados conferidos na fonte primária e entrada em
 `refs.bib`. A nota de pesquisa registra o estado de cada fonte, entre eles que
 Chomicki foi lido na versão preprint e Schley no manuscrito em revisão, com
