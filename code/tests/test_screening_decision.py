@@ -613,6 +613,11 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
     assert "1 aceito fora da lista atual" in html
 
     panel = re.search(r'<section id="estimate-panel".*?</section>', html, re.S).group(0)
+    panel_normalized = re.sub(
+        r'(<input type="hidden" name="csrfmiddlewaretoken" value=")[^"]*(")',
+        r"\1TOKEN\2",
+        panel,
+    )
     expected_base_panel = (
         '<section id="estimate-panel" class="paper-card estimate-panel" aria-live="polite"> '
         "<h2>Valor estimado</h2> "
@@ -624,9 +629,37 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         '<p class="estimate-count"><strong>Preços no cálculo:</strong> 2</p> '
         '<p class="notice notice-warning"><small>'
         "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06)."
-        "</small></p> </section>"
+        "</small></p> "
+        '<form method="post" action="/items/1/sample-justification/" '
+        'hx-post="/items/1/sample-justification/" hx-swap="none" '
+        'class="sample-justification-form"> '
+        '<input type="hidden" name="csrfmiddlewaretoken" value="TOKEN"> '
+        '<div class="form-field"> '
+        '<label for="id_sample_justification_1">Justificativa do conjunto</label> '
+        '<textarea id="id_sample_justification_1" name="sample_justification" rows="2"></textarea> '
+        "</div> "
+        '<div class="form-actions"> '
+        '<button type="submit" class="btn-outline">Salvar justificativa</button> '
+        "</div> </form> "
+        '<form method="post" action="/items/1/method/" '
+        'hx-post="/items/1/method/" hx-swap="none" class="item-method-form"> '
+        '<input type="hidden" name="csrfmiddlewaretoken" value="TOKEN"> '
+        '<div class="form-field"> '
+        '<span class="field-label">Trocar método neste item</span> '
+        '<div class="method-options"> '
+        '<label> <input type="radio" name="estimation_method" value="mean"> Média </label> '
+        '<label> <input type="radio" name="estimation_method" value="median"> Mediana </label> '
+        '<label> <input type="radio" name="estimation_method" value="min"> Menor valor </label> '
+        "</div> </div> "
+        '<div class="form-field"> '
+        '<label for="id_method_justification_1">Justificativa da troca de método</label> '
+        '<textarea id="id_method_justification_1" name="method_justification" rows="2"></textarea> '
+        "</div> "
+        '<div class="form-actions"> '
+        '<button type="submit" class="btn-outline">Salvar método do item</button> '
+        "</div> </form> </section>"
     )
-    assert " ".join(panel.split()) == expected_base_panel
+    assert " ".join(panel_normalized.split()) == expected_base_panel
 
     row_9101 = re.search(r'<tr id="candidate-9101".*?</tr>', html, re.S).group(0)
     row_9102 = re.search(r'<tr id="candidate-9102".*?</tr>', html, re.S).group(0)

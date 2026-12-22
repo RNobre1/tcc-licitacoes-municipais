@@ -11,6 +11,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 
 from pricing.templatetags.pricing_extras import lookup
+from tests.oob_test_helpers import assert_leading_td_oob_forms_wrapped_in_template
 
 NO_PRICES = {
     "mean": None,
@@ -1087,7 +1088,12 @@ def test_estimate_panel_renders_discarded_outlier_with_exact_portuguese_text():
         mean=Decimal("11.50"),
         median=Decimal("11.50"),
         min=Decimal("10.00"),
-        criterion_range=CriterionRange(lower=8.15, upper=17.67),
+        criterion_range=CriterionRange(
+            lower=8.15,
+            upper=17.67,
+            display_lower=Decimal("8.15"),
+            display_upper=Decimal("17.67"),
+        ),
     )
     estimate = {
         "mean": Decimal("11.50"),
@@ -1137,7 +1143,12 @@ def test_estimate_panel_renders_flagged_outlier_with_exact_portuguese_text():
         mean=Decimal("15.88"),
         median=Decimal("5.00"),
         min=Decimal("4.50"),
-        criterion_range=CriterionRange(lower=3.62, upper=6.89),
+        criterion_range=CriterionRange(
+            lower=3.62,
+            upper=6.89,
+            display_lower=Decimal("3.62"),
+            display_upper=Decimal("6.89"),
+        ),
     )
     estimate = {
         "mean": Decimal("15.88"),
@@ -1245,7 +1256,12 @@ def test_estimate_panel_renders_criterion_range_without_scale_label_for_mad_and_
             min=Decimal("8.00"),
             scale_source=source,
             scale=0.07438118377140325,
-            criterion_range=CriterionRange(lower=8.00, upper=12.50),
+            criterion_range=CriterionRange(
+                lower=8.00,
+                upper=12.50,
+                display_lower=Decimal("8.00"),
+                display_upper=Decimal("12.50"),
+            ),
         )
         estimate = {
             "mean": Decimal("10.00"),
@@ -1411,3 +1427,105 @@ def test_estimate_panel_renders_inward_rounded_criterion_range_matching_included
         [Decimal("10.00"), Decimal("10.00"), Decimal("10.00"), Decimal("12.00"), Decimal("15.00")]
     )
     assert "Faixa do critério: de R$ 8,00 a R$ 12,50" in html_floor
+
+
+@pytest.mark.parametrize(
+    "median_price",
+    [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
+)
+def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_inverted(
+    median_price,
+):
+    from pricing.candidates import Candidate
+    from pricing.estimation import build_calculation_memo, requires_justification
+
+    candidates = [
+        Candidate(
+            id=idx + 1,
+            description="Item",
+            unit="unidade",
+            quantity=Decimal("1"),
+            agency=f"Órgão {idx + 1}",
+            date=datetime.date(2026, 5, idx + 1),
+            provenance=f"DEMO-{idx + 1}",
+            awarded_unit_price=median_price,
+        )
+        for idx in range(3)
+    ]
+    memo = build_calculation_memo(candidates)
+    assert memo.criterion_range is not None
+    assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
+
+    estimate = {
+        "mean": memo.mean,
+        "median": memo.median,
+        "min": memo.min,
+        "count": memo.remaining_count,
+        "requires_justification": requires_justification([e.price for e in memo.remaining_entries]),
+        "calculation_memo": memo,
+    }
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+
+    assert "Faixa do critério" not in rendered
+    assert "0,01 a R$ 0,00" not in rendered
+
+
+def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_td():
+    from pricing.estimation import CalculationMemo, CalculationMemoEntry, CalculationPriceStatus
+
+    primary = _make_candidate(id=10, unit="pacote", price=Decimal("12.00"))
+    other = _make_candidate(id=11, unit="pacote", price=Decimal("12.00"))
+    flagged = CalculationMemoEntry(
+        candidate_id=10,
+        agency="Prefeitura A",
+        date=datetime.date(2026, 5, 1),
+        provenance="DEMO-1",
+        price=Decimal("50.00"),
+        status=CalculationPriceStatus.FLAGGED,
+    )
+    memo = CalculationMemo(
+        entries=(flagged,),
+        initial_count=4,
+        remaining_count=4,
+        mean=Decimal("20.00"),
+        median=Decimal("10.00"),
+        min=Decimal("10.00"),
+    )
+    estimate = {
+        "mean": Decimal("20.00"),
+        "median": Decimal("10.00"),
+        "min": Decimal("10.00"),
+        "count": 4,
+        "requires_justification": False,
+        "counted_candidate_ids": {10, 11},
+        "flagged_candidate_ids": {10},
+        "calculation_memo": memo,
+        "estimation_method_choices": [("mean", "Média")],
+    }
+    decision_html = render_to_string(
+        "pricing/_candidate_decision.html",
+        {
+            "candidate": primary,
+            "decision": "accept",
+            "item_unit": "pacote",
+            "item_id": 1,
+            "estimate": estimate,
+            "oob_estimate": estimate,
+            "oob_candidates": [other],
+        },
+        request=RequestFactory().post("/candidates/10/decision/"),
+    )
+    assert_leading_td_oob_forms_wrapped_in_template(decision_html)
+
+    disregard_html = render_to_string(
+        "pricing/_disregard_oob.html",
+        {
+            "candidate": primary,
+            "decision": "accept",
+            "item_unit": "pacote",
+            "item_id": 1,
+            "estimate": estimate,
+        },
+        request=RequestFactory().post("/items/1/candidates/10/disregard/"),
+    )
+    assert_leading_td_oob_forms_wrapped_in_template(disregard_html)

@@ -12,8 +12,40 @@
 <h1>{{ procurement.title }}</h1>
 
 {% if procurement.is_demo %}
-<p class="notice"><small>Processo de demonstração (somente leitura).</small></p>
+<p class="notice"><small>Processo de demonstração (itens somente leitura).</small></p>
 {% endif %}
+
+<section id="price-survey" class="paper-card survey-card">
+    <h2>Pesquisa de preços</h2>
+    <form method="post" action="{% url 'pricing:survey' procurement.id %}">
+        {% csrf_token %}
+        <div class="form-field">
+            <span class="field-label">Método do valor estimado</span>
+            <div class="method-options">
+                {% for value, label in estimation_method_choices %}
+                <label>
+                    <input type="radio" name="estimation_method" value="{{ value }}"{% if price_survey and price_survey.estimation_method == value %} checked{% endif %}>
+                    {{ label }}
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="form-field">
+            <label for="id_methodology_justification">Justificativa da metodologia</label>
+            <textarea id="id_methodology_justification" name="methodology_justification" rows="3">{{ price_survey.methodology_justification|default:"" }}</textarea>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn-primary">Salvar pesquisa</button>
+        </div>
+    </form>
+    {% if survey_pending_labels %}
+    <div class="survey-pending">
+        {% for label in survey_pending_labels %}
+        <p class="notice notice-warning"><small>Pendência da pesquisa: {{ label }}.</small></p>
+        {% endfor %}
+    </div>
+    {% endif %}
+</section>
 
 <div class="paper-sheet items-sheet">
     <table>
@@ -24,6 +56,8 @@
                 <th>Unidade</th>
                 <th>Secretaria demandante</th>
                 <th>Nome do item</th>
+                <th>Valor estimado</th>
+                <th>Pendências</th>
                 <th>Preços</th>
                 {% if not procurement.is_demo %}
                 <th>Ações</th>
@@ -32,12 +66,15 @@
         </thead>
         <tbody>
             {% for item in procurement.items %}
+                {% with summary=item_summaries|lookup:item.id %}
                 <tr>
                     <td>{{ item.description }}</td>
                     <td>{{ item.quantity|format_decimal }}</td>
                     <td>{{ item.unit|unit_display }}</td>
                     <td>{{ item.requesting_department }}</td>
                     <td>{{ item.short_description|default:"—" }}</td>
+                    <td class="num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|floatformat:2 }}{% else %}—{% endif %}</td>
+                    <td>{% if summary %}{% if summary.pending_labels %}<ul class="pending-list">{% for label in summary.pending_labels %}<li>{{ label }}</li>{% endfor %}</ul>{% else %}Nenhuma{% endif %}{% else %}—{% endif %}</td>
                     <td><a href="{% url 'pricing:screening' item.id %}" class="btn-outline">Triagem</a></td>
                     {% if not procurement.is_demo %}
                     <td class="row-actions">
@@ -46,6 +83,7 @@
                     </td>
                     {% endif %}
                 </tr>
+                {% endwith %}
             {% endfor %}
         </tbody>
     </table>

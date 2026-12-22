@@ -18,6 +18,10 @@ REQUIRED_ROUTE_NAMES = {
     "procurement:detail",
     "pricing:screening",
     "pricing:decide",
+    "pricing:survey",
+    "pricing:item_method",
+    "pricing:sample_justification",
+    "pricing:disregard",
     "login",
     "logout",
 }

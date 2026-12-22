@@ -24,6 +24,3 @@
     <td>{% if proximity %}{{ proximity }}{% else %}—{% endif %}</td>
     {% include "pricing/_candidate_decision.html" with oob_estimate=None %}
 </tr>
-{% if oob_estimate %}
-    {% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}
-{% endif %}

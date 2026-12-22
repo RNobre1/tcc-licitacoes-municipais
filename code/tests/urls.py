@@ -21,6 +21,18 @@ procurement_patterns = (
 pricing_patterns = (
     [
         path("items/<int:item_id>/screening/", _stub_view, name="screening"),
+        path("items/<int:item_id>/method/", _stub_view, name="item_method"),
+        path(
+            "items/<int:item_id>/sample-justification/",
+            _stub_view,
+            name="sample_justification",
+        ),
+        path(
+            "items/<int:item_id>/candidates/<int:candidate_id>/disregard/",
+            _stub_view,
+            name="disregard",
+        ),
+        path("procurements/<int:procurement_id>/survey/", _stub_view, name="survey"),
     ],
     "pricing",
 )

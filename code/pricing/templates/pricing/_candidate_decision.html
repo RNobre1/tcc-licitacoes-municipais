@@ -4,6 +4,10 @@
         {% if estimate %}
             {% if candidate.id in estimate.counted_candidate_ids %}
                 <span class="stamp stamp-accepted{% if oob_estimate %} stamp-animate{% endif %}">Aceito</span>
+            {% elif estimate.manually_disregarded_candidate_ids and candidate.id in estimate.manually_disregarded_candidate_ids %}
+                <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+                <span class="sr-only">fora do cálculo: desconsiderado pela servidora</span>
+                <span class="decision-reason" aria-hidden="true">desconsiderado pela servidora</span>
             {% elif estimate.discarded_candidate_ids and candidate.id in estimate.discarded_candidate_ids %}
                 <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
                 <span class="sr-only">fora do cálculo: preço discrepante</span>
@@ -62,5 +66,5 @@
     {% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True %}
 {% endfor %}
 {% if oob_estimate %}
-    {% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}
+<template>{% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}</template>
 {% endif %}

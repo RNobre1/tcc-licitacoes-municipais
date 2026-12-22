@@ -57,7 +57,7 @@
             </form>
         </section>
 
-        {% include "pricing/_estimate_panel.html" with estimate=estimate %}
+        {% include "pricing/_estimate_panel.html" with estimate=estimate item_id=item.id %}
 
         {% if out_of_list_accepted_count %}
             <p class="notice"><small>{% if out_of_list_accepted_count == 1 %}1 aceito fora da lista atual{% else %}{{ out_of_list_accepted_count }} aceitos fora da lista atual{% endif %}</small></p>

@@ -10,16 +10,23 @@ import httpx
 from django.db import connections
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponseBadRequest
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from ingestion.units import pricing_units_match
-from pricing.models import ScreeningDecision, ScreeningQuery
+from pricing.models import (
+    ESTIMATION_METHOD_CHOICES,
+    ItemEstimation,
+    PriceSurvey,
+    ScreeningDecision,
+    ScreeningQuery,
+)
 from procurement.forms import (
     LONG_DESCRIPTION_WARNING_MESSAGE,
     is_long_description,
 )
-from procurement.repository import get_item, get_procurement_for_item
+from procurement.models import RequestedItem
+from procurement.repository import get_item, get_procurement, get_procurement_for_item
 from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
@@ -36,9 +43,13 @@ from .candidates import (
     record_fetch_failure,
 )
 from .estimation import (
+    PENDING_REQUIREMENT_LABELS,
     CalculationMemo,
+    EstimationMethod,
+    PendingRequirement,
     build_calculation_memo,
     requires_justification,
+    resolve_estimation_method,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .search_outcome import (
@@ -61,6 +72,7 @@ PAGE_FETCH_BUDGET_SECONDS = 3.0
 _NON_WHITESPACE_C0_TRANS = str.maketrans(
     "", "", "".join(chr(code) for code in range(0x20) if not chr(code).isspace())
 )
+_ESTIMATION_METHOD_LABELS = dict(ESTIMATION_METHOD_CHOICES)
 
 _EMBEDDING_MODEL: Any = None
 _EMBEDDING_MODEL_LOCK = threading.Lock()
@@ -139,6 +151,24 @@ class ScreeningSearchResult:
     candidates: list[Any]
     outcome: SearchOutcome
     pncp_failure_count: int = 0
+
+
+@dataclass(frozen=True)
+class ItemEstimationSummary:
+    """Estimated value and pending requirements for one item on the procurement detail page."""
+
+    estimated_value: Decimal | None
+    pending: tuple[PendingRequirement, ...]
+    pending_labels: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ProcurementEstimationSummary:
+    """Survey-level and item-level estimation summaries for one procurement."""
+
+    survey_pending: tuple[PendingRequirement, ...]
+    survey_pending_labels: tuple[str, ...]
+    item_summaries: dict[int, ItemEstimationSummary]
 
 
 def _corpus_index_cache_key(model: Any = None) -> str:
@@ -581,7 +611,20 @@ class EstimatePanel(dict):
             "counted_candidate_ids",
             "discarded_candidate_ids",
             "flagged_candidate_ids",
+            "manually_disregarded_candidate_ids",
             "calculation_memo",
+            "estimated_value",
+            "estimation_method",
+            "estimation_method_label",
+            "method_source",
+            "survey_method",
+            "survey_method_label",
+            "item_method",
+            "method_justification",
+            "method_justification_missing",
+            "sample_justification",
+            "sample_justification_missing",
+            "estimation_method_choices",
         }
     )
 
@@ -591,7 +634,21 @@ class EstimatePanel(dict):
         counted_candidate_ids: set[int] | None = None,
         discarded_candidate_ids: set[int] | None = None,
         flagged_candidate_ids: set[int] | None = None,
+        manually_disregarded_candidate_ids: set[int] | None = None,
         calculation_memo: CalculationMemo | None = None,
+        *,
+        estimated_value: Decimal | None = None,
+        estimation_method: str = "",
+        estimation_method_label: str = "",
+        method_source: str = "",
+        survey_method: str = "",
+        survey_method_label: str = "",
+        item_method: str = "",
+        method_justification: str = "",
+        method_justification_missing: bool = False,
+        sample_justification: str = "",
+        sample_justification_missing: bool = False,
+        estimation_method_choices: list[tuple[str, str]] | None = None,
     ):
         super().__init__(data)
         self.counted_candidate_ids = (
@@ -603,7 +660,28 @@ class EstimatePanel(dict):
         self.flagged_candidate_ids = (
             flagged_candidate_ids if flagged_candidate_ids is not None else set()
         )
+        self.manually_disregarded_candidate_ids = (
+            manually_disregarded_candidate_ids
+            if manually_disregarded_candidate_ids is not None
+            else set()
+        )
         self.calculation_memo = calculation_memo
+        self.estimated_value = estimated_value
+        self.estimation_method = estimation_method
+        self.estimation_method_label = estimation_method_label
+        self.method_source = method_source
+        self.survey_method = survey_method
+        self.survey_method_label = survey_method_label
+        self.item_method = item_method
+        self.method_justification = method_justification
+        self.method_justification_missing = method_justification_missing
+        self.sample_justification = sample_justification
+        self.sample_justification_missing = sample_justification_missing
+        self.estimation_method_choices = (
+            list(estimation_method_choices)
+            if estimation_method_choices is not None
+            else list(ESTIMATION_METHOD_CHOICES)
+        )
 
     def __getitem__(self, item):
         if item in self._EXTRA_KEYS:
@@ -630,11 +708,15 @@ EMPTY_PANEL = {
 }
 
 
-def build_estimate_panel(
+def _compute_item_estimate_panel(
     item,
     decisions: dict,
     candidates: list[Any],
-) -> dict:
+    *,
+    survey_method: str = "",
+    item_estimation: ItemEstimation | None = None,
+    manual_disregards: dict[int, str] | None = None,
+) -> EstimatePanel:
     if item is None:
         return EstimatePanel(
             EMPTY_PANEL,
@@ -649,6 +731,21 @@ def build_estimate_panel(
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
 
+    item_method = item_estimation.estimation_method if item_estimation is not None else ""
+    method_justification = (
+        item_estimation.method_justification if item_estimation is not None else ""
+    )
+    sample_justification = (
+        item_estimation.sample_justification if item_estimation is not None else ""
+    )
+
+    effective_method, method_source = resolve_estimation_method(survey_method, item_method)
+    effective_method_value = effective_method.value if effective_method is not None else ""
+    method_source_value = method_source.value if method_source is not None else ""
+    estimation_method_label = _ESTIMATION_METHOD_LABELS.get(effective_method_value, "")
+    survey_method_label = _ESTIMATION_METHOD_LABELS.get(survey_method, "")
+    method_justification_missing = bool(item_method and not method_justification.strip())
+
     accepted_candidates = [
         c
         for c in calculation_candidates
@@ -658,28 +755,190 @@ def build_estimate_panel(
             and c.usable_calculation_price is not None
         )
     ]
-    memo = build_calculation_memo(accepted_candidates)
+    memo = build_calculation_memo(
+        accepted_candidates,
+        estimation_method=effective_method,
+        method_source=method_source,
+        manual_disregards=manual_disregards or {},
+    )
 
     if memo.remaining_count == 0:
         return EstimatePanel(
             EMPTY_PANEL,
             counted_candidate_ids=set(),
+            discarded_candidate_ids=memo.discarded_candidate_ids,
+            flagged_candidate_ids=memo.flagged_candidate_ids,
+            manually_disregarded_candidate_ids=memo.manually_disregarded_candidate_ids,
             calculation_memo=memo,
+            estimated_value=None,
+            estimation_method=effective_method_value,
+            estimation_method_label=estimation_method_label,
+            method_source=method_source_value,
+            survey_method=survey_method,
+            survey_method_label=survey_method_label,
+            item_method=item_method,
+            method_justification=method_justification,
+            method_justification_missing=method_justification_missing,
+            sample_justification=sample_justification,
+            sample_justification_missing=False,
         )
 
     remaining_prices = [entry.price for entry in memo.remaining_entries]
+    needs_sample_justification = requires_justification(remaining_prices)
+    sample_justification_missing = bool(
+        needs_sample_justification and not sample_justification.strip()
+    )
     return EstimatePanel(
         {
             "mean": memo.mean,
             "median": memo.median,
             "min": memo.min,
             "count": memo.remaining_count,
-            "requires_justification": requires_justification(remaining_prices),
+            "requires_justification": needs_sample_justification,
         },
         counted_candidate_ids=memo.counted_candidate_ids,
         discarded_candidate_ids=memo.discarded_candidate_ids,
         flagged_candidate_ids=memo.flagged_candidate_ids,
+        manually_disregarded_candidate_ids=memo.manually_disregarded_candidate_ids,
         calculation_memo=memo,
+        estimated_value=memo.estimated_value,
+        estimation_method=effective_method_value,
+        estimation_method_label=estimation_method_label,
+        method_source=method_source_value,
+        survey_method=survey_method,
+        survey_method_label=survey_method_label,
+        item_method=item_method,
+        method_justification=method_justification,
+        method_justification_missing=method_justification_missing,
+        sample_justification=sample_justification,
+        sample_justification_missing=sample_justification_missing,
+    )
+
+
+def build_estimate_panel(
+    item,
+    decisions: dict,
+    candidates: list[Any],
+) -> dict:
+    if item is None:
+        return _compute_item_estimate_panel(None, {}, [])
+
+    survey_method = ""
+    item_estimation = None
+    manual_disregards: dict[int, str] = {}
+    if isinstance(item, RequestedItem) and item.pk is not None and not item._state.adding:
+        price_survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
+        if price_survey is not None:
+            survey_method = price_survey.estimation_method
+        item_estimation = ItemEstimation.objects.filter(item=item).first()
+        manual_disregards = dict(
+            ScreeningDecision.objects.filter(
+                item=item,
+                decision=ScreeningDecision.Decision.ACCEPT,
+                manually_disregarded=True,
+            ).values_list("candidate_id", "disregard_justification")
+        )
+
+    return _compute_item_estimate_panel(
+        item,
+        decisions,
+        candidates,
+        survey_method=survey_method,
+        item_estimation=item_estimation,
+        manual_disregards=manual_disregards,
+    )
+
+
+def summarize_procurement_estimation(
+    procurement,
+    *,
+    price_survey: PriceSurvey | None = None,
+) -> ProcurementEstimationSummary:
+    """Batch-compute item estimated values and survey/item pending requirements."""
+    from ingestion.models import PublicItem
+
+    survey_method = price_survey.estimation_method if price_survey is not None else ""
+    survey_pending: list[PendingRequirement] = []
+    if price_survey is None or not price_survey.methodology_justification.strip():
+        survey_pending.append(PendingRequirement.METHODOLOGY_JUSTIFICATION_MISSING)
+    survey_pending_tuple = tuple(survey_pending)
+    survey_pending_labels = tuple(PENDING_REQUIREMENT_LABELS[p] for p in survey_pending_tuple)
+
+    items = list(procurement.items)
+    if not items:
+        return ProcurementEstimationSummary(
+            survey_pending=survey_pending_tuple,
+            survey_pending_labels=survey_pending_labels,
+            item_summaries={},
+        )
+
+    item_ids = [item.id for item in items]
+    item_estimations = {
+        est.item_id: est for est in ItemEstimation.objects.filter(item_id__in=item_ids)
+    }
+
+    accepted_ids_by_item: dict[int, list[int]] = {item_id: [] for item_id in item_ids}
+    manual_disregards_by_item: dict[int, dict[int, str]] = {item_id: {} for item_id in item_ids}
+    all_candidate_ids: set[int] = set()
+    for row_item_id, candidate_id, manually_disregarded, disregard_justification in (
+        ScreeningDecision.objects.filter(
+            item_id__in=item_ids,
+            decision=ScreeningDecision.Decision.ACCEPT,
+        )
+        .order_by("candidate_id")
+        .values_list(
+            "item_id",
+            "candidate_id",
+            "manually_disregarded",
+            "disregard_justification",
+        )
+    ):
+        accepted_ids_by_item[row_item_id].append(candidate_id)
+        all_candidate_ids.add(candidate_id)
+        if manually_disregarded:
+            manual_disregards_by_item[row_item_id][candidate_id] = disregard_justification
+
+    public_items = (
+        PublicItem.objects.in_bulk(sorted(all_candidate_ids)) if all_candidate_ids else {}
+    )
+
+    item_summaries: dict[int, ItemEstimationSummary] = {}
+    for item in items:
+        accepted_ids = accepted_ids_by_item[item.id]
+        panel_candidates, _ = _resolve_accepted_candidates(
+            item, accepted_ids, public_items=public_items
+        )
+        item_decisions = {cid: ScreeningDecision.Decision.ACCEPT for cid in accepted_ids}
+        panel = _compute_item_estimate_panel(
+            item,
+            item_decisions,
+            panel_candidates,
+            survey_method=survey_method,
+            item_estimation=item_estimations.get(item.id),
+            manual_disregards=manual_disregards_by_item[item.id],
+        )
+
+        pending: list[PendingRequirement] = []
+        if not panel["estimation_method"]:
+            pending.append(PendingRequirement.METHOD_NOT_CHOSEN)
+        if panel["method_justification_missing"]:
+            pending.append(PendingRequirement.METHOD_JUSTIFICATION_MISSING)
+        if panel["count"] == 0:
+            pending.append(PendingRequirement.NO_PRICES_IN_CALCULATION)
+        elif panel["sample_justification_missing"]:
+            pending.append(PendingRequirement.SAMPLE_JUSTIFICATION_MISSING)
+
+        pending_tuple = tuple(pending)
+        item_summaries[item.id] = ItemEstimationSummary(
+            estimated_value=panel["estimated_value"],
+            pending=pending_tuple,
+            pending_labels=tuple(PENDING_REQUIREMENT_LABELS[p] for p in pending_tuple),
+        )
+
+    return ProcurementEstimationSummary(
+        survey_pending=survey_pending_tuple,
+        survey_pending_labels=survey_pending_labels,
+        item_summaries=item_summaries,
     )
 
 
@@ -707,25 +966,19 @@ def _as_candidate(candidate: Any) -> Candidate:
     return candidate
 
 
-def _load_accepted_candidates(
+def _resolve_accepted_candidates(
     item,
-    current_candidates: list[Any] | None = None,
+    accepted_ids: list[int],
     *,
-    item_decisions: dict[int, str] | None = None,
-) -> tuple[dict[int, str], list[Candidate], int]:
+    current_candidates: list[Any] | None = None,
+    public_items: dict[int, Any] | None = None,
+) -> tuple[list[Candidate], int]:
     from ingestion.models import PublicItem
 
-    if item_decisions is None:
-        item_decisions = get_item_decisions(item)
-
     current_by_id = {c.id: c for c in (current_candidates or [])}
-    accepted_ids = sorted(
-        accepted_id
-        for accepted_id, value in item_decisions.items()
-        if value == ScreeningDecision.Decision.ACCEPT
-    )
-    missing_ids = [accepted_id for accepted_id in accepted_ids if accepted_id not in current_by_id]
-    public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
+    if public_items is None:
+        missing_ids = [aid for aid in accepted_ids if aid not in current_by_id]
+        public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
 
     panel_candidates: list[Candidate] = []
     out_of_list_accepted_count = 0
@@ -745,6 +998,26 @@ def _load_accepted_candidates(
             panel_candidates.append(_as_candidate(demo_candidate))
             out_of_list_accepted_count += 1
 
+    return panel_candidates, out_of_list_accepted_count
+
+
+def _load_accepted_candidates(
+    item,
+    current_candidates: list[Any] | None = None,
+    *,
+    item_decisions: dict[int, str] | None = None,
+) -> tuple[dict[int, str], list[Candidate], int]:
+    if item_decisions is None:
+        item_decisions = get_item_decisions(item)
+
+    accepted_ids = sorted(
+        accepted_id
+        for accepted_id, value in item_decisions.items()
+        if value == ScreeningDecision.Decision.ACCEPT
+    )
+    panel_candidates, out_of_list_accepted_count = _resolve_accepted_candidates(
+        item, accepted_ids, current_candidates=current_candidates
+    )
     return item_decisions, panel_candidates, out_of_list_accepted_count
 
 
@@ -936,6 +1209,7 @@ def screening(request, item_id):
         {
             "procurement": procurement,
             "item": item,
+            "item_id": item.id,
             "candidates": candidates,
             "decisions": decisions,
             "proximities": proximities,
@@ -953,5 +1227,173 @@ def screening(request, item_id):
             "outcome_message": outcome_message,
             "pncp_notice": pncp_notice,
             "show_partial_corpus_note": show_partial_corpus_note,
+        },
+    )
+
+
+@require_POST
+def survey(request, procurement_id: int):
+    """Save procurement-wide estimation method and free-text methodology justification."""
+    procurement = get_procurement(procurement_id)
+    if procurement is None:
+        raise Http404("Procurement not found")
+
+    estimation_method = request.POST.get("estimation_method", "")
+    valid_methods = {"", *(m.value for m in EstimationMethod)}
+    if estimation_method not in valid_methods:
+        return HttpResponseBadRequest(b"Invalid estimation method")
+
+    methodology_justification = (request.POST.get("methodology_justification") or "").strip()
+    PriceSurvey.record(
+        procurement=procurement,
+        estimation_method=estimation_method,
+        methodology_justification=methodology_justification,
+    )
+    return redirect("procurement:detail", procurement_id=procurement.id)
+
+
+@require_POST
+def item_method(request, item_id: int):
+    """Save or reset item-level estimation method override and return OOB estimate panel."""
+    item = get_item(item_id)
+    if item is None:
+        raise Http404("Item not found")
+
+    action = request.POST.get("action", "")
+    if action == "reset":
+        ItemEstimation.record_method(
+            item=item,
+            estimation_method="",
+            method_justification="",
+        )
+    else:
+        estimation_method = request.POST.get("estimation_method", "")
+        valid_methods = {"", *(m.value for m in EstimationMethod)}
+        if estimation_method not in valid_methods:
+            return HttpResponseBadRequest(b"Invalid estimation method")
+
+        method_justification = (
+            ""
+            if estimation_method == ""
+            else (request.POST.get("method_justification") or "").strip()
+        )
+        ItemEstimation.record_method(
+            item=item,
+            estimation_method=estimation_method,
+            method_justification=method_justification,
+        )
+
+    estimate, _ = build_item_estimate_panel(item)
+    return render(
+        request,
+        "pricing/_estimate_panel.html",
+        {
+            "estimate": estimate,
+            "item_id": item.id,
+            "hx_swap_oob": True,
+        },
+    )
+
+
+@require_POST
+def sample_justification(request, item_id: int):
+    """Save item-level sample justification (< 3 prices) and return OOB estimate panel."""
+    item = get_item(item_id)
+    if item is None:
+        raise Http404("Item not found")
+
+    justification = (request.POST.get("sample_justification") or "").strip()
+    ItemEstimation.record_sample_justification(
+        item=item,
+        sample_justification=justification,
+    )
+    estimate, _ = build_item_estimate_panel(item)
+    return render(
+        request,
+        "pricing/_estimate_panel.html",
+        {
+            "estimate": estimate,
+            "item_id": item.id,
+            "hx_swap_oob": True,
+        },
+    )
+
+
+@require_POST
+def disregard(request, item_id: int, candidate_id: int):
+    """Manually disregard or restore an accepted candidate and return OOB fragments."""
+    from ingestion.models import PublicItem
+
+    item = get_item(item_id)
+    if item is None:
+        raise Http404("Item not found")
+
+    pi = PublicItem.objects.filter(pk=candidate_id).prefetch_related("raw_records").first()
+    if pi is not None:
+        candidate = candidate_from_public_item(pi, item_id=item.id)
+    else:
+        raw_demo = demo_data.get_candidate(candidate_id)
+        candidate = _as_candidate(raw_demo) if raw_demo is not None else None
+
+    if candidate is None:
+        raise Http404("Candidate not found")
+
+    if request.POST.get("action") == "restore":
+        try:
+            ScreeningDecision.restore_disregarded(item=item, candidate_id=candidate_id)
+        except ValueError as exc:
+            return HttpResponseBadRequest(str(exc).encode())
+        item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+            item, current_candidates=[candidate]
+        )
+    else:
+        justification = (request.POST.get("justification") or "").strip()
+        if not justification:
+            return HttpResponseBadRequest(b"Disregard justification is required")
+        item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+            item, current_candidates=[candidate]
+        )
+        current_estimate = build_estimate_panel(
+            item, item_decisions, candidates=accepted_candidates
+        )
+        if candidate_id not in current_estimate["flagged_candidate_ids"]:
+            return HttpResponseBadRequest(b"Only flagged prices can be manually disregarded.")
+        try:
+            ScreeningDecision.disregard(
+                item=item,
+                candidate_id=candidate_id,
+                justification=justification,
+            )
+        except ValueError as exc:
+            return HttpResponseBadRequest(str(exc).encode())
+
+    expected_price = parse_expected_price(request.POST.get("expected_price"))
+    item_query = compose_item_query(item)
+    cleaned_query = sanitize_screening_query(request.POST.get("query"))
+    is_item_text = not cleaned_query or cleaned_query == item_query
+    current_query = item_query if is_item_text else cleaned_query
+    cand_price = getattr(candidate, "price", None)
+    prox = (
+        compute_proximity(cand_price, expected_price, candidate.unit, item.unit)
+        if cand_price is not None
+        else None
+    )
+    proximity = format_proximity(cand_price, expected_price, prox, candidate.unit, item.unit)
+
+    estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
+
+    return render(
+        request,
+        "pricing/_disregard_oob.html",
+        {
+            "candidate": candidate,
+            "decision": item_decisions.get(candidate_id, ScreeningDecision.Decision.ACCEPT),
+            "proximity": proximity,
+            "expected_price": expected_price,
+            "current_query": current_query,
+            "is_item_text": is_item_text,
+            "item_unit": item.unit,
+            "item_id": item.id,
+            "estimate": estimate,
         },
     )
