@@ -115,6 +115,9 @@ the code, not about interface text.
 | desconsiderado pela servidora | `manually_disregarded` | Recorded operator decision on `ScreeningDecision` (`manually_disregarded = True`) excluding a price from the calculation after single-pass screening (`CalculationPriceStatus.MANUALLY_DISREGARDED`), persisting even if the candidate set changes |
 | justificativa da desconsideração | `disregard_justification` | Mandatory non-blank free-text justification on `ScreeningDecision` explaining why the operator manually disregarded an accepted price |
 | pendência da pesquisa | `PendingRequirement` | Missing item-level or survey-level prerequisite surfaced on the procurement detail page before closing the survey (`method_not_chosen`, `methodology_justification_missing`, `method_justification_missing`, `sample_justification_missing`, `no_prices_in_calculation`) |
+| resumo da estimação do item | `ItemEstimationSummary` | Per-item summary displayed on the procurement detail page, holding its `estimated_value` and pending requirements (`pending`, `pending_labels`) |
+| resumo da estimação da contratação | `ProcurementEstimationSummary` | Survey-level and item-level estimation summaries (`survey_pending`, `survey_pending_labels`, `item_summaries`) for one `Procurement` |
+| resumir estimação da contratação | `summarize_procurement_estimation` | Function that batch-computes `ProcurementEstimationSummary` for a `Procurement` |
 | mapa de cotação | `QuotationMap` | The comparison sheet listing each accepted price and where it came from |
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |
