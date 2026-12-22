@@ -42,7 +42,7 @@ from semantic_index.embedding import (
     SentenceTransformerEmbeddingModel,
     collection_name_for_model,
 )
-from semantic_index.indexing import index_public_items
+from semantic_index.indexing import index_public_items_resumable
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 DEFAULT_MODALITIES: tuple[int, ...] = (6, 8, 7)
@@ -644,12 +644,16 @@ def run_daily_index_update(
                         if qdrant_client is not None
                         else semantic_index.get_qdrant_client(timeout=60)
                     )
-                    points_indexed = index_public_items(
+                    outcome = index_public_items_resumable(
                         model=model,
                         items=items_qs,
                         client=client,
                         batch_size=DEFAULT_BATCH_SIZE,
+                        should_stop=lambda: stop_flag.requested,
                     )
+                    points_indexed = outcome.indexed
+                    if outcome.interrupted:
+                        interrupted = True
                 except Exception as exc:
                     reason = _format_exception_reason(exc)
                     err_out(f"Failed to index public items into Qdrant: {reason}")

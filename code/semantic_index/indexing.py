@@ -1,4 +1,5 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import Q
@@ -51,6 +52,15 @@ def build_public_item_payload(item: Any) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class IndexOutcome:
+    """What one indexing pass did: points written, points skipped as unchanged, stop reached."""
+
+    indexed: int
+    skipped: int = 0
+    interrupted: bool = False
+
+
 def index_public_items(
     model: EmbeddingModel,
     items: Sequence[Any] | Iterable[Any],
@@ -58,6 +68,22 @@ def index_public_items(
     batch_size: int = 256,
 ) -> int:
     """Index public items into a Qdrant collection named for the given model and revision."""
+    return index_public_items_resumable(model, items, client, batch_size).indexed
+
+
+def index_public_items_resumable(
+    model: EmbeddingModel,
+    items: Sequence[Any] | Iterable[Any],
+    client: Any = None,
+    batch_size: int = 256,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+) -> IndexOutcome:
+    """Index public items, stopping between batches when `should_stop` reports a request.
+
+    A batch already embedded and upserted is never cut in half: the stop is checked before
+    each new batch starts, so the outcome reports how many points were written so far.
+    """
     if (
         hasattr(items, "filter")
         and hasattr(items, "query")
@@ -86,7 +112,7 @@ def index_public_items(
         try:
             first_item = next(iterator)
         except StopIteration:
-            return 0
+            return IndexOutcome(indexed=0)
 
         from semantic_index import create_collection, get_qdrant_client
 
@@ -123,17 +149,27 @@ def index_public_items(
             )
             return len(points)
 
+        def _stop_requested() -> bool:
+            return should_stop is not None and should_stop()
+
+        interrupted = False
         for it in iterator:
             batch.append(it)
             if len(batch) >= batch_size:
+                if _stop_requested():
+                    interrupted = True
+                    break
                 total_indexed += _flush_batch(batch)
                 batch.clear()
 
-        if batch:
-            total_indexed += _flush_batch(batch)
-            batch.clear()
+        if batch and not interrupted:
+            if _stop_requested():
+                interrupted = True
+            else:
+                total_indexed += _flush_batch(batch)
+                batch.clear()
 
-        return total_indexed
+        return IndexOutcome(indexed=total_indexed, interrupted=interrupted)
     finally:
         close_iter = getattr(iterator, "close", None)
         if close_iter is not None:

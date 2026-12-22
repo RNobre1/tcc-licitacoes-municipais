@@ -7,6 +7,7 @@ import time
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -76,8 +77,14 @@ def _make_memory_qdrant():
         for p in points:
             points_store[int(p.id)] = p
 
+    def _retrieve(collection_name: str, ids, with_payload=True, with_vectors=False):
+        return [
+            SimpleNamespace(id=i, payload=points_store[i].payload) for i in ids if i in points_store
+        ]
+
     points_store = points
     client.upsert.side_effect = _upsert
+    client.retrieve.side_effect = _retrieve
     client._stored_points = points_store
     return client
 
@@ -291,7 +298,7 @@ def test_update_daily_index_dry_run_collects_and_counts_without_writing_db_or_qd
             side_effect=AssertionError("build_public_items must not be called during --dry-run"),
         ),
         patch(
-            "semantic_index.daily_update.index_public_items",
+            "semantic_index.daily_update.index_public_items_resumable",
             side_effect=AssertionError("index_public_items must not be called during --dry-run"),
         ),
         patch(
@@ -401,7 +408,7 @@ def test_update_daily_index_dry_run_on_already_collected_and_built_day(tmp_path:
             side_effect=AssertionError("build_public_items must not be called during --dry-run"),
         ),
         patch(
-            "semantic_index.daily_update.index_public_items",
+            "semantic_index.daily_update.index_public_items_resumable",
             side_effect=AssertionError("index_public_items must not be called during --dry-run"),
         ),
         patch(
@@ -1317,7 +1324,8 @@ def _bulk_transport(total: int, *, on_item_fetch=None):
         if url.endswith("/itens"):
             if on_item_fetch is not None:
                 on_item_fetch(url)
-            return 200, [_item_payload(1, has_result=True)]
+            seq = url.split("/compras/2026/")[1].split("/")[0]
+            return 200, [_item_payload(1, desc=f"DEMO-Item sintetico {seq}", has_result=True)]
         return 404, {}
 
     return transport
@@ -1566,3 +1574,49 @@ def test_update_daily_index_passes_rate_limit_and_concurrency_to_transport_and_p
 
     assert retrying.call_args.kwargs["rate_limit"] == 0.5
     assert pool.call_args.kwargs["max_workers"] == 5
+
+
+class _StopAfterFirstEmbedding(FakeEmbeddingModel):
+    """Fake model that requests a clean stop as soon as its first batch is embedded."""
+
+    def __init__(self, stop, **kwargs):
+        super().__init__(**kwargs)
+        self._stop = stop
+        self._batches = 0
+
+    def embed_passages(self, passages):
+        vectors = super().embed_passages(passages)
+        self._batches += 1
+        if self._batches == 1:
+            self._stop.request()
+        return vectors
+
+
+def _run_day(tmp_path: Path, *, qdrant, model, stop=None) -> dict:
+    from semantic_index.daily_update import run_daily_index_update
+
+    return run_daily_index_update(
+        target_date_raw="2026-12-20",
+        transport=_bulk_transport(5),
+        embedding_model=model,
+        qdrant_client=qdrant,
+        log_file=tmp_path / "daily_runs.jsonl",
+        stop=stop,
+    )
+
+
+@pytest.mark.django_db
+def test_stop_during_indexing_finishes_batch_in_flight_and_records_interrupted(tmp_path: Path):
+    from semantic_index.daily_update import StopFlag
+
+    stop = StopFlag()
+    model = _StopAfterFirstEmbedding(stop, name="test-a3-model", revision="rev1", dimension=16)
+    qdrant = _make_memory_qdrant()
+
+    with patch("semantic_index.daily_update.DEFAULT_BATCH_SIZE", 2):
+        entry = _run_day(tmp_path, qdrant=qdrant, model=model, stop=stop)
+
+    assert entry["status"] == "interrupted"
+    assert entry["counts"]["points_indexed"] == 2
+    assert len(model.embedded_passages) == 2
+    assert len(qdrant._stored_points) == 2
