@@ -7,5 +7,11 @@ app_name = "pricing"
 urlpatterns: list[object] = [
     path("candidates/<int:candidate_id>/decision/", views.decide, name="decide"),
     path("items/<int:item_id>/screening/", views.screening, name="screening"),
+    path("items/<int:item_id>/method/", views.item_method, name="item_method"),
+    path(
+        "items/<int:item_id>/sample-justification/",
+        views.sample_justification,
+        name="sample_justification",
+    ),
     path("procurements/<int:procurement_id>/survey/", views.survey, name="survey"),
 ]

@@ -14,11 +14,18 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from ingestion.units import pricing_units_match
-from pricing.models import PriceSurvey, ScreeningDecision, ScreeningQuery
+from pricing.models import (
+    ESTIMATION_METHOD_CHOICES,
+    ItemEstimation,
+    PriceSurvey,
+    ScreeningDecision,
+    ScreeningQuery,
+)
 from procurement.forms import (
     LONG_DESCRIPTION_WARNING_MESSAGE,
     is_long_description,
 )
+from procurement.models import RequestedItem
 from procurement.repository import get_item, get_procurement, get_procurement_for_item
 from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -40,6 +47,7 @@ from .estimation import (
     EstimationMethod,
     build_calculation_memo,
     requires_justification,
+    resolve_estimation_method,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .search_outcome import (
@@ -62,6 +70,7 @@ PAGE_FETCH_BUDGET_SECONDS = 3.0
 _NON_WHITESPACE_C0_TRANS = str.maketrans(
     "", "", "".join(chr(code) for code in range(0x20) if not chr(code).isspace())
 )
+_ESTIMATION_METHOD_LABELS = dict(ESTIMATION_METHOD_CHOICES)
 
 _EMBEDDING_MODEL: Any = None
 _EMBEDDING_MODEL_LOCK = threading.Lock()
@@ -582,7 +591,19 @@ class EstimatePanel(dict):
             "counted_candidate_ids",
             "discarded_candidate_ids",
             "flagged_candidate_ids",
+            "manually_disregarded_candidate_ids",
             "calculation_memo",
+            "estimated_value",
+            "estimation_method",
+            "estimation_method_label",
+            "method_source",
+            "survey_method",
+            "survey_method_label",
+            "item_method",
+            "method_justification",
+            "method_justification_missing",
+            "sample_justification",
+            "estimation_method_choices",
         }
     )
 
@@ -592,7 +613,20 @@ class EstimatePanel(dict):
         counted_candidate_ids: set[int] | None = None,
         discarded_candidate_ids: set[int] | None = None,
         flagged_candidate_ids: set[int] | None = None,
+        manually_disregarded_candidate_ids: set[int] | None = None,
         calculation_memo: CalculationMemo | None = None,
+        *,
+        estimated_value: Decimal | None = None,
+        estimation_method: str = "",
+        estimation_method_label: str = "",
+        method_source: str = "",
+        survey_method: str = "",
+        survey_method_label: str = "",
+        item_method: str = "",
+        method_justification: str = "",
+        method_justification_missing: bool = False,
+        sample_justification: str = "",
+        estimation_method_choices: list[tuple[str, str]] | None = None,
     ):
         super().__init__(data)
         self.counted_candidate_ids = (
@@ -604,7 +638,27 @@ class EstimatePanel(dict):
         self.flagged_candidate_ids = (
             flagged_candidate_ids if flagged_candidate_ids is not None else set()
         )
+        self.manually_disregarded_candidate_ids = (
+            manually_disregarded_candidate_ids
+            if manually_disregarded_candidate_ids is not None
+            else set()
+        )
         self.calculation_memo = calculation_memo
+        self.estimated_value = estimated_value
+        self.estimation_method = estimation_method
+        self.estimation_method_label = estimation_method_label
+        self.method_source = method_source
+        self.survey_method = survey_method
+        self.survey_method_label = survey_method_label
+        self.item_method = item_method
+        self.method_justification = method_justification
+        self.method_justification_missing = method_justification_missing
+        self.sample_justification = sample_justification
+        self.estimation_method_choices = (
+            list(estimation_method_choices)
+            if estimation_method_choices is not None
+            else list(ESTIMATION_METHOD_CHOICES)
+        )
 
     def __getitem__(self, item):
         if item in self._EXTRA_KEYS:
@@ -650,6 +704,35 @@ def build_estimate_panel(
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
 
+    survey_method = ""
+    item_method = ""
+    method_justification = ""
+    sample_justification = ""
+    manual_disregards: dict[int, str] = {}
+    if isinstance(item, RequestedItem) and item.pk is not None:
+        price_survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
+        if price_survey is not None:
+            survey_method = price_survey.estimation_method
+        item_estimation = ItemEstimation.objects.filter(item=item).first()
+        if item_estimation is not None:
+            item_method = item_estimation.estimation_method
+            method_justification = item_estimation.method_justification
+            sample_justification = item_estimation.sample_justification
+        manual_disregards = dict(
+            ScreeningDecision.objects.filter(
+                item=item,
+                decision=ScreeningDecision.Decision.ACCEPT,
+                manually_disregarded=True,
+            ).values_list("candidate_id", "disregard_justification")
+        )
+
+    effective_method, method_source = resolve_estimation_method(survey_method, item_method)
+    effective_method_value = effective_method.value if effective_method is not None else ""
+    method_source_value = method_source.value if method_source is not None else ""
+    estimation_method_label = _ESTIMATION_METHOD_LABELS.get(effective_method_value, "")
+    survey_method_label = _ESTIMATION_METHOD_LABELS.get(survey_method, "")
+    method_justification_missing = bool(item_method and not method_justification.strip())
+
     accepted_candidates = [
         c
         for c in calculation_candidates
@@ -659,13 +742,31 @@ def build_estimate_panel(
             and c.usable_calculation_price is not None
         )
     ]
-    memo = build_calculation_memo(accepted_candidates)
+    memo = build_calculation_memo(
+        accepted_candidates,
+        estimation_method=effective_method,
+        method_source=method_source,
+        manual_disregards=manual_disregards,
+    )
 
     if memo.remaining_count == 0:
         return EstimatePanel(
             EMPTY_PANEL,
             counted_candidate_ids=set(),
+            discarded_candidate_ids=memo.discarded_candidate_ids,
+            flagged_candidate_ids=memo.flagged_candidate_ids,
+            manually_disregarded_candidate_ids=memo.manually_disregarded_candidate_ids,
             calculation_memo=memo,
+            estimated_value=None,
+            estimation_method=effective_method_value,
+            estimation_method_label=estimation_method_label,
+            method_source=method_source_value,
+            survey_method=survey_method,
+            survey_method_label=survey_method_label,
+            item_method=item_method,
+            method_justification=method_justification,
+            method_justification_missing=method_justification_missing,
+            sample_justification=sample_justification,
         )
 
     remaining_prices = [entry.price for entry in memo.remaining_entries]
@@ -680,7 +781,18 @@ def build_estimate_panel(
         counted_candidate_ids=memo.counted_candidate_ids,
         discarded_candidate_ids=memo.discarded_candidate_ids,
         flagged_candidate_ids=memo.flagged_candidate_ids,
+        manually_disregarded_candidate_ids=memo.manually_disregarded_candidate_ids,
         calculation_memo=memo,
+        estimated_value=memo.estimated_value,
+        estimation_method=effective_method_value,
+        estimation_method_label=estimation_method_label,
+        method_source=method_source_value,
+        survey_method=survey_method,
+        survey_method_label=survey_method_label,
+        item_method=item_method,
+        method_justification=method_justification,
+        method_justification_missing=method_justification_missing,
+        sample_justification=sample_justification,
     )
 
 
@@ -937,6 +1049,7 @@ def screening(request, item_id):
         {
             "procurement": procurement,
             "item": item,
+            "item_id": item.id,
             "candidates": candidates,
             "decisions": decisions,
             "proximities": proximities,
@@ -977,3 +1090,70 @@ def survey(request, procurement_id: int):
         methodology_justification=methodology_justification,
     )
     return redirect("procurement:detail", procurement_id=procurement.id)
+
+
+@require_POST
+def item_method(request, item_id: int):
+    """Save or reset item-level estimation method override and return OOB estimate panel."""
+    item = get_item(item_id)
+    if item is None:
+        raise Http404("Item not found")
+
+    action = request.POST.get("action", "")
+    if action == "reset":
+        ItemEstimation.record_method(
+            item=item,
+            estimation_method="",
+            method_justification="",
+        )
+    else:
+        estimation_method = request.POST.get("estimation_method", "")
+        valid_methods = {"", *(m.value for m in EstimationMethod)}
+        if estimation_method not in valid_methods:
+            return HttpResponseBadRequest(b"Invalid estimation method")
+
+        method_justification = (
+            ""
+            if estimation_method == ""
+            else (request.POST.get("method_justification") or "").strip()
+        )
+        ItemEstimation.record_method(
+            item=item,
+            estimation_method=estimation_method,
+            method_justification=method_justification,
+        )
+
+    estimate, _ = build_item_estimate_panel(item)
+    return render(
+        request,
+        "pricing/_estimate_panel.html",
+        {
+            "estimate": estimate,
+            "item_id": item.id,
+            "hx_swap_oob": True,
+        },
+    )
+
+
+@require_POST
+def sample_justification(request, item_id: int):
+    """Save item-level sample justification (< 3 prices) and return OOB estimate panel."""
+    item = get_item(item_id)
+    if item is None:
+        raise Http404("Item not found")
+
+    justification = (request.POST.get("sample_justification") or "").strip()
+    ItemEstimation.record_sample_justification(
+        item=item,
+        sample_justification=justification,
+    )
+    estimate, _ = build_item_estimate_panel(item)
+    return render(
+        request,
+        "pricing/_estimate_panel.html",
+        {
+            "estimate": estimate,
+            "item_id": item.id,
+            "hx_swap_oob": True,
+        },
+    )

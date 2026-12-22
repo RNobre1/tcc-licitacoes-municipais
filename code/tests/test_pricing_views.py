@@ -30,6 +30,16 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
+def _normalize_panel(panel_html: str) -> str:
+    cleaned = re.sub(r'\s+hx-swap-oob="true"', "", panel_html)
+    cleaned = re.sub(
+        r'(<input type="hidden" name="csrfmiddlewaretoken" value=")[^"]*(")',
+        r"\1TOKEN\2",
+        cleaned,
+    )
+    return _flat(cleaned)
+
+
 def _row(html: str, candidate_id: int) -> str:
     match = re.search(rf'<tr id="candidate-{candidate_id}".*?</tr>', html, re.S)
     return match.group(0) if match else ""
@@ -778,8 +788,7 @@ def test_estimate_panel_page_and_swap_parity(client):
             page_panel = re.search(
                 r'<section id="estimate-panel".*?</section>', updated_page.content.decode(), re.S
             ).group(0)
-            swap_panel_clean = re.sub(r'\s+hx-swap-oob="true"', "", swap_panel)
-            assert _flat(swap_panel_clean) == _flat(page_panel)
+            assert _normalize_panel(swap_panel) == _normalize_panel(page_panel)
 
 
 def test_candidate_calculation_label_agrees_with_builder_counted_candidates(client):
@@ -1938,8 +1947,7 @@ def test_estimate_panel_parity_and_notice_when_accepted_candidate_is_out_of_curr
     page_panel = re.search(
         r'<section id="estimate-panel".*?</section>', page_one_out.content.decode(), re.S
     ).group(0)
-    swap_panel_clean = re.sub(r'\s+hx-swap-oob="true"', "", swap_panel)
-    assert _flat(swap_panel_clean) == _flat(page_panel)
+    assert _normalize_panel(swap_panel) == _normalize_panel(page_panel)
     assert "1 aceito fora da lista atual" in page_one_out.content.decode()
 
     # Accept C (also out of current list) -> 2 accepted out of current list
@@ -3755,8 +3763,7 @@ def test_screening_and_decide_render_discarded_mad_outlier_and_panel_parity(clie
 
     swap_panel = re.search(r'<section id="estimate-panel".*?</section>', swap_html, re.S).group(0)
     page_panel = re.search(r'<section id="estimate-panel".*?</section>', page_html, re.S).group(0)
-    swap_panel_clean = re.sub(r'\s+hx-swap-oob="true"', "", swap_panel)
-    assert _flat(swap_panel_clean) == _flat(page_panel)
+    assert _normalize_panel(swap_panel) == _normalize_panel(page_panel)
 
 
 def test_screening_and_decide_render_flagged_mad_outlier_for_four_prices(client):
