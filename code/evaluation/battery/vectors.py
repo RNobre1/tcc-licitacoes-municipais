@@ -43,13 +43,7 @@ def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     os.replace(tmp_path, path)
 
 
-def _package_version(package_name: str, module_name: str | None = None) -> str | None:
-    mod_key = module_name or package_name.replace("-", "_")
-    loaded = sys.modules.get(mod_key)
-    if loaded is not None:
-        version = getattr(loaded, "__version__", None)
-        if isinstance(version, str):
-            return version
+def _package_version(package_name: str) -> str | None:
     try:
         return importlib.metadata.version(package_name)
     except importlib.metadata.PackageNotFoundError:
@@ -61,7 +55,7 @@ def _collect_library_versions() -> dict[str, str | None]:
         "python": sys.version.split()[0],
         "numpy": np.__version__,
         "torch": _package_version("torch"),
-        "sentence_transformers": _package_version("sentence-transformers", "sentence_transformers"),
+        "sentence_transformers": _package_version("sentence-transformers"),
         "transformers": _package_version("transformers"),
     }
 
