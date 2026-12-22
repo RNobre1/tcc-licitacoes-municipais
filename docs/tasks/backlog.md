@@ -406,6 +406,7 @@ texto.
 | Literatura sobre declaração de uso de IA em trabalho acadêmico: prática, modelos e evidência | Autor | aberto — levantamento por resumo feito em 21/12, com oito artigos na seção 6.4 de `docs/pesquisas/declaracao-de-uso-de-ia.md`; busca mais ampla pelo Consensus encomendada em 21/12; leitura integral e conferência de metadados pendentes |
 | Trocar a cópia da ABMES da Portaria Capes nº 494/2026 pela do DOU, quando a busca do DOU voltar, e ler por inteiro a Resolução e a Portaria antes de citá-las | Autor | aberto desde 21/12 — o PDF da página da Capes serve outro documento |
 | Acompanhar o modelo de declaração da Capes (art. 39 da Portaria 494/2026) e a política da UFOPA, até o fim do prazo de adequação, por volta de 12/11/2027 | Autor | aberto |
+| Fontes da ordenação do RF23 no texto (C16): ler por inteiro, guardar o PDF em `TCC/papers/`, conferir os metadados e só então citar. São Latifis et al. (2026) e Chomicki (2003), sobre o escore único; Tofallis (2015) e Morley et al. (2018), sobre a razão logarítmica; Pena-Marin et al. (2026), sobre as duas casas; e Schley e Weingarten (2026), Kazak et al. (2026) e Azzopardi (2021), sobre a ancoragem | Autor | aberto desde 22/12 — o texto do branch `docs/ordenacao-do-rf23` deixa as quatro em `\pendente`. Nenhuma está em `refs.bib`. Chomicki foi lido em preprint, Schley e Weingarten num manuscrito em revisão, e Pena-Marin só no resumo. As pesquisas estão em `docs/pesquisas/ordenacao-por-duas-dimensoes.md` e `docs/pesquisas/precisao-do-fator-de-proximidade.md` |
 
 ---
 
