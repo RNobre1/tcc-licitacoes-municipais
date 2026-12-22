@@ -72,6 +72,7 @@ Siglas das fontes: **V-ajuste** = [[../validações/2026-12-05-rodada-de-ajuste-
 | Conjunto julgado: união das descrições distintas dos dez primeiros dos dois métodos, com empatados na fronteira; 2.056 pares | 2.056 | V-r1, "Configuração" |
 | Em 10 dos 94 grupos empatados na fronteira, a amostra de 20 foi usada | 10; 94; 20 | [[../sessões/2026-12-05]], item 18 |
 | A amostra de fronteira atingiu 10 dos 139 itens | 10; 139 | Campo agregado `pool_diagnostics.items_with_any_boundary_sampling` do JSON de pontuação do R1, em `dados-dominio/avaliacao/julgamento/` (não versionado). Só esta contagem foi levada ao texto; o campo é calculado em `judgment_score.py` (`items_with_bg_sampled`) |
+| Nenhum dos 139 itens tem menos de dez preços no espaço de busca; denominador de dez para todos | 0; 139 | Campo agregado `pool_diagnostics.corpus_lt_10_count` do mesmo JSON (não versionado), valor 0, sobre `pool_diagnostics.items_count` = 139. O código (`judgment_score.py`, linhas 532-538 e 575, 1175) conta os itens cujo `corpus_size`, o tamanho de C(q) calculado em `judgment_pool.py` (linhas 244-250), fica abaixo de `R1_CUTOFF` = 10, sobre todos os itens do pool; a decisão [[../decisões/2026-12-05-r1-por-precisao-julgada]] manda contá-los |
 | Primeira exportação com 2.051 pares; cinco julgados antes da chave; nenhuma resposta mudou | 2.051; 5 | V-r1, "Exportação" |
 | 10.000 reamostras de itens, 10.000 permutações, semente 42 | 10.000; 42 | V-r1, "Pontuação" |
 | P\@10: Arctic 0,586; BM25 0,501; diferença +0,084; IC 95% [+0,040; +0,128]; IC 90% [+0,047; +0,121]; p = 0,0007; inconclusivo | os da tabela | V-r1, "Resultado" |
@@ -184,10 +185,6 @@ Nenhuma entrada foi acrescentada ao `refs.bib`.
   fonte de cada um por inteiro. Não há entrada em `refs.bib`.
 - \pendente no texto: examinar os 4 pares do gabarito que o autor julgou "não"
   (V-r1 deixa para junto da concordância).
-- \pendente no texto, junto da descrição do conjunto julgado: registrar a contagem dos
-  itens com menos de dez preços no espaço de busca (a decisão de 05/12 manda relatar; a
-  validação não traz). O mesmo JSON de pontuação que deu a contagem da amostra de fronteira
-  tem um campo com essa contagem, mas o coordenador autorizou levar ao texto só a primeira.
 - \pendente no texto, na citação do EmbeddingGemma e do Serafim: a descrição do Serafim
   como codificador de sentenças da variante IR espera a mesma leitura da fonte.
 - Não há G(σ) nem R2 na partição de medição.
