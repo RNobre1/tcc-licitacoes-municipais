@@ -405,6 +405,10 @@ def pending_daily_days(log_path: Path, *, until: date) -> list[tuple[date, str |
         elif not _success_is_final(entry):
             pending.append((day, "success before the day ended"))
         day += timedelta(days=1)
+    # Days that never ran, were interrupted or failed come first, in date order; days that
+    # finished with partial failures come last, so one that keeps failing cannot hold back
+    # the days after it when --max-days limits a pass.
+    pending.sort(key=lambda item: (item[1] == "partial_failure", item[0]))
     return pending
 
 

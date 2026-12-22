@@ -547,3 +547,42 @@ def test_update_warns_when_the_day_is_not_finished_yet(
     )
 
     assert ("will be redone" in err.getvalue()) is expect_warning
+
+
+@pytest.mark.django_db
+def test_max_days_runs_unfinished_days_before_partial_failures(clock_on_21_dec):
+    _registry(
+        ("2026-12-16", "success"),
+        ("2026-12-17", "partial_failure"),
+        ("2026-12-18", "interrupted"),
+    )
+    listing_calls: list[date] = []
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-20",
+        "--max-days",
+        "2",
+        transport=_daily_transport(listing_calls=listing_calls),
+        embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+        qdrant_client=_make_memory_qdrant(),
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert listing_calls == [date(2026, 12, 18), date(2026, 12, 19)]
+
+
+def test_catch_up_list_shows_partial_failures_last(clock_on_21_dec):
+    _registry(
+        ("2026-12-16", "success"),
+        ("2026-12-17", "partial_failure"),
+        ("2026-12-18", "interrupted"),
+    )
+    out = io.StringIO()
+
+    call_command("catch_up_daily_index", "--list", "--until", "2026-12-20", stdout=out)
+
+    days = [line.split()[0] for line in out.getvalue().splitlines()]
+    assert days == ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-17"]
