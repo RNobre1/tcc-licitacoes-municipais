@@ -26,6 +26,17 @@ def _quantize_displayed_upper(bound: float) -> Decimal:
     return Decimal(str(bound)).quantize(_CENTAVO, rounding=ROUND_FLOOR)
 
 
+class EstimationMethod(StrEnum):
+    MEAN = "mean"
+    MEDIAN = "median"
+    MIN = "min"
+
+
+class EstimationMethodSource(StrEnum):
+    SURVEY = "survey"
+    ITEM = "item"
+
+
 class CalculationPriceStatus(StrEnum):
     USED = "used"
     DISCARDED = "discarded"
