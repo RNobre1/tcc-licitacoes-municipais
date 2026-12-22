@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import math
 import os
 import random
 import re
@@ -15,6 +16,11 @@ from typing import Any
 from evaluation.files import atomic_write_json
 
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
+MAX_BLOCK_ITEMS = 3
+# Optional report fields shown with the description once the item starts.
+OPTIONAL_ITEM_FIELDS: tuple[str, str] = ("unit", "quantity")
+# "per-pair": one coin per pair, as before. "per-session": one coin for the whole session.
+PAIR_ORDERS: tuple[str, str] = ("per-pair", "per-session")
 
 
 def _find_git_repo_root(path: Path) -> Path | None:
@@ -52,25 +58,42 @@ def _json_for_html_script(value: Any) -> str:
     )
 
 
-def validate_timing_session_input(raw_items: Any) -> list[dict[str, str]]:
-    """Validate and extract strictly (procurement, item, description) from input items."""
+def _optional_item_value(entry: Mapping[str, Any], field: str, idx: int) -> Any:
+    """Return an optional unit or quantity verbatim; refuse it when present but unusable."""
+    value = entry[field]
+    if field == "unit":
+        valid = isinstance(value, str) and value != "" and not value.isspace()
+    else:
+        valid = (isinstance(value, str) and value.strip() != "") or (
+            isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+        )
+    if not valid:
+        raise ValueError(f"Input entry {idx} has an invalid {field!r}")
+    return value
+
+
+def validate_timing_session_input(raw_items: Any) -> list[dict[str, Any]]:
+    """Validate and extract (procurement, item, description) and optional unit/quantity."""
     if not isinstance(raw_items, list) or not raw_items:
         raise ValueError("Timing session input must be a non-empty JSON list")
 
     seen_keys: set[tuple[str, str]] = set()
     counts_by_procurement: dict[str, int] = {}
-    cleaned: list[dict[str, str]] = []
+    cleaned: list[dict[str, Any]] = []
 
     for idx, entry in enumerate(raw_items):
         if not isinstance(entry, Mapping):
             raise ValueError(f"Input entry {idx} must be a JSON object")
 
-        extracted: dict[str, str] = {}
+        extracted: dict[str, Any] = {}
         for field in ("procurement", "item", "description"):
             val = entry.get(field)
             if not isinstance(val, str) or not val.strip():
                 raise ValueError(f"Input entry {idx} must have a non-empty string {field!r}")
             extracted[field] = val
+        for field in OPTIONAL_ITEM_FIELDS:
+            if field in entry:
+                extracted[field] = _optional_item_value(entry, field, idx)
 
         key = (extracted["procurement"], extracted["item"])
         if key in seen_keys:
@@ -91,14 +114,20 @@ def validate_timing_session_input(raw_items: Any) -> list[dict[str, str]]:
     return cleaned
 
 
-def compute_input_sha256(items: Sequence[Mapping[str, str]]) -> str:
-    """Compute canonical permutation-invariant SHA-256 over (procurement, item, description)."""
+def _present_item_fields(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the optional fields the input actually carries, so absent ones keep old hashes."""
+    return {field: entry[field] for field in OPTIONAL_ITEM_FIELDS if field in entry}
+
+
+def compute_input_sha256(items: Sequence[Mapping[str, Any]]) -> str:
+    """Compute canonical permutation-invariant SHA-256 over the input items."""
     canonical = sorted(
         (
             {
                 "procurement": entry["procurement"],
                 "item": entry["item"],
                 "description": entry["description"],
+                **_present_item_fields(entry),
             }
             for entry in items
         ),
@@ -115,7 +144,9 @@ def compute_plan_sha256(plan_payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def split_into_balanced_blocks[T](items: Sequence[T], max_size: int = 5) -> list[list[T]]:
+def split_into_balanced_blocks[T](
+    items: Sequence[T], max_size: int = MAX_BLOCK_ITEMS
+) -> list[list[T]]:
     """Split a sequence into blocks of at most `max_size` with sizes as equal as possible."""
     if max_size <= 0:
         raise ValueError(f"max_size must be positive, got {max_size}")
@@ -139,16 +170,21 @@ def create_timing_session_plan(
     *,
     seed: int = 42,
     rehearsal: bool = False,
+    pair_order: str = "per-pair",
 ) -> dict[str, Any]:
     """Build the seeded R3 timing session plan according to the pre-registered rules."""
+    if pair_order not in PAIR_ORDERS:
+        raise ValueError(f"pair_order must be one of {', '.join(PAIR_ORDERS)}, got {pair_order!r}")
     items = validate_timing_session_input(list(raw_items))
     input_sha256 = compute_input_sha256(items)
 
-    by_procurement: dict[str, list[dict[str, str]]] = {}
+    by_procurement: dict[str, list[dict[str, Any]]] = {}
     for entry in items:
         by_procurement.setdefault(entry["procurement"], []).append(entry)
 
     rng = random.Random(seed)
+    # Kept apart from rng so both pair orders draw the same pairs for the same seed.
+    session_system_first = random.Random(f"timing-session-pair-order:{seed}").random() < 0.5
     raw_pairs: list[dict[str, Any]] = []
 
     for proc in sorted(by_procurement):
@@ -164,15 +200,19 @@ def create_timing_session_plan(
             else:
                 cur_items.append(proc_items[-1])
 
-        sys_blocks = split_into_balanced_blocks(sys_items, max_size=5)
-        cur_blocks = split_into_balanced_blocks(cur_items, max_size=5)
+        sys_blocks = split_into_balanced_blocks(sys_items, max_size=MAX_BLOCK_ITEMS)
+        cur_blocks = split_into_balanced_blocks(cur_items, max_size=MAX_BLOCK_ITEMS)
         n_pairs = max(len(sys_blocks), len(cur_blocks))
 
         for i in range(n_pairs):
             has_sys = i < len(sys_blocks)
             has_cur = i < len(cur_blocks)
             if has_sys and has_cur:
-                if rng.random() < 0.5:
+                pair_coin_system_first = rng.random() < 0.5  # drawn in both orders
+                system_first = (
+                    session_system_first if pair_order == "per-session" else pair_coin_system_first
+                )
+                if system_first:
                     blocks_spec = [
                         ("system", sys_blocks[i]),
                         ("current_tool", cur_blocks[i]),
@@ -212,6 +252,7 @@ def create_timing_session_plan(
                         "procurement": entry["procurement"],
                         "item": entry["item"],
                         "description": entry["description"],
+                        **_present_item_fields(entry),
                         "condition": cond,
                         "block": block_counter,
                         "pair": pair_idx,
@@ -238,6 +279,7 @@ def create_timing_session_plan(
     plan_body: dict[str, Any] = {
         "seed": int(seed),
         "rehearsal": bool(rehearsal),
+        "pair_order": pair_order,
         "input_sha256": input_sha256,
         "items_count": len(plan_items),
         "blocks_count": block_counter,
@@ -319,6 +361,8 @@ h1{font-size:22px;margin:0}
   min-height:92px;margin:12px 0
 }
 .desc-hidden{color:var(--muted);font-style:italic;font-size:17px}
+.desc-meta{margin-top:12px;font-size:17px;color:var(--muted)}
+.desc-meta strong{color:var(--fg);font-weight:600}
 .metrics-row{
   display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;
   margin:14px 0;padding:12px 14px;border-radius:10px;
@@ -1635,7 +1679,27 @@ function render() {
     hiddenSpan.textContent = "Descrição oculta até clicar em Iniciar.";
     descBox.appendChild(hiddenSpan);
   } else {
-    descBox.textContent = item.description;
+    const descText = document.createElement("div");
+    descText.textContent = item.description;
+    descBox.appendChild(descText);
+    if (item.unit !== undefined || item.quantity !== undefined) {
+      const metaEl = document.createElement("div");
+      metaEl.className = "desc-meta";
+      if (item.unit !== undefined) {
+        metaEl.appendChild(document.createTextNode("Unidade: "));
+        const unitVal = document.createElement("strong");
+        unitVal.textContent = String(item.unit);
+        metaEl.appendChild(unitVal);
+      }
+      if (item.quantity !== undefined) {
+        if (item.unit !== undefined) metaEl.appendChild(document.createTextNode(" · "));
+        metaEl.appendChild(document.createTextNode("Quantidade: "));
+        const qtyVal = document.createElement("strong");
+        qtyVal.textContent = String(item.quantity);
+        metaEl.appendChild(qtyVal);
+      }
+      descBox.appendChild(metaEl);
+    }
   }
   card.appendChild(descBox);
 
@@ -1964,6 +2028,7 @@ def build_timing_session_page(
     output_path: Path | str | None = None,
     seed: int = 42,
     rehearsal: bool = False,
+    pair_order: str = "per-pair",
 ) -> dict[str, Any]:
     """Generate and write the seeded timing session plan JSON, then build the offline HTML page."""
     in_path = Path(input_path)
@@ -1975,7 +2040,9 @@ def build_timing_session_page(
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError(f"Invalid timing session input JSON file: {in_path}") from exc
 
-    plan = create_timing_session_plan(raw_items, seed=seed, rehearsal=rehearsal)
+    plan = create_timing_session_plan(
+        raw_items, seed=seed, rehearsal=rehearsal, pair_order=pair_order
+    )
 
     out_html = (
         Path(output_path)
@@ -2030,6 +2097,7 @@ def build_timing_session_page(
         "output_path": str(out_html),
         "seed": int(seed),
         "rehearsal": bool(rehearsal),
+        "pair_order": plan["pair_order"],
         "items_count": plan["items_count"],
         "blocks_count": plan["blocks_count"],
         "pairs_count": plan["pairs_count"],

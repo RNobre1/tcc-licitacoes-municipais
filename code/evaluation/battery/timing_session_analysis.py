@@ -1,13 +1,14 @@
-"""Pre-registered R3 timing session analysis and stratified bootstrap (Part 2)."""
+"""Pre-registered R3 timing session analysis and stratified log-time t-interval (Part 2)."""
 
 from __future__ import annotations
 
 import json
 import math
-import random
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+
+from scipy import stats
 
 from evaluation.battery.timing_session_page import (
     compute_plan_sha256,
@@ -18,6 +19,7 @@ from evaluation.files import atomic_write_json
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 VALID_OUTCOMES: frozenset[str] = frozenset({"done", "no_price"})
 GAP_EVENT_TYPES: frozenset[str] = frozenset({"closed_gap", "suspended_gap"})
+INTERVAL_METHOD = "t_on_log_time"
 R3_ACCEPTANCE_MARGIN = 0.80
 R3_TIE_LOWER = 0.80
 R3_TIE_UPPER = 1.25
@@ -63,27 +65,27 @@ def evaluate_r3_acceptance(
     }
 
 
-def _percentile_interval(sorted_values: Sequence[float], alpha: float) -> list[float]:
-    n = len(sorted_values)
-    lower_idx = int((alpha / 2.0) * n)
-    upper_idx = min(int((1.0 - alpha / 2.0) * n), n - 1)
-    return [float(sorted_values[lower_idx]), float(sorted_values[upper_idx])]
+def _strata_sizes_from_records(records: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, int]]:
+    counts: dict[tuple[str, str], int] = {}
+    for rec in records:
+        key = (str(rec["procurement"]), str(rec["condition"]))
+        counts[key] = counts.get(key, 0) + 1
+    strata_sizes: dict[str, dict[str, int]] = {}
+    for proc, cond in sorted(counts):
+        strata_sizes.setdefault(proc, {})[cond] = counts[(proc, cond)]
+    return strata_sizes
 
 
-def stratified_geometric_mean_ratio_bootstrap(
-    records: Sequence[Mapping[str, Any]],
-    *,
-    n_resamples: int = 10000,
-    seed: int = 42,
-) -> dict[str, Any]:
-    """Compute geometric-mean time ratio and stratified percentile bootstrap CIs.
+def log_time_ratio_t_interval(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Compute geometric-mean time ratio and Student-t CIs on log active time (C42).
 
-    Resamples items with replacement within each (procurement, condition) stratum,
-    preserving every stratum's exact size.
+    Fits cells (procurement, condition) on ``x = ln(active_seconds)``:
+    - ``d = mean(x_system) - mean(x_current_tool)``, ``ratio = exp(d)``
+    - ``df = n - num_nonempty_cells``
+    - ``s² = sum_cells sum_items (x - cell_mean)² / df``
+    - ``se = sqrt(s² * (1/n_system + 1/n_current_tool))``
+    - CIs: ``exp(d ± t(1 - α/2; df) * se)`` via ``scipy.stats.t.ppf``.
     """
-    if n_resamples <= 0:
-        raise ValueError(f"n_resamples must be positive, got {n_resamples}")
-
     strata_logs: dict[tuple[str, str], list[float]] = {}
     logs_by_condition: dict[str, list[float]] = {"system": [], "current_tool": []}
 
@@ -102,42 +104,44 @@ def stratified_geometric_mean_ratio_bootstrap(
     if not logs_by_condition["system"] or not logs_by_condition["current_tool"]:
         raise ValueError("Both 'system' and 'current_tool' conditions must have at least one item")
 
-    mean_log_sys = sum(logs_by_condition["system"]) / len(logs_by_condition["system"])
-    mean_log_cur = sum(logs_by_condition["current_tool"]) / len(logs_by_condition["current_tool"])
+    sys_sorted = sorted(logs_by_condition["system"])
+    cur_sorted = sorted(logs_by_condition["current_tool"])
+    n_sys = len(sys_sorted)
+    n_cur = len(cur_sorted)
+    mean_log_sys = sum(sys_sorted) / n_sys
+    mean_log_cur = sum(cur_sorted) / n_cur
+    d = mean_log_sys - mean_log_cur
     geom_sys = math.exp(mean_log_sys)
     geom_cur = math.exp(mean_log_cur)
-    ratio = math.exp(mean_log_sys - mean_log_cur)
+    ratio = math.exp(d)
 
     sorted_strata_keys = sorted(strata_logs.keys())
-    rng = random.Random(seed)
-    boot_ratios: list[float] = []
-
-    for _ in range(n_resamples):
-        sum_sys = 0.0
-        n_sys = 0
-        sum_cur = 0.0
-        n_cur = 0
-        for proc, cond in sorted_strata_keys:
-            vals = strata_logs[(proc, cond)]
-            k = len(vals)
-            drawn_sum = sum(vals[rng.randrange(k)] for _ in range(k))
-            if cond == "system":
-                sum_sys += drawn_sum
-                n_sys += k
-            else:
-                sum_cur += drawn_sum
-                n_cur += k
-        boot_ratios.append(math.exp((sum_sys / n_sys) - (sum_cur / n_cur)))
-
-    boot_ratios.sort()
-    ci_95 = _percentile_interval(boot_ratios, alpha=0.05)
-    ci_90 = _percentile_interval(boot_ratios, alpha=0.10)
+    n_total = n_sys + n_cur
+    df = n_total - len(sorted_strata_keys)
 
     strata_sizes: dict[str, dict[str, int]] = {}
+    ss_residual = 0.0
     for proc, cond in sorted_strata_keys:
-        strata_sizes.setdefault(proc, {})[cond] = len(strata_logs[(proc, cond)])
+        vals = sorted(strata_logs[(proc, cond)])
+        k = len(vals)
+        strata_sizes.setdefault(proc, {})[cond] = k
+        cell_mean = sum(vals) / k
+        ss_residual += sum((x - cell_mean) ** 2 for x in vals)
+
+    if df < 1:
+        log_residual_variance: float | None = None
+        ci_95: list[float] | None = None
+        ci_90: list[float] | None = None
+    else:
+        log_residual_variance = ss_residual / df
+        se = math.sqrt(log_residual_variance * (1.0 / n_sys + 1.0 / n_cur))
+        t_95 = float(stats.t.ppf(0.975, df))
+        t_90 = float(stats.t.ppf(0.95, df))
+        ci_95 = [math.exp(d - t_95 * se), math.exp(d + t_95 * se)]
+        ci_90 = [math.exp(d - t_90 * se), math.exp(d + t_90 * se)]
 
     return {
+        "interval_method": INTERVAL_METHOD,
         "ratio": ratio,
         "geom_mean_seconds": {
             "system": geom_sys,
@@ -145,8 +149,8 @@ def stratified_geometric_mean_ratio_bootstrap(
         },
         "ci_95": ci_95,
         "ci_90": ci_90,
-        "n_resamples": int(n_resamples),
-        "seed": int(seed),
+        "degrees_of_freedom": int(df),
+        "log_residual_variance": log_residual_variance,
         "strata_sizes": strata_sizes,
     }
 
@@ -424,13 +428,8 @@ def analyze_timing_session(
     plan_path: Path | str,
     export_paths: Sequence[Path | str],
     output_path: Path | str | None = None,
-    n_bootstrap_resamples: int = 10000,
-    seed: int = 42,
 ) -> dict[str, Any]:
     """Analyze exported R3 timing session JSON files against the pre-registered rule."""
-    if n_bootstrap_resamples <= 0:
-        raise ValueError(f"n_bootstrap_resamples must be positive, got {n_bootstrap_resamples}")
-
     if output_path is not None:
         _validate_output_privacy(Path(output_path))
 
@@ -460,63 +459,64 @@ def analyze_timing_session(
         by_cond_records[rec["condition"]].append(rec)
 
     if is_complete:
-        boot = stratified_geometric_mean_ratio_bootstrap(
-            merged,
-            n_resamples=n_bootstrap_resamples,
-            seed=seed,
-        )
-        acceptance = evaluate_r3_acceptance(
-            boot["ratio"],
-            boot["ci_95"][0],
-            boot["ci_95"][1],
-            boot["ci_90"][0],
-            boot["ci_90"][1],
-        )
+        t_res = log_time_ratio_t_interval(merged)
+        if t_res["ci_95"] is not None and t_res["ci_90"] is not None:
+            acceptance = evaluate_r3_acceptance(
+                t_res["ratio"],
+                t_res["ci_95"][0],
+                t_res["ci_95"][1],
+                t_res["ci_90"][0],
+                t_res["ci_90"][1],
+            )
+            outcome_val: str | None = acceptance["outcome"]
+            below_margin_val: bool | None = acceptance["inconclusive_point_below_margin"]
+        else:
+            outcome_val = None
+            below_margin_val = None
         decisive_block: dict[str, Any] = {
             "items_count": done_items_count,
             "items_by_condition": {c: len(by_cond_records[c]) for c in VALID_CONDITIONS},
-            "geom_mean_seconds": boot["geom_mean_seconds"],
-            "ratio": boot["ratio"],
-            "ci_95": boot["ci_95"],
-            "ci_90": boot["ci_90"],
-            "outcome": acceptance["outcome"],
-            "inconclusive_point_below_margin": acceptance["inconclusive_point_below_margin"],
-            "n_resamples": boot["n_resamples"],
-            "seed": boot["seed"],
-            "strata_sizes": boot["strata_sizes"],
+            "interval_method": t_res["interval_method"],
+            "geom_mean_seconds": t_res["geom_mean_seconds"],
+            "ratio": t_res["ratio"],
+            "ci_95": t_res["ci_95"],
+            "ci_90": t_res["ci_90"],
+            "degrees_of_freedom": t_res["degrees_of_freedom"],
+            "log_residual_variance": t_res["log_residual_variance"],
+            "outcome": outcome_val,
+            "inconclusive_point_below_margin": below_margin_val,
+            "strata_sizes": t_res["strata_sizes"],
         }
     elif by_cond_records["system"] and by_cond_records["current_tool"]:
-        boot = stratified_geometric_mean_ratio_bootstrap(
-            merged,
-            n_resamples=n_bootstrap_resamples,
-            seed=seed,
-        )
+        t_res = log_time_ratio_t_interval(merged)
         decisive_block = {
             "items_count": done_items_count,
             "items_by_condition": {c: len(by_cond_records[c]) for c in VALID_CONDITIONS},
-            "partial_geom_mean_seconds": boot["geom_mean_seconds"],
-            "partial_ratio": boot["ratio"],
-            "partial_ci_95": boot["ci_95"],
-            "partial_ci_90": boot["ci_90"],
+            "interval_method": t_res["interval_method"],
+            "partial_geom_mean_seconds": t_res["geom_mean_seconds"],
+            "partial_ratio": t_res["ratio"],
+            "partial_ci_95": t_res["ci_95"],
+            "partial_ci_90": t_res["ci_90"],
+            "degrees_of_freedom": t_res["degrees_of_freedom"],
+            "log_residual_variance": t_res["log_residual_variance"],
             "outcome": None,
             "inconclusive_point_below_margin": None,
-            "n_resamples": boot["n_resamples"],
-            "seed": boot["seed"],
-            "strata_sizes": boot["strata_sizes"],
+            "strata_sizes": t_res["strata_sizes"],
         }
     else:
         decisive_block = {
             "items_count": done_items_count,
             "items_by_condition": {c: len(by_cond_records[c]) for c in VALID_CONDITIONS},
+            "interval_method": INTERVAL_METHOD,
             "partial_geom_mean_seconds": None,
             "partial_ratio": None,
             "partial_ci_95": None,
             "partial_ci_90": None,
+            "degrees_of_freedom": None,
+            "log_residual_variance": None,
             "outcome": None,
             "inconclusive_point_below_margin": None,
-            "n_resamples": int(n_bootstrap_resamples),
-            "seed": int(seed),
-            "strata_sizes": {},
+            "strata_sizes": _strata_sizes_from_records(merged),
         }
 
     # Sensitivity: no_price proportions + same estimator excluding no_price items
@@ -536,69 +536,79 @@ def analyze_timing_session(
     done_sys = [r for r in done_only if r["condition"] == "system"]
     done_cur = [r for r in done_only if r["condition"] == "current_tool"]
     if done_sys and done_cur:
-        sens_boot = stratified_geometric_mean_ratio_bootstrap(
-            done_only,
-            n_resamples=n_bootstrap_resamples,
-            seed=seed,
-        )
+        sens_t = log_time_ratio_t_interval(done_only)
         if is_complete:
-            sens_acc = evaluate_r3_acceptance(
-                sens_boot["ratio"],
-                sens_boot["ci_95"][0],
-                sens_boot["ci_95"][1],
-                sens_boot["ci_90"][0],
-                sens_boot["ci_90"][1],
-            )
+            if sens_t["ci_95"] is not None and sens_t["ci_90"] is not None:
+                sens_acc = evaluate_r3_acceptance(
+                    sens_t["ratio"],
+                    sens_t["ci_95"][0],
+                    sens_t["ci_95"][1],
+                    sens_t["ci_90"][0],
+                    sens_t["ci_90"][1],
+                )
+                sens_outcome: str | None = sens_acc["outcome"]
+                sens_below_margin: bool | None = sens_acc["inconclusive_point_below_margin"]
+            else:
+                sens_outcome = None
+                sens_below_margin = None
             without_no_price: dict[str, Any] = {
                 "items_count": len(done_only),
                 "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
-                "geom_mean_seconds": sens_boot["geom_mean_seconds"],
-                "ratio": sens_boot["ratio"],
-                "ci_95": sens_boot["ci_95"],
-                "ci_90": sens_boot["ci_90"],
-                "outcome": sens_acc["outcome"],
-                "inconclusive_point_below_margin": sens_acc["inconclusive_point_below_margin"],
-                "n_resamples": sens_boot["n_resamples"],
-                "seed": sens_boot["seed"],
+                "interval_method": sens_t["interval_method"],
+                "geom_mean_seconds": sens_t["geom_mean_seconds"],
+                "ratio": sens_t["ratio"],
+                "ci_95": sens_t["ci_95"],
+                "ci_90": sens_t["ci_90"],
+                "degrees_of_freedom": sens_t["degrees_of_freedom"],
+                "log_residual_variance": sens_t["log_residual_variance"],
+                "outcome": sens_outcome,
+                "inconclusive_point_below_margin": sens_below_margin,
+                "strata_sizes": sens_t["strata_sizes"],
             }
         else:
             without_no_price = {
                 "items_count": len(done_only),
                 "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
-                "partial_geom_mean_seconds": sens_boot["geom_mean_seconds"],
-                "partial_ratio": sens_boot["ratio"],
-                "partial_ci_95": sens_boot["ci_95"],
-                "partial_ci_90": sens_boot["ci_90"],
+                "interval_method": sens_t["interval_method"],
+                "partial_geom_mean_seconds": sens_t["geom_mean_seconds"],
+                "partial_ratio": sens_t["ratio"],
+                "partial_ci_95": sens_t["ci_95"],
+                "partial_ci_90": sens_t["ci_90"],
+                "degrees_of_freedom": sens_t["degrees_of_freedom"],
+                "log_residual_variance": sens_t["log_residual_variance"],
                 "outcome": None,
                 "inconclusive_point_below_margin": None,
-                "n_resamples": sens_boot["n_resamples"],
-                "seed": sens_boot["seed"],
+                "strata_sizes": sens_t["strata_sizes"],
             }
     elif is_complete:
         without_no_price = {
             "items_count": len(done_only),
             "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
+            "interval_method": INTERVAL_METHOD,
             "geom_mean_seconds": None,
             "ratio": None,
             "ci_95": None,
             "ci_90": None,
+            "degrees_of_freedom": None,
+            "log_residual_variance": None,
             "outcome": None,
             "inconclusive_point_below_margin": None,
-            "n_resamples": int(n_bootstrap_resamples),
-            "seed": int(seed),
+            "strata_sizes": _strata_sizes_from_records(done_only),
         }
     else:
         without_no_price = {
             "items_count": len(done_only),
             "items_by_condition": {"system": len(done_sys), "current_tool": len(done_cur)},
+            "interval_method": INTERVAL_METHOD,
             "partial_geom_mean_seconds": None,
             "partial_ratio": None,
             "partial_ci_95": None,
             "partial_ci_90": None,
+            "degrees_of_freedom": None,
+            "log_residual_variance": None,
             "outcome": None,
             "inconclusive_point_below_margin": None,
-            "n_resamples": int(n_bootstrap_resamples),
-            "seed": int(seed),
+            "strata_sizes": _strata_sizes_from_records(done_only),
         }
 
     # Descriptives (never deciding)
@@ -652,9 +662,8 @@ def analyze_timing_session(
             "plan_sha256": plan_sha256,
             "input_sha256": plan.get("input_sha256"),
             "plan_seed": plan.get("seed"),
+            "interval_method": INTERVAL_METHOD,
             "exports": export_provenance,
-            "seed": int(seed),
-            "n_bootstrap_resamples": int(n_bootstrap_resamples),
         },
     }
 
