@@ -7,7 +7,7 @@ import math
 import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import TYPE_CHECKING, Any
 
 from ingestion.unit_manifest import UNIT_MANIFEST
@@ -19,6 +19,10 @@ from pricing.estimation import (
     MAD_MIN_SCREENING_COUNT,
     MAD_OUTLIER_THRESHOLD,
     MAD_SCALE_CONSTANT,
+    CalculationPriceStatus,
+    EstimationMethod,
+    EstimationMethodSource,
+    MadScaleSource,
 )
 
 if TYPE_CHECKING:
@@ -31,6 +35,7 @@ PNCP_SOURCE_TEXT = (
     "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
 )
 _CENTAVO = Decimal("0.01")
+_SIX_PLACES = Decimal("0.000001")
 
 
 class CanonicalKeys:
@@ -131,6 +136,45 @@ class CanonicalKeys:
 
 CANONICAL_KEYS = CanonicalKeys
 
+# Values written in the form are Portuguese and accent-free, because the reader is whoever
+# receives the document. Code identifiers stay in English. Every enum member needs an entry;
+# the test for this file fails when a member has none.
+PT_PRICE_STATUS: Mapping[CalculationPriceStatus, str] = {
+    CalculationPriceStatus.USED: "usado",
+    CalculationPriceStatus.DISCARDED: "descartado-pelo-criterio",
+    CalculationPriceStatus.FLAGGED: "sinalizado",
+    CalculationPriceStatus.MANUALLY_DISREGARDED: "desconsiderado",
+}
+PT_METHOD: Mapping[EstimationMethod, str] = {
+    EstimationMethod.MEAN: "media",
+    EstimationMethod.MEDIAN: "mediana",
+    EstimationMethod.MIN: "menor-valor",
+}
+PT_METHOD_SOURCE: Mapping[EstimationMethodSource, str] = {
+    EstimationMethodSource.SURVEY: "pesquisa",
+    EstimationMethodSource.ITEM: "item",
+}
+PT_SCALE_SOURCE: Mapping[MadScaleSource, str] = {
+    MadScaleSource.MAD: "desvio-absoluto-mediano",
+    MadScaleSource.FLOOR: "piso",
+}
+
+
+def _pt_status(status: CalculationPriceStatus | str) -> str:
+    return PT_PRICE_STATUS[CalculationPriceStatus(status)]
+
+
+def _pt_method(method: EstimationMethod | str | None) -> str:
+    return "" if not method else PT_METHOD[EstimationMethod(method)]
+
+
+def _pt_method_source(source: EstimationMethodSource | str | None) -> str:
+    return "" if not source else PT_METHOD_SOURCE[EstimationMethodSource(source)]
+
+
+def _pt_scale_source(source: MadScaleSource | str | None) -> str | None:
+    return None if source is None else PT_SCALE_SOURCE[MadScaleSource(source)]
+
 
 @dataclass(frozen=True)
 class CanonicalDocument:
@@ -197,6 +241,23 @@ def _centavo_str(value: Decimal) -> str:
     return format(round_centavo(value), "f")
 
 
+def fixed_six_text(value: float | Decimal | None) -> str | None:
+    """Scale, distance, limits and floor as text at six decimal places, half-even.
+
+    One function feeds the canonical text and the calculation fingerprint, so both see the
+    same digits on every machine. Money does not use it: money keeps round_centavo.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise TypeError("Boolean cannot be formatted as a fixed-point scalar.")
+    # str(float) is the shortest round-trip repr, identical on every platform.
+    d = value if isinstance(value, Decimal) else Decimal(str(value))
+    if not d.is_finite():
+        raise ValueError(f"Non-finite scalar in canonical form: {value!r}")
+    return format(d.quantize(_SIX_PLACES, rounding=ROUND_HALF_EVEN), "f")
+
+
 def _assert_no_floats(value: Any) -> None:
     if isinstance(value, float):
         raise TypeError(f"Floating-point value is forbidden in canonical JSON: {value!r}")
@@ -238,12 +299,11 @@ def _serialize_criterion_range(memo: Any) -> dict[str, Any] | None:
     if cr is None:
         return None
     scale_source = getattr(memo, "scale_source", None)
-    scale_source_val = scale_source.value if hasattr(scale_source, "value") else str(scale_source)
     return {
-        k.ORIGEM_ESCALA: scale_source_val,
-        k.ESCALA: _decimal_to_simple_str(getattr(memo, "scale", None)),
-        k.INFERIOR: _decimal_to_simple_str(cr.lower),
-        k.SUPERIOR: _decimal_to_simple_str(cr.upper),
+        k.ORIGEM_ESCALA: _pt_scale_source(scale_source),
+        k.ESCALA: fixed_six_text(getattr(memo, "scale", None)),
+        k.INFERIOR: fixed_six_text(cr.lower),
+        k.SUPERIOR: fixed_six_text(cr.upper),
         k.INFERIOR_EXIBICAO: _centavo_str(cr.display_lower),
         k.SUPERIOR_EXIBICAO: _centavo_str(cr.display_upper),
     }
@@ -308,16 +368,15 @@ def _build_calculation_core(
 
         serialized_prices: list[dict[str, Any]] = []
         for entry in memo.entries:
-            status_val = entry.status.value if hasattr(entry.status, "value") else str(entry.status)
             serialized_prices.append(
                 {
                     k.ID_CANDIDATO: int(entry.candidate_id),
                     k.PRECO_CALCULO: _decimal_to_simple_str(entry.price),
-                    k.SITUACAO: status_val,
+                    k.SITUACAO: _pt_status(entry.status),
                     k.JUSTIFICATIVA_DESCONSIDERACAO: entry.disregard_justification,
                     k.CRITERIO: entry.criterion,
                     k.LIMIAR: _decimal_to_simple_str(entry.threshold),
-                    k.DISTANCIA: _decimal_to_simple_str(entry.distance),
+                    k.DISTANCIA: fixed_six_text(entry.distance),
                 }
             )
 
@@ -331,8 +390,8 @@ def _build_calculation_core(
                 k.UNIDADE: _unit_display_name(str(item.unit)),
                 k.CODIGO_UNIDADE: str(item.unit),
                 k.SECRETARIA: str(item.requesting_department or ""),
-                k.METODO_EFETIVO: str(getattr(summary, "effective_method", "") or ""),
-                k.ORIGEM_METODO: str(getattr(summary, "method_source", "") or ""),
+                k.METODO_EFETIVO: _pt_method(getattr(summary, "effective_method", "")),
+                k.ORIGEM_METODO: _pt_method_source(getattr(summary, "method_source", "")),
                 k.JUSTIFICATIVA_TROCA_METODO: str(
                     getattr(summary, "method_justification", "") or ""
                 ),
@@ -361,15 +420,15 @@ def _build_calculation_core(
             k.DEMONSTRACAO: bool(procurement.is_demo),
         },
         k.METODOLOGIA: {
-            k.METODO: str(price_survey.estimation_method or ""),
+            k.METODO: _pt_method(price_survey.estimation_method),
             k.JUSTIFICATIVA: str(price_survey.methodology_justification or ""),
             k.FONTE: PNCP_SOURCE_TEXT,
             k.CRITERIO_DISCREPANCIA: {
                 k.NOME: MAD_CRITERION_LABEL,
-                k.CONSTANTE_ESCALA: _decimal_to_simple_str(MAD_SCALE_CONSTANT),
+                k.CONSTANTE_ESCALA: fixed_six_text(MAD_SCALE_CONSTANT),
                 k.LIMIAR_DESVIO: _decimal_to_simple_str(MAD_OUTLIER_THRESHOLD),
                 k.TOLERANCIA_DISTANCIA: _decimal_to_simple_str(MAD_DISTANCE_TOLERANCE),
-                k.PISO_ESCALA: _decimal_to_simple_str(MAD_FLOOR),
+                k.PISO_ESCALA: fixed_six_text(MAD_FLOOR),
                 k.MINIMO_DESCARTE_AUTOMATICO: int(MAD_MIN_AUTO_DISCARD_COUNT),
                 k.MINIMO_TRIAGEM_DISCREPANCIA: int(MAD_MIN_SCREENING_COUNT),
             },

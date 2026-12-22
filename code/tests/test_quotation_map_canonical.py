@@ -9,6 +9,10 @@ from pricing.canonical_form import (
     CANONICAL_FORM_NAME,
     CANONICAL_FORM_VERSION,
     CANONICAL_KEYS,
+    PT_METHOD,
+    PT_METHOD_SOURCE,
+    PT_PRICE_STATUS,
+    PT_SCALE_SOURCE,
     build_canonical_document,
     compute_calculation_fingerprint,
     round_centavo,
@@ -283,7 +287,7 @@ def test_canonical_document_rounding_all_four_statuses_and_no_floats():
 
     # Full precision preserved on source prices and all 4 statuses included.
     statuses = [p["situacao"] for p in item_obj["precos"]]
-    assert statuses == ["used", "discarded", "flagged", "manually_disregarded"]
+    assert statuses == ["usado", "descartado-pelo-criterio", "sinalizado", "desconsiderado"]
     assert item_obj["precos"][0]["procedencia"]["valor_unitario_homologado"] == "27.815"
     assert item_obj["precos"][2]["procedencia"]["valor_unitario_homologado"] == "41.1234"
     assert (
@@ -292,36 +296,85 @@ def test_canonical_document_rounding_all_four_statuses_and_no_floats():
     )
 
 
+def _golden_procedencia(agency: str, price_text: str, sequence: int) -> dict:
+    return {
+        "orgao": agency,
+        "cnpj_orgao": "00000000000000",
+        "unidade_compradora": "Secretaria Municipal de Compras",
+        "municipio": "Município Fictício Alfa",
+        "uf": "PA",
+        "numero_controle_pncp": "00000000000000-1-000001/2026",
+        "numero_item": 1,
+        "sequencial_resultado": sequence,
+        "data_resultado": "2026-10-20",
+        "modalidade": "Pregão - Eletrônico",
+        "data_publicacao": "2026-10-15",
+        "descricao_origem": "DEMO-Papel sulfite A4 75g/m2 caixa",
+        "unidade_origem": "CAIXA",
+        "quantidade_origem": "50.25",
+        "valor_unitario_homologado": price_text,
+        "endereco_portal": "https://pncp.gov.br/app/editais/00000000000000/2026/1",
+        "endereco_api_resultado": (
+            "https://pncp.gov.br/api/pncp/v1/orgaos/00000000000000/compras/2026/1/itens/1/resultados"
+        ),
+        "consultado_em": "2026-11-02T13:30:00Z",
+    }
+
+
 def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
-    prov = _make_provenance(
-        agency_name="Prefeitura Modelo",
-        awarded_price=Decimal("10.5000"),
-        item_number=1,
-        result_sequence=1,
-        modality_name="Pregão - Eletrônico",
+    # Frozen example: five prices (used, used, flagged, discarded, manually disregarded with a
+    # justification), a criterion range with ties at the sixth place, distances, and every
+    # Portuguese value. Renaming a key or value, or changing a decimal place, breaks it.
+    # Note: a real memo never holds both a flagged and a discarded price (flagged needs fewer
+    # than five prices); this frozen example covers all four statuses on purpose.
+    raw = [
+        (101, "10.5000", CalculationPriceStatus.USED, 0.0000125, "Prefeitura Modelo A", 1, None),
+        (102, "11.0000", CalculationPriceStatus.USED, 0.4, "Prefeitura Modelo B", 2, None),
+        (103, "199.9000", CalculationPriceStatus.DISCARDED, 3.5, "Prefeitura Modelo C", 3, None),
+        (104, "10.7500", CalculationPriceStatus.FLAGGED, 1.2, "Prefeitura Modelo D", 4, None),
+        (
+            105,
+            "2.5000",
+            CalculationPriceStatus.MANUALLY_DISREGARDED,
+            2.2,
+            "Prefeitura Modelo E",
+            5,
+            "Preço por caixa em item cotado por unidade.",
+        ),
+    ]
+    entries = tuple(
+        CalculationMemoEntry(
+            candidate_id=cid,
+            agency=agency,
+            date=datetime.date(2026, 10, 15),
+            provenance="https://pncp.gov.br/app/editais/00000000000000/2026/1",
+            price=Decimal(price),
+            status=status,
+            criterion="MAD sobre o logaritmo do preço",
+            threshold=3,
+            distance=distance,
+            disregard_justification=justification,
+        )
+        for cid, price, status, distance, agency, _seq, justification in raw
     )
     memo = CalculationMemo(
-        entries=(
-            CalculationMemoEntry(
-                candidate_id=1,
-                agency="Prefeitura Modelo",
-                date=datetime.date(2026, 10, 15),
-                provenance="https://pncp.gov.br/app/editais/00000000000000/2026/1",
-                price=Decimal("10.5000"),
-                status=CalculationPriceStatus.USED,
-            ),
-        ),
-        initial_count=1,
-        remaining_count=1,
-        mean=Decimal("10.5"),
-        median=Decimal("10.5"),
+        entries=entries,
+        initial_count=5,
+        remaining_count=3,
+        mean=Decimal("10.75"),
+        median=Decimal("10.75"),
         min=Decimal("10.5"),
-        scale_source=None,
-        scale=None,
-        criterion_range=None,
+        scale_source=MadScaleSource.MAD,
+        scale=0.0745,
+        criterion_range=CriterionRange(
+            lower=9.1234565,
+            upper=12.0000005,
+            display_lower=Decimal("9.12"),
+            display_upper=Decimal("12.00"),
+        ),
         estimation_method=EstimationMethod.MEAN,
         method_source=EstimationMethodSource.SURVEY,
-        estimated_value=Decimal("10.5"),
+        estimated_value=Decimal("10.75"),
     )
     procurement = SimpleNamespace(id=1, title="Compra Fictícia Fixa", is_demo=False)
     survey = SimpleNamespace(
@@ -339,22 +392,33 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
         requesting_department="Administração",
     )
     item_summary = SimpleNamespace(
-        estimated_value=Decimal("10.5"),
+        estimated_value=Decimal("10.75"),
         pending=(),
         pending_labels=(),
         calculation_memo=memo,
         effective_method="mean",
         method_source="survey",
         method_justification="",
-        sample_justification="Apenas uma referência disponível.",
+        sample_justification=(
+            "Referências comparáveis: três usadas, uma desconsiderada e uma descartada."
+        ),
     )
+    provenance_by_key = {
+        (cid, Decimal(price)): _make_provenance(
+            agency_name=agency,
+            awarded_price=Decimal(price),
+            item_number=1,
+            result_sequence=seq,
+        )
+        for cid, price, _status, _distance, agency, seq, _j in raw
+    }
 
     doc = build_canonical_document(
         procurement=procurement,
         price_survey=survey,
         items=[item],
         item_summaries={1: item_summary},
-        provenance_by_key={(1, Decimal("10.5")): prov},
+        provenance_by_key=provenance_by_key,
         version=1,
         issued_at=datetime.datetime(2026, 11, 1, 13, 0, tzinfo=datetime.UTC),
         research_responsible="Servidor Fictício — Chefe de Compras",
@@ -367,12 +431,12 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
         "sal": "0123456789abcdef" * 4,
         "versao": 1,
         "emitido_em": "2026-11-01T13:00:00Z",
+        "responsavel": "Servidor Fictício — Chefe de Compras",
         "pesquisa_iniciada_em": "2026-11-01T10:00:00Z",
         "pesquisa_encerrada_em": "2026-11-01T12:00:00Z",
         "processo": {"id": 1, "objeto": "Compra Fictícia Fixa", "demonstracao": False},
-        "responsavel": "Servidor Fictício — Chefe de Compras",
         "metodologia": {
-            "metodo": "mean",
+            "metodo": "media",
             "justificativa": "Média aritmética simples.",
             "fonte": (
                 "contratações públicas similares registradas no Portal Nacional de "
@@ -380,15 +444,15 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
             ),
             "criterio_discrepancia": {
                 "nome": "MAD sobre o logaritmo do preço",
-                "constante_escala": "1.4826",
+                "constante_escala": "1.482600",
                 "limiar_desvio": "3",
                 "tolerancia_distancia": "0.000000001",
-                "piso_escala": "0.07438118377140325",
+                "piso_escala": "0.074381",
                 "minimo_descarte_automatico": 5,
                 "minimo_triagem_discrepancia": 3,
             },
         },
-        "valor_total_mapa": "21.00",
+        "valor_total_mapa": "21.50",
         "itens": [
             {
                 "numero": 1,
@@ -399,53 +463,80 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
                 "unidade": "UNIDADE",
                 "codigo_unidade": "CAT:UN",
                 "secretaria": "Administração",
-                "metodo_efetivo": "mean",
-                "origem_metodo": "survey",
+                "metodo_efetivo": "media",
+                "origem_metodo": "pesquisa",
                 "justificativa_troca_metodo": "",
-                "justificativa_conjunto": "Apenas uma referência disponível.",
-                "contagem_inicial": 1,
-                "contagem_restante": 1,
-                "media": "10.5",
-                "mediana": "10.5",
+                "justificativa_conjunto": (
+                    "Referências comparáveis: três usadas, uma desconsiderada e uma descartada."
+                ),
+                "contagem_inicial": 5,
+                "contagem_restante": 3,
+                "media": "10.75",
+                "mediana": "10.75",
                 "menor_valor": "10.5",
-                "faixa_criterio": None,
-                "valor_unitario_estimado": "10.50",
-                "valor_total": "21.00",
+                "faixa_criterio": {
+                    "origem_escala": "desvio-absoluto-mediano",
+                    "escala": "0.074500",
+                    "inferior": "9.123456",
+                    "superior": "12.000000",
+                    "inferior_exibicao": "9.12",
+                    "superior_exibicao": "12.00",
+                },
+                "valor_unitario_estimado": "10.75",
+                "valor_total": "21.50",
                 "precos": [
                     {
-                        "id_candidato": 1,
+                        "id_candidato": 101,
                         "preco_calculo": "10.5",
-                        "situacao": "used",
+                        "situacao": "usado",
                         "justificativa_desconsideracao": None,
-                        "criterio": None,
-                        "limiar": None,
-                        "distancia": None,
-                        "procedencia": {
-                            "orgao": "Prefeitura Modelo",
-                            "cnpj_orgao": "00000000000000",
-                            "unidade_compradora": "Secretaria Municipal de Compras",
-                            "municipio": "Município Fictício Alfa",
-                            "uf": "PA",
-                            "numero_controle_pncp": "00000000000000-1-000001/2026",
-                            "numero_item": 1,
-                            "sequencial_resultado": 1,
-                            "data_resultado": "2026-10-20",
-                            "modalidade": "Pregão - Eletrônico",
-                            "data_publicacao": "2026-10-15",
-                            "descricao_origem": "DEMO-Papel sulfite A4 75g/m2 caixa",
-                            "unidade_origem": "CAIXA",
-                            "quantidade_origem": "50.25",
-                            "valor_unitario_homologado": "10.5",
-                            "endereco_portal": (
-                                "https://pncp.gov.br/app/editais/00000000000000/2026/1"
-                            ),
-                            "endereco_api_resultado": (
-                                "https://pncp.gov.br/api/pncp/v1/orgaos/00000000000000"
-                                "/compras/2026/1/itens/1/resultados"
-                            ),
-                            "consultado_em": "2026-11-02T13:30:00Z",
-                        },
-                    }
+                        "criterio": "MAD sobre o logaritmo do preço",
+                        "limiar": "3",
+                        "distancia": "0.000012",
+                        "procedencia": _golden_procedencia("Prefeitura Modelo A", "10.5", 1),
+                    },
+                    {
+                        "id_candidato": 102,
+                        "preco_calculo": "11",
+                        "situacao": "usado",
+                        "justificativa_desconsideracao": None,
+                        "criterio": "MAD sobre o logaritmo do preço",
+                        "limiar": "3",
+                        "distancia": "0.400000",
+                        "procedencia": _golden_procedencia("Prefeitura Modelo B", "11", 2),
+                    },
+                    {
+                        "id_candidato": 103,
+                        "preco_calculo": "199.9",
+                        "situacao": "descartado-pelo-criterio",
+                        "justificativa_desconsideracao": None,
+                        "criterio": "MAD sobre o logaritmo do preço",
+                        "limiar": "3",
+                        "distancia": "3.500000",
+                        "procedencia": _golden_procedencia("Prefeitura Modelo C", "199.9", 3),
+                    },
+                    {
+                        "id_candidato": 104,
+                        "preco_calculo": "10.75",
+                        "situacao": "sinalizado",
+                        "justificativa_desconsideracao": None,
+                        "criterio": "MAD sobre o logaritmo do preço",
+                        "limiar": "3",
+                        "distancia": "1.200000",
+                        "procedencia": _golden_procedencia("Prefeitura Modelo D", "10.75", 4),
+                    },
+                    {
+                        "id_candidato": 105,
+                        "preco_calculo": "2.5",
+                        "situacao": "desconsiderado",
+                        "justificativa_desconsideracao": (
+                            "Preço por caixa em item cotado por unidade."
+                        ),
+                        "criterio": "MAD sobre o logaritmo do preço",
+                        "limiar": "3",
+                        "distancia": "2.200000",
+                        "procedencia": _golden_procedencia("Prefeitura Modelo E", "2.5", 5),
+                    },
                 ],
             }
         ],
@@ -455,15 +546,139 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
     ).encode("utf-8")
 
     assert doc.canonical_bytes == expected_bytes
-    assert doc.canonical_sha256 == (
-        "e558feece4037e1e4bafa1c19428920e87793f6d140e3ad4deb92d811d9ccad9"
+    assert (
+        doc.canonical_sha256 == "93be993c4a97703bfc1ea803aee7dce01ee5433639aa9d1d7a6003fd454104bb"
     )
+
+
+def test_portuguese_values_cover_every_enum_member_and_are_accent_free():
+    # A new enum member without a Portuguese value must fail here, not reach a document.
+    value_maps = (
+        (CalculationPriceStatus, PT_PRICE_STATUS),
+        (EstimationMethod, PT_METHOD),
+        (EstimationMethodSource, PT_METHOD_SOURCE),
+        (MadScaleSource, PT_SCALE_SOURCE),
+    )
+    for enum_cls, mapping in value_maps:
+        assert set(mapping) == set(enum_cls), enum_cls.__name__
+        for value in mapping.values():
+            assert re.fullmatch(r"[a-z0-9-]+", value), f"Not accent-free: {value!r}"
+    assert len({v for _, m in value_maps for v in m.values()}) == sum(len(m) for _, m in value_maps)
 
 
 def test_money_rounds_to_centavo_half_up_not_half_even():
     # 27.815 is a tie that both rules send to 27.82; 27.825 separates them (half-even gives 27.82).
     assert round_centavo(Decimal("27.815")) == Decimal("27.82")
     assert round_centavo(Decimal("27.825")) == Decimal("27.83")
+
+
+def _scalar_inputs(*, scale: float, distance: float, lower: float, upper: float) -> dict:
+    memo = CalculationMemo(
+        entries=(
+            CalculationMemoEntry(
+                candidate_id=1,
+                agency="Prefeitura Modelo",
+                date=datetime.date(2026, 10, 15),
+                provenance="https://pncp.gov.br/app/editais/00000000000000/2026/1",
+                price=Decimal("10.5000"),
+                status=CalculationPriceStatus.USED,
+                criterion="MAD sobre o logaritmo do preço",
+                threshold=3,
+                distance=distance,
+            ),
+        ),
+        initial_count=1,
+        remaining_count=1,
+        mean=Decimal("10.5"),
+        median=Decimal("10.5"),
+        min=Decimal("10.5"),
+        scale_source=MadScaleSource.MAD,
+        scale=scale,
+        criterion_range=CriterionRange(
+            lower=lower,
+            upper=upper,
+            display_lower=Decimal("9.12"),
+            display_upper=Decimal("12.00"),
+        ),
+        estimation_method=EstimationMethod.MEAN,
+        method_source=EstimationMethodSource.SURVEY,
+        estimated_value=Decimal("10.5"),
+    )
+    item_summary = SimpleNamespace(
+        estimated_value=Decimal("10.5"),
+        pending=(),
+        pending_labels=(),
+        calculation_memo=memo,
+        effective_method="mean",
+        method_source="survey",
+        method_justification="",
+        sample_justification="Apenas uma referência disponível.",
+    )
+    return {
+        "procurement": SimpleNamespace(id=1, title="Compra Fictícia Fixa", is_demo=False),
+        "price_survey": SimpleNamespace(
+            estimation_method="mean",
+            methodology_justification="Média aritmética simples.",
+            started_at=datetime.datetime(2026, 11, 1, 10, 0, tzinfo=datetime.UTC),
+            closed_at=datetime.datetime(2026, 11, 1, 12, 0, tzinfo=datetime.UTC),
+        ),
+        "items": [
+            SimpleNamespace(
+                id=1,
+                short_description="Item Fixo",
+                description="Descrição fixa do item.",
+                quantity=Decimal("2"),
+                unit="CAT:UN",
+                requesting_department="Administração",
+            )
+        ],
+        "item_summaries": {1: item_summary},
+    }
+
+
+def test_scalars_are_fixed_at_six_places_half_even_and_money_keeps_its_rule():
+    # Ties at the sixth place: 0.0000125 -> 0.000012 and 9.1234565 -> 9.123456 (half-even).
+    inputs = _scalar_inputs(scale=0.0745, distance=0.0000125, lower=9.1234565, upper=12.0000005)
+    doc = build_canonical_document(
+        **inputs,
+        provenance_by_key={
+            (1, Decimal("10.5000")): _make_provenance(awarded_price=Decimal("10.5000"))
+        },
+        version=1,
+        issued_at=datetime.datetime(2026, 11, 1, 13, 0, tzinfo=datetime.UTC),
+        research_responsible="Servidor Fictício — Chefe de Compras",
+        salt="0123456789abcdef" * 4,
+    )
+    parsed = json.loads(doc.canonical_text)
+    criterio = parsed["metodologia"]["criterio_discrepancia"]
+    item = parsed["itens"][0]
+    faixa = item["faixa_criterio"]
+
+    assert faixa["escala"] == "0.074500"
+    assert faixa["inferior"] == "9.123456"
+    assert faixa["superior"] == "12.000000"
+    assert item["precos"][0]["distancia"] == "0.000012"
+    assert criterio["constante_escala"] == "1.482600"
+    assert criterio["piso_escala"] == "0.074381"
+    # Money keeps the centavo rule and the exact decimal of the price.
+    assert faixa["inferior_exibicao"] == "9.12"
+    assert item["precos"][0]["preco_calculo"] == "10.5"
+    assert item["valor_unitario_estimado"] == "10.50"
+
+
+def test_calculation_fingerprint_uses_the_same_six_place_text_as_the_form():
+    base = compute_calculation_fingerprint(
+        **_scalar_inputs(scale=0.07450001, distance=0.2, lower=9.1, upper=12.0)
+    )
+    same_at_seventh_place = compute_calculation_fingerprint(
+        **_scalar_inputs(scale=0.07450004, distance=0.2, lower=9.1, upper=12.0)
+    )
+    moved_at_sixth_place = compute_calculation_fingerprint(
+        **_scalar_inputs(scale=0.074501, distance=0.2, lower=9.1, upper=12.0)
+    )
+
+    assert base == same_at_seventh_place
+    assert base != moved_at_sixth_place
 
 
 def test_threshold_values_are_decimal_text_because_integers_are_only_for_counts_and_sequences():
