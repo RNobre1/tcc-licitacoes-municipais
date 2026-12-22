@@ -26,14 +26,17 @@ entrada em 128 tokens.
 \pendente{Citar o EmbeddingGemma e o Serafim depois de ler a fonte de cada um
 por inteiro. As duas entradas ainda não existem em \code{refs.bib}.}
 
-A busca dos modelos é exata, sobre um vetor por descrição distinta, e o BM25 é
-uma réplica vetorizada do BM25 Okapi \cite{robertson2009bm25}, que deu diferença
+A busca dos modelos é exata, sobre um vetor por descrição distinta. O BM25 é uma
+réplica vetorizada do BM25 Okapi \cite{robertson2009bm25}, que deu diferença
 zero contra a biblioteca de referência em um milhão de itens reais e nas 231
-consultas, com os vinte primeiros idênticos em todas. O espaço de busca da
-rodada tem 16.407.848 itens, com 9.929.067 descrições distintas. Os vetores dos
-quatro modelos foram calculados numa placa gráfica em nuvem e conferidos contra
-uma recodificação local de 1.000 descrições, com cosseno mínimo acima de
-0,9999999999 nos quatro. A sobreposição dos dez primeiros vizinhos é de 1,0 no
+consultas, com os vinte primeiros idênticos em todas. A base tem 16.407.848
+itens, com 9.929.067 descrições distintas. O espaço de busca de cada item é a
+janela de doze meses até a data da pesquisa de preços, e a união dos espaços dos
+92 itens do ajuste tem 14.629.509 itens. Os vetores dos quatro modelos foram
+calculados numa placa gráfica em nuvem e conferidos contra uma recodificação
+local de 1.000 descrições, com cosseno mínimo acima de 0,9999999999 nos quatro.
+Quando a mesma consulta é buscada com o vetor da placa em nuvem e com o
+recodificado localmente, a sobreposição dos dez primeiros vizinhos é de 1,0 no
 E5, no Serafim e no EmbeddingGemma, e de 0,9998 em média no Arctic, com mínimo de
 0,9. O EmbeddingGemma tem proveniência mista, porque a primeira máquina expirou
 no limite de 24 horas e uma segunda, com as mesmas versões de biblioteca e a
@@ -107,8 +110,8 @@ EmbeddingGemma e o Serafim ficam em zero. Com 10 itens, o estrato é só
 descritivo.
 
 Duas limitações acompanham a tabela. O Arctic foi escolhido nos mesmos 92 itens
-em que é descrito, e a vantagem dele aqui carrega o viés otimista da seleção. A medição, no
-outro subconjunto, rodou só o Arctic e o BM25. Os intervalos, por sua vez, são
+em que é descrito, e a vantagem dele aqui tende a ser otimista. A medição, no outro
+subconjunto, rodou só o Arctic e o BM25. Os intervalos, por sua vez, são
 largos, com 92 itens e \textit{Recall}@10 abaixo de 0,1, e a tabela serve para
 descrever a escolha do finalista, e não para afirmar qual modelo é melhor em
 geral. O número que decide o R1 é o da subseção~\ref{subsec:res-r1}.
@@ -180,9 +183,13 @@ nos 139 itens do subconjunto de medição, pela diferença pareada de P@10. A
 partição é a congelada antes de qualquer medição, com resumo SHA-256 iniciado
 por 2c2e7bd5. O conjunto julgado é a união das descrições distintas que os dois
 métodos põem entre os dez primeiros de cada item, com os empatados na fronteira
-do décimo lugar, e soma 2.056 pares. Em 10 dos 94 grupos empatados que
-atravessam a décima posição, a amostra de 20 descrições foi usada, como previsto
-na subseção~\ref{subsec:avaliacao}. O autor julgou todos os pares pelo guia de
+do décimo lugar, e soma 2.056 pares.
+\pendente{Registrar a contagem dos itens com menos de dez preços no espaço de
+busca, que a decisão sobre a métrica manda relatar e que não consta da
+validação.}
+A amostra de 20 descrições foi usada em 10 dos 94 grupos empatados que
+atravessam a décima posição, como previsto na subseção~\ref{subsec:avaliacao},
+e atingiu 10 dos 139 itens. O autor julgou todos os pares pelo guia de
 julgamento, e a chave que liga cada par ao método foi aberta depois da
 exportação completa. A primeira exportação tinha 2.051 pares. Os cinco que
 faltavam, de um mesmo item, foram julgados antes da abertura da chave, e
@@ -268,9 +275,7 @@ precisão julgada. Dos 2.056 pares, 29 têm como candidato a descrição de um p
 que a servidora escolheu, segundo o gabarito: o autor respondeu ``sim'' em 23,
 ``não'' em 4 e ``não dá para saber'' em 2, 85\% de ``sim'' entre os decididos.
 \pendente{Examinar os quatro pares do gabarito que o autor julgou ``não'',
-previstos junto da concordância, e registrar a contagem dos itens com menos de
-dez preços no espaço de busca, que a decisão sobre a métrica manda relatar e
-que não consta da validação.}
+previstos junto da concordância.}
 
 \subsection{Concordância entre os julgadores}
 \label{subsec:res-concordancia}
@@ -345,7 +350,8 @@ entra na leitura do R1.
 
 A busca do banco de preços, simulada como descrito na
 subseção~\ref{subsec:avaliacao}, roda nos dois subconjuntos e é só descritiva.
-As consultas são o nome do item, exigindo todas as palavras, e o nome seguido da
+Ela usa o mesmo espaço de busca do R1: doze meses até a data da pesquisa de
+preços. As consultas são o nome do item, exigindo todas as palavras, e o nome seguido da
 especificação, o texto que os métodos comparados recebem. A unidade é a linha de
 preço, a mesma em que o BM25, os modelos e o R1 contam posição. Antes de medir,
 o comando recalculou o \textit{Recall}@10 de cada item e de cada método e o
@@ -547,7 +553,9 @@ não foi medida.
 \label{subsec:res-indice}
 
 O índice definitivo tem um ponto por item, 16.408.810 pontos, o mesmo total do
-banco relacional, com o vetor do Arctic gravado em precisão simples no disco. A
+banco relacional, com o vetor do Arctic gravado em precisão simples no disco. São
+962 pontos a mais que a base de 16.407.848 itens da bateria, porque os itens das
+modalidades 9 e 12 ficaram fora dela e foram codificados na carga do índice. A
 decisão de armazenamento está na subseção~\ref{subsec:decisoes-abertas}. Aqui
 entram as medições que a sustentam. O recall é o do índice aproximado contra a
 busca exata sobre os mesmos vetores, nas 231 consultas do conjunto de avaliação,
@@ -572,12 +580,12 @@ pedidos.
     \textbf{Configuração} & \textbf{\textit{Recall}@10} &
       \textbf{\textit{Recall}@20} & \textbf{Mediana} & \textbf{p95} \\
     \midrule
-    Precisão simples em disco & 0,9957 & 0,9978 & 3.154 ms & 4.082 ms \\
-    1,5 bit, sem \textit{rescore} & 0,9944 & 0,9965 & 42 ms & 213 ms \\
-    1,5 bit, \textit{rescore}, sobreamostragem 3 & 0,9957 & 0,9978 & 43 ms &
-      70 ms \\
-    2 bits, \textit{rescore}, sobreamostragem 3 & 0,9970 & 0,9991 & 43 ms &
-      78 ms \\
+    Precisão simples em disco & 0,9957 & 0,9978 & 3.154\,ms & 4.082\,ms \\
+    1,5 bit, sem \textit{rescore} & 0,9944 & 0,9965 & 42\,ms & 213\,ms \\
+    1,5 bit, \textit{rescore}, sobreamostragem 3 & 0,9957 & 0,9978 & 43\,ms &
+      70\,ms \\
+    2 bits, \textit{rescore}, sobreamostragem 3 & 0,9970 & 0,9991 & 43\,ms &
+      78\,ms \\
     \bottomrule
   \end{tabularx}
   \end{ufopaespacosimples}
@@ -586,23 +594,32 @@ pedidos.
 \end{table}
 
 Na coleção construída com os vetores em precisão simples, a leitura do disco
-limitava a consulta inédita: 1,5 s de mediana no servidor na primeira medição, logo
-depois da construção, e 3,2 s nas 33 consultas da comparação. A quantização binária de
-um bit e meio com \textit{rescore} e sobreamostragem 3 deu o mesmo
-\textit{Recall}@10 da precisão simples, 0,9957, acima do mínimo de 0,99 fixado
-antes, e a mediana caiu para 43 ms, abaixo do critério de 100 ms. O ganho de
-0,0013 do binário de 2 bits custa 0,8 gibibyte (GiB) a mais de memória, numa
-máquina virtual de 8 GiB que também roda o PostgreSQL, e a latência é a mesma. O
-\textit{rescore} corta a cauda: sem ele, o p95 é de 213 ms.
+limitava a consulta inédita. A mediana no servidor foi de 1,5\,s em 10 consultas
+escritas para o teste, logo depois da construção, e de 3,2\,s nas 33 consultas
+inéditas da comparação, a primeira linha da Tabela~\ref{tab:res-indice}. A
+quantização binária de um bit e meio com \textit{rescore} e sobreamostragem 3 deu
+o mesmo \textit{Recall}@10 da precisão simples, 0,9957, acima do mínimo de 0,99
+fixado antes, e a mediana caiu para 43\,ms, abaixo do critério de 100\,ms. O
+binário de 2 bits ganha 0,0013 de \textit{Recall}@10 e ocupa cerca de 0,7
+gibibyte (GiB) a mais, pela diferença entre 6,6 e 5,9\,GiB de memória e de
+\textit{swap}, a área de troca em disco, do processo do Qdrant. A máquina
+virtual tem 8\,GiB e também roda o PostgreSQL, e a latência dos dois é a mesma. O
+\textit{rescore} corta a cauda: sem ele, o p95 é de 213\,ms.
 
-Com 1,5 bit, o processo do Qdrant ocupa 5,9 GiB somando memória e \textit{swap},
-a área de troca em disco, e a menor memória disponível da máquina virtual, 1,98 GiB, ocorreu na reconstrução
-dos segmentos, e não nas consultas. O disco passou de 54,4 para 57,1 GiB. Depois
-da última troca de configuração, a verificação deu \textit{Recall}@10 de 0,9965
-e \textit{Recall}@20 de 0,9970. As 33 consultas inéditas, medidas depois de cerca
-de duas horas e meia sem uso, tiveram mediana de 71 ms e p95 de 245 ms, e as
-cinco primeiras, que trazem a memória de volta da área de troca, mediana de 184 ms. Pelo
-caminho da tela de pesquisa, que pede ao Qdrant 40 candidatos para mostrar 20, a
-mediana do servidor em 20 consultas inéditas foi de 74 ms, com percentil 90 de 130 ms, e a
-busca completa, com a codificação da consulta e a leitura no banco relacional,
-levou cerca de 140 ms de mediana.
+Com 1,5 bit, o processo do Qdrant ocupa 5,9\,GiB somando memória e \textit{swap}. A
+menor memória disponível da máquina virtual ocorreu na reconstrução dos
+segmentos, e não nas consultas: 1,98\,GiB com 1,5 bit e 1,84\,GiB com 2 bits. O
+disco passou de 54,4 para 57,1\,GiB. Depois da última troca de configuração, a
+verificação da configuração de 1,5 bit com \textit{rescore} e sobreamostragem 3
+deu \textit{Recall}@10 de 0,9965 e \textit{Recall}@20 de 0,9970, e a mesma
+configuração tinha dado 0,9957 e 0,9978 na terceira linha da
+Tabela~\ref{tab:res-indice}. O valor mudou depois da reconstrução dos segmentos,
+e a causa da mudança não foi estabelecida. As 33 consultas inéditas, medidas
+depois de cerca de duas horas e meia sem uso, tiveram mediana de 71\,ms e p95 de
+245\,ms, e as cinco primeiras, que trazem a memória de volta da área de troca,
+mediana de 184\,ms.
+
+Pelo caminho da tela de pesquisa, que pede ao Qdrant 40 candidatos para mostrar
+20, a mediana do servidor em 20 consultas inéditas foi de 74\,ms, com percentil 90
+de 130\,ms. A busca completa, com a codificação da consulta e a leitura no banco
+relacional, levou cerca de 140\,ms de mediana.
