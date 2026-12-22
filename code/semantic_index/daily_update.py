@@ -287,6 +287,40 @@ def read_daily_index_log(
     return entries
 
 
+def pending_daily_days(log_path: Path, *, until: date) -> list[tuple[date, str | None]]:
+    """Return (day, last status) for each day from the first logged day to `until` without success.
+
+    A day with no record at all counts as pending; the status is None for it.
+    """
+    last_status: dict[date, str] = {}
+    for entry in read_daily_index_log(log_path, last=0):
+        last_status[date.fromisoformat(entry["target_date"])] = entry.get("status", "")
+    if not last_status:
+        return []
+    pending: list[tuple[date, str | None]] = []
+    day = min(last_status)
+    while day <= until:
+        status = last_status.get(day)
+        if status != "success":
+            pending.append((day, status))
+        day += timedelta(days=1)
+    return pending
+
+
+def catch_up_until(raw: str | date | None) -> date:
+    """Return the last day a catch-up may index: yesterday in Brasília unless an earlier date."""
+    yesterday = default_target_date()
+    if raw is None:
+        return yesterday
+    day = parse_target_date(raw)
+    if day > yesterday:
+        raise CommandError(
+            f"--until cannot be after {yesterday.isoformat()} "
+            "(the day before today in America/Sao_Paulo)"
+        )
+    return day
+
+
 def format_daily_log_entry(entry: dict[str, Any]) -> str:
     """Format a nightly log entry into a concise human-readable report."""
     counts = entry.get("counts") or {}
