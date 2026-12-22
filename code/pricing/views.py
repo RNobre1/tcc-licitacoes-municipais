@@ -623,6 +623,7 @@ class EstimatePanel(dict):
             "method_justification",
             "method_justification_missing",
             "sample_justification",
+            "sample_justification_missing",
             "estimation_method_choices",
         }
     )
@@ -646,6 +647,7 @@ class EstimatePanel(dict):
         method_justification: str = "",
         method_justification_missing: bool = False,
         sample_justification: str = "",
+        sample_justification_missing: bool = False,
         estimation_method_choices: list[tuple[str, str]] | None = None,
     ):
         super().__init__(data)
@@ -674,6 +676,7 @@ class EstimatePanel(dict):
         self.method_justification = method_justification
         self.method_justification_missing = method_justification_missing
         self.sample_justification = sample_justification
+        self.sample_justification_missing = sample_justification_missing
         self.estimation_method_choices = (
             list(estimation_method_choices)
             if estimation_method_choices is not None
@@ -777,16 +780,21 @@ def _compute_item_estimate_panel(
             method_justification=method_justification,
             method_justification_missing=method_justification_missing,
             sample_justification=sample_justification,
+            sample_justification_missing=False,
         )
 
     remaining_prices = [entry.price for entry in memo.remaining_entries]
+    needs_sample_justification = requires_justification(remaining_prices)
+    sample_justification_missing = bool(
+        needs_sample_justification and not sample_justification.strip()
+    )
     return EstimatePanel(
         {
             "mean": memo.mean,
             "median": memo.median,
             "min": memo.min,
             "count": memo.remaining_count,
-            "requires_justification": requires_justification(remaining_prices),
+            "requires_justification": needs_sample_justification,
         },
         counted_candidate_ids=memo.counted_candidate_ids,
         discarded_candidate_ids=memo.discarded_candidate_ids,
@@ -803,6 +811,7 @@ def _compute_item_estimate_panel(
         method_justification=method_justification,
         method_justification_missing=method_justification_missing,
         sample_justification=sample_justification,
+        sample_justification_missing=sample_justification_missing,
     )
 
 
@@ -916,7 +925,7 @@ def summarize_procurement_estimation(
             pending.append(PendingRequirement.METHOD_JUSTIFICATION_MISSING)
         if panel["count"] == 0:
             pending.append(PendingRequirement.NO_PRICES_IN_CALCULATION)
-        elif panel["requires_justification"] and not panel["sample_justification"].strip():
+        elif panel["sample_justification_missing"]:
             pending.append(PendingRequirement.SAMPLE_JUSTIFICATION_MISSING)
 
         pending_tuple = tuple(pending)
