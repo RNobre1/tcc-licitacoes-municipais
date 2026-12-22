@@ -698,7 +698,7 @@ def test_manifesto_reaproveita_citacao_de_normas_e_titulo_unico():
         "importe de scripts/normas_ufopa.py"
     )
     assert hasattr(siglas, "TITULO_LISTA"), "TITULO_LISTA deve viver em scripts/siglas.py"
-    assert siglas.TITULO_LISTA.strip()
+    assert siglas.TITULO_LISTA == "LISTA DE SIGLAS"
 
 
 def test_toda_sigla_do_manifesto_aparece_no_texto():
