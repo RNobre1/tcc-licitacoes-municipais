@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -12,22 +10,27 @@ from typing import Any
 
 import numpy as np
 
-from evaluation.battery.timing_session_page import validate_repo_output_privacy
-from evaluation.benchmark import (
-    compose_query_text,
-    compute_geometric_mean_anchor,
-    verify_split_hash,
+from evaluation.battery.draw_common import (
+    DEFAULT_REPORT_PATTERN,
+    HAMILTON_TIE_BREAK_RULE,
+    MANIFEST_FILENAME,
+    apportion_hamilton,
+    build_draw_manifest,
+    load_and_verify_split,
+    load_json_file,
+    load_quotation_reports,
+    parse_item_stratum_id,
+    resolve_sample_exclusions,
 )
+from evaluation.battery.timing_session_page import validate_repo_output_privacy
+from evaluation.benchmark import compose_query_text, compute_geometric_mean_anchor
 from evaluation.files import atomic_write_json, file_sha256
 
 PRICE_GUESS_SEED = 263795206
 PRICE_GUESS_SAMPLE_SIZE = 20
 PRICE_GUESS_EXPECTED_EXCLUSION_COUNT = 7
-HAMILTON_TIE_BREAK_RULE = "ascending_report_id"
-DEFAULT_REPORT_PATTERN = "*Cotacao*.json"
 SESSION_SHEET_FILENAME = "folha-sessao.json"
 SCORING_ANCHOR_FILENAME = "ancora-pontuacao.json"
-MANIFEST_FILENAME = "manifesto.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,52 +41,6 @@ class PriceGuessItem:
     unit: str
     quantity: str | int | float
     chosen_prices: tuple[Decimal | float, ...]
-
-
-def apportion_hamilton(
-    stratum_counts: Mapping[str, int],
-    total_size: int,
-) -> dict[str, int]:
-    """Apportion `total_size` across strata by largest remainders (Hamilton method).
-
-    Ties in remainder are broken deterministically by ascending `report_id`.
-    """
-    if isinstance(total_size, bool) or not isinstance(total_size, int) or total_size < 0:
-        raise ValueError(f"total_size must be a non-negative integer, got {total_size!r}")
-    if not stratum_counts:
-        if total_size > 0:
-            raise ValueError("stratum_counts must be non-empty when total_size > 0")
-        return {}
-
-    validated_counts: dict[str, int] = {}
-    for report_id, count in sorted(stratum_counts.items()):
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-            raise ValueError(
-                f"Stratum {report_id!r} count must be a non-negative integer, got {count!r}"
-            )
-        validated_counts[str(report_id)] = count
-
-    total_eligible = sum(validated_counts.values())
-    if total_size > total_eligible:
-        raise ValueError(
-            f"Requested total_size ({total_size}) exceeds total eligible items ({total_eligible})"
-        )
-    if total_size == 0:
-        return {report_id: 0 for report_id in validated_counts}
-
-    allocations: dict[str, int] = {}
-    remainders: list[tuple[int, str]] = []
-    for report_id, count in validated_counts.items():
-        numerator = total_size * count
-        allocations[report_id] = numerator // total_eligible
-        remainders.append((numerator % total_eligible, report_id))
-
-    remaining = total_size - sum(allocations.values())
-    remainders.sort(key=lambda entry: (-entry[0], entry[1]))
-    for _rem, report_id in remainders[:remaining]:
-        allocations[report_id] += 1
-
-    return allocations
 
 
 def draw_price_guess_items(
@@ -243,98 +200,23 @@ def draw_price_guess_items(
     }
 
 
-def _parse_item_stratum_id(item_id: str) -> tuple[str, int]:
-    """Extract ``(report_id, item_number)`` from canonical ``<report_id>_<item_number>``."""
-    report_id, separator, item_num_str = item_id.rpartition("_")
-    if not separator or not report_id.strip():
-        raise ValueError(f"Malformed item_id: {item_id!r}")
-    try:
-        item_number = int(item_num_str)
-    except ValueError as exc:
-        raise ValueError(f"Malformed item number in item_id: {item_id!r}") from exc
-    return report_id, item_number
-
-
-def _load_json_file(path: Path, *, label: str) -> Any:
-    if not path.is_file():
-        raise ValueError(f"{label} does not exist: {path}")
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Invalid JSON in {label}: {path}") from exc
-
-
-def _resolve_code_version(repo_anchor: Path) -> dict[str, Any]:
-    try:
-        commit_proc = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=repo_anchor,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if commit_proc.returncode != 0:
-            return {"git_commit": None, "git_dirty": None}
-        commit_hash = commit_proc.stdout.strip()
-        status_proc = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=repo_anchor,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        dirty = bool(status_proc.stdout.strip()) if status_proc.returncode == 0 else None
-        return {"git_commit": commit_hash, "git_dirty": dirty}
-    except OSError:
-        return {"git_commit": None, "git_dirty": None}
-
-
 def _resolve_sample_exclusions(
     *,
     sample_pairs_path: Path,
     universe_items_by_id: Mapping[str, PriceGuessItem],
     expected_exclusion_count: int,
 ) -> set[str]:
-    raw_pairs = _load_json_file(sample_pairs_path, label="Sample pairs file")
-    if not isinstance(raw_pairs, list) or not raw_pairs:
-        raise ValueError(f"Sample pairs file must be a non-empty JSON list: {sample_pairs_path}")
-
-    query_by_code: dict[str, str] = {}
-    for idx, entry in enumerate(raw_pairs):
-        if not isinstance(entry, Mapping):
-            raise ValueError(f"Sample pairs entry {idx} must be a JSON object")
-        code = entry.get("item")
-        query = entry.get("consulta")
-        if not isinstance(code, str) or not code.strip():
-            raise ValueError(f"Sample pairs entry {idx} missing non-empty 'item' code")
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError(f"Sample pairs entry {idx} missing non-empty 'consulta'")
-        prev_query = query_by_code.get(code)
-        if prev_query is not None and prev_query != query:
-            raise ValueError(f"Sample item code {code!r} has inconsistent 'consulta' values")
-        query_by_code[code] = query
-
-    ids_by_query: dict[str, list[str]] = {}
-    for item_id, item in sorted(universe_items_by_id.items()):
-        ids_by_query.setdefault(item.description, []).append(item_id)
-
-    excluded_ids: set[str] = set()
-    for code, query in sorted(query_by_code.items()):
-        matches = ids_by_query.get(query, [])
-        if not matches:
-            raise ValueError(f"Sample item code {code!r} could not be matched to any universe item")
-        if len(matches) > 1:
-            raise ValueError(
-                f"Sample item code {code!r} matched {len(matches)} universe items ambiguously"
-            )
-        excluded_ids.add(matches[0])
-
+    excluded_ids = resolve_sample_exclusions(
+        sample_pairs_path=sample_pairs_path,
+        item_queries_by_id={
+            item_id: item.description for item_id, item in universe_items_by_id.items()
+        },
+    )
     if len(excluded_ids) != expected_exclusion_count:
         raise ValueError(
             f"Expected exactly {expected_exclusion_count} excluded items from sample pairs, "
             f"got {len(excluded_ids)}"
         )
-
     return excluded_ids
 
 
@@ -371,26 +253,10 @@ def run_price_guess_draw(
 
     validate_repo_output_privacy(resolved_output_dir, label="price guess draw output")
 
-    split_data = _load_json_file(resolved_split_path, label="Dataset split file")
-    try:
-        tuning_items = [str(x) for x in split_data["tuning_items"]]
-        measurement_items = [str(x) for x in split_data["measurement_items"]]
-        split_hash = str(split_data["sha256_hash"])
-    except (KeyError, TypeError) as exc:
-        raise ValueError(f"Malformed dataset split file: {resolved_split_path}") from exc
+    split_info = load_and_verify_split(resolved_split_path)
+    universe_ids = sorted(set(split_info.tuning_items) | set(split_info.measurement_items))
 
-    if not verify_split_hash(tuning_items, measurement_items, split_hash):
-        raise ValueError(f"Dataset split file failed SHA-256 verification: {resolved_split_path}")
-
-    overlap = set(tuning_items) & set(measurement_items)
-    if overlap:
-        raise ValueError("Dataset split tuning_items and measurement_items overlap")
-
-    universe_ids = sorted(set(tuning_items) | set(measurement_items))
-    if not universe_ids:
-        raise ValueError("Dataset split universe is empty")
-
-    gt_data = _load_json_file(resolved_gt_path, label="Ground truth file")
+    gt_data = load_json_file(resolved_gt_path, label="Ground truth file")
     resolved_items = gt_data.get("resolved_items") if isinstance(gt_data, Mapping) else None
     if not isinstance(resolved_items, Mapping) or not resolved_items:
         raise ValueError(f"Ground truth file missing 'resolved_items': {resolved_gt_path}")
@@ -415,53 +281,15 @@ def run_price_guess_draw(
             f"{len(missing_gt)} universe item(s) missing stratum in ground truth: {missing_gt[0]!r}"
         )
 
-    report_files = sorted(path for path in resolved_eval_dir.glob(report_pattern) if path.is_file())
-    if not report_files:
-        raise ValueError(
-            f"No quotation report files matched pattern {report_pattern!r} in {resolved_eval_dir}"
-        )
-
-    reports_by_id: dict[str, dict[int, Mapping[str, Any]]] = {}
-    report_meta: list[dict[str, str]] = []
-    for report_file in report_files:
-        report_data = _load_json_file(report_file, label="Quotation report")
-        if not isinstance(report_data, Mapping):
-            raise ValueError(f"Quotation report must be a JSON object: {report_file}")
-        rep_id = str(report_data.get("report_id") or report_file.stem).strip()
-        if not rep_id:
-            raise ValueError(f"Quotation report missing 'report_id': {report_file}")
-        if rep_id in reports_by_id:
-            raise ValueError(f"Duplicate quotation report_id {rep_id!r}")
-        raw_items = report_data.get("items")
-        if not isinstance(raw_items, list):
-            raise ValueError(f"Quotation report missing 'items' list: {report_file}")
-
-        by_num: dict[int, Mapping[str, Any]] = {}
-        for raw_it in raw_items:
-            if not isinstance(raw_it, Mapping):
-                raise ValueError(f"Invalid item object in report {report_file.name}")
-            try:
-                num = int(raw_it["item_number"])
-            except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError(f"Invalid item_number in report {report_file.name}") from exc
-            if num in by_num:
-                raise ValueError(f"Duplicate item_number {num} in report {rep_id!r}")
-            by_num[num] = raw_it
-
-        reports_by_id[rep_id] = by_num
-        report_meta.append(
-            {
-                "report_id": rep_id,
-                "file": report_file.name,
-                "sha256": file_sha256(report_file),
-            }
-        )
-    report_meta.sort(key=lambda entry: entry["report_id"])
+    reports_by_id, report_meta = load_quotation_reports(
+        resolved_eval_dir,
+        report_pattern=report_pattern,
+    )
 
     universe_items: list[PriceGuessItem] = []
     universe_items_by_id: dict[str, PriceGuessItem] = {}
     for iid in universe_ids:
-        rep_id, item_num = _parse_item_stratum_id(iid)
+        rep_id, item_num = parse_item_stratum_id(iid)
         if rep_id not in reports_by_id:
             raise ValueError(
                 f"Ground truth stratum {rep_id!r} for item {iid!r} is missing from report files"
@@ -525,9 +353,9 @@ def run_price_guess_draw(
 
     input_files_manifest: dict[str, Any] = {
         "dataset_split": {
-            "file": resolved_split_path.name,
-            "sha256": file_sha256(resolved_split_path),
-            "split_hash": split_hash,
+            "file": split_info.file_name,
+            "sha256": split_info.file_sha256,
+            "split_hash": split_info.split_hash,
         },
         "ground_truth_resolved": {
             "file": resolved_gt_path.name,
@@ -540,25 +368,23 @@ def run_price_guess_draw(
         "quotation_reports": report_meta,
     }
 
-    manifest = {
-        "seed": draw_result["seed"],
-        "rng": "numpy.random.default_rng",
-        "numpy_version": np.__version__,
-        "rng_bit_generator": draw_result["rng_bit_generator"],
-        "rng_calls": draw_result["rng_calls"],
-        "sample_size": draw_result["sample_size"],
-        "expected_exclusion_count": expected_exclusion_count,
-        "hamilton_tie_break_rule": draw_result["hamilton_tie_break_rule"],
-        "universe_count": draw_result["universe_count"],
-        "excluded_count": draw_result["excluded_count"],
-        "eligible_count": draw_result["eligible_count"],
-        "universe_counts_by_stratum": draw_result["universe_counts_by_stratum"],
-        "excluded_counts_by_stratum": draw_result["excluded_counts_by_stratum"],
-        "eligible_counts_by_stratum": draw_result["eligible_counts_by_stratum"],
-        "drawn_counts_by_stratum": draw_result["drawn_counts_by_stratum"],
-        "excluded_item_ids": draw_result["excluded_item_ids"],
-        "input_files": input_files_manifest,
-        "output_files": {
+    manifest = build_draw_manifest(
+        seed=draw_result["seed"],
+        rng_bit_generator=draw_result["rng_bit_generator"],
+        rng_calls=draw_result["rng_calls"],
+        sample_size=draw_result["sample_size"],
+        hamilton_tie_break_rule=draw_result["hamilton_tie_break_rule"],
+        universe_count=draw_result["universe_count"],
+        excluded_count=draw_result["excluded_count"],
+        eligible_count=draw_result["eligible_count"],
+        universe_counts_by_stratum=draw_result["universe_counts_by_stratum"],
+        excluded_counts_by_stratum=draw_result["excluded_counts_by_stratum"],
+        eligible_counts_by_stratum=draw_result["eligible_counts_by_stratum"],
+        drawn_counts_by_stratum=draw_result["drawn_counts_by_stratum"],
+        excluded_item_ids=draw_result["excluded_item_ids"],
+        config_fields={"expected_exclusion_count": expected_exclusion_count},
+        input_files=input_files_manifest,
+        output_files={
             "session_sheet": {
                 "file": sheet_path.name,
                 "sha256": sheet_sha256,
@@ -568,8 +394,8 @@ def run_price_guess_draw(
                 "sha256": anchor_sha256,
             },
         },
-        "code_version": _resolve_code_version(Path(__file__).resolve().parent),
-    }
+        repo_anchor=Path(__file__).resolve().parent,
+    )
     atomic_write_json(manifest_path, manifest)
 
     return {
