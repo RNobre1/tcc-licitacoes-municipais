@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -128,12 +129,12 @@ def test_procurement_detail_renders_all_item_fields_in_table():
     assert "<table>" in rendered
     flat = " ".join(rendered.split())
     assert (
-        "<th>Descrição</th> <th>Quantidade</th> <th>Unidade</th> <th>Secretaria demandante</th>"
-        in flat
+        '<th>Descrição</th> <th class="col-quantity">Quantidade</th> '
+        "<th>Unidade</th> <th>Secretaria demandante</th>" in flat
     )
     for item in (item1, item2):
         assert (
-            f"<td>{item.description}</td> <td>{item.quantity}</td> "
+            f'<td>{item.description}</td> <td class="col-quantity">{item.quantity}</td> '
             f"<td>{item.unit}</td> <td>{item.requesting_department}</td>"
         ) in flat
 
@@ -219,9 +220,9 @@ def test_procurement_detail_formats_item_quantity_with_format_decimal():
     )
     rendered = _render_procurement_detail(procurement)
 
-    assert "<td>50</td>" in rendered
+    assert '<td class="col-quantity">50</td>' in rendered
     assert "50,0000" not in rendered
-    assert "<td>0,0450</td>" in rendered
+    assert '<td class="col-quantity">0,0450</td>' in rendered
 
 
 def test_d2_procurement_detail_renders_item_ordinal_number_column():
@@ -249,3 +250,55 @@ def test_d2_procurement_detail_renders_item_ordinal_number_column():
     assert "<tr> <th>Nº</th> <th>Descrição</th>" in flat
     assert "<td>1</td> <td>Resma de papel A4</td>" in flat
     assert "<td>2</td> <td>Caneta esferográfica azul</td>" in flat
+
+
+def test_procurement_detail_marks_quantity_header_and_cells_with_col_quantity_class():
+    item = ItemStub(
+        id=101,
+        description="Resma de papel A4",
+        quantity=Decimal("50"),
+        unit="pacote",
+        requesting_department="Secretaria Municipal de Educação",
+    )
+    procurement = ProcurementStub(id=1, title="Material de expediente", items=(item,))
+    flat = " ".join(_render_procurement_detail(procurement).split())
+
+    assert '<th class="col-quantity">Quantidade</th>' in flat
+    assert '<td class="col-quantity">50</td>' in flat
+
+
+def _app_css_rules() -> list[tuple[str, str]]:
+    css_path = Path(__file__).resolve().parents[1] / "static" / "css" / "app.css"
+    css = re.sub(r"/\*.*?\*/", "", css_path.read_text(encoding="utf-8"), flags=re.DOTALL)
+    return [
+        (prelude.strip(), body.strip())
+        for prelude, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    ]
+
+
+def test_items_sheet_rules_do_not_select_columns_by_position():
+    for prelude, _body in _app_css_rules():
+        for selector in prelude.split(","):
+            if ".items-sheet" in selector:
+                assert "nth-" not in selector, selector
+
+
+def test_quantity_column_is_styled_by_its_class_inside_items_sheet():
+    styled = [
+        body
+        for prelude, body in _app_css_rules()
+        if ".items-sheet" in prelude and ".col-quantity" in prelude
+    ]
+    assert styled, "no .items-sheet rule styles the .col-quantity class"
+    assert any("text-align: right" in body for body in styled)
+
+
+def test_no_template_or_script_selects_table_columns_by_position():
+    code_root = Path(__file__).resolve().parents[1]
+    offenders = []
+    for path in code_root.rglob("*"):
+        if path.suffix not in {".html", ".js"} or "vendor" in path.parts or ".venv" in path.parts:
+            continue
+        if re.search(r":nth-(child|of-type)|cells\[\d\]", path.read_text(encoding="utf-8")):
+            offenders.append(str(path.relative_to(code_root)))
+    assert offenders == []
