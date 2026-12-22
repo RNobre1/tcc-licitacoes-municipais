@@ -15,6 +15,31 @@
 <p class="notice"><small>Processo de demonstração (somente leitura).</small></p>
 {% endif %}
 
+<section id="price-survey" class="paper-card survey-card">
+    <h2>Pesquisa de preços</h2>
+    <form method="post" action="{% url 'pricing:survey' procurement.id %}">
+        {% csrf_token %}
+        <div class="form-field">
+            <span class="field-label">Método do valor estimado</span>
+            <div class="method-options">
+                {% for value, label in estimation_method_choices %}
+                <label>
+                    <input type="radio" name="estimation_method" value="{{ value }}"{% if price_survey and price_survey.estimation_method == value %} checked{% endif %}>
+                    {{ label }}
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="form-field">
+            <label for="id_methodology_justification">Justificativa da metodologia</label>
+            <textarea id="id_methodology_justification" name="methodology_justification" rows="3">{{ price_survey.methodology_justification|default:"" }}</textarea>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn-primary">Salvar pesquisa</button>
+        </div>
+    </form>
+</section>
+
 <div class="paper-sheet items-sheet">
     <table>
         <thead>

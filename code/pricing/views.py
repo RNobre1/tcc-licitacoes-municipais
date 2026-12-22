@@ -10,16 +10,16 @@ import httpx
 from django.db import connections
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponseBadRequest
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from ingestion.units import pricing_units_match
-from pricing.models import ScreeningDecision, ScreeningQuery
+from pricing.models import PriceSurvey, ScreeningDecision, ScreeningQuery
 from procurement.forms import (
     LONG_DESCRIPTION_WARNING_MESSAGE,
     is_long_description,
 )
-from procurement.repository import get_item, get_procurement_for_item
+from procurement.repository import get_item, get_procurement, get_procurement_for_item
 from semantic_index.query import compose_query_text
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
@@ -37,6 +37,7 @@ from .candidates import (
 )
 from .estimation import (
     CalculationMemo,
+    EstimationMethod,
     build_calculation_memo,
     requires_justification,
 )
@@ -955,3 +956,24 @@ def screening(request, item_id):
             "show_partial_corpus_note": show_partial_corpus_note,
         },
     )
+
+
+@require_POST
+def survey(request, procurement_id: int):
+    """Save procurement-wide estimation method and free-text methodology justification."""
+    procurement = get_procurement(procurement_id)
+    if procurement is None:
+        raise Http404("Procurement not found")
+
+    estimation_method = request.POST.get("estimation_method", "")
+    valid_methods = {"", *(m.value for m in EstimationMethod)}
+    if estimation_method not in valid_methods:
+        return HttpResponseBadRequest(b"Invalid estimation method")
+
+    methodology_justification = (request.POST.get("methodology_justification") or "").strip()
+    PriceSurvey.record(
+        procurement=procurement,
+        estimation_method=estimation_method,
+        methodology_justification=methodology_justification,
+    )
+    return redirect("procurement:detail", procurement_id=procurement.id)

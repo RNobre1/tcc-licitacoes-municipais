@@ -9,6 +9,7 @@ def _stub_view(request, *args, **kwargs):
 pricing_patterns = (
     [
         path("items/<int:item_id>/screening/", _stub_view, name="screening"),
+        path("procurements/<int:procurement_id>/survey/", _stub_view, name="survey"),
         path("candidates/<int:candidate_id>/decision/", _stub_view, name="decide"),
     ],
     "pricing",

@@ -1,6 +1,8 @@
 from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import redirect, render
 
+from pricing.models import ESTIMATION_METHOD_CHOICES, PriceSurvey
+
 from . import repository
 from .forms import ProcurementForm, RequestedItemForm
 
@@ -53,10 +55,16 @@ def procurement_detail(request, procurement_id: int):
     else:
         item_form = RequestedItemForm()
 
+    price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
     return render(
         request,
         "procurement/procurement_detail.html",
-        {"procurement": procurement, "item_form": item_form},
+        {
+            "procurement": procurement,
+            "item_form": item_form,
+            "price_survey": price_survey,
+            "estimation_method_choices": ESTIMATION_METHOD_CHOICES,
+        },
     )
 
 
