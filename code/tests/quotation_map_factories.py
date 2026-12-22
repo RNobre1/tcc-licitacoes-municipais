@@ -2,6 +2,9 @@ import datetime
 from decimal import Decimal
 
 from ingestion.models import PublicItem, RawRecord
+from pricing.estimation import EstimationMethod
+from pricing.models import PriceSurvey, ScreeningDecision
+from procurement.models import Procurement, RequestedItem
 
 
 def create_public_item_with_records(
@@ -134,3 +137,55 @@ def create_public_item_with_records(
         pi.raw_records.add(res_rec)
 
     return pi
+
+
+PRICES = ("27.80", "27.90", "28.00")
+
+
+def results_payload(cnpj: str, seq: int, price: str) -> list[dict]:
+    return [
+        {
+            "numeroItem": 1,
+            "sequencialResultado": 2,
+            "dataResultado": "2026-10-28",
+            "numeroControlePNCPCompra": f"{cnpj}-1-{seq:06d}/2026",
+            "valorUnitarioHomologado": float(price),
+            "situacaoCompraItemResultadoNome": "Informado",
+            "dataCancelamento": None,
+            "niFornecedor": "99999999999",
+            "nomeRazaoSocialFornecedor": "DEMO-Pessoa Física Sigilosa",
+        }
+    ]
+
+
+def closed_procurement(*, prices=PRICES, incomplete_candidate: int | None = None) -> Procurement:
+    """Closed synthetic survey: one item, accepted candidates with PNCP records.
+
+    `incomplete_candidate` (1-based) drops that candidate's publication record.
+    """
+    proc = Procurement.objects.create(title="Processo fictício de emissão")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item fictício 1",
+        description="Descrição fictícia do item 1",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série fictícia.",
+    )
+    for index, price in enumerate(prices, start=1):
+        cnpj = f"1000000000000{index}"
+        pi = create_public_item_with_records(
+            cnpj=cnpj,
+            purchase_sequence=index,
+            awarded_price=Decimal(price),
+            results_payload=results_payload(cnpj, index, price),
+            include_pub=index != incomplete_candidate,
+        )
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    PriceSurvey.close(proc)
+    return proc

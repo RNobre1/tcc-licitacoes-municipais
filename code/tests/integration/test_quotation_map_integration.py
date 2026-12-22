@@ -1,0 +1,150 @@
+import threading
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.db import connection, connections
+from django.db.migrations.executor import MigrationExecutor
+from quotation_map_factories import closed_procurement
+
+from pricing import issuance
+from pricing.estimation import EstimationMethod
+from pricing.models import IssuedQuotationMap, PriceSurvey
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
+
+RESPONSIBLE = "Responsável Fictício"
+TRIGGER_NAME = "pricing_issued_quotation_map_append_only"
+FUNCTION_NAME = "pricing_refuse_issued_quotation_map_change"
+
+
+def _fake_pdf(document):
+    return b"%PDF-1.7 documento ficticio " + document.canonical_sha256.encode("ascii")
+
+
+def _database_has(sql: str, name: str) -> bool:
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [name])
+        return cursor.fetchone()[0] == 1
+
+
+def test_concurrent_issuance_on_the_same_survey_creates_two_versions_without_error():
+    proc = closed_procurement()
+    user = get_user_model().objects.create(username="emissor-concorrente")
+    barrier = threading.Barrier(2)
+    versions: list[int] = []
+    errors: list[BaseException] = []
+
+    def issue() -> None:
+        try:
+            barrier.wait(timeout=5)
+            record = issuance.issue_quotation_map(
+                proc.id,
+                user=user,
+                research_responsible=RESPONSIBLE,
+                render_pdf=_fake_pdf,
+            )
+            versions.append(record.version)
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=issue) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert not errors
+    assert sorted(versions) == [1, 2]
+    stored = IssuedQuotationMap.objects.filter(procurement=proc).order_by("version")
+    assert list(stored.values_list("version", flat=True)) == [1, 2]
+
+
+def test_issuance_holds_the_survey_lock_until_the_version_is_written(monkeypatch):
+    proc = closed_procurement()
+    user = get_user_model().objects.create(username="emissor-trava")
+    inside = threading.Event()
+    release = threading.Event()
+    errors: list[BaseException] = []
+    real_summarize = issuance.summarize_procurement_estimation
+
+    def paused_summarize(*args, **kwargs):
+        summary = real_summarize(*args, **kwargs)
+        inside.set()
+        assert release.wait(timeout=10)
+        return summary
+
+    monkeypatch.setattr(issuance, "summarize_procurement_estimation", paused_summarize)
+
+    def issue() -> None:
+        try:
+            issuance.issue_quotation_map(
+                proc.id,
+                user=user,
+                research_responsible=RESPONSIBLE,
+                render_pdf=_fake_pdf,
+            )
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    writer_done = threading.Event()
+
+    def write_survey() -> None:
+        try:
+            PriceSurvey.record(
+                proc,
+                estimation_method=EstimationMethod.MEAN.value,
+                methodology_justification="Outra justificativa fictícia.",
+            )
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            writer_done.set()
+            connections.close_all()
+
+    issuer_thread = threading.Thread(target=issue)
+    issuer_thread.start()
+    assert inside.wait(timeout=10)
+    writer_thread = threading.Thread(target=write_survey)
+    writer_thread.start()
+    blocked = not writer_done.wait(timeout=1)
+    release.set()
+    issuer_thread.join(timeout=10)
+    writer_thread.join(timeout=10)
+
+    assert blocked, "a escrita da pesquisa passou pela emissão em andamento"
+    assert not errors
+    assert IssuedQuotationMap.objects.filter(procurement=proc).count() == 1
+
+
+def test_migration_0005_reverses_cleanly_and_forward_restores_append_only_guard():
+    executor = MigrationExecutor(connection)
+    leaf_nodes = [node for node in executor.loader.graph.leaf_nodes() if node[0] == "pricing"]
+    assert len(leaf_nodes) == 1
+    head = leaf_nodes[0]
+    node_0004 = ("pricing", "0004_pricesurvey_started_at_closed_at")
+    table = IssuedQuotationMap._meta.db_table
+    try:
+        executor.migrate([node_0004])
+        executor.loader.build_graph()
+        assert table not in connection.introspection.table_names()
+        assert not _database_has(
+            "SELECT count(*) FROM pg_trigger WHERE tgname = %s AND NOT tgisinternal",
+            TRIGGER_NAME,
+        )
+
+        executor.migrate([head])
+        executor.loader.build_graph()
+        assert table in connection.introspection.table_names()
+        assert _database_has(
+            "SELECT count(*) FROM pg_trigger WHERE tgname = %s AND NOT tgisinternal",
+            TRIGGER_NAME,
+        )
+        assert _database_has("SELECT count(*) FROM pg_proc WHERE proname = %s", FUNCTION_NAME)
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate([head])
