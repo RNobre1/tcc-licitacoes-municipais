@@ -1,6 +1,11 @@
 from django.core.management.base import BaseCommand
 
-from semantic_index.daily_update import run_daily_index_update
+from semantic_index.daily_update import (
+    StopFlag,
+    interrupt_exit_code,
+    run_daily_index_update,
+    stop_on_signals,
+)
 
 
 class Command(BaseCommand):
@@ -36,13 +41,18 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        run_daily_index_update(
-            target_date_raw=options.get("date"),
-            dry_run=bool(options.get("dry_run")),
-            log_file=options.get("log_file"),
-            transport=options.get("transport"),
-            embedding_model=options.get("embedding_model"),
-            qdrant_client=options.get("qdrant_client"),
-            stdout_write=self.stdout.write,
-            stderr_write=self.stderr.write,
-        )
+        stop = StopFlag()
+        with stop_on_signals(stop):
+            entry = run_daily_index_update(
+                target_date_raw=options.get("date"),
+                dry_run=bool(options.get("dry_run")),
+                log_file=options.get("log_file"),
+                transport=options.get("transport"),
+                embedding_model=options.get("embedding_model"),
+                qdrant_client=options.get("qdrant_client"),
+                stdout_write=self.stdout.write,
+                stderr_write=self.stderr.write,
+                stop=stop,
+            )
+        if entry["status"] == "interrupted":
+            raise SystemExit(interrupt_exit_code(stop))

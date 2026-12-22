@@ -1,6 +1,7 @@
 import io
 import json
 import plistlib
+import signal
 import threading
 import time
 from datetime import UTC, date, datetime
@@ -1441,3 +1442,59 @@ def test_update_daily_index_wires_clean_stop_into_retry_backoff(tmp_path: Path):
 
     sleep_func = retrying.call_args.kwargs["sleep_func"]
     assert isinstance(sleep_func.__self__, StopFlag)
+
+
+@pytest.mark.parametrize(("signum", "exit_code"), [(signal.SIGINT, 130), (signal.SIGTERM, 143)])
+@pytest.mark.django_db
+def test_update_daily_index_stop_signal_finishes_in_flight_purchases_and_exits_nonzero(
+    tmp_path: Path, signum: int, exit_code: int
+):
+    # Purchases 1, 2 and 3 must all be in flight before the signal; purchases 2 and 3
+    # then finish, while purchase 4 is still queued and must not start.
+    in_flight = threading.Barrier(3)
+    release = threading.Event()
+
+    def on_item_fetch(url: str):
+        if "/compras/2026/1/" in url:
+            try:
+                in_flight.wait(10)
+                if signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler):
+                    raise AssertionError("no clean-stop handler installed for this signal")
+                signal.raise_signal(signum)
+                time.sleep(0.5)
+            finally:
+                release.set()
+        elif "/compras/2026/2/" in url or "/compras/2026/3/" in url:
+            in_flight.wait(10)
+            release.wait(10)
+
+    log_file = tmp_path / "daily_runs.jsonl"
+    out = io.StringIO()
+    err = io.StringIO()
+    qdrant = _make_memory_qdrant()
+
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=qdrant),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=_bulk_transport(250, on_item_fetch=on_item_fetch),
+            log_file=str(log_file),
+            stdout=out,
+            stderr=err,
+        )
+
+    assert exit_info.value.code == exit_code
+    assert _stored_item_endpoints() == {
+        f"/api/pncp/v1/orgaos/00000000000001/compras/2026/{seq}/itens" for seq in (1, 2, 3)
+    }
+    entry = json.loads(log_file.read_text(encoding="utf-8").strip())
+    assert entry["status"] == "interrupted"
+    assert entry["counts"]["purchases_fetched"] == 3
+    assert entry["failures"] == []
+    assert PublicItem.objects.count() == 0
+    assert len(qdrant._stored_points) == 0
+    assert "Run the same command again" in out.getvalue()
+    assert err.getvalue() == ""

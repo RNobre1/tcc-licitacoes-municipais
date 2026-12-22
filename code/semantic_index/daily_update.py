@@ -6,9 +6,11 @@ import concurrent.futures
 import functools
 import json
 import re
+import signal
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -48,6 +50,8 @@ DEFAULT_RATE_LIMIT = 2.0
 DEFAULT_REQUEST_TIMEOUT = 30.0
 DEFAULT_BATCH_SIZE = 256
 PURCHASE_BATCH_SIZE = 200
+_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+_STOP_POLL_SECONDS = 0.05
 _BUILD_FAIL_RE = re.compile(r"^Failed building purchase (?P<key>[^\s]+)\s+\((?P<exc>[^)]+)\):")
 
 
@@ -191,6 +195,39 @@ def _save_batch(records: Sequence[RawRecord]) -> None:
         RawRecord.objects.bulk_create(list(records))
 
 
+def _run_batch(
+    executor: concurrent.futures.Executor,
+    fetch: Callable[[Any], Any],
+    batch: Sequence[Any],
+) -> list[Any]:
+    """Run one batch to completion, in input order; wakes up regularly so signals are handled."""
+    futures = [executor.submit(fetch, entry) for entry in batch]
+    while concurrent.futures.wait(futures, timeout=_STOP_POLL_SECONDS).not_done:
+        pass
+    return [future.result() for future in futures]
+
+
+@contextmanager
+def stop_on_signals(stop: StopFlag) -> Iterator[None]:
+    """Turn SIGINT and SIGTERM into a clean-stop request while the block runs (main thread only)."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {signum: signal.getsignal(signum) for signum in _STOP_SIGNALS}
+    for signum in _STOP_SIGNALS:
+        signal.signal(signum, lambda sig, _frame: stop.request(sig))
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler if handler is not None else signal.SIG_DFL)
+
+
+def interrupt_exit_code(stop: StopFlag) -> int:
+    """Exit code of an interrupted run: 128 plus the signal number, as shells report it."""
+    return 128 + (stop.signum if stop.signum is not None else signal.SIGINT)
+
+
 def append_daily_log_entry(log_path: Path, entry: dict[str, Any]) -> None:
     """Append a single JSONL record for a daily index update run."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -307,6 +344,7 @@ def run_daily_index_update(
     points_indexed = 0
     failures: list[dict[str, Any]] = []
     fatal_error: BaseException | None = None
+    interrupted = False
 
     day_str = target_dt.strftime("%Y%m%d")
     day_dash = target_dt.isoformat()
@@ -320,6 +358,8 @@ def run_daily_index_update(
 
         # Stage 1: Fetch PNCP publications and items for target_dt
         for mod in modalities:
+            if stop_flag.requested:
+                break
             pub_params: dict[str, Any] = {
                 "dataInicial": day_str,
                 "dataFinal": day_str,
@@ -333,6 +373,8 @@ def run_daily_index_update(
                     base_url=DEFAULT_PNCP_BASE_URL,
                     save=not dry_run,
                 )
+            except StopRequested:
+                break
             except Exception as exc:
                 reason = _format_exception_reason(exc)
                 err_out(f"Failed to fetch publications for modality {mod}: {reason}")
@@ -415,6 +457,7 @@ def run_daily_index_update(
             def _fetch_single(entry: tuple[str, int, int, str]):
                 c, a, s, ctrl = entry
                 try:
+                    stop_flag.raise_if_requested()
                     it_records = fetch_items(
                         cnpj=c,
                         ano=a,
@@ -434,20 +477,26 @@ def run_daily_index_update(
                         if isinstance(item, dict) and bool(item.get("temResultado", False))
                     )
                     return (c, a, s, it_records, it_count, res_count, None, ctrl, False)
+                except StopRequested as exc:
+                    return (c, a, s, [], 0, 0, exc, ctrl, False)
                 except PncpResponseError as exc:
                     return (c, a, s, [], 0, 0, exc, ctrl, exc.status == 404)
                 except Exception as exc:
                     return (c, a, s, [], 0, 0, exc, ctrl, False)
 
             for batch_start in range(0, len(pending_pubs), PURCHASE_BATCH_SIZE):
+                if stop_flag.requested:
+                    break
                 batch = pending_pubs[batch_start : batch_start + PURCHASE_BATCH_SIZE]
                 with concurrent.futures.ThreadPoolExecutor(
                     max_workers=DEFAULT_CONCURRENCY
                 ) as executor:
-                    results = list(executor.map(_fetch_single, batch))
+                    results = _run_batch(executor, _fetch_single, batch)
 
                 records_to_save: list[RawRecord] = []
                 for c, a, s, it_recs, it_cnt, res_cnt, err, ctrl, is_404 in results:
+                    if isinstance(err, StopRequested):
+                        continue
                     if err is not None:
                         reason = _format_exception_reason(err)
                         err_out(f"Skipping publication {ctrl} due to items error: {reason}")
@@ -487,7 +536,9 @@ def run_daily_index_update(
                 f"fetched: {mod_fetched}, skipped: {mod_skipped}, failed: {mod_failed}"
             )
 
-        if dry_run:
+        if stop_flag.requested:
+            interrupted = True
+        elif dry_run:
             items_in_slice = items_fetched
         else:
             # Stage 2: Build PublicItem records strictly for target_dt
@@ -547,7 +598,9 @@ def run_daily_index_update(
             items_in_slice = items_qs.count()
             items_with_result = items_qs.filter(has_result=True).count()
 
-            if items_in_slice > 0:
+            if stop_flag.requested:
+                interrupted = True
+            elif items_in_slice > 0:
                 try:
                     model = embedding_model
                     if model is None:
@@ -600,6 +653,8 @@ def run_daily_index_update(
         duration_seconds = round(time.monotonic() - start_mono, 2)
         if fatal_error is not None:
             status = "failed"
+        elif interrupted:
+            status = "interrupted"
         elif failures:
             status = "partial_failure"
         else:
@@ -655,6 +710,10 @@ def run_daily_index_update(
     out(f"Points indexed: {points_indexed}")
     out(f"Failures: {len(failures)}")
     out(f"Elapsed: {duration_seconds:.2f}s")
+
+    if interrupted:
+        out("Run interrupted before the day finished. Run the same command again to resume.")
+        return log_entry
 
     if failures:
         raise CommandError(f"update_daily_index completed with {len(failures)} failure(s)")
