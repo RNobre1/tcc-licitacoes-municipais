@@ -15,6 +15,7 @@ from typing import Any
 from evaluation.files import atomic_write_json
 
 VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
+MAX_BLOCK_ITEMS = 3
 
 
 def _find_git_repo_root(path: Path) -> Path | None:
@@ -115,7 +116,9 @@ def compute_plan_sha256(plan_payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def split_into_balanced_blocks[T](items: Sequence[T], max_size: int = 5) -> list[list[T]]:
+def split_into_balanced_blocks[T](
+    items: Sequence[T], max_size: int = MAX_BLOCK_ITEMS
+) -> list[list[T]]:
     """Split a sequence into blocks of at most `max_size` with sizes as equal as possible."""
     if max_size <= 0:
         raise ValueError(f"max_size must be positive, got {max_size}")
@@ -164,8 +167,8 @@ def create_timing_session_plan(
             else:
                 cur_items.append(proc_items[-1])
 
-        sys_blocks = split_into_balanced_blocks(sys_items, max_size=5)
-        cur_blocks = split_into_balanced_blocks(cur_items, max_size=5)
+        sys_blocks = split_into_balanced_blocks(sys_items, max_size=MAX_BLOCK_ITEMS)
+        cur_blocks = split_into_balanced_blocks(cur_items, max_size=MAX_BLOCK_ITEMS)
         n_pairs = max(len(sys_blocks), len(cur_blocks))
 
         for i in range(n_pairs):

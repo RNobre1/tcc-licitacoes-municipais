@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import shutil
 import subprocess
@@ -207,20 +208,23 @@ def test_plan_randomness_odd_coin_pair_shuffle_and_in_pair_order_across_seeds():
 @pytest.mark.parametrize(
     ("count", "expected_sizes"),
     [
-        (7, [4, 3]),
-        (10, [5, 5]),
-        (11, [4, 4, 3]),
+        (7, [3, 2, 2]),
+        (6, [3, 3]),
+        (5, [3, 2]),
+        (4, [2, 2]),
         (3, [3]),
         (1, [1]),
     ],
 )
-def test_block_sizes_balanced_up_to_five(count: int, expected_sizes: list[int]):
+def test_block_sizes_balanced_up_to_max_block_items(count: int, expected_sizes: list[int]):
     from evaluation.battery.timing_session_page import (
+        MAX_BLOCK_ITEMS,
         create_timing_session_plan,
         split_into_balanced_blocks,
     )
 
-    blocks = split_into_balanced_blocks(list(range(count)), max_size=5)
+    assert MAX_BLOCK_ITEMS == 3
+    blocks = split_into_balanced_blocks(list(range(count)))
     assert [len(b) for b in blocks] == expected_sizes
     assert [x for b in blocks for x in b] == list(range(count))
 
@@ -238,21 +242,98 @@ def test_block_sizes_balanced_up_to_five(count: int, expected_sizes: list[int]):
     assert sorted(block_sizes_by_cond["current_tool"], reverse=True) == expected_sizes
 
 
+def test_plan_for_23_and_17_items_two_procurements_has_14_blocks_7_pairs_and_3_breaks():
+    from evaluation.battery.timing_session_page import create_timing_session_plan
+
+    items = [
+        {"procurement": "Processo 1", "item": f"P1-{i:02d}", "description": f"Item 1-{i}"}
+        for i in range(1, 24)
+    ] + [
+        {"procurement": "Processo 2", "item": f"P2-{i:02d}", "description": f"Item 2-{i}"}
+        for i in range(1, 18)
+    ]
+
+    for seed in (1, 42, 99):
+        plan = create_timing_session_plan(items, seed=seed)
+        assert plan["items_count"] == 40
+        assert plan["blocks_count"] == 14
+        assert plan["pairs_count"] == 7
+        assert plan["break_after_pairs"] == [2, 4, 6]
+
+        for pair in plan["pairs"]:
+            for blk in pair["blocks"]:
+                assert 1 <= len(blk["items"]) <= 3
+
+        cond_counts: dict[str, dict[str, int]] = {
+            "Processo 1": {"system": 0, "current_tool": 0},
+            "Processo 2": {"system": 0, "current_tool": 0},
+        }
+        for entry in plan["items"]:
+            cond_counts[entry["procurement"]][entry["condition"]] += 1
+
+        assert sorted(cond_counts["Processo 1"].values()) == [11, 12]
+        assert sorted(cond_counts["Processo 2"].values()) == [8, 9]
+
+
+def test_block_size_and_balance_property_for_arbitrary_valid_inputs():
+    from evaluation.battery.timing_session_page import (
+        MAX_BLOCK_ITEMS,
+        create_timing_session_plan,
+    )
+
+    rng = random.Random(20261222)
+    configs = [
+        [2],
+        [3],
+        [23, 17],
+        [2, 7, 13, 20],
+        *[sorted(rng.choices(range(2, 26), k=rng.randint(1, 5))) for _ in range(15)],
+    ]
+    for cfg_idx, counts in enumerate(configs):
+        items = [
+            {
+                "procurement": f"PROC-{p_idx}",
+                "item": f"I{i:03d}",
+                "description": f"Desc {p_idx}-{i}",
+            }
+            for p_idx, count in enumerate(counts, start=1)
+            for i in range(1, count + 1)
+        ]
+        plan = create_timing_session_plan(items, seed=100 + cfg_idx)
+        by_cell_sizes: dict[tuple[str, str], list[int]] = {}
+        for pair in plan["pairs"]:
+            for blk in pair["blocks"]:
+                size = len(blk["items"])
+                assert 1 <= size <= MAX_BLOCK_ITEMS
+                by_cell_sizes.setdefault((pair["procurement"], blk["condition"]), []).append(size)
+
+        for sizes in by_cell_sizes.values():
+            assert max(sizes) - min(sizes) <= 1
+
+        # Breaks occur every 2 pairs => at most 4 * MAX_BLOCK_ITEMS (12) items between breaks
+        items_since_break = 0
+        for pair in plan["pairs"]:
+            items_since_break += sum(len(blk["items"]) for blk in pair["blocks"])
+            assert items_since_break <= 4 * MAX_BLOCK_ITEMS
+            if pair["break_after"]:
+                items_since_break = 0
+
+
 def test_pairing_including_unpartnered_block_and_breaks_every_two_pairs():
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
     items = (
         [
             {"procurement": "PROC-A", "item": f"A{i:02d}", "description": f"Item A{i}"}
-            for i in range(11)
+            for i in range(7)
         ]
         + [
             {"procurement": "PROC-B", "item": f"B{i:02d}", "description": f"Item B{i}"}
-            for i in range(8)
+            for i in range(10)
         ]
         + [
             {"procurement": "PROC-C", "item": f"C{i:02d}", "description": f"Item C{i}"}
-            for i in range(12)
+            for i in range(6)
         ]
     )
     plan = create_timing_session_plan(items, seed=42)
