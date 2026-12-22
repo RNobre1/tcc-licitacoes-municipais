@@ -4,7 +4,15 @@ from typing import Any
 
 BRAZILIAN_NUMBER_HINT = "use vírgula para os centavos e ponto só para milhar, como em 1.234,50"
 
-_BRAZILIAN_DECIMAL_RE = re.compile(r"^(?:[1-9][0-9]{0,2}(?:\.[0-9]{3})+|[0-9]+)(?:,[0-9]+)?$")
+# Dot groups of three digits are thousands, not decimals: "1.650" means 1650.
+_THOUSANDS_GROUPS = r"[1-9][0-9]{0,2}(?:\.[0-9]{3})+"
+_BRAZILIAN_DECIMAL_RE = re.compile(rf"^(?:{_THOUSANDS_GROUPS}|[0-9]+)(?:,[0-9]+)?$")
+_THOUSANDS_ONLY_RE = re.compile(_THOUSANDS_GROUPS)
+
+
+def is_thousands_only(text: str) -> bool:
+    """True when text is dot-grouped thousands with no comma, such as "1.650" or "1.234.567"."""
+    return _THOUSANDS_ONLY_RE.fullmatch(text) is not None
 
 
 def parse_brazilian_decimal(raw: Any) -> Decimal | None:
