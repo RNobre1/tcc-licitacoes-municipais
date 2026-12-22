@@ -1107,3 +1107,86 @@ def test_procurement_summary_ignores_demo_candidate_of_another_item():
     panel, _ = views.build_item_estimate_panel(other_item)
     assert panel["count"] == 0
     assert panel["estimated_value"] is None
+
+
+def test_panel_and_procurement_summary_agree_across_estimation_combinations():
+    from pricing.estimation import PendingRequirement
+    from procurement.repository import get_procurement
+
+    proc, item = _make_procurement_with_item()
+    # 6 candidates: first 2 normal, 3rd is outlier for 3-4 prices and auto-discarded at 5+,
+    # 4th-6th are normal so 0..6 prices cover empty, <3, flagged, auto-discard, and full sets.
+    pool = [
+        _make_public_item(9901, price="10.00"),
+        _make_public_item(9902, price="12.00"),
+        _make_public_item(9903, price="80.00"),
+        _make_public_item(9904, price="11.00"),
+        _make_public_item(9905, price="13.00"),
+        _make_public_item(9906, price="14.00"),
+    ]
+    PriceSurvey.objects.create(procurement=proc)
+    ItemEstimation.objects.create(
+        item=item,
+        recorded_item_id=item.id,
+        item_short_description=item.short_description,
+        item_description=item.description,
+    )
+
+    methods = ("", EstimationMethod.MEAN.value, EstimationMethod.MEDIAN.value, EstimationMethod.MIN.value)
+    combinations_checked = 0
+
+    for survey_method in methods:
+        for item_method in methods:
+            for has_method_just, has_sample_just in ((False, False), (True, True)):
+                PriceSurvey.objects.filter(procurement=proc).update(
+                    estimation_method=survey_method,
+                    methodology_justification="Justificativa" if has_method_just else "",
+                )
+                ItemEstimation.objects.filter(item=item).update(
+                    estimation_method=item_method,
+                    method_justification="Motivo item" if has_method_just else "",
+                    sample_justification="Amostra reduzida" if has_sample_just else "",
+                )
+                survey = PriceSurvey.objects.get(procurement=proc)
+
+                for count in range(len(pool) + 1):
+                    ScreeningDecision.objects.filter(item=item).delete()
+                    for pi in pool[:count]:
+                        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+                    disregard_options = (False, True) if count >= 1 else (False,)
+                    for use_disregard in disregard_options:
+                        if use_disregard:
+                            ScreeningDecision.disregard(
+                                item=item,
+                                candidate_id=pool[min(2, count - 1)].id,
+                                justification="Discrepante.",
+                            )
+
+                        panel, _ = views.build_item_estimate_panel(item)
+                        summary = views.summarize_procurement_estimation(
+                            get_procurement(proc.id),
+                            price_survey=survey,
+                        )
+                        item_summary = summary.item_summaries[item.id]
+
+                        assert item_summary.estimated_value == panel["estimated_value"]
+                        assert (
+                            PendingRequirement.METHOD_NOT_CHOSEN in item_summary.pending
+                        ) is (panel["estimation_method"] == "")
+                        assert (
+                            PendingRequirement.METHOD_JUSTIFICATION_MISSING in item_summary.pending
+                        ) is panel["method_justification_missing"]
+                        assert (
+                            PendingRequirement.NO_PRICES_IN_CALCULATION in item_summary.pending
+                        ) is (panel["count"] == 0)
+                        assert (
+                            PendingRequirement.SAMPLE_JUSTIFICATION_MISSING in item_summary.pending
+                        ) is (
+                            panel["count"] > 0
+                            and panel["requires_justification"]
+                            and not panel["sample_justification"].strip()
+                        )
+                        combinations_checked += 1
+
+    assert combinations_checked == 4 * 4 * 2 * (1 + 6 * 2)
