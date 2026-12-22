@@ -298,3 +298,39 @@ def test_screening_decision_reaccept_preserves_disregard_and_reject_clears_it():
     assert persisted.decision == ScreeningDecision.Decision.REJECT
     assert persisted.manually_disregarded is False
     assert persisted.disregard_justification == ""
+
+
+def test_restore_disregarded_only_updates_the_given_item():
+    item_a = _make_item(short_description="Item A", description="Papel A")
+    item_b = _make_item(short_description="Item B", description="Papel B")
+    shared_candidate_id = 505
+
+    ScreeningDecision.record(
+        item=item_a,
+        candidate_id=shared_candidate_id,
+        decision=ScreeningDecision.Decision.ACCEPT,
+    )
+    ScreeningDecision.record(
+        item=item_b,
+        candidate_id=shared_candidate_id,
+        decision=ScreeningDecision.Decision.ACCEPT,
+    )
+    ScreeningDecision.disregard(
+        item=item_a,
+        candidate_id=shared_candidate_id,
+        justification="Justificativa A",
+    )
+    ScreeningDecision.disregard(
+        item=item_b,
+        candidate_id=shared_candidate_id,
+        justification="Justificativa B",
+    )
+
+    ScreeningDecision.restore_disregarded(item=item_a, candidate_id=shared_candidate_id)
+
+    dec_a = ScreeningDecision.objects.get(item=item_a, candidate_id=shared_candidate_id)
+    dec_b = ScreeningDecision.objects.get(item=item_b, candidate_id=shared_candidate_id)
+    assert dec_a.manually_disregarded is False
+    assert dec_a.disregard_justification == ""
+    assert dec_b.manually_disregarded is True
+    assert dec_b.disregard_justification == "Justificativa B"

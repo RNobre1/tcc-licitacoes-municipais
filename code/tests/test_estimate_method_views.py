@@ -954,3 +954,156 @@ def test_reaccepting_disregarded_candidate_preserves_disregard_while_reject_clea
     assert dec.decision == ScreeningDecision.Decision.REJECT
     assert dec.manually_disregarded is False
     assert dec.disregard_justification == ""
+
+
+def _extract_csrf_token_from_form(html: str, form_pattern: str) -> str:
+    form_match = re.search(rf"<form[^>]*{form_pattern}[^>]*>.*?</form>", html, re.S)
+    assert form_match is not None, f"Missing form matching {form_pattern!r}"
+    token_match = re.search(
+        r'''<input[^>]*name=["']csrfmiddlewaretoken["'][^>]*value=["']([^"']+)["']''',
+        form_match.group(0),
+    )
+    assert token_match is not None, f"Missing csrfmiddlewaretoken inside {form_pattern!r}"
+    assert token_match.group(1)
+    return token_match.group(1)
+
+
+def test_disregard_restore_view_only_touches_targeted_item(client):
+    proc_a, item_a = _make_procurement_with_item()
+    proc_b, item_b = _make_procurement_with_item()
+    for proc in (proc_a, proc_b):
+        PriceSurvey.record(
+            proc,
+            estimation_method=EstimationMethod.MEAN.value,
+            methodology_justification="Média.",
+        )
+
+    pi1 = _make_public_item(9811, price="10.00")
+    pi2 = _make_public_item(9812, price="10.00")
+    pi_out = _make_public_item(9813, price="50.00")
+    for item in (item_a, item_b):
+        for pi in (pi1, pi2, pi_out):
+            ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    assert (
+        client.post(
+            reverse("pricing:disregard", args=[item_a.id, pi_out.id]),
+            {"justification": "Discrepante A"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            reverse("pricing:disregard", args=[item_b.id, pi_out.id]),
+            {"justification": "Discrepante B"},
+        ).status_code
+        == 200
+    )
+
+    resp = client.post(
+        reverse("pricing:disregard", args=[item_a.id, pi_out.id]),
+        {"action": "restore"},
+    )
+    assert resp.status_code == 200
+
+    dec_a = ScreeningDecision.objects.get(item=item_a, candidate_id=pi_out.id)
+    dec_b = ScreeningDecision.objects.get(item=item_b, candidate_id=pi_out.id)
+    assert dec_a.manually_disregarded is False
+    assert dec_a.disregard_justification == ""
+    assert dec_b.manually_disregarded is True
+    assert dec_b.disregard_justification == "Discrepante B"
+
+
+def test_rendered_survey_disregard_and_restore_forms_include_working_csrf_tokens(monkeypatch):
+    csrf_client = Client(enforce_csrf_checks=True)
+    proc, item = _make_procurement_with_item()
+
+    detail_url = reverse("procurement:detail", args=[proc.id])
+    detail_html = csrf_client.get(detail_url).content.decode()
+    survey_url = reverse("pricing:survey", args=[proc.id])
+    survey_token = _extract_csrf_token_from_form(
+        detail_html, rf'''action=["']{re.escape(survey_url)}["']'''
+    )
+    survey_resp = csrf_client.post(
+        survey_url,
+        {
+            "csrfmiddlewaretoken": survey_token,
+            "estimation_method": EstimationMethod.MEAN.value,
+            "methodology_justification": "Média via CSRF.",
+        },
+    )
+    assert survey_resp.status_code == 302
+
+    pi1 = _make_public_item(9821, price="10.00")
+    pi2 = _make_public_item(9822, price="10.00")
+    pi3 = _make_public_item(9823, price="10.00")
+    pi_out = _make_public_item(9824, price="50.00")
+    _setup_screening_candidates(monkeypatch, [pi1, pi2, pi3, pi_out])
+    for pi in (pi1, pi2, pi3, pi_out):
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    screening_url = reverse("pricing:screening", args=[item.id])
+    flagged_html = csrf_client.get(screening_url).content.decode()
+    disregard_token = _extract_csrf_token_from_form(
+        flagged_html, r'''class=["']disregard-form["']'''
+    )
+    disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
+    disregard_resp = csrf_client.post(
+        disregard_url,
+        {
+            "csrfmiddlewaretoken": disregard_token,
+            "justification": "Discrepante com token CSRF.",
+        },
+    )
+    assert disregard_resp.status_code == 200
+
+    disregarded_html = csrf_client.get(screening_url).content.decode()
+    restore_token = _extract_csrf_token_from_form(
+        disregarded_html, r'''class=["']restore-disregard-form["']'''
+    )
+    restore_resp = csrf_client.post(
+        disregard_url,
+        {
+            "csrfmiddlewaretoken": restore_token,
+            "action": "restore",
+        },
+    )
+    assert restore_resp.status_code == 200
+    assert (
+        ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id).manually_disregarded
+        is False
+    )
+
+
+def test_procurement_summary_ignores_demo_candidate_of_another_item():
+    proc, _ = _make_procurement_with_item()
+    # Ensure item.id != 1 (demo candidate 1 belongs to demo item_id=1, unit="pacote")
+    other_item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Outro papel",
+        description="Item diferente do demo 1",
+        quantity=Decimal("10"),
+        unit="CAT:PCT",
+    )
+    assert other_item.id != 1
+    assert not PublicItem.objects.filter(pk=1).exists()
+
+    survey = PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    ScreeningDecision.record(item=other_item, candidate_id=1, decision="accept")
+
+    from pricing.estimation import PendingRequirement
+    from procurement.repository import get_procurement
+
+    loaded_proc = get_procurement(proc.id)
+    summary = views.summarize_procurement_estimation(loaded_proc, price_survey=survey)
+    item_summary = summary.item_summaries[other_item.id]
+    assert item_summary.estimated_value is None
+    assert PendingRequirement.NO_PRICES_IN_CALCULATION in item_summary.pending
+
+    panel, _ = views.build_item_estimate_panel(other_item)
+    assert panel["count"] == 0
+    assert panel["estimated_value"] is None
