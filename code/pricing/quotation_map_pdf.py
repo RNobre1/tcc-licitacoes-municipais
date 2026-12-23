@@ -1,7 +1,7 @@
-"""PDF/A-3 do mapa de cotação, montado só com os dados da forma canônica.
+"""Quotation map PDF/A-3, built only from the canonical form.
 
-O documento e o anexo `dados-da-pesquisa.json` saem do mesmo `CanonicalDocument`, e o PDF não
-lê o banco: a tela e o anexo mostram os mesmos valores.
+The document and the attached `dados-da-pesquisa.json` come from the same `CanonicalDocument`,
+and the PDF never reads the database: the screen and the attachment show the same values.
 """
 
 from __future__ import annotations
