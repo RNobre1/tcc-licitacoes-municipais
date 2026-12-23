@@ -188,3 +188,93 @@ def test_nulling_a_live_item_reference_fails_at_commit_in_autocommit(viewer):
         )
 
     assert ScreeningPresentation.objects.get(pk=presentation.pk).item_id == item.id
+
+
+EVENT_TABLE = "pricing_screeningdecisionevent"
+
+
+def _event(item: RequestedItem, viewer):
+    from pricing.models import ScreeningDecisionEvent
+
+    return ScreeningDecisionEvent.objects.create(
+        item=item,
+        recorded_item_id=item.id,
+        item_short_description=item.short_description,
+        item_description=item.description,
+        candidate_id=8001,
+        decided_by=viewer,
+        action="accept",
+        justification="",
+    )
+
+
+def test_event_model_refuses_to_save_an_existing_event_or_delete_it(item, viewer):
+    from pricing.models import ImmutableScreeningAuditError
+
+    event = _event(item, viewer)
+    event.action = "reject"
+
+    with pytest.raises(ImmutableScreeningAuditError):
+        event.save()
+    with pytest.raises(ImmutableScreeningAuditError):
+        event.delete()
+
+    stored = event.__class__.objects.get(pk=event.pk)
+    assert stored.action == "accept"
+
+
+def test_database_refuses_update_and_delete_sql_on_events(item, viewer):
+    from pricing.models import ScreeningDecisionEvent
+
+    event = _event(item, viewer)
+
+    with pytest.raises(DatabaseError, match="somente de inclusão"), transaction.atomic():
+        ScreeningDecisionEvent.objects.filter(pk=event.pk).update(action="reject")
+    with (
+        pytest.raises(DatabaseError, match="somente de inclusão"),
+        transaction.atomic(),
+        connection.cursor() as cur,
+    ):
+        cur.execute(f"DELETE FROM {EVENT_TABLE} WHERE id = %s", [event.pk])
+    with (
+        pytest.raises(DatabaseError, match="somente de inclusão"),
+        transaction.atomic(),
+        connection.cursor() as cur,
+    ):
+        cur.execute(f"UPDATE {EVENT_TABLE} SET candidate_id = 1 WHERE id = %s", [event.pk])
+
+    stored = ScreeningDecisionEvent.objects.get(pk=event.pk)
+    assert (stored.action, stored.candidate_id) == ("accept", 8001)
+
+
+def test_database_refuses_nulling_a_live_item_on_events(item, viewer):
+    event = _event(item, viewer)
+
+    with (
+        pytest.raises(DatabaseError, match="quando o item é apagado"),
+        transaction.atomic(),
+        connection.cursor() as cur,
+    ):
+        cur.execute(f"UPDATE {EVENT_TABLE} SET item_id = NULL WHERE id = %s", [event.pk])
+        cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+    from pricing.models import ScreeningDecisionEvent
+
+    assert ScreeningDecisionEvent.objects.get(pk=event.pk).item_id == item.id
+
+
+def test_deleting_the_item_keeps_its_events(item, viewer):
+    from pricing.models import ScreeningDecisionEvent
+
+    event = _event(item, viewer)
+    item_id = item.id
+
+    item.delete()
+    with connection.cursor() as cur:
+        cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+    stored = ScreeningDecisionEvent.objects.get(pk=event.pk)
+    assert stored.item_id is None
+    assert stored.recorded_item_id == item_id
+    assert stored.candidate_id == 8001
+    assert stored.action == "accept"
