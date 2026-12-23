@@ -44,7 +44,7 @@ armadilhas que fazem o resultado parecer correto quando está incompleto.
 | Existe busca por descrição do item? | **Não** — em nenhuma interface | §5.5 |
 | A API de Consulta entrega itens? | **Não** — só totais da compra | §5.1 |
 | A API de Consulta serve para varredura? | **Sim** | §5.1 |
-| A fonte é estável? | **Não** — duas falhas transitórias em dois dias | §5.1 |
+| A fonte é estável? | **Não** — a listagem cai toda madrugada, perto das 4h, por cerca de uma hora, e há quedas fora de hora | §5.1 |
 | O contrato da API é estável? | **Não** — um endpoint mudou de lugar em 18/08 | §5.2 |
 
 ## 4. Método
@@ -133,6 +133,41 @@ observações ainda não estabelecem frequência, mas já bastam para descartar 
 hipótese de incidente isolado — e a latência de 5 a 7 s no caminho feliz é, por
 si, argumento para coleta assíncrona com cache, nunca chamada ao vivo durante a
 geração do documento.
+
+**Terceira medição, de 28/11 a 23/12/2026: a queda da madrugada tem hora.** A
+coleta nacional e uma sonda própria mostraram um padrão que as duas observações de
+agosto não deixavam ver. Nas sete madrugadas em que havia coleta ou sonda ligada
+nesse horário, a listagem de contratações (`/v1/contratacoes/publicacao`) saiu do ar
+por volta das 4h e voltou por volta das 5h, no horário de Brasília: **[provado]**
+
+| Madrugada | Fora do ar | Fonte |
+|---|---|---|
+| 28/11 | 4h08 a 4h58 | registro da coleta, a cada 10 minutos |
+| 29/11 | 3h58 a 4h58 | registro da coleta |
+| 30/11 | 4h09 a 4h59 | registro da coleta |
+| 01/12 | 4h01 a 5h01 | registro da coleta |
+| 02/12 | 4h15 a 5h05 | registro da coleta |
+| 03/12 | 3h58 a 5h08 | registro da coleta |
+| 23/12 | 4h00 a 5h01 | sonda, a cada minuto |
+
+Nas seis primeiras, a hora é a do intervalo de 10 minutos em que a coleta parou de
+avançar e voltou, com erro 503 na listagem. A de 23/12 é a mais precisa: uma
+requisição por minuto, das 3h50 às 5h50, com o primeiro 503 às 4h00min02s, o último
+às 5h00min00s e 200 na requisição seguinte. O 503 chega em 0,2 s, sem espera.
+
+**Só a listagem cai.** Na mesma hora da sonda, os itens de uma compra e o resultado
+de um item responderam em todas as requisições, com mediana de 0,19 s, a mesma do
+resto da madrugada. **[provado]** Quem já tem a lista de compras do dia segue
+baixando itens e preços; quem ainda precisa da lista espera.
+
+A regularidade e a duração de uma hora sugerem manutenção programada. Isso é
+**hipótese**: nenhum aviso do portal foi procurado nem encontrado que a confirme.
+
+**Há também queda fora de hora.** Em 22/12, o serviço de consulta parou às 18h11 e
+voltou por volta das 21h14, três horas depois. **[provado]** Com as de agosto, são
+três quedas sem horário fixo registradas, de até três horas. O
+projeto não monitorou o serviço o tempo todo, então isso não dá uma taxa de
+disponibilidade.
 
 Com o serviço no ar, foi possível verificar o que ele de fato entrega:
 **[provado]**
@@ -416,7 +451,7 @@ que foi medido:
 | Risco | Gravidade | Evidência | Mitigação |
 |---|---|---|---|
 | Coleta parcial silenciosa | **alta** | §5.6 — 91% dos itens perdidos sem aviso | Conferência obrigatória contra `/itens/quantidade` |
-| Indisponibilidade da fonte | média | §5.1 — observada, 1h40, transitória | Cache local; coleta assíncrona; nunca depender de chamada ao vivo ao gerar o documento |
+| Indisponibilidade da fonte | alta | §5.1 — todo dia, perto das 4h, por uma hora; e quedas fora de hora de até três horas | Cache local; coleta assíncrona; nunca depender de chamada ao vivo ao gerar o documento |
 | Filtro ignorado sem erro | média | §5.4 | Contraprova de contagem por consulta |
 | Orçamento sigiloso zera valores | média | campo `orcamentoSigiloso` | Descartar da cesta, registrando o descarte |
 | Descrição heterogênea entre municípios | média | §5.5 | É o problema de pesquisa, não um defeito a esconder |
@@ -440,11 +475,10 @@ Declarado como não verificado, para não virar suposição depois:
    preferência e com quais ressalvas, é leitura pendente. **É a pergunta que
    decide se o dado serve como fundamentação legal do valor estimado.**
 2. **Rate limit real** — não atingido em 15 requisições. Desconhecido.
-3. **Frequência das quedas do serviço de consulta.** Duas observações: queda de
-   ~1h40 em 17/08/2026 e erro 500 em 18/08/2026, ambas com recuperação. Duas
-   observações não estabelecem frequência nem duração típica. Antes de afirmar
-   qualquer coisa no texto, vale medir em dias diferentes — a coleção Postman
-   traz a requisição que serve de monitor.
+3. ~~**Frequência das quedas do serviço de consulta.**~~ **Respondida em
+   23/12/2026 para a madrugada** (§5.1): a listagem sai do ar por cerca de uma hora,
+   perto das 4h, em todas as sete madrugadas observadas. Continua sem resposta a
+   frequência das quedas fora desse horário, que só um monitoramento contínuo daria.
 4. **Custo total da varredura** de um município por ano: número de requisições,
    tempo e volume em disco. Estimável a partir dos números de §5.7, não medido.
 5. **Estabilidade do id interno de município** usado por `/api/search/`, que não

@@ -127,6 +127,21 @@ Leitura:
 - **Efeito no valor:** a média sem descarte fica em 1,011 (σ = 0,15) e 1,063 (σ = 0,35) vezes o valor verdadeiro, por causa da assimetria do preço; todos os critérios com descarte a aproximam de 1, e o STJ passa a ficar abaixo (0,91 a 0,98 com σ = 0,35), isto é, **tende a rebaixar o teto**, com risco de licitação deserta (preocupação que o próprio manual do STJ reconhece em outro ponto). O desvio das estimativas sobe com n pequeno (σ = 0,35, n = 3: 0,22 sem descarte, 0,29 com média ± 1 DP).
 - **Limite da simulação:** preços i.i.d. lognormais em torno de um único valor. Preço real de licitação mistura marcas, embalagens e ofertas por região; o PNCP é censurado. Os números dão a ordem de grandeza e a direção, não a taxa real.
 
+**Refeita em 23/12/2026, com o piso da escala** decidido em 21/12, `max(MAD; ln(1,25)/3)`,
+porque a tabela acima é anterior a ele. Mesmo desenho: 20.000 amostras por célula, sem
+erro de cotação, semente 20261223.
+
+| n | σ | Legítimos fora da faixa, sem piso | Com piso | Amostras com menos de três preços, sem piso | Com piso |
+|---|---|---|---|---|---|
+| 3 | 0,15 | 10,9% | 4,9% | 32,8% | 14,7% |
+| 3 | 0,35 | 10,9% | 9,5% | 32,8% | 28,4% |
+| 5 | 0,15 | 7,0% | 3,9% | 0% | 0% |
+| 5 | 0,35 | 7,0% | 6,5% | 0% | 0% |
+
+O piso reduz o descarte de preço legítimo nos quatro casos. Com três preços, o descarte
+automático ainda deixaria menos de três em 15% a 28% das amostras, o que mantém a regra
+de só sinalizar com três ou quatro [Inf.].
+
 ## 7. Recomendação e o que a mudaria
 
 **Recomendação (alternativa B, com E para n pequeno).**
