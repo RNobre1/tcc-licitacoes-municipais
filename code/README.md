@@ -207,6 +207,15 @@ uv run --env-file .env python manage.py update_quotation_map_timestamps
 
 The command sends the stamps still missing and asks the whitelisted calendars for the Bitcoin attestation. It prints counts only. The procurement page shows one of three states: `carimbo pendente`, `carimbo enviado, aguardando confirmação` or `carimbo confirmado no bloco N`; the `.ots` proof is downloadable once it exists.
 
+## Field Test Summary (C40)
+
+The January field test is described, never decided: R3 stays with the timing session. The condition of the first quotation is drawn once, before the field test starts, and the next ones alternate by whole procurement. The conditions are `system` and `current_tool`, the same vocabulary as the timing session. The analysis reports the time per item of each quotation, the geometric mean per condition and the ratio system over current; it has no interval, no test and no threshold. The log format and a synthetic example are in the docstring of `evaluation/battery/field_test_analysis.py`.
+
+```
+uv run --env-file .env python manage.py draw_field_test_start --seed <N> --output <draw.json>
+uv run --env-file .env python manage.py analyze_field_test --log <log.json> [--start <draw.json>] [--output <analysis.json>]
+```
+
 ## Testing
 
 Run the test suite:
