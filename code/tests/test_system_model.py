@@ -40,6 +40,8 @@ _ASSET_EXTENSIONS = (
     ".yml",
 )
 _DEMO_CODE_RE = re.compile(r"^DEMO-\d+/\d{4}-\d{2}$")
+# Exact PDF/A conformance name passed to WeasyPrint; it is not a Hugging Face repository.
+_PDF_CONFORMANCE_NAMES = frozenset({"pdf/a-3u"})
 _TIMEZONES = zoneinfo.available_timezones()
 _MODEL_VAR_NAMES = {"DEFAULT_MODEL", "MODEL_NAME", "EMBEDDING_MODEL", "SYSTEM_MODEL"}
 _MODEL_CALL_NAMES = {
@@ -64,6 +66,8 @@ def _is_non_model_slash_literal(value: str) -> bool:
     if value in _TIMEZONES:
         return True
     if value.startswith(_MIME_PREFIXES):
+        return True
+    if value in _PDF_CONFORMANCE_NAMES:
         return True
     if value.lower().endswith(_ASSET_EXTENSIONS):
         return True

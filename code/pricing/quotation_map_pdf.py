@@ -1,0 +1,360 @@
+"""Quotation map PDF/A-3, built only from the canonical form.
+
+The document and the attached `dados-da-pesquisa.json` come from the same `CanonicalDocument`,
+and the PDF never reads the database: the screen and the attachment show the same values.
+"""
+
+from __future__ import annotations
+
+import datetime
+import io
+import logging
+import re
+import threading
+from collections.abc import Mapping
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from django.conf import settings
+from django.template.loader import render_to_string
+
+from pricing.canonical_form import (
+    CANONICAL_KEYS,
+    PT_METHOD,
+    PT_METHOD_SOURCE,
+    PT_PRICE_STATUS,
+    CanonicalDocument,
+)
+from pricing.estimation import (
+    CalculationPriceStatus,
+    EstimationMethod,
+    EstimationMethodSource,
+    item_display_places,
+)
+from pricing.formatting import ORGANIZATION_TIMEZONE, ORGANIZATION_TIMEZONE_LABEL
+from pricing.issuance import PdfRendererUnavailable
+from pricing.models import ESTIMATION_METHOD_CHOICES
+
+ATTACHMENT_NAME = "dados-da-pesquisa.json"
+PDF_VARIANT = "pdf/a-3u"
+TEMPLATE_NAME = "pricing/quotation_map_pdf.html"
+FONT_DIR = Path(settings.BASE_DIR, "static", "vendor", "atkinson-hyperlegible-next")
+TITLE = "Mapa de cotação da pesquisa de preços"
+FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
+NOT_INFORMED = "não informada"
+DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
+ROUNDING_NOTE = (
+    "Média e mediana aparecem arredondadas; o valor exato está no arquivo de dados anexado."
+)
+
+# Wording of the screen for each price situation, keyed by the status enum so a new status
+# fails the type check until it gets a sentence here.
+_SITUATION_WORDING: Mapping[CalculationPriceStatus, str] = {
+    CalculationPriceStatus.USED: "Usado no cálculo",
+    CalculationPriceStatus.DISCARDED: "Descartado: fora da faixa do critério",
+    CalculationPriceStatus.FLAGGED: "Sinalizado: possível discrepante",
+    CalculationPriceStatus.MANUALLY_DISREGARDED: "Desconsiderado pela servidora",
+}
+_METHOD_SOURCE_WORDING: Mapping[EstimationMethodSource, str] = {
+    EstimationMethodSource.SURVEY: "método da pesquisa",
+    EstimationMethodSource.ITEM: "método deste item",
+}
+# The canonical form stores Portuguese slugs; these tables are read from the same enums.
+_SITUATION_BY_SLUG = {PT_PRICE_STATUS[status]: text for status, text in _SITUATION_WORDING.items()}
+_METHOD_BY_SLUG = {
+    PT_METHOD[EstimationMethod(value)]: label for value, label in ESTIMATION_METHOD_CHOICES
+}
+_METHOD_SOURCE_BY_SLUG = {
+    PT_METHOD_SOURCE[source]: text for source, text in _METHOD_SOURCE_WORDING.items()
+}
+
+
+# WeasyPrint logs through one shared logger, which this module changes for each render. Two renders
+# at once would save and restore each other's settings, and the logger could stay muted. The lock
+# covers only the WeasyPrint call, which reads no database: the issuance transaction that calls
+# the render keeps its row locks, and nothing here waits on them.
+_WEASYPRINT_LOCK = threading.Lock()
+
+
+class _FontLoadWatch(logging.Handler):
+    """Collects the names of the font files WeasyPrint could not load.
+
+    WeasyPrint logs each failed @font-face at DEBUG level with its URL; only the file name is kept.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.names: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        match = FAILED_FONT_RE.search(record.getMessage())
+        if match:
+            self.names.append(Path(urlparse(match.group(1)).path).name)
+
+
+def download_stem(procurement_id: int, version: int) -> str:
+    """Neutral base name of a quotation map version; its files add their own extension."""
+    return f"mapa-de-cotacao-{procurement_id}-v{version}"
+
+
+def data_file_name(procurement_id: int, version: int) -> str:
+    """Name of the canonical data file as downloaded."""
+    return download_stem(procurement_id, version) + ".json"
+
+
+def stamp_file_name(procurement_id: int, version: int) -> str:
+    """Name of the stamp: the data file name plus .ots, which the official client looks for."""
+    return data_file_name(procurement_id, version) + ".ots"
+
+
+def _parse_utc(value: str | None) -> datetime.datetime | None:
+    return None if value is None else datetime.datetime.fromisoformat(value)
+
+
+def _brazilian_decimal(value: str, *, min_places: int) -> str:
+    """Dot for thousands, comma for decimals. Every digit of the value is kept, nothing rounded."""
+    number = Decimal(value)
+    exponent = number.normalize().as_tuple().exponent
+    places = max(min_places, -exponent if exponent < 0 else 0)
+    return f"{number:,.{places}f}".translate(str.maketrans(",.", ".,"))
+
+
+def _money(value: str | None) -> str:
+    return NOT_INFORMED if value is None else f"R$ {_brazilian_decimal(value, min_places=2)}"
+
+
+def _money_at(value: str | None, places: int) -> str:
+    """Money with exactly `places` decimals, rounded commercially like the canonical centavos."""
+    if value is None:
+        return NOT_INFORMED
+    rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    return f"R$ {format(rounded, f',.{places}f').translate(str.maketrans(',.', '.,'))}"
+
+
+def _number(value: str | None) -> str:
+    return NOT_INFORMED if value is None else _brazilian_decimal(value, min_places=0)
+
+
+def _text(value: str | None) -> str:
+    return value if value else "—"
+
+
+def _wording(value: str | None, table: Mapping[str, str]) -> str:
+    """Screen wording for a canonical slug; an empty slug means the value was never set."""
+    return table[value] if value else NOT_INFORMED
+
+
+def _cnpj(digits: str) -> str:
+    if len(digits) != 14 or not digits.isdigit():
+        return digits
+    return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"
+
+
+def _date_br(value: str | None) -> str:
+    if not value:
+        return NOT_INFORMED
+    return datetime.date.fromisoformat(value).strftime("%d/%m/%Y")
+
+
+def _instant_br(value: datetime.datetime | None) -> str:
+    """Date and clock time in the organization's timezone; the header states the zone."""
+    if value is None:
+        return NOT_INFORMED
+    local = value.astimezone(ORGANIZATION_TIMEZONE)
+    return f"{local:%d/%m/%Y}, às {local:%Hh%M}"
+
+
+def _timezone_note(instant: datetime.datetime) -> str:
+    hours = int(instant.astimezone(ORGANIZATION_TIMEZONE).utcoffset().total_seconds() // 3600)
+    sign = "−" if hours < 0 else "+"
+    return f"Datas e horas na {ORGANIZATION_TIMEZONE_LABEL}, UTC{sign}{abs(hours)}"
+
+
+def _capitalized(value: str) -> str:
+    """Capital first letter for display only; the canonical text keeps the stored wording."""
+    return value[:1].upper() + value[1:]
+
+
+def _criterion_number(value: Any) -> str:
+    return _brazilian_decimal(str(value), min_places=0)
+
+
+def _criterion_sentence(criterion: dict[str, Any]) -> str:
+    k = CANONICAL_KEYS
+    return (
+        "Preço discrepante é o que se afasta da mediana do item por mais de "
+        f"{_criterion_number(criterion[k.LIMIAR_DESVIO])} vezes o desvio absoluto mediano escalado "
+        f"(constante {_criterion_number(criterion[k.CONSTANTE_ESCALA])}, com piso de escala "
+        f"{_criterion_number(criterion[k.PISO_ESCALA])}). O descarte automático exige pelo menos "
+        f"{_criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO])} preços; "
+        "abaixo disso o preço fica "
+        "sinalizado para conferência."
+    )
+
+
+def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
+    k = CANONICAL_KEYS
+    prov = entry[k.PROCEDENCIA]
+    return {
+        "agency": prov[k.ORGAO],
+        "agency_cnpj": _cnpj(prov[k.CNPJ_ORGAO]),
+        "buying_unit": prov[k.UNIDADE_COMPRADORA],
+        "municipality": prov[k.MUNICIPIO],
+        "state": prov[k.UF],
+        "control_number": prov[k.NUMERO_CONTROLE_PNCP],
+        "item_number": prov[k.NUMERO_ITEM],
+        "result_sequence": prov[k.SEQUENCIAL_RESULTADO],
+        "result_date": _date_br(prov[k.DATA_RESULTADO]),
+        "modality": prov[k.MODALIDADE],
+        "source_description": prov[k.DESCRICAO_ORIGEM],
+        "source_unit": prov[k.UNIDADE_ORIGEM],
+        "source_quantity": _number(prov[k.QUANTIDADE_ORIGEM]),
+        "price": _money(entry[k.PRECO_CALCULO]),
+        "situation": _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
+        "disregard_justification": entry[k.JUSTIFICATIVA_DESCONSIDERACAO] or None,
+        "portal_address": prov[k.ENDERECO_PORTAL],
+        "consulted_at": _instant_br(_parse_utc(prov[k.CONSULTADO_EM])),
+    }
+
+
+def _item_view(item: dict[str, Any]) -> dict[str, Any]:
+    k = CANONICAL_KEYS
+    band = item[k.FAIXA_CRITERIO]
+    places = item_display_places(Decimal(entry[k.PRECO_CALCULO]) for entry in item[k.PRECOS])
+    return {
+        "number": item[k.NUMERO],
+        "name": item[k.NOME],
+        "description": item[k.DESCRICAO_COMPLETA],
+        "quantity": _number(item[k.QUANTIDADE]),
+        "unit": item[k.UNIDADE],
+        "estimated_unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
+        "total_value": _money(item[k.VALOR_TOTAL]),
+        "prices": [_price_row(entry) for entry in item[k.PRECOS]],
+        "count_screening": item[k.CONTAGEM_INICIAL],
+        "count_calculation": item[k.CONTAGEM_RESTANTE],
+        "mean": _money_at(item[k.MEDIA], places),
+        "median": _money_at(item[k.MEDIANA], places),
+        "min_value": _money_at(item[k.MENOR_VALOR], places),
+        "method": _wording(item[k.METODO_EFETIVO], _METHOD_BY_SLUG),
+        "method_source": _wording(item[k.ORIGEM_METODO], _METHOD_SOURCE_BY_SLUG),
+        "method_change_justification": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
+        "set_justification": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
+        "band_lower": _money_at(band[k.INFERIOR_EXIBICAO], places) if band else NOT_INFORMED,
+        "band_upper": _money_at(band[k.SUPERIOR_EXIBICAO], places) if band else NOT_INFORMED,
+    }
+
+
+def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str]) -> dict[str, Any]:
+    """Turn the canonical payload into display strings. No database access here."""
+    k = CANONICAL_KEYS
+    payload = document.payload
+    procurement = payload[k.PROCESSO]
+    methodology = payload[k.METODOLOGIA]
+    criterion = methodology[k.CRITERIO_DISCREPANCIA]
+    version = payload[k.VERSAO]
+    short_digest = document.canonical_sha256[:12]
+    stamp_name = stamp_file_name(procurement[k.ID], version)
+    return {
+        **font_urls,
+        "title": TITLE,
+        "procurement_object": procurement[k.OBJETO],
+        "demonstration": procurement[k.DEMONSTRACAO],
+        "banner": DEMONSTRATION_BANNER,
+        "footer": f"Versão {version} · resumo {short_digest}",
+        "version": version,
+        "timezone_note": _timezone_note(document.issued_at),
+        "issued_at": _instant_br(document.issued_at),
+        "survey_started_at": _instant_br(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
+        "survey_closed_at": _instant_br(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
+        "responsible": payload[k.RESPONSAVEL],
+        "method": _wording(methodology[k.METODO], _METHOD_BY_SLUG),
+        "justification": _text(methodology[k.JUSTIFICATIVA]),
+        "source": _capitalized(methodology[k.FONTE]),
+        "criterion_name": criterion[k.NOME],
+        "criterion_explanation": _criterion_sentence(criterion),
+        "rounding_note": ROUNDING_NOTE,
+        "criterion_threshold": _criterion_number(criterion[k.LIMIAR_DESVIO]),
+        "criterion_constant": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
+        "criterion_tolerance": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
+        "criterion_floor": _criterion_number(criterion[k.PISO_ESCALA]),
+        "criterion_min_auto_discard": _criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO]),
+        "criterion_min_screening": _criterion_number(criterion[k.MINIMO_TRIAGEM_DISCREPANCIA]),
+        "summary": [
+            {
+                "number": item[k.NUMERO],
+                "item_name": item[k.NOME] or item[k.DESCRICAO_COMPLETA],
+                "quantity": _number(item[k.QUANTIDADE]),
+                "unit": item[k.UNIDADE],
+                "prices_in_calculation": item[k.CONTAGEM_RESTANTE],
+                "unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
+                "total_value": _money(item[k.VALOR_TOTAL]),
+            }
+            for item in payload[k.ITENS]
+        ],
+        "map_total": _money(payload[k.VALOR_TOTAL_MAPA]),
+        "items": [_item_view(item) for item in payload[k.ITENS]],
+        "sha256": document.canonical_sha256,
+        "form": payload[k.FORMA],
+        "form_version": payload[k.VERSAO_FORMA],
+        "attachment_name": ATTACHMENT_NAME,
+        "stamp_name": stamp_name,
+    }
+
+
+def render_quotation_map_pdf(
+    document: CanonicalDocument,
+    *,
+    fetcher: Any = None,
+) -> bytes:
+    """Render the PDF/A-3u with the canonical JSON attached as `Data`."""
+    # WeasyPrint loads Pango when imported; keep that out of the module import so a missing
+    # library refuses the issuance instead of breaking the rest of the application.
+    try:
+        from weasyprint import HTML, Attachment
+    except (ImportError, OSError) as exc:
+        raise PdfRendererUnavailable(
+            f"WeasyPrint library unavailable: {type(exc).__name__}"
+        ) from exc
+
+    from pricing.quotation_map_fetcher import BundledFontFetcher
+
+    if fetcher is None:
+        fetcher = BundledFontFetcher(FONT_DIR)
+    font_urls = {
+        "font_regular": (FONT_DIR / "AtkinsonHyperlegibleNext-Regular.woff2").as_uri(),
+        "font_bold": (FONT_DIR / "AtkinsonHyperlegibleNext-Bold.woff2").as_uri(),
+    }
+    context = build_pdf_context(document, font_urls=font_urls)
+    html = render_to_string(TEMPLATE_NAME, context)
+    attachment = Attachment(
+        file_obj=io.BytesIO(document.canonical_bytes),
+        name=ATTACHMENT_NAME,
+        description=f"Dados da pesquisa, forma {document.payload[CANONICAL_KEYS.FORMA]}",
+        relationship="Data",
+    )
+    watch = _FontLoadWatch()
+    weasyprint_logger = logging.getLogger("weasyprint")
+    with _WEASYPRINT_LOCK:
+        previous_level, previous_propagate = weasyprint_logger.level, weasyprint_logger.propagate
+        weasyprint_logger.addHandler(watch)
+        weasyprint_logger.setLevel(logging.DEBUG)
+        weasyprint_logger.propagate = False
+        try:
+            pdf = HTML(string=html, url_fetcher=fetcher).write_pdf(
+                attachments=[attachment],
+                pdf_variant=PDF_VARIANT,
+            )
+        finally:
+            weasyprint_logger.removeHandler(watch)
+            weasyprint_logger.setLevel(previous_level)
+            weasyprint_logger.propagate = previous_propagate
+    # A font that does not load would be replaced by a system face without any error: refuse.
+    if watch.names:
+        details = ", ".join(
+            f"font {'missing' if not (FONT_DIR / name).is_file() else 'unreadable'}: {name}"
+            for name in sorted(set(watch.names))
+        )
+        raise PdfRendererUnavailable(details)
+    return pdf

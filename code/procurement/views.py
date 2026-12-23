@@ -2,6 +2,7 @@ from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import redirect, render
 
 from pricing.models import ESTIMATION_METHOD_CHOICES, PriceSurvey
+from pricing.quotation_map_section import build_quotation_map_section
 from pricing.views import can_close_price_survey, summarize_procurement_estimation
 
 from . import repository
@@ -74,6 +75,9 @@ def procurement_detail(request, procurement_id: int):
             "survey_pending_labels": estimation_summary.survey_pending_labels,
             "item_summaries": estimation_summary.item_summaries,
             "can_close_survey": can_close_survey,
+            "quotation_map": build_quotation_map_section(
+                procurement, price_survey=price_survey, summary=estimation_summary
+            ),
         },
     )
 

@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 from config.environment import (
@@ -217,6 +218,11 @@ SECURE_SSL_REDIRECT = _security_settings["SECURE_SSL_REDIRECT"]
 USE_X_FORWARDED_HOST = _security_settings["USE_X_FORWARDED_HOST"]
 # Keep same-origin Referer for HTTPS CSRF fallback without leaking query strings to external links.
 SECURE_REFERRER_POLICY = "same-origin"
+
+# Quotation map timestamps (OpenTimestamps). Off in tests.
+QUOTATION_MAP_STAMPING_ENABLED = os.environ.get(
+    "QUOTATION_MAP_STAMPING_ENABLED", "true"
+).strip().lower() in ("1", "true", "yes")
 
 SILENCED_SYSTEM_CHECKS = [
     # Funnel runs under *.ts.net, a domain we do not own, so includeSubDomains is inappropriate.

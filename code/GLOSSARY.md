@@ -128,7 +128,13 @@ the code, not about interface text.
 | resumo da estimação da contratação | `ProcurementEstimationSummary` | Survey-level and item-level estimation summaries (`survey_pending`, `survey_pending_labels`, `item_summaries`) for one `Procurement` |
 | resumir estimação da contratação | `summarize_procurement_estimation` | Function that batch-computes `ProcurementEstimationSummary` for a `Procurement` |
 | mapa de cotação | `QuotationMap` | The comparison sheet listing each accepted price and where it came from |
+| mapa de cotação emitido | `IssuedQuotationMap` | Append-only database snapshot of an issued quotation map (version, issuance instant, user, `research_responsible`, `canonical_form` metadata, canonical JSON, SHA-256 digest, PDF bytes, PDF SHA-256, and `calculation_fingerprint`) |
+| carimbo de tempo do mapa de cotação | `QuotationMapTimestamp` | Separate timestamping record per `IssuedQuotationMap` storing OpenTimestamps `.ots` proof bytes, submission instant, confirmation instant, and confirmed Bitcoin block height |
+| forma canônica | `canonical_form` | Deterministic accent-free Portuguese UTF-8 JSON representation (`mapa-de-cotacao` v1) hashed with SHA-256 and embedded in the PDF as `dados-da-pesquisa.json` |
+| impressão do cálculo | `calculation_fingerprint` | SHA-256 digest of the survey calculation state (excluding version, salt, issuance instant, `research_responsible`, and `provenance`) used to detect post-issuance changes |
+| responsável pela pesquisa | `research_responsible` | Required name and role (`nome e cargo`) of the public servant responsible for the price survey recorded on `IssuedQuotationMap` |
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
+| procedência do preço | `PriceProvenance` | Resolved PNCP provenance record for one calculation price (`agency`, control number, item number, result sequence, source item fields, portal and API URLs, and lookup timestamp), or `ProvenanceFailure` when unresolved |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |
 | contrato vigente | `active_contract` | A contract still in force. Like a price registration record, it skips the survey |
 | trilha de auditoria | `audit_trail` | Who decided what, when, and based on what |
