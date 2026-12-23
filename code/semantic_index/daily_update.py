@@ -483,10 +483,11 @@ def pending_daily_days(
         elif not _success_is_final(entry):
             pending.append((day, "success before the day ended"))
         day += timedelta(days=1)
-    # Days that never ran, were interrupted or failed come first, in date order; days that
-    # finished with partial failures come last, so one that keeps failing cannot hold back
-    # the days after it when --max-days limits a pass.
-    pending.sort(key=lambda item: (item[1] == "partial_failure", item[0]))
+    # Days that never ran or were interrupted come first, in date order. Days that failed come
+    # after them: a pass stops after two fatal days in a row, so two days PNCP never answers
+    # would otherwise keep every new day out. Days with partial failures come last.
+    order = {"failed": 1, "partial_failure": 2}
+    pending.sort(key=lambda item: (order.get(item[1], 0), item[0]))
     return pending
 
 
@@ -1225,7 +1226,8 @@ def run_catch_up(
 ) -> CatchUpResult:
     """Run each pending day up to `until`, one daily run per day.
 
-    Days that never ran or failed come first, in date order; days with partial failures last.
+    Days that never ran come first, in date order; then days that failed; days with partial
+    failures last.
     Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
     A day that ends with partial failures does not stop the pass; it is reported at the end.
     """

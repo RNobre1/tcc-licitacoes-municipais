@@ -34,9 +34,9 @@ def _max_days_arg(raw: str) -> int:
 class Command(BaseCommand):
     help = (
         "Index every day from the first logged day up to yesterday that has no successful run, "
-        "one daily run per day. Days that never ran or failed come first, in date order; days "
-        "with partial failures come last. A run counts as successful only when it started after "
-        "its day ended. Use --list to show the pending days without running anything."
+        "one daily run per day. Days that never ran come first, in date order; then days that "
+        "failed; days with partial failures come last. A run counts as successful only when it "
+        "started after its day ended. Use --list to show the pending days without running anything."
     )
     stealth_options = ("transport", "embedding_model", "qdrant_client")
 
