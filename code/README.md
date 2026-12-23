@@ -167,7 +167,7 @@ uv run --env-file .env python manage.py catch_up_daily_index --rate-limit 1 --co
 
 ### Scheduling on macOS (`launchd`)
 
-A template LaunchAgent plist is provided at [`deploy/br.dev.rnobre.tcc-daily-index-update.plist`](deploy/br.dev.rnobre.tcc-daily-index-update.plist). It runs `catch_up_daily_index` at `02:00` and `05:00` local time (`America/Sao_Paulo`): the `05:00` run is the retry, and with nothing pending it exits at once. The field test uses this template together with two others, described in [Running the field test from a Mac](#running-the-field-test-from-a-mac).
+A template LaunchAgent plist is provided at [`deploy/br.dev.rnobre.tcc-daily-index-update.plist`](deploy/br.dev.rnobre.tcc-daily-index-update.plist). It runs `catch_up_daily_index` at `02:00` and `06:30` local time (`America/Sao_Paulo`): the `06:30` run is the retry, and with nothing pending it exits at once. The field test uses this template together with two others, described in [Running the field test from a Mac](#running-the-field-test-from-a-mac).
 
 If no run has been recorded yet, catch-up has no first day to start from: it does nothing and exits `0`. Record a first day once with `update_daily_index --date YYYY-MM-DD`.
 
@@ -220,7 +220,7 @@ uv run --env-file .env python manage.py analyze_field_test --log <log.json> [--s
 
 ## Running the field test from a Mac
 
-The field test runs for weeks with the Mac on day and night. Three LaunchAgents keep it running. The first runs `catch_up_daily_index` at 02:00 and 05:00; the second runs `update_quotation_map_timestamps` at 06:30; the third keeps the server up. The three files are `br.dev.rnobre.tcc-daily-index-update.plist`, `br.dev.rnobre.tcc-quotation-map-timestamps.plist` and `br.dev.rnobre.tcc-server.plist`, in `code/deploy/`.
+The field test runs for weeks with the Mac on day and night. Three LaunchAgents keep it running. The first runs `catch_up_daily_index` at 02:00 and 06:30; the second runs `update_quotation_map_timestamps` at 07:30; the third keeps the server up. The three files are `br.dev.rnobre.tcc-daily-index-update.plist`, `br.dev.rnobre.tcc-quotation-map-timestamps.plist` and `br.dev.rnobre.tcc-server.plist`, in `code/deploy/`.
 
 ### Pinned checkout
 
