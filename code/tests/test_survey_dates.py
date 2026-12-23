@@ -314,7 +314,7 @@ def test_close_survey_succeeds_when_ready_renders_closed_state_and_is_idempotent
         close_resp = client.post(close_url)
     assert close_resp.status_code == 302
     assert any("pricing_pricesurvey" in q["sql"] and "FOR UPDATE" in q["sql"] for q in queries)
-    assert close_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+    assert close_resp["Location"] == f"{reverse('procurement:detail', args=[proc.id])}#price-survey"
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
 
     closed_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
@@ -1265,7 +1265,12 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
     }
     # Insert-only save of the issued quotation map: it never touches closed_at or the
     # survey inputs, and any later save is refused before reaching the database.
-    append_only_model_writers = {("IssuedQuotationMap", "save")}
+    # The screening records are insert-only too: they never touch closed_at or the survey inputs.
+    append_only_model_writers = {
+        ("IssuedQuotationMap", "save"),
+        ("ScreeningPresentation", "save"),
+        ("ScreeningDecisionEvent", "save"),
+    }
     declared_awarded_unit_price_writers = {
         (
             "pricing/models.py",

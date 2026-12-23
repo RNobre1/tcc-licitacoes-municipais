@@ -18,12 +18,14 @@ from pricing.models import (
     ItemEstimation,
     PriceSurvey,
     ScreeningDecision,
+    ScreeningDecisionEvent,
     ScreeningQuery,
 )
 from procurement.forms import (
     LONG_DESCRIPTION_WARNING_MESSAGE,
     is_long_description,
 )
+from procurement.links import procurement_detail_url
 from procurement.models import RequestedItem
 from procurement.repository import get_item, get_procurement, get_procurement_for_item
 from semantic_index.query import compose_query_text
@@ -53,6 +55,7 @@ from .estimation import (
     resolve_estimation_method,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
+from .screening_audit import change_screening_decision, record_screening_presentation
 from .search_outcome import (
     ModelUnavailableError,
     SearchOutcome,
@@ -143,6 +146,7 @@ class CorpusInfo:
     empty_index: bool = False
     model_error: bool = False
     db_error: bool = False
+    collection_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -228,6 +232,7 @@ def get_corpus_info(
     qdrant_error = False
     model_error = False
     empty_index = False
+    collection_name = ""
     start_date = None
     end_date = None
 
@@ -257,6 +262,7 @@ def get_corpus_info(
 
             index_cache_key = _corpus_index_cache_key(model)
             coll_name = index_cache_key.removeprefix("corpus_index_info:")
+            collection_name = coll_name
             cached_index_info = cache.get(index_cache_key)
             if cached_index_info is not None:
                 indexed_count, start_date, end_date, empty_index = cached_index_info
@@ -338,6 +344,7 @@ def get_corpus_info(
         empty_index=empty_index,
         model_error=model_error,
         db_error=db_error,
+        collection_name=collection_name,
     )
 
 
@@ -1209,7 +1216,9 @@ def decide(request, candidate_id):
         _fetch_awarded_price_within_page_budget(pi)
         candidate = candidate_from_public_item(pi, item_id=item_id)
 
-    ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=decision)
+    change_screening_decision(
+        item=item, candidate_id=candidate_id, action=decision, decided_by=request.user
+    )
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
     item_query = compose_item_query(item)
@@ -1334,6 +1343,20 @@ def screening(request, item_id):
         and corpus_info.indexed_items_count > 0
         and outcome in (SearchOutcome.FOUND, SearchOutcome.NO_MATCH)
     )
+    record_screening_presentation(
+        item=item,
+        user=request.user,
+        query_text=current_query,
+        is_item_text=is_item_text,
+        expected_price=expected_price,
+        date_window=date_window,
+        corpus_info=corpus_info,
+        outcome=outcome,
+        pncp_failure_count=search_result.pncp_failure_count,
+        candidates=candidates,
+        proximities=proximities,
+        partial_corpus_warned=show_partial_corpus_note,
+    )
 
     return render(
         request,
@@ -1381,7 +1404,7 @@ def survey(request, procurement_id: int):
         estimation_method=estimation_method,
         methodology_justification=methodology_justification,
     )
-    return redirect("procurement:detail", procurement_id=procurement.id)
+    return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
 
 @require_POST
@@ -1396,7 +1419,7 @@ def close_survey(request, procurement_id: int):
             PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
         )
         if price_survey is not None and price_survey.closed_at is not None:
-            return redirect("procurement:detail", procurement_id=procurement.id)
+            return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
         estimation_summary = summarize_procurement_estimation(
             procurement, price_survey=price_survey
@@ -1414,7 +1437,7 @@ def close_survey(request, procurement_id: int):
             )
 
         PriceSurvey.close(procurement)
-    return redirect("procurement:detail", procurement_id=procurement.id)
+    return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
 
 @require_POST
@@ -1505,7 +1528,12 @@ def disregard(request, item_id: int, candidate_id: int):
 
     if request.POST.get("action") == "restore":
         try:
-            ScreeningDecision.restore_disregarded(item=item, candidate_id=candidate_id)
+            change_screening_decision(
+                item=item,
+                candidate_id=candidate_id,
+                action=ScreeningDecisionEvent.Action.RESTORE,
+                decided_by=request.user,
+            )
         except ValueError as exc:
             return HttpResponseBadRequest(str(exc).encode())
         item_decisions, accepted_candidates, _ = _load_accepted_candidates(
@@ -1524,9 +1552,11 @@ def disregard(request, item_id: int, candidate_id: int):
         if candidate_id not in current_estimate["flagged_candidate_ids"]:
             return HttpResponseBadRequest(b"Only flagged prices can be manually disregarded.")
         try:
-            ScreeningDecision.disregard(
+            change_screening_decision(
                 item=item,
                 candidate_id=candidate_id,
+                action=ScreeningDecisionEvent.Action.DISREGARD,
+                decided_by=request.user,
                 justification=justification,
             )
         except ValueError as exc:

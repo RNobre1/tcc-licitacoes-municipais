@@ -1,4 +1,4 @@
-"""Pair order option of the R3 timing session plan (D1): per-pair default, per-session option."""
+"""Pair order option of the R3 timing session plan (C43): per-session default, per-pair option."""
 
 from __future__ import annotations
 
@@ -35,14 +35,11 @@ def _longest_same_condition_run(plan: dict[str, Any]) -> int:
 
 
 @pytest.mark.parametrize("seed", GOLDEN_SEEDS)
-@pytest.mark.parametrize("extra_kwargs", [{}, {"pair_order": "per-pair"}])
-def test_per_pair_default_keeps_plan_items_byte_for_byte_from_commit_154baba(
-    seed: str, extra_kwargs: dict[str, str]
-):
+def test_per_pair_keeps_plan_items_byte_for_byte_from_commit_154baba(seed: str):
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
     golden = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))["seeds"][seed]
-    plan = create_timing_session_plan(_items_23_and_17(), seed=int(seed), **extra_kwargs)
+    plan = create_timing_session_plan(_items_23_and_17(), seed=int(seed), pair_order="per-pair")
 
     assert json.dumps(plan["items"], ensure_ascii=False) == json.dumps(
         golden["items"], ensure_ascii=False
@@ -52,14 +49,33 @@ def test_per_pair_default_keeps_plan_items_byte_for_byte_from_commit_154baba(
     assert plan["break_after_pairs"] == golden["break_after_pairs"]
 
 
-def test_plan_records_the_pair_order_used_and_per_pair_is_the_default():
+def test_plan_records_the_pair_order_used_and_per_session_is_the_default():
     from evaluation.battery.timing_session_page import create_timing_session_plan
 
     default_plan = create_timing_session_plan(_items_23_and_17(), seed=42)
     session_plan = create_timing_session_plan(_items_23_and_17(), seed=42, pair_order="per-session")
+    per_pair_plan = create_timing_session_plan(_items_23_and_17(), seed=42, pair_order="per-pair")
 
-    assert default_plan["pair_order"] == "per-pair"
-    assert session_plan["pair_order"] == "per-session"
+    assert default_plan == session_plan
+    assert default_plan["pair_order"] == "per-session"
+    assert per_pair_plan["pair_order"] == "per-pair"
+
+
+def test_command_without_the_option_uses_one_coin_for_the_session(tmp_path: Path):
+    items_path = tmp_path / "itens.json"
+    items_path.write_text(json.dumps(_items_23_and_17(), ensure_ascii=False), encoding="utf-8")
+    plan_path = tmp_path / "plano.json"
+
+    call_command(
+        "build_timing_session_page",
+        str(items_path),
+        "--plan-output",
+        str(plan_path),
+        "--output",
+        str(tmp_path / "sessao.html"),
+    )
+
+    assert json.loads(plan_path.read_text(encoding="utf-8"))["pair_order"] == "per-session"
 
 
 def test_unknown_pair_order_is_refused():

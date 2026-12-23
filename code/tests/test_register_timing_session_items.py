@@ -335,35 +335,55 @@ def test_d2_screen_number_matches_itens_json_item_for_same_description(tmp_path:
     from evaluation.benchmark import compose_query_text
 
     class _TableParser(HTMLParser):
+        """Reads each body row of the items table: number, name and full description."""
+
         def __init__(self) -> None:
             super().__init__()
             self.in_tbody = False
-            self.in_td = False
-            self.current_row: list[str] = []
-            self.current_cell: list[str] = []
-            self.rows: list[list[str]] = []
+            self.in_cell = False
+            self.in_name = False
+            self.row_cells: list[str] = []
+            self.cell_text: list[str] = []
+            self.name_text: list[str] = []
+            self.row_name = ""
+            self.row_description = ""
+            self.items: list[tuple[str, str, str]] = []
 
         def handle_starttag(self, tag: str, attrs) -> None:
+            attributes = dict(attrs)
             if tag == "tbody":
                 self.in_tbody = True
             elif self.in_tbody and tag == "tr":
-                self.current_row = []
+                self.row_cells = []
+                self.row_name = ""
+                self.row_description = ""
             elif self.in_tbody and tag == "td":
-                self.in_td = True
-                self.current_cell = []
+                self.in_cell = True
+                self.cell_text = []
+                if attributes.get("class") == "item-cell":
+                    self.row_description = attributes.get("title") or ""
+            elif self.in_cell and tag == "strong" and attributes.get("class") == "item-name":
+                self.in_name = True
+                self.name_text = []
 
         def handle_endtag(self, tag: str) -> None:
             if tag == "tbody":
                 self.in_tbody = False
             elif self.in_tbody and tag == "td":
-                self.in_td = False
-                self.current_row.append("".join(self.current_cell).strip())
-            elif self.in_tbody and tag == "tr" and self.current_row:
-                self.rows.append(self.current_row)
+                self.in_cell = False
+                self.row_cells.append("".join(self.cell_text).strip())
+            elif self.in_name and tag == "strong":
+                self.in_name = False
+                self.row_name = "".join(self.name_text).strip()
+            elif self.in_tbody and tag == "tr" and self.row_cells:
+                # Columns: Nº | Item | Quantidade | Unidade | Valor estimado | Pendências | Ações
+                self.items.append((self.row_cells[0], self.row_name, self.row_description))
 
         def handle_data(self, data: str) -> None:
-            if self.in_td:
-                self.current_cell.append(data)
+            if self.in_name:
+                self.name_text.append(data)
+            if self.in_cell:
+                self.cell_text.append(data)
 
     eval_dir = _build_synthetic_r3_eval_dir(tmp_path / "d2_e2e")
     out_dir = eval_dir / "sessao-tempo"
@@ -384,12 +404,8 @@ def test_d2_screen_number_matches_itens_json_item_for_same_description(tmp_path:
         assert resp.status_code == 200
         parser = _TableParser()
         parser.feed(resp.content.decode("utf-8"))
-        assert len(parser.rows) == (17 if proc_label == "Processo 1" else 23)
-        for cells in parser.rows:
-            # Columns: Nº | Descrição | Quantidade | Unidade | Secretaria | Nome do item | ...
-            screen_num = cells[0]
-            screen_desc = cells[1]
-            screen_short = "" if cells[5] == "—" else cells[5]
+        assert len(parser.items) == (17 if proc_label == "Processo 1" else 23)
+        for screen_num, screen_short, screen_desc in parser.items:
             composed = compose_query_text(screen_short, screen_desc)
             assert (proc_label, composed) in expected_by_proc_and_desc
             assert screen_num == expected_by_proc_and_desc[(proc_label, composed)]

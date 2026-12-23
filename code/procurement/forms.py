@@ -141,6 +141,12 @@ class RequestedItemForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["unit"].choices = [("", "Selecione a unidade"), *get_unit_choices()]
 
+    def focus_first_error(self) -> None:
+        """Mark the first field with an error for autofocus, so the browser shows it."""
+        first_error = next((name for name in self.errors if name in self.fields), None)
+        if first_error is not None:
+            self.fields[first_error].widget.attrs["autofocus"] = True
+
     @property
     def long_description_warning(self) -> str | None:
         if is_long_description(self["description"].value()):

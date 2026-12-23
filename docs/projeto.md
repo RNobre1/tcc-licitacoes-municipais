@@ -119,6 +119,9 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Busca por palavra (C31) | Linha de base descritiva: nome do item com todas as palavras, e a consulta do C22 como extremo; posição esperada do primeiro e do último preço escolhido |
 | Limiar do R3 (C32) | Razão das médias geométricas do tempo por item abaixo de 0,80 no intervalo de 95%, com a regra de três desfechos do R1; o "sem preço" entra com o tempo até a desistência |
 | Intervalo, blocos e amostra do R3 (C42) | Intervalo t sobre o logaritmo do tempo, com a variância de dentro de cada relatório e condição; blocos de até três itens; 40 itens sorteados em proporção aos relatórios. Decidido em 22/12 |
+| Ordem dos blocos do R3 (C43) | Uma moeda só para a sessão inteira: os blocos se alternam sempre, com no máximo três itens seguidos da mesma condição. Decidido em 23/12 |
+| Limites das faixas de comparabilidade (C15) | 0,80 e 0,60, como escolha de projeto: o ajuste não distingue nenhum dos 25 pares testados. Decidido em 23/12 |
+| Registro da triagem (D33) | A lista mostrada, na ordem, e o histórico de cada decisão, com quem decidiu e com o preço esperado, só no banco do Mac. Decidido em 23/12 |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
 | Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
 | Modelo do sistema (A2) | Arctic-embed-M v2.0, o finalista da bateria, com o `transformers` fixado em 4.57.1: é a pilha que calculou os vetores avaliados |
@@ -247,15 +250,14 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 22/12/2026, só para orientar a leitura:
+O caminho crítico em 23/12/2026, só para orientar a leitura:
 
 1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
    cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
    (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os
-   blocos de três itens e o sorteio dos 40 itens cronometrados (C42) também,
-   desde 22/12. Faltam a escolha da ordem dos blocos (C43) e reforçar a
-   fundamentação da margem de 20%, com a pergunta já aprovada à servidora e a
-   um gestor (C41).
+   blocos de três itens, a ordem deles (C43) e o sorteio dos 40 itens
+   cronometrados (C42) também. Falta reforçar a fundamentação da margem de 20%,
+   com a pergunta já aprovada à servidora e a um gestor (C41).
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede

@@ -17,6 +17,7 @@ class ItemStub:
     quantity: Decimal
     unit: str
     requesting_department: str
+    short_description: str = ""
 
 
 @dataclass(frozen=True)
@@ -126,17 +127,21 @@ def test_procurement_detail_renders_all_item_fields_in_table():
     )
     rendered = _render_procurement_detail(procurement)
 
-    assert "<table>" in rendered
+    assert '<table id="items">' in rendered
     flat = " ".join(rendered.split())
     assert (
-        '<th>Descrição</th> <th class="col-quantity">Quantidade</th> '
-        "<th>Unidade</th> <th>Secretaria demandante</th>" in flat
+        '<th scope="col">Item</th> <th scope="col" class="col-quantity">Quantidade</th> '
+        '<th scope="col">Unidade</th>' in flat
     )
     for item in (item1, item2):
+        assert f'<td class="item-cell" title="{item.description}">' in flat
         assert (
-            f'<td>{item.description}</td> <td class="col-quantity">{item.quantity}</td> '
-            f"<td>{item.unit}</td> <td>{item.requesting_department}</td>"
-        ) in flat
+            f'<span class="item-description item-description-only">{item.description}</span>'
+            in flat
+        )
+        assert f'<span class="item-department">{item.requesting_department}</span>' in flat
+        assert f'<td class="col-quantity">{item.quantity}</td>' in flat
+        assert f"<td>{item.unit}</td>" in flat
 
 
 def test_procurement_detail_renders_back_link_to_list():
@@ -146,11 +151,11 @@ def test_procurement_detail_renders_back_link_to_list():
     assert 'href="/procurements/"' in rendered
 
 
-def test_procurement_detail_renders_prices_column_header():
+def test_procurement_detail_has_no_separate_prices_column():
     procurement = ProcurementStub(id=1, title="Material de expediente")
     rendered = _render_procurement_detail(procurement)
 
-    assert "<th>Preços</th>" in rendered
+    assert '<th scope="col">Preços</th>' not in rendered
 
 
 def test_procurement_detail_links_each_item_to_screening():
@@ -261,9 +266,9 @@ def test_d2_procurement_detail_renders_item_ordinal_number_column():
     )
     rendered = _render_procurement_detail(procurement)
     flat = " ".join(rendered.split())
-    assert "<tr> <th>Nº</th> <th>Descrição</th>" in flat
-    assert "<td>1</td> <td>Resma de papel A4</td>" in flat
-    assert "<td>2</td> <td>Caneta esferográfica azul</td>" in flat
+    assert '<tr> <th scope="col">Nº</th> <th scope="col">Item</th>' in flat
+    assert '<td>1</td> <td class="item-cell" title="Resma de papel A4">' in flat
+    assert '<td>2</td> <td class="item-cell" title="Caneta esferográfica azul">' in flat
 
 
 def test_procurement_detail_marks_quantity_header_and_cells_with_col_quantity_class():
@@ -277,7 +282,7 @@ def test_procurement_detail_marks_quantity_header_and_cells_with_col_quantity_cl
     procurement = ProcurementStub(id=1, title="Material de expediente", items=(item,))
     flat = " ".join(_render_procurement_detail(procurement).split())
 
-    assert '<th class="col-quantity">Quantidade</th>' in flat
+    assert '<th scope="col" class="col-quantity">Quantidade</th>' in flat
     assert '<td class="col-quantity">50</td>' in flat
 
 

@@ -12,7 +12,7 @@
 
 {% if procurement %}
 <p class="back-link">
-    <a href="{% url 'procurement:detail' procurement.id %}">Voltar para o processo</a>
+    <a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a>
 </p>
 {% endif %}
 

@@ -39,7 +39,7 @@ Uma coleção, construída com orçamento grande; modelos neurais usados sem aju
 
 ## Citáveis
 
-> "The quality of a pooled collection is strongly dependent on the effectiveness of the runs from which the pools were taken, the diversity of those runs, and the pool depth" (Voorhees; Soboroff; Lin, 2022, p. 4 do preprint)
+> "The quality of a pooled collection is strongly dependent on the effectiveness of the runs from which the pools were taken, the diversity of those runs, and the pool depth" (Voorhees; Soboroff; Lin, 2022, p. 5 do preprint)
 
 ## Backlinks
 

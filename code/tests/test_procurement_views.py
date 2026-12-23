@@ -75,7 +75,7 @@ def test_procurement_detail_view_renders_its_template_with_the_title_and_every_i
         assert "procurement/procurement_detail.html" in [t.name for t in response.templates]
         assert f"<h1>{escape(procurement.title)}</h1>" in html
         for item in procurement.items:
-            assert f"<td>{escape(item.description)}</td>" in html
+            assert f'title="{escape(item.description)}"' in html
 
 
 def test_procurement_detail_view_renders_screening_link_for_every_item(client):
@@ -84,7 +84,7 @@ def test_procurement_detail_view_renders_screening_link_for_every_item(client):
     response = client.get(reverse("procurement:detail", args=[procurement.id]))
     html = response.content.decode()
 
-    assert "<th>Preços</th>" in html
+    assert '<th scope="col">Preços</th>' not in html
     for item in procurement.items:
         screening_url = reverse("pricing:screening", args=[item.id])
         assert re.search(

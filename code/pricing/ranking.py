@@ -1,8 +1,8 @@
 """Candidate ranking and price proximity calculations for RF23.
 
-Note: BAND_HIGH_MIN and BAND_MEDIUM_MIN are provisional thresholds
-for prototype display only, to be calibrated in backlog item C15
-prior to empirical measurement.
+BAND_HIGH_MIN and BAND_MEDIUM_MIN were fixed on 2026-12-23 (backlog item C15), before the
+measurement split was scored. The tuning split does not tell any of the 25 tested pairs apart,
+so they are a design choice, not a calibrated optimum. They depend on the embedding model.
 """
 
 import math
@@ -62,12 +62,20 @@ def format_proximity(price, expected_price, proximity, candidate_unit, item_unit
     return "—"
 
 
-def _band_rank(similarity: float) -> int:
+def comparability_band(similarity: float) -> str:
+    """Return the comparability band of a similarity score: 'high', 'medium' or 'low'."""
     if similarity >= BAND_HIGH_MIN:
-        return 0  # High band
+        return "high"
     if similarity >= BAND_MEDIUM_MIN:
-        return 1  # Medium band
-    return 2  # Low band
+        return "medium"
+    return "low"
+
+
+_BAND_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _band_rank(similarity: float) -> int:
+    return _BAND_RANK[comparability_band(similarity)]
 
 
 def rank_candidates(candidates, expected_price=None, item_unit=None) -> list[PriceCandidate]:

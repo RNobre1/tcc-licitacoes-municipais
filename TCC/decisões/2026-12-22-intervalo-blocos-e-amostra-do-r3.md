@@ -1,7 +1,7 @@
 ---
 tipo: decisão
 data: 2026-12-22
-status: aceita pelo autor, com um ponto reaberto (C43); a apresentar à orientação em 12/01/2027
+status: aceita pelo autor, com a ordem dos blocos fechada em 23/12 (C43); a apresentar à orientação em 12/01/2027
 tags: [decisão-relevante, avaliação, r3, c42, c34, intervalo, bloco, amostra, sorteio]
 ---
 
@@ -100,6 +100,20 @@ seguidos. A escolha é do autor e está aberta como C43. Até ela fechar, o gera
 da página segue com uma moeda por par, e a outra ordem fica pronta como opção. A
 medição está na seção 3.1 da nota de pesquisa. Nada disso muda o sorteio dos 40
 itens nem a conta do intervalo.
+
+## A ordem dos blocos, fechada em 23/12 (C43)
+
+O autor escolheu **uma moeda só para a sessão inteira**, pela ferramenta de
+perguntas, antes de qualquer item cronometrado. Os blocos se alternam sempre, e
+nunca há mais de três itens seguidos da mesma condição, que era o que a decisão de
+22/12 pedia. Se itens vizinhos demorarem de modo parecido, o intervalo de 95%
+cobre de 93% a 95%, contra 90% a 93% com uma moeda por par.
+
+O custo é a servidora trocar de ferramenta mais vezes, 13 no plano sorteado contra
+11, e a ordem dos pares deixar de ser sorteada um a um. O protocolo de 08/12 muda
+neste ponto, e o texto do trabalho passa a descrever a regra nova. O gerador da
+página já usa a moeda única como padrão. A outra ordem continua disponível, e só
+serve para reproduzir a comparação.
 
 ## O que a própria fonte recomenda e esta decisão não segue
 
