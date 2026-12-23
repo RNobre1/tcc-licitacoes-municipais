@@ -238,7 +238,7 @@ The January field test measures the real quotations as they arrive. It describes
 | tempo por item | `hours_per_item` | `elapsed_hours` divided by `item_count` |
 | média geométrica do tempo por item | `geometric_mean_hours_per_item` | `exp` of the mean of `ln(hours_per_item)` over the closed quotations of one condition; computed only with at least two closed quotations |
 | razão do campo | `ratio_system_over_current_tool` | Geometric mean of `system` divided by the geometric mean of `current_tool`, shown next to the points |
-| fonte da data | `date_source` | Where the dates come from: `price_bank` (the price survey or the commercial price database, which records the time automatically) or `message` (the clerk's WhatsApp message) |
+| fonte da data | `date_source` | Where the dates come from: `system_record` (our own price survey record, assigned by the code only), `price_bank` (the commercial price database, which records the time automatically) or `message` (the clerk's WhatsApp message). A hand-typed `system` quotation can only use `message` |
 | cotação aberta | `status` = `open` | A quotation without `closed_at`; it is listed with `null` hours and left out of the averages |
 | correção bloqueante | `fixes` | Blocking correction made during the field test (C38), recorded with its date, the affected quotation `order` and a reason. It is reported next to the numbers and does not change them |
 

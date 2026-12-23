@@ -38,7 +38,9 @@ import numpy as np
 
 from evaluation.battery.timing_session_analysis import VALID_CONDITIONS
 
-DATE_SOURCES: tuple[str, str] = ("price_bank", "message")
+# Dates typed in the log. system_record is not typed: the code assigns it from our own price
+# survey records. price_bank is the commercial price database; message is the clerk's message.
+TYPED_DATE_SOURCES: tuple[str, str] = ("price_bank", "message")
 MIN_CLOSED_PER_CONDITION = 2
 DRAW_ALGORITHM = f"numpy.random.default_rng(seed).integers({len(VALID_CONDITIONS)}); " + ", ".join(
     f"{index} = {condition}" for index, condition in enumerate(VALID_CONDITIONS)
@@ -206,7 +208,7 @@ def parse_surveys(
             started_at = record.started_at
             closed_at = record.closed_at
             item_count = record.item_count
-            date_source = "price_bank"
+            date_source = "system_record"
         else:
             started_at = _required_instant(entry.get("started_at"), where, "started_at")
             closed_at = _optional_instant(entry.get("closed_at"), where, "closed_at")
@@ -214,8 +216,15 @@ def parse_surveys(
             if not _is_int(item_count_raw) or item_count_raw < 1:
                 raise ValueError(f"{where}: item_count must be a positive integer")
             date_source_raw = entry.get("date_source")
-            if date_source_raw not in DATE_SOURCES:
-                raise ValueError(f"{where}: date_source must be one of {DATE_SOURCES}")
+            if date_source_raw not in TYPED_DATE_SOURCES:
+                raise ValueError(
+                    f"{where}: date_source must be one of {TYPED_DATE_SOURCES}; "
+                    "system_record comes only from the price survey records"
+                )
+            if condition == "system" and date_source_raw != "message":
+                raise ValueError(
+                    f"{where}: date_source must be 'message' for a system quotation typed by hand"
+                )
             item_count = item_count_raw
             date_source = str(date_source_raw)
 
