@@ -649,12 +649,13 @@ interpretação que a ordenação por faixa lhe dá. A terceira é que o escore
 exigiria um peso entre as dimensões, uma taxa de troca entre semelhança e
 distância de preço para a qual não há fonte nem medição, e que teria de ser
 fixada antes de medir. Essas razões são raciocínio de projeto, e não achado de
-fonte. A crítica geral ao escore composto, que autoriza trocas entre
-dimensões raramente justificáveis, e a condição formal para que uma preferência
-se represente por um escore são de literatura
-\pendente{citar Latifis et al. (2026) e Chomicki (2003), lidos e resumidos na
-nota de pesquisa de 28/10/2026; falta incluir as entradas em refs.bib,
-conferidas na fonte primária, e o PDF na pasta de papers}.
+fonte. A crítica ao escore composto vem de outro domínio. Uma revisão sobre
+rankings de universidades aponta que pesos fixos e agregação compensatória
+autorizam trocas entre dimensões raramente justificadas como universalmente
+válidas \cite[p.~26]{latifis2026rankings}. E há uma condição formal. Para que
+uma preferência se represente por um escore, é necessário que ela seja uma ordem
+fraca, o que implica indiferença transitiva, condição que nem toda preferência
+cumpre \cite[p.~436]{chomicki2003preference}.
 
 Outras três regras foram consideradas. Deixar a coluna de ordenação à escolha
 do operador faria R1 depender de quem opera, e entregaria a escolha a quem pode
@@ -690,12 +691,13 @@ adimensional, e o sinal, que $d$ descarta, fica na exibição como ``acima'' ou
 ``abaixo''. A escala logarítmica é a mesma do ruído que R2 aplica à âncora de
 preço (subseção~\ref{subsec:avaliacao}), o que mantém a avaliação coerente com
 a ordenação. As propriedades da razão logarítmica estão demonstradas na
-literatura de acurácia de previsão \pendente{citar Tofallis (2015) e Morley et
-al. (2018), lidos e resumidos na nota de pesquisa de 28/10/2026; falta incluir
-as entradas em refs.bib}, e aqui são transferidas para preço de
-compra pública por inferência: nenhum dos trabalhos lidos de acurácia de
-previsão trata de preço de mercado. Que a dispersão do preço cresça com o nível dele, caso em que a
-medida é preferível, é hipótese ainda não verificada nos dados públicos.
+literatura de acurácia de previsão
+\cite{tofallis2015relative,morley2018logratio}, e aqui são transferidas para
+preço de compra pública por inferência: nenhum dos trabalhos lidos de acurácia
+de previsão trata de preço de mercado. Que a dispersão do preço cresça com o
+nível dele, caso em que a medida é recomendada para comparar modelos de previsão
+\cite{tofallis2015relative}, é hipótese ainda não verificada nos dados
+públicos.
 
 Três situações não têm proximidade. Sem preço esperado, a coluna mostra um
 traço, e a ordem é a da faixa e da semelhança. Nada é imputado no lugar da
@@ -724,12 +726,7 @@ menos parecido em cima.
 Três casas reduziriam esses empates aparentes, sem eliminá-los. Duas foram
 mantidas porque a escolha não altera a ordem, e portanto não altera R1 nem R2,
 e porque o ganho de três casas é pequeno: o efeito apareceu uma vez nos dados de
-demonstração, e três casas só reduzem a frequência dele
-\pendente{hipótese do autor, ainda sem fonte lida: com mais casas decimais, o
-fator de proximidade, atributo em que menor é melhor, ganharia mais peso no
-julgamento de quem usa a tela; o indício vem de Pena-Marin et al. (2026), de que
-só o resumo foi lido, e a decisão de 03/11 veda o uso da fonte antes da leitura
-integral; ler por inteiro e citar, ou tirar a frase}. Se a servidora, com o
+demonstração, e três casas só reduzem a frequência dele. Se a servidora, com o
 preço visível, questionar ou ler errado a ordem de linhas com o mesmo fator, a
 escolha é reaberta. A alternativa seria ordenar pelo valor arredondado, o que
 mudaria a chave de ordenação e, com ela, o que R1 e R2 medem.
