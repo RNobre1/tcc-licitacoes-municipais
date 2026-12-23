@@ -11,29 +11,97 @@
 
 <h1>{{ procurement.title }}</h1>
 
+<p class="survey-line">{% include "procurement/_survey_state.html" %} · <a href="#price-survey">Método e encerramento</a> · <a href="#quotation-map">Mapa de cotação</a></p>
+
 {% if procurement.is_demo %}
 <p class="notice"><small>Processo de demonstração (itens somente leitura).</small></p>
 {% endif %}
 
+<div class="paper-sheet items-sheet">
+    <table id="items">
+        <thead>
+            <tr>
+                <th scope="col">Nº</th>
+                <th scope="col">Item</th>
+                <th scope="col" class="col-quantity">Quantidade</th>
+                <th scope="col">Unidade</th>
+                <th scope="col">Valor estimado</th>
+                <th scope="col">Pendências</th>
+                <th scope="col" class="col-actions">Ações</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in procurement.items %}
+                {% with summary=item_summaries|lookup:item.id %}
+                <tr id="item-{{ item.id }}">
+                    <td>{{ forloop.counter }}</td>
+                    <td class="item-cell" title="{{ item.description }}">
+                        {% with rest=item.description|beyond_item_name:item.short_description %}
+                            {% if item.short_description %}
+                                <strong class="item-name">{{ item.short_description }}</strong>
+                                {% if rest %}<span class="item-description">{{ rest }}</span>{% endif %}
+                            {% else %}
+                                <span class="item-description item-description-only">{{ item.description }}</span>
+                            {% endif %}
+                        {% endwith %}
+                        {% if item.requesting_department %}<span class="item-department">{{ item.requesting_department }}</span>{% endif %}
+                    </td>
+                    <td class="col-quantity">{{ item.quantity|grouped_decimal }}</td>
+                    <td>{{ item.unit|unit_display }}</td>
+                    <td class="num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|floatformat:"2g" }}{% else %}—{% endif %}</td>
+                    <td class="pending-cell">{% if summary %}{% if summary.pending_labels %}{{ summary.pending_labels|join:" · " }}{% else %}Nenhuma{% endif %}{% else %}—{% endif %}</td>
+                    <td class="col-actions">
+                        <div class="row-actions">
+                            <a href="{% url 'pricing:screening' item.id %}" class="btn-primary" aria-label="Triagem do item {{ forloop.counter }}">Triagem</a>
+                            {% if not procurement.is_demo %}
+                            <a href="{% url 'procurement:item_edit' item.id %}" class="btn-outline">Editar</a>
+                            <a href="{% url 'procurement:item_delete' item.id %}" class="btn-outline btn-danger-outline">Remover</a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endwith %}
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if item_form %}
+<section class="paper-card registration-card">
+    <h2>Adicionar item</h2>
+    <form method="post" action="{% url 'procurement:detail' procurement.id %}" novalidate>
+        {% csrf_token %}
+        {% for field in item_form %}
+            <div class="form-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.name == "description" and item_form.long_description_warning %}
+                    <p class="notice notice-warning field-warning" data-long-description-warning><small>{{ item_form.long_description_warning }}</small></p>
+                {% endif %}
+                {% for error in field.errors %}
+                    <p class="notice notice-error field-error"><small>{{ error }}</small></p>
+                {% endfor %}
+            </div>
+        {% endfor %}
+        <div class="form-actions">
+            <button type="submit" class="btn-primary">Adicionar item</button>
+        </div>
+    </form>
+</section>
+<script src="{% static 'js/long_description_warning.js' %}" defer></script>
+{% endif %}
 <section id="price-survey" class="paper-card survey-card">
     <h2>Pesquisa de preços</h2>
-    {% if price_survey and price_survey.started_at %}
-        <p class="survey-status">Iniciada em {{ price_survey.started_at|format_survey_instant }}.</p>
-        {% if price_survey.closed_at %}
-            <p class="survey-status">Encerrada em {{ price_survey.closed_at|format_survey_instant }}.</p>
-        {% else %}
-            <p class="survey-status">Em andamento</p>
-            {% if not item_summaries %}
-                <p class="notice notice-warning"><small>Nenhum item cadastrado.</small></p>
-            {% elif can_close_survey %}
-                <form method="post" action="{% url 'pricing:close_survey' procurement.id %}">
-                    {% csrf_token %}
-                    <button type="submit" class="btn-primary">Encerrar pesquisa</button>
-                </form>
-            {% endif %}
+    <p class="survey-status">{% include "procurement/_survey_state.html" %}</p>
+    {% if price_survey and price_survey.started_at and not price_survey.closed_at %}
+        {% if not item_summaries %}
+            <p class="notice notice-warning"><small>Nenhum item cadastrado.</small></p>
+        {% elif can_close_survey %}
+            <form method="post" action="{% url 'pricing:close_survey' procurement.id %}">
+                {% csrf_token %}
+                <button type="submit" class="btn-primary">Encerrar pesquisa</button>
+            </form>
         {% endif %}
-    {% else %}
-        <p class="survey-status">Pesquisa ainda não iniciada</p>
     {% endif %}
     <form method="post" action="{% url 'pricing:survey' procurement.id %}">
         {% csrf_token %}
@@ -66,72 +134,4 @@
 </section>
 {% include "pricing/_quotation_map_section.html" %}
 
-<div class="paper-sheet items-sheet">
-    <table>
-        <thead>
-            <tr>
-                <th>Nº</th>
-                <th>Descrição</th>
-                <th class="col-quantity">Quantidade</th>
-                <th>Unidade</th>
-                <th>Secretaria demandante</th>
-                <th>Nome do item</th>
-                <th>Valor estimado</th>
-                <th>Pendências</th>
-                <th>Preços</th>
-                {% if not procurement.is_demo %}
-                <th>Ações</th>
-                {% endif %}
-            </tr>
-        </thead>
-        <tbody>
-            {% for item in procurement.items %}
-                {% with summary=item_summaries|lookup:item.id %}
-                <tr>
-                    <td>{{ forloop.counter }}</td>
-                    <td>{{ item.description }}</td>
-                    <td class="col-quantity">{{ item.quantity|grouped_decimal }}</td>
-                    <td>{{ item.unit|unit_display }}</td>
-                    <td>{{ item.requesting_department }}</td>
-                    <td>{{ item.short_description|default:"—" }}</td>
-                    <td class="num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|floatformat:2 }}{% else %}—{% endif %}</td>
-                    <td>{% if summary %}{% if summary.pending_labels %}<ul class="pending-list">{% for label in summary.pending_labels %}<li>{{ label }}</li>{% endfor %}</ul>{% else %}Nenhuma{% endif %}{% else %}—{% endif %}</td>
-                    <td><a href="{% url 'pricing:screening' item.id %}" class="btn-outline">Triagem</a></td>
-                    {% if not procurement.is_demo %}
-                    <td class="row-actions">
-                        <a href="{% url 'procurement:item_edit' item.id %}" class="btn-outline">Editar</a>
-                        <a href="{% url 'procurement:item_delete' item.id %}" class="btn-outline btn-danger-outline">Remover</a>
-                    </td>
-                    {% endif %}
-                </tr>
-                {% endwith %}
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
-
-{% if item_form %}
-<section class="paper-card registration-card">
-    <h2>Adicionar item</h2>
-    <form method="post" action="{% url 'procurement:detail' procurement.id %}" novalidate>
-        {% csrf_token %}
-        {% for field in item_form %}
-            <div class="form-field">
-                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                {{ field }}
-                {% if field.name == "description" and item_form.long_description_warning %}
-                    <p class="notice notice-warning field-warning" data-long-description-warning><small>{{ item_form.long_description_warning }}</small></p>
-                {% endif %}
-                {% for error in field.errors %}
-                    <p class="notice notice-error field-error"><small>{{ error }}</small></p>
-                {% endfor %}
-            </div>
-        {% endfor %}
-        <div class="form-actions">
-            <button type="submit" class="btn-primary">Adicionar item</button>
-        </div>
-    </form>
-</section>
-<script src="{% static 'js/long_description_warning.js' %}" defer></script>
-{% endif %}
 {% endblock %}

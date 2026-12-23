@@ -314,7 +314,7 @@ def test_close_survey_succeeds_when_ready_renders_closed_state_and_is_idempotent
         close_resp = client.post(close_url)
     assert close_resp.status_code == 302
     assert any("pricing_pricesurvey" in q["sql"] and "FOR UPDATE" in q["sql"] for q in queries)
-    assert close_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+    assert close_resp["Location"] == f"{reverse('procurement:detail', args=[proc.id])}#price-survey"
     assert PriceSurvey.objects.get(procurement=proc).closed_at == t_close
 
     closed_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()

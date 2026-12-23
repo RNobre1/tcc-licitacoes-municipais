@@ -15,6 +15,9 @@ from pricing.formatting import (
 )
 from pricing.formatting import format_similarity as _format_similarity
 from pricing.formatting import format_survey_instant as _format_survey_instant
+from pricing.formatting import (
+    item_description_beyond_name as _item_description_beyond_name,
+)
 from pricing.search_outcome import (
     SearchOutcome,
     format_outcome_message,
@@ -22,6 +25,11 @@ from pricing.search_outcome import (
 )
 
 register = template.Library()
+
+
+@register.filter
+def beyond_item_name(description: Any, name: Any) -> str:
+    return _item_description_beyond_name(description, name)
 
 
 @register.filter

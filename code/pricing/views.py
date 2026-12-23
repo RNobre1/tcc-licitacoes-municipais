@@ -24,6 +24,7 @@ from procurement.forms import (
     LONG_DESCRIPTION_WARNING_MESSAGE,
     is_long_description,
 )
+from procurement.links import procurement_detail_url
 from procurement.models import RequestedItem
 from procurement.repository import get_item, get_procurement, get_procurement_for_item
 from semantic_index.query import compose_query_text
@@ -1381,7 +1382,7 @@ def survey(request, procurement_id: int):
         estimation_method=estimation_method,
         methodology_justification=methodology_justification,
     )
-    return redirect("procurement:detail", procurement_id=procurement.id)
+    return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
 
 @require_POST
@@ -1396,7 +1397,7 @@ def close_survey(request, procurement_id: int):
             PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
         )
         if price_survey is not None and price_survey.closed_at is not None:
-            return redirect("procurement:detail", procurement_id=procurement.id)
+            return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
         estimation_summary = summarize_procurement_estimation(
             procurement, price_survey=price_survey
@@ -1414,7 +1415,7 @@ def close_survey(request, procurement_id: int):
             )
 
         PriceSurvey.close(procurement)
-    return redirect("procurement:detail", procurement_id=procurement.id)
+    return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
 
 @require_POST
