@@ -1,8 +1,8 @@
 """Candidate ranking and price proximity calculations for RF23.
 
-Note: BAND_HIGH_MIN and BAND_MEDIUM_MIN are provisional thresholds
-for prototype display only, to be calibrated in backlog item C15
-prior to empirical measurement.
+BAND_HIGH_MIN and BAND_MEDIUM_MIN were fixed on 2026-12-23 (backlog item C15), before the
+measurement split was scored. The tuning split does not tell any of the 25 tested pairs apart,
+so they are a design choice, not a calibrated optimum. They depend on the embedding model.
 """
 
 import math
