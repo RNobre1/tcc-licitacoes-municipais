@@ -74,7 +74,8 @@ outro navegador, a triagem reabre com os carimbos e o painel como estavam.
 
 **A6. Aceito fora da lista atual.** Depois de uma consulta reescrita, um
 candidato aceito antes pode não aparecer mais entre os 20. Ele continua no
-cálculo, e o painel informa quantos aceitos estão fora da lista atual.
+cálculo, e a tela o mostra num bloco próprio, "Aceitos em outra busca", com o
+órgão, o preço, a unidade, a data, o edital e os botões para manter ou descartar.
 
 **A7. Busca sem resultado ou com falha.** Sem candidatos, a tela diz por quê: a
 descrição está vazia, o índice está vazio, o período buscado não está coberto
