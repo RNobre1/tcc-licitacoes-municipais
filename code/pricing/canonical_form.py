@@ -241,6 +241,11 @@ def _centavo_str(value: Decimal) -> str:
     return format(round_centavo(value), "f")
 
 
+def _grid_str(value: Decimal, places: int) -> str:
+    """Money on the decimal grid of its item: exactly `places` digits, rounded commercially."""
+    return format(value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP), "f")
+
+
 def fixed_six_text(value: float | Decimal | None) -> str | None:
     """Scale, distance, limits and floor as text at six decimal places, half-even.
 
@@ -304,8 +309,8 @@ def _serialize_criterion_range(memo: Any) -> dict[str, Any] | None:
         k.ESCALA: fixed_six_text(getattr(memo, "scale", None)),
         k.INFERIOR: fixed_six_text(cr.lower),
         k.SUPERIOR: fixed_six_text(cr.upper),
-        k.INFERIOR_EXIBICAO: _centavo_str(cr.display_lower),
-        k.SUPERIOR_EXIBICAO: _centavo_str(cr.display_upper),
+        k.INFERIOR_EXIBICAO: _grid_str(cr.display_lower, cr.display_places),
+        k.SUPERIOR_EXIBICAO: _grid_str(cr.display_upper, cr.display_places),
     }
 
 

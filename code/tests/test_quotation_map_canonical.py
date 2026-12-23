@@ -193,6 +193,7 @@ def test_canonical_document_rounding_all_four_statuses_and_no_floats():
             upper=42.25,
             display_lower=Decimal("18.50"),
             display_upper=Decimal("42.25"),
+            display_places=2,
         ),
         estimation_method=EstimationMethod.MEAN,
         method_source=EstimationMethodSource.ITEM,
@@ -378,6 +379,7 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
             upper=12.0000005,
             display_lower=Decimal("9.12"),
             display_upper=Decimal("12.00"),
+            display_places=2,
         ),
         estimation_method=EstimationMethod.MEAN,
         method_source=EstimationMethodSource.SURVEY,
@@ -606,6 +608,7 @@ def _scalar_inputs(*, scale: float, distance: float, lower: float, upper: float)
             upper=upper,
             display_lower=Decimal("9.12"),
             display_upper=Decimal("12.00"),
+            display_places=2,
         ),
         estimation_method=EstimationMethod.MEAN,
         method_source=EstimationMethodSource.SURVEY,
@@ -716,6 +719,7 @@ def test_threshold_values_are_decimal_text_because_integers_are_only_for_counts_
             upper=12.0,
             display_lower=Decimal("9.00"),
             display_upper=Decimal("12.00"),
+            display_places=2,
         ),
         estimation_method=EstimationMethod.MEAN,
         method_source=EstimationMethodSource.SURVEY,
@@ -867,6 +871,7 @@ def test_criterion_display_bounds_keep_two_places_when_they_end_in_zero():
             upper=Decimal("12.0000005"),
             display_lower=Decimal("18.50"),
             display_upper=Decimal("42.00"),
+            display_places=2,
         ),
         scale=Decimal("0.0745"),
         scale_source=None,
@@ -876,3 +881,27 @@ def test_criterion_display_bounds_keep_two_places_when_they_end_in_zero():
 
     assert serialized[k.INFERIOR_EXIBICAO] == "18.50"
     assert serialized[k.SUPERIOR_EXIBICAO] == "42.00"
+
+
+def test_criterion_display_bounds_keep_the_decimal_places_of_their_item():
+    # A four-decimal item keeps the band on its grid: "0.0120", not the centavo "0.01".
+    from types import SimpleNamespace
+
+    from pricing.canonical_form import CANONICAL_KEYS as k
+
+    memo = SimpleNamespace(
+        criterion_range=SimpleNamespace(
+            lower=Decimal("0.012"),
+            upper=Decimal("0.01875"),
+            display_lower=Decimal("0.0120"),
+            display_upper=Decimal("0.0187"),
+            display_places=4,
+        ),
+        scale=Decimal("0.0745"),
+        scale_source=None,
+    )
+
+    serialized = _serialize_criterion_range(memo)
+
+    assert serialized[k.INFERIOR_EXIBICAO] == "0.0120"
+    assert serialized[k.SUPERIOR_EXIBICAO] == "0.0187"
