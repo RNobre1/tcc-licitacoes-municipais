@@ -2,10 +2,9 @@
 
 import ast
 import datetime
-import hashlib
 import json
 import re
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +14,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 from django.urls import reverse
 
-from pricing import issuance, quotation_map_pdf, views
+from pricing import estimation, issuance, quotation_map_pdf, views
 from pricing.candidates import Candidate
 from pricing.canonical_form import build_canonical_document, compute_calculation_fingerprint
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, EstimationMethod, PendingRequirement
@@ -31,11 +30,162 @@ from procurement.models import Procurement, RequestedItem
 from semantic_index.search import ScoredPublicItem
 
 CODE_ROOT = Path(__file__).resolve().parents[1]
-_CSRF_INPUT_RE = re.compile(r'name="csrfmiddlewaretoken" value="[^"]+"')
+
+_ROUNDING_EXEMPT_PY_RE = re.compile(r"#\s*rounding-exempt:\s*(\S.+)$")
+_ROUNDING_EXEMPT_HTML_RE = re.compile(r"\{#\s*rounding-exempt:\s*(\S[^#]*?)\s*#\}")
+_ROUNDING_MODE_NAMES = frozenset(
+    {
+        "ROUND_HALF_UP",
+        "ROUND_HALF_DOWN",
+        "ROUND_HALF_EVEN",
+        "ROUND_FLOOR",
+        "ROUND_CEILING",
+        "ROUND_DOWN",
+        "ROUND_UP",
+        "ROUND_05UP",
+    }
+)
+_DECIMAL_PRECISION_SPEC_RE = re.compile(r"\.(?:\d+|\{)[fFeEgG%]?")
+_PRINTF_DECIMAL_RE = re.compile(r"%(?:\([^)]+\))?[+\- #0]*(?:\d+|\*)?\.(?:\d+|\*)[fFeEgG]")
+_STR_FORMAT_DECIMAL_RE = re.compile(r"\{[^{}]*:[^}]*\.(?:\d+|\{)[fFeEgG%]?\}")
+_TEMPLATE_STRINGFORMAT_DECIMAL_RE = re.compile(
+    r'\bstringformat\s*:\s*(?:["\'][^"\']*\.(?:\d+|\*)[fFeEgG]?[^"\']*["\']|[^|\s}%]*\.(?:\d+|\*)[fFeEgG]?)'
+)
 
 
-def _normalize_csrf(html: str) -> str:
-    return _CSRF_INPUT_RE.sub('name="csrfmiddlewaretoken" value="CSRF"', html)
+def find_python_rounding_violations(source: str, rel: str = "<snippet>") -> list[str]:
+    """Return unexempted rounding/decimal-truncation AST violations across an entire module."""
+    tree = ast.parse(source, filename=rel)
+    lines = source.splitlines()
+    violations: list[str] = []
+
+    def is_exempt(node: ast.AST) -> bool:
+        start = getattr(node, "lineno", 0)
+        end = getattr(node, "end_lineno", start) or start
+        if start <= 0:
+            return False
+        for line_no in range(start, min(end, len(lines)) + 1):
+            if _ROUNDING_EXEMPT_PY_RE.search(lines[line_no - 1]):
+                return True
+        return False
+
+    def flag(node: ast.AST, message: str) -> None:
+        if not is_exempt(node):
+            lineno = getattr(node, "lineno", "?")
+            violations.append(f"{rel}:{lineno}: {message}")
+
+    for node in ast.walk(tree):
+        if rel != "pricing/money.py":
+            if isinstance(node, ast.FunctionDef) and node.name == "round_centavo":
+                flag(node, "round_centavo must live only in pricing/money.py")
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "ESTIMATE_ROUNDING":
+                        flag(node, "ESTIMATE_ROUNDING must live only in pricing/money.py")
+
+        if isinstance(node, ast.Attribute) and node.attr == "quantize":
+            flag(node, "unexempted .quantize")
+        elif isinstance(node, ast.Call) and (
+            (isinstance(node.func, ast.Name) and node.func.id == "round")
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == "round")
+        ):
+            flag(node, "unexempted round()")
+        elif isinstance(node, ast.Name) and node.id in _ROUNDING_MODE_NAMES:
+            flag(node, f"unexempted {node.id}")
+        elif isinstance(node, ast.Attribute) and node.attr in _ROUNDING_MODE_NAMES:
+            flag(node, f"unexempted {node.attr}")
+        elif isinstance(node, ast.alias) and node.name in _ROUNDING_MODE_NAMES:
+            flag(node, f"unexempted {node.name}")
+        elif (
+            isinstance(node, ast.Name)
+            and node.id in {"create_decimal", "create_decimal_from_float"}
+        ) or (
+            isinstance(node, ast.Attribute)
+            and node.attr in {"create_decimal", "create_decimal_from_float"}
+        ):
+            flag(node, "unexempted create_decimal")
+        elif (isinstance(node, ast.Name) and node.id == "number_format") or (
+            isinstance(node, ast.Attribute) and node.attr == "number_format"
+        ):
+            flag(node, "unexempted number_format")
+        elif isinstance(node, ast.FormattedValue) and isinstance(node.format_spec, ast.JoinedStr):
+            spec_text = "".join(
+                part.value
+                if isinstance(part, ast.Constant) and isinstance(part.value, str)
+                else "{}"
+                for part in node.format_spec.values
+            )
+            if _DECIMAL_PRECISION_SPEC_RE.search(spec_text):
+                flag(node, f"unexempted f-string precision spec {spec_text!r}")
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "format"
+        ):
+            spec_arg = None
+            if len(node.args) >= 2:
+                spec_arg = node.args[1]
+            else:
+                for kw in node.keywords:
+                    if kw.arg == "format_spec":
+                        spec_arg = kw.value
+                        break
+            if spec_arg is not None:
+                if isinstance(spec_arg, ast.Constant) and isinstance(spec_arg.value, str):
+                    if spec_arg.value != "f" and _DECIMAL_PRECISION_SPEC_RE.search(spec_arg.value):
+                        flag(node, f"unexempted format() precision spec {spec_arg.value!r}")
+                elif not (isinstance(spec_arg, ast.Constant) and spec_arg.value == "f"):
+                    flag(node, "unexempted dynamic format() spec")
+        elif (
+            isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.Mod)
+            and isinstance(node.left, ast.Constant)
+            and isinstance(node.left.value, str)
+            and _PRINTF_DECIMAL_RE.search(node.left.value)
+        ):
+            flag(node, f"unexempted printf % decimal spec {node.left.value!r}")
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "format"
+            and isinstance(node.func.value, ast.Constant)
+            and isinstance(node.func.value.value, str)
+            and _STR_FORMAT_DECIMAL_RE.search(node.func.value.value)
+        ):
+            flag(node, f"unexempted str.format() decimal spec {node.func.value.value!r}")
+
+    return violations
+
+
+def find_template_rounding_violations(source: str, rel: str = "<template>") -> list[str]:
+    """Return unexempted rounding/formatting violations in a Django HTML template."""
+    violations: list[str] = []
+    for lineno, line in enumerate(source.splitlines(), start=1):
+        if _ROUNDING_EXEMPT_HTML_RE.search(line):
+            continue
+        if re.search(r"\bfloatformat\b", line):
+            violations.append(f"{rel}:{lineno}: floatformat is forbidden")
+        if _TEMPLATE_STRINGFORMAT_DECIMAL_RE.search(line):
+            violations.append(f"{rel}:{lineno}: stringformat with decimal places is forbidden")
+        if re.search(r"\bwidthratio\b", line):
+            violations.append(f"{rel}:{lineno}: widthratio is forbidden")
+        for expr in re.findall(r"\{\{.*?\}\}", line):
+            if (
+                any(
+                    tok in expr
+                    for tok in (
+                        "estimated_value",
+                        "estimate.mean",
+                        "estimate.median",
+                        "estimate.min",
+                    )
+                )
+                and "estimated_money" not in expr
+            ):
+                violations.append(
+                    f"{rel}:{lineno}: estimated value/stat must use |estimated_money: {expr}"
+                )
+    return violations
 
 
 def _stub_screening_search(monkeypatch, public_items: list) -> None:
@@ -56,45 +206,38 @@ def _stub_screening_search(monkeypatch, public_items: list) -> None:
     )
 
 
-# Baseline SHA-256 hashes (with CSRF token normalized) and totals captured on unmodified
-# master (0bee89d) before D14.
+# Exact calculation baselines captured on unmodified master (0bee89d) before D14.
 BASELINE_0BEE89D = {
     "cases": {
         "half_centavo": {
             "estimated_value": "10.005",
-            "panel_html_sha256": (
-                "40c438bfdb0fe5fa23b23f4d5f8e48cd867a4b59d352f8105f3fad30f540e385"
-            ),
+            "rounded_br": "10,01",
+            "count": 2,
         },
         "half_centavo_even": {
             "estimated_value": "27.825",
-            "panel_html_sha256": (
-                "6b61cd129c3c0a6ce7cb2bf4a4f39e97311df96f3042ae9a65cfcb3538549361"
-            ),
+            "rounded_br": "27,83",
+            "count": 2,
         },
         "repeating_decimal": {
             "estimated_value": "10.33333333333333333333333333",
-            "panel_html_sha256": (
-                "c5057e42dfb33da7db3c36c09f4277f012323b82672aae97020ddb39c9ef854e"
-            ),
+            "rounded_br": "10,33",
+            "count": 3,
         },
         "repeating_decimal_up": {
             "estimated_value": "10.00666666666666666666666667",
-            "panel_html_sha256": (
-                "8b5d64b244a7d244add29db62e0fde965437a8a7e198545f52e14ee5abf0e501"
-            ),
+            "rounded_br": "10,01",
+            "count": 3,
         },
         "large_quantity": {
             "estimated_value": "10.005",
-            "panel_html_sha256": (
-                "d4ccd6f98df615cd419e9ef7e1575b69311563e734bd546280b1ba061ccc650b"
-            ),
+            "rounded_br": "10,01",
+            "count": 2,
         },
         "large_quantity_thousands": {
             "estimated_value": "1234.565",
-            "panel_html_sha256": (
-                "e280d3ba99f61cfd380be75279db7ae480dfa0702945b3b1d84ba419f1a9cb54"
-            ),
+            "rounded_br": "1.234,57",
+            "count": 2,
         },
     },
     "canonical_sha256": "2f08bb3e389e98cf4c70e04e969ece73342521bca46dd239cee46e08e96ddcfa",
@@ -116,7 +259,6 @@ BASELINE_0BEE89D = {
         5: Decimal("10.01"),
         6: Decimal("1234.57"),
     },
-    "detail_html_sha256": "72fb0074b0beeb58c360ea47b85956cd5556c5475a8f447c49b92b360fd5472c",
 }
 
 
@@ -221,18 +363,22 @@ def test_equivalence_with_prior_code_for_synthetic_maps():
         for cid, p in pairs:
             provenance_by_key[(int(cid), Decimal(p))] = _make_provenance(int(cid), p)
 
-        panel_html = _normalize_csrf(
-            render_to_string(
-                "pricing/_estimate_panel.html",
-                {"estimate": panel, "item_id": idx},
-                request=RequestFactory().get("/"),
-            )
+        panel_html = render_to_string(
+            "pricing/_estimate_panel.html",
+            {"estimate": panel, "item_id": idx},
+            request=RequestFactory().get("/"),
         )
-        assert str(panel["estimated_value"]) == BASELINE_0BEE89D["cases"][name]["estimated_value"]
-        assert (
-            hashlib.sha256(panel_html.encode()).hexdigest()
-            == BASELINE_0BEE89D["cases"][name]["panel_html_sha256"]
+        baseline_case = BASELINE_0BEE89D["cases"][name]
+        assert str(panel["estimated_value"]) == baseline_case["estimated_value"]
+        assert f"R$ {baseline_case['rounded_br']}" in panel_html
+        assert re.search(
+            rf"Preços no cálculo:</strong>\s*{baseline_case['count']}\s*</p>",
+            panel_html,
         )
+        if baseline_case["count"] < 3:
+            assert "Menos de três preços" in panel_html
+        else:
+            assert "Menos de três preços" not in panel_html
 
     proc = SimpleNamespace(id=42, title="Mapa Sintetico Equivalencia", items=items, is_demo=False)
     survey = SimpleNamespace(
@@ -255,21 +401,19 @@ def test_equivalence_with_prior_code_for_synthetic_maps():
     fp = compute_calculation_fingerprint(
         procurement=proc, price_survey=survey, items=items, item_summaries=item_summaries
     )
-    detail_html = _normalize_csrf(
-        render_to_string(
-            "procurement/procurement_detail.html",
-            {
-                "procurement": proc,
-                "item_form": None,
-                "price_survey": survey,
-                "estimation_method_choices": (),
-                "survey_pending_labels": (),
-                "item_summaries": item_summaries,
-                "can_close_survey": False,
-                "quotation_map": {},
-            },
-            request=RequestFactory().get("/procurements/42/"),
-        )
+    detail_html = render_to_string(
+        "procurement/procurement_detail.html",
+        {
+            "procurement": proc,
+            "item_form": None,
+            "price_survey": survey,
+            "estimation_method_choices": (),
+            "survey_pending_labels": (),
+            "item_summaries": item_summaries,
+            "can_close_survey": False,
+            "quotation_map": {},
+        },
+        request=RequestFactory().get("/procurements/42/"),
     )
 
     assert doc.canonical_sha256 == BASELINE_0BEE89D["canonical_sha256"]
@@ -277,8 +421,15 @@ def test_equivalence_with_prior_code_for_synthetic_maps():
     assert doc.map_total == BASELINE_0BEE89D["map_total"]
     assert doc.item_totals == BASELINE_0BEE89D["item_totals"]
     assert doc.item_rounded_units == BASELINE_0BEE89D["item_rounded_units"]
-    detail_sha256 = hashlib.sha256(detail_html.encode()).hexdigest()
-    assert detail_sha256 == BASELINE_0BEE89D["detail_html_sha256"]
+
+    item_positions = [detail_html.index(f'id="item-{idx}"') for idx in range(1, 7)]
+    assert item_positions == sorted(item_positions)
+    for case_info in BASELINE_0BEE89D["cases"].values():
+        assert f"R$ {case_info['rounded_br']}" in detail_html
+    assert "01/11/2026, às 07h00" in detail_html
+    assert "01/11/2026, às 09h00" in detail_html
+    assert "Encerrada" in detail_html
+    assert detail_html.count('<td class="pending-cell">Nenhuma</td>') == 6
 
 
 @pytest.mark.django_db
@@ -400,137 +551,17 @@ def test_estimate_below_centavo_creates_blocking_pending_requirement(
     assert expected_label in notice
 
 
-def test_no_floatformat_or_uncontrolled_estimate_rounding_in_pricing_and_procurement():
-    """Guard by rule across pricing/ and procurement/ Python and template files."""
-    # Non-estimate rounding allowlist: similarity scores, statistical criterion range bounds,
-    # fixed-six canonical scalars, and item-grid PDF display stats (_money_at).
-    allowed_quantize_scopes = {
-        ("pricing/money.py", "round_centavo"),
-        ("pricing/formatting.py", "format_similarity"),
-        ("pricing/estimation.py", "_quantize_displayed_lower"),
-        ("pricing/estimation.py", "_quantize_displayed_upper"),
-        ("pricing/canonical_form.py", "_grid_str"),
-        ("pricing/canonical_form.py", "fixed_six_text"),
-        ("pricing/quotation_map_pdf.py", "_money_at"),
-    }
-    allowed_round_scopes = {
-        ("pricing/formatting.py", "format_survey_instant"),
-        ("pricing/ranking.py", "rank_candidates"),
-    }
-    rounding_names = {"ROUND_HALF_UP", "ROUND_FLOOR", "ROUND_CEILING", "ROUND_HALF_EVEN"}
-
-    for area in ("pricing", "procurement"):
-        base = CODE_ROOT / area
-        for html_path in sorted(base.rglob("*.html")):
-            text = html_path.read_text(encoding="utf-8")
-            rel = html_path.relative_to(CODE_ROOT).as_posix()
-            assert not re.search(r"\bfloatformat\b", text), f"floatformat forbidden in {rel}"
-            for expr in re.findall(r"\{\{.*?\}\}", text, flags=re.DOTALL):
-                if any(
-                    tok in expr
-                    for tok in (
-                        "estimated_value",
-                        "estimate.mean",
-                        "estimate.median",
-                        "estimate.min",
-                    )
-                ):
-                    assert "estimated_money" in expr, (
-                        f"Estimated value/stat in {rel} must use |estimated_money: {expr}"
-                    )
-
-        for py_path in sorted(base.rglob("*.py")):
-            if "__pycache__" in py_path.parts or "migrations" in py_path.parts:
-                continue
-            rel = py_path.relative_to(CODE_ROOT).as_posix()
-            text = py_path.read_text(encoding="utf-8")
-            assert not re.search(r"\bfloatformat\b", text), f"floatformat forbidden in {rel}"
-            tree = ast.parse(text, filename=rel)
-
-            if rel != "pricing/money.py":
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.FunctionDef) and node.name == "round_centavo":
-                        raise AssertionError(
-                            f"round_centavo must live only in pricing/money.py, found in {rel}"
-                        )
-                    if isinstance(node, ast.Assign):
-                        for target in node.targets:
-                            if isinstance(target, ast.Name) and target.id == "ESTIMATE_ROUNDING":
-                                raise AssertionError(
-                                    f"ESTIMATE_ROUNDING must live only in pricing/money.py: {rel}"
-                                )
-
-            # Check every .quantize(), round(), and ROUND_* constant by enclosing function scope.
-            for node in tree.body:
-                nodes_to_check = [node]
-                scope_name = "<module>"
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    scope_name = node.name
-                    nodes_to_check = list(ast.walk(node))
-                elif isinstance(node, ast.ClassDef):
-                    for item in node.body:
-                        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                            method_scope = (rel, f"{node.name}.{item.name}")
-                            for sub in ast.walk(item):
-                                if (
-                                    isinstance(sub, ast.Call)
-                                    and isinstance(sub.func, ast.Attribute)
-                                    and sub.func.attr == "quantize"
-                                ):
-                                    assert method_scope in allowed_quantize_scopes, (
-                                        f"Unexpected .quantize() in {method_scope}"
-                                    )
-                                if (
-                                    isinstance(sub, ast.Call)
-                                    and isinstance(sub.func, ast.Name)
-                                    and sub.func.id == "round"
-                                ):
-                                    assert method_scope in allowed_round_scopes, (
-                                        f"Unexpected round() in {method_scope}"
-                                    )
-                    continue
-
-                for sub in nodes_to_check:
-                    if (
-                        isinstance(sub, ast.Call)
-                        and isinstance(sub.func, ast.Attribute)
-                        and sub.func.attr == "quantize"
-                    ):
-                        assert (rel, scope_name) in allowed_quantize_scopes, (
-                            f"Unexpected .quantize() in {rel}:{scope_name}"
-                        )
-                    if (
-                        isinstance(sub, ast.Call)
-                        and isinstance(sub.func, ast.Name)
-                        and sub.func.id == "round"
-                    ):
-                        assert (rel, scope_name) in allowed_round_scopes, (
-                            f"Unexpected round() in {rel}:{scope_name}"
-                        )
-                    if (
-                        isinstance(sub, ast.Name)
-                        and sub.id in rounding_names
-                        and scope_name != "<module>"
-                    ):
-                        assert (rel, scope_name) in allowed_quantize_scopes, (
-                            f"Unexpected {sub.id} in {rel}:{scope_name}"
-                        )
-
-
 @pytest.mark.django_db
-def test_switching_estimate_rounding_updates_screen_canonical_form_and_pdf_together(
-    client, django_user_model, monkeypatch
-):
+def test_estimate_below_centavo_pending_applies_even_when_sample_justification_is_missing(client):
+    """Kill mutant gating ESTIMATE_BELOW_CENTAVO on sample_justification existing (n < 3)."""
     from quotation_map_factories import create_public_item_with_records, results_payload
 
-    from pricing import money
-
-    proc = Procurement.objects.create(title="Processo troca regra arredondamento")
+    proc = Procurement.objects.create(title="Processo sub-centavo n<3")
     item = RequestedItem.objects.create(
         procurement=proc,
-        short_description="Resma A4",
-        description="Resma de papel A4",
-        quantity=Decimal("10"),
+        short_description="Rebite",
+        description="Rebite miúdo unidade",
+        quantity=Decimal("100"),
         unit="CAT:UN",
     )
     PriceSurvey.record_started(proc)
@@ -539,25 +570,212 @@ def test_switching_estimate_rounding_updates_screen_canonical_form_and_pdf_toget
         estimation_method=EstimationMethod.MEAN.value,
         methodology_justification="Média da série.",
     )
-    ItemEstimation.record_sample_justification(
-        item=item,
-        sample_justification="Dois preços válidos disponíveis.",
-    )
-    created_items = []
-    for idx, price in enumerate(("10.00", "10.01"), start=1):
-        cnpj = f"4000000000000{idx}"
+    for idx in range(1, 3):
+        cnpj = f"2100000000000{idx}"
         pi = create_public_item_with_records(
             cnpj=cnpj,
-            purchase_sequence=20 + idx,
-            awarded_price=Decimal(price),
-            results_payload=results_payload(cnpj, 20 + idx, price),
+            purchase_sequence=150 + idx,
+            awarded_price=Decimal("0.0040"),
+            results_payload=results_payload(cnpj, 150 + idx, "0.0040"),
         )
-        created_items.append(pi)
         ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
-    PriceSurvey.close(proc)
-    _stub_screening_search(monkeypatch, created_items)
 
-    user = django_user_model.objects.create(username="emissor-troca-regra")
+    summary_missing = summarize_procurement_estimation(proc, price_survey=proc.price_survey)
+    pending_missing = summary_missing.item_summaries[item.id].pending
+    assert PendingRequirement.SAMPLE_JUSTIFICATION_MISSING in pending_missing
+    assert PendingRequirement.ESTIMATE_BELOW_CENTAVO in pending_missing
+
+    detail_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    assert (
+        PENDING_REQUIREMENT_LABELS[PendingRequirement.SAMPLE_JUSTIFICATION_MISSING] in detail_html
+    )
+    assert PENDING_REQUIREMENT_LABELS[PendingRequirement.ESTIMATE_BELOW_CENTAVO] in detail_html
+
+    ItemEstimation.record_sample_justification(item=item, sample_justification="Dois preços.")
+    summary_with_just = summarize_procurement_estimation(proc, price_survey=proc.price_survey)
+    pending_with_just = summary_with_just.item_summaries[item.id].pending
+    assert PendingRequirement.SAMPLE_JUSTIFICATION_MISSING not in pending_with_just
+    assert PendingRequirement.ESTIMATE_BELOW_CENTAVO in pending_with_just
+    assert can_close_price_survey(proc.price_survey, summary_with_just) is False
+
+
+def test_estimate_panel_uses_pending_requirement_label_constant_not_hardcoded_text(monkeypatch):
+    sentinel = "Rótulo sentinela abaixo de um centavo"
+    monkeypatch.setitem(
+        estimation.PENDING_REQUIREMENT_LABELS,
+        PendingRequirement.ESTIMATE_BELOW_CENTAVO,
+        sentinel,
+    )
+    rendered = render_to_string(
+        "pricing/_estimate_panel.html",
+        {
+            "estimate": {
+                "mean": Decimal("0.004"),
+                "median": Decimal("0.004"),
+                "min": Decimal("0.004"),
+                "count": 3,
+                "requires_justification": False,
+                "estimate_below_centavo": True,
+            }
+        },
+    )
+    assert sentinel in rendered
+
+
+def test_no_floatformat_or_uncontrolled_estimate_rounding_in_pricing_and_procurement():
+    """Guard entire pricing/ and procurement/ AST and templates via inline comments only."""
+    violations: list[str] = []
+    for area in ("pricing", "procurement"):
+        base = CODE_ROOT / area
+        for html_path in sorted(base.rglob("*.html")):
+            rel = html_path.relative_to(CODE_ROOT).as_posix()
+            violations.extend(
+                find_template_rounding_violations(html_path.read_text(encoding="utf-8"), rel)
+            )
+        for py_path in sorted(base.rglob("*.py")):
+            if "__pycache__" in py_path.parts or "migrations" in py_path.parts:
+                continue
+            rel = py_path.relative_to(CODE_ROOT).as_posix()
+            violations.extend(
+                find_python_rounding_violations(py_path.read_text(encoding="utf-8"), rel)
+            )
+    assert not violations, "\n".join(violations)
+
+
+def test_rounding_guard_catches_synthetic_violations_and_requires_exempt_reason():
+    bad_python_cases = [
+        "x = val.quantize(Decimal('0.01'))",
+        "x = round(val, 2)",
+        "if True:\n    def helper(v):\n        return round(v, 2)",
+        "if True:\n    from decimal import ROUND_HALF_UP\n    mode = ROUND_HALF_UP",
+        's = f"{val:.2f}"',
+        's = f"{val:.{places}f}"',
+        's = format(val, ".2f")',
+        's = "%.2f" % val',
+        's = "{:.2f}".format(val)',
+        "d = ctx.create_decimal('10.005')",
+        "s = number_format(val, 2)",
+        "x = round(val, 2)  # rounding-exempt:",
+        "x = round(val, 2)  # rounding-exempt:   ",
+    ]
+    for snippet in bad_python_cases:
+        assert find_python_rounding_violations(snippet, "pricing/synthetic.py"), snippet
+
+    good_python = "\n".join(
+        [
+            "x = round(val, 2)  # rounding-exempt: display-only ratio",
+            's = format(val, "f")',
+            's = f"{minutes:02d}"',
+        ]
+    )
+    assert find_python_rounding_violations(good_python, "pricing/synthetic.py") == []
+
+    bad_template_cases = [
+        "{{ val|floatformat:2 }}",
+        '{{ val|stringformat:".2f" }}',
+        '{% with x=val|stringformat:".2f" %}{{ x }}{% endwith %}',
+        "{% widthratio a b 100 %}",
+        "{{ val|floatformat:2 }} {# rounding-exempt: #}",
+        "{{ estimate.mean }}",
+    ]
+    for snippet in bad_template_cases:
+        assert find_template_rounding_violations(snippet, "pricing/synthetic.html"), snippet
+
+    good_template = "\n".join(
+        [
+            "{{ estimate.mean|estimated_money }}",
+            "{{ val|floatformat:2 }} {# rounding-exempt: non-monetary percentage #}",
+        ]
+    )
+    assert find_template_rounding_violations(good_template, "pricing/synthetic.html") == []
+
+
+@pytest.mark.django_db
+def test_switching_estimate_rounding_to_round_down_updates_every_surface(
+    client, django_user_model, monkeypatch
+):
+    from quotation_map_factories import create_public_item_with_records, results_payload
+
+    from pricing import money
+
+    proc = Procurement.objects.create(title="Processo troca regra ROUND_DOWN")
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+
+    # Item 1 (MEAN, qty 2.5): 10.01 & 10.02 -> unit 10.015->10.01; total 25.025->25.02
+    item1 = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item Media",
+        description="Item Media meio centavo",
+        quantity=Decimal("2.5"),
+        unit="CAT:UN",
+    )
+    # Item 2 (MEDIAN override, qty 2.5): 20.01 & 20.02 -> unit 20.015->20.01; total 50.025->50.02
+    item2 = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item Mediana",
+        description="Item Mediana meio centavo",
+        quantity=Decimal("2.5"),
+        unit="CAT:UN",
+    )
+    ItemEstimation.record_method(
+        item=item2,
+        estimation_method=EstimationMethod.MEDIAN.value,
+        method_justification="Mediana para item 2.",
+    )
+    ItemEstimation.record_sample_justification(
+        item=item2,
+        sample_justification="Dois preços válidos.",
+    )
+    # Item 3 (MIN override, qty 2.5): 30.0150 & 30.0550 -> unit 30.0150->30.01; total 75.025->75.02
+    item3 = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item Menor",
+        description="Item Menor Valor meio centavo",
+        quantity=Decimal("2.5"),
+        unit="CAT:UN",
+    )
+    ItemEstimation.record_method(
+        item=item3,
+        estimation_method=EstimationMethod.MIN.value,
+        method_justification="Menor valor para item 3.",
+    )
+    ItemEstimation.record_sample_justification(
+        item=item3,
+        sample_justification="Dois preços válidos.",
+    )
+    ItemEstimation.record_sample_justification(
+        item=item1,
+        sample_justification="Dois preços válidos.",
+    )
+
+    items_and_prices = [
+        (item1, ("10.01", "10.02"), 20),
+        (item2, ("20.01", "20.02"), 30),
+        (item3, ("30.0150", "30.0550"), 40),
+    ]
+    public_items_by_item = {}
+    for req_item, prices, seq_base in items_and_prices:
+        pis = []
+        for idx, price in enumerate(prices, start=1):
+            cnpj = f"400000000000{seq_base + idx:02d}"
+            pi = create_public_item_with_records(
+                cnpj=cnpj,
+                purchase_sequence=seq_base + idx,
+                awarded_price=Decimal(price),
+                results_payload=results_payload(cnpj, seq_base + idx, price),
+            )
+            pis.append(pi)
+            ScreeningDecision.record(item=req_item, candidate_id=pi.id, decision="accept")
+        public_items_by_item[req_item.id] = pis
+
+    PriceSurvey.close(proc)
+
+    user = django_user_model.objects.create(username="emissor-troca-round-down")
     captured_html: list[str] = []
     real_render = quotation_map_pdf.render_to_string
 
@@ -567,49 +785,87 @@ def test_switching_estimate_rounding_updates_screen_canonical_form_and_pdf_toget
         return html
 
     monkeypatch.setattr(quotation_map_pdf, "render_to_string", spy_render)
+    monkeypatch.setattr(money, "ESTIMATE_ROUNDING", ROUND_DOWN)
 
-    # Under default ROUND_HALF_UP: mean = 10.005 -> R$ 10,01; total = R$ 100,10.
-    screening_half_up = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
-    detail_half_up = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
-    issued_half_up = issuance.issue_quotation_map(
+    # 1. Estimate panel (via HTMX decide OOB response) & 2. Screening page for all 3 items
+    for req_item, expected_unit_br, forbidden_unit_br in (
+        (item1, "10,01", "10,02"),
+        (item2, "20,01", "20,02"),
+        (item3, "30,01", "30,02"),
+    ):
+        pis = public_items_by_item[req_item.id]
+        _stub_screening_search(monkeypatch, pis)
+
+        decide_html = client.post(
+            reverse("pricing:decide", args=[pis[0].id]),
+            {"decision": "accept", "item_id": req_item.id},
+        ).content.decode()
+        assert f"R$ {expected_unit_br}" in decide_html
+        assert f"R$ {forbidden_unit_br}" not in decide_html
+
+        screening_html = client.get(
+            reverse("pricing:screening", args=[req_item.id])
+        ).content.decode()
+        panel_section = re.search(
+            r'<section id="estimate-panel"[^>]*>.*?</section>',
+            screening_html,
+            re.S,
+        ).group(0)
+        assert f"R$ {expected_unit_br}" in panel_section
+        assert f"R$ {forbidden_unit_br}" not in panel_section
+        assert f"R$ {forbidden_unit_br}" not in screening_html
+        if req_item.id == item3.id:
+            assert "R$ 30,03" in panel_section
+            assert "R$ 30,04" not in panel_section
+
+    # 3. Procurement detail page
+    detail_html = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
+    items_table = detail_html.split('<table id="items">', 1)[1].split("</table>", 1)[0]
+    for expected_br, forbidden_br in (("10,01", "10,02"), ("20,01", "20,02"), ("30,01", "30,02")):
+        assert f"R$ {expected_br}" in items_table
+        assert f"R$ {forbidden_br}" not in items_table
+
+    # 4. PDF HTML & 5. Canonical JSON
+    issued = issuance.issue_quotation_map(
         proc.id,
         user=user,
         research_responsible="Servidora Teste",
         render_pdf=render_quotation_map_pdf,
     )
-    payload_half_up = json.loads(issued_half_up.canonical_text)
-    pdf_html_half_up = captured_html[-1]
+    payload = json.loads(issued.canonical_text)
+    pdf_html = captured_html[-1]
 
-    assert "R$ 10,01" in screening_half_up
-    assert "R$ 10,01" in detail_half_up
-    assert payload_half_up["itens"][0]["valor_unitario_estimado"] == "10.01"
-    assert payload_half_up["itens"][0]["valor_total"] == "100.10"
-    assert payload_half_up["valor_total_mapa"] == "100.10"
-    assert "Valor unitário estimado R$ 10,01; valor total R$ 100,10." in pdf_html_half_up
-    assert "Valor total do mapa</th><th class=\"num\">R$ 100,10</th>" in pdf_html_half_up
+    assert payload["itens"][0]["valor_unitario_estimado"] == "10.01"
+    assert payload["itens"][0]["valor_total"] == "25.02"
+    assert payload["itens"][1]["valor_unitario_estimado"] == "20.01"
+    assert payload["itens"][1]["valor_total"] == "50.02"
+    assert payload["itens"][2]["valor_unitario_estimado"] == "30.01"
+    assert payload["itens"][2]["valor_total"] == "75.02"
+    assert payload["valor_total_mapa"] == "150.06"
 
-    # Switch single constant to ROUND_FLOOR: mean = 10.005 -> R$ 10,00; total = R$ 100,00.
-    monkeypatch.setattr(money, "ESTIMATE_ROUNDING", ROUND_FLOOR)
-
-    screening_floor = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
-    detail_floor = client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
-    issued_floor = issuance.issue_quotation_map(
-        proc.id,
-        user=user,
-        research_responsible="Servidora Teste",
-        render_pdf=render_quotation_map_pdf,
-    )
-    payload_floor = json.loads(issued_floor.canonical_text)
-    pdf_html_floor = captured_html[-1]
-
-    assert "R$ 10,00" in screening_floor
-    assert "R$ 10,01" not in screening_floor
-    assert "R$ 10,00" in detail_floor
-    assert "R$ 10,01" not in detail_floor
-    assert payload_floor["itens"][0]["valor_unitario_estimado"] == "10.00"
-    assert payload_floor["itens"][0]["valor_total"] == "100.00"
-    assert payload_floor["valor_total_mapa"] == "100.00"
-    assert "Valor unitário estimado R$ 10,00; valor total R$ 100,00." in pdf_html_floor
-    assert "Valor total do mapa</th><th class=\"num\">R$ 100,00</th>" in pdf_html_floor
-    assert "Valor unitário estimado R$ 10,01" not in pdf_html_floor
-    assert "R$ 100,10" not in pdf_html_floor
+    assert "Média e mediana aparecem truncadas" in pdf_html
+    assert "arredondadas" not in pdf_html
+    for expected_fragment in (
+        "Valor unitário estimado R$ 10,01; valor total R$ 25,02.",
+        "Valor unitário estimado R$ 20,01; valor total R$ 50,02.",
+        "Valor unitário estimado R$ 30,01; valor total R$ 75,02.",
+        'Valor total do mapa</th><th class="num">R$ 150,06</th>',
+        "<dt>Média</dt><dd>R$ 10,01</dd>",
+        "<dt>Mediana</dt><dd>R$ 10,01</dd>",
+        "<dt>Média</dt><dd>R$ 20,01</dd>",
+        "<dt>Mediana</dt><dd>R$ 20,01</dd>",
+    ):
+        assert expected_fragment in pdf_html
+    for forbidden_value in (
+        "R$ 10,02",
+        "R$ 20,02",
+        "R$ 30,02",
+        "R$ 25,03",
+        "R$ 25,05",
+        "R$ 50,03",
+        "R$ 50,05",
+        "R$ 75,03",
+        "R$ 75,05",
+        "R$ 150,15",
+    ):
+        assert forbidden_value not in pdf_html

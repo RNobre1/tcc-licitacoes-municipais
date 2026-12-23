@@ -5,6 +5,7 @@ import re
 import sys
 import threading
 import zlib
+from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from pricing import issuance, quotation_map_pdf
 from pricing.canonical_form import CANONICAL_KEYS
 from pricing.estimation import EstimationMethod
 from pricing.issuance import QuotationMapIssuanceRefused
-from pricing.models import IssuedQuotationMap
+from pricing.models import IssuedQuotationMap, ItemEstimation
 from pricing.quotation_map_fetcher import BundledFontFetcher, ExternalResourceRefused
 from pricing.quotation_map_pdf import render_quotation_map_pdf
 from procurement.models import RequestedItem
@@ -726,3 +727,31 @@ def test_pdf_band_is_the_displayed_band_on_the_item_grid_not_the_exact_one(issue
     item = contexts[-1]["items"][0]
     assert item["band_lower"] == "R$ 0,0123"
     assert item["band_upper"] == "R$ 0,0191"
+
+
+def test_money_at_and_rounding_note_follow_estimate_rounding_rule(issuer, monkeypatch):
+    from pricing import money
+
+    contexts = _capture_context(monkeypatch)
+    captured = _capture_html(monkeypatch)
+    monkeypatch.setattr(money, "ESTIMATE_ROUNDING", ROUND_DOWN)
+
+    proc = closed_procurement(prices=("10.00", "10.01"))
+    ItemEstimation.record_sample_justification(
+        item=RequestedItem.objects.filter(procurement=proc).first(),
+        sample_justification="Dois preços válidos.",
+    )
+    _issue_real(proc, issuer)
+
+    context = contexts[-1]
+    item = context["items"][0]
+    html = captured[-1]
+    assert item["estimated_unit_value"] == "R$ 10,00"
+    assert item["mean"] == "R$ 10,00"
+    assert item["median"] == "R$ 10,00"
+    assert "R$ 10,01" not in item["mean"]
+    assert "truncadas" in context["rounding_note"]
+    assert "truncadas" in html
+    assert "arredondadas" not in html
+    assert "arredondadas para cima" in quotation_map_pdf.rounding_note_for_rule(ROUND_UP)
+    assert "arredondadas" in quotation_map_pdf.rounding_note_for_rule(ROUND_HALF_UP)
