@@ -11,7 +11,7 @@ status: concluída — recomendação pronta; a decisão é do autor (C44) e vai
 
 O R7 da tabela de resultados esperados diz que "o sistema é operável pela servidora sem apoio de equipe de tecnologia". A verificação prevista é a "execução de tarefa completa sob observação, com registro de travamentos e pedidos de ajuda, seguida de instrumento padronizado de avaliação". O texto tem um marcador de pendência: falta escolher o instrumento, com fonte primária.
 
-O prazo é a sessão do R3, no início de janeiro. É a única ocasião presencial prevista com a servidora, e a observação exige presença. Se o protocolo não estiver decidido até lá, o R7 perde a janela.
+O cronograma geral prevê o R7 em abril, numa sessão com a servidora sobre o sistema inteiro, já com a geração do ETP e do TR. Há uma razão para olhar antes disso: a primeira vez que ela percorre o fluxo completo acontece uma vez só, e deve ser em janeiro, antes do teste de campo. Depois de cinco a dez cotações, ela já conhece o caminho.
 
 Três perguntas:
 
@@ -26,6 +26,7 @@ O fim da nota trata também do R6 (conformidade da pesquisa de preços), que est
 - **O critério do R7 é a conclusão sem ajuda, passo a passo, e não a nota da escala.** A definição de ajuda vem do formato comum da indústria, publicado pelo NIST: intervenção direta de quem conduz o teste, dizendo como prosseguir. Consultar a ajuda do próprio sistema não conta.
 - **O instrumento recomendado é a *System Usability Scale* (SUS) na versão brasileira validada** (Lourenço, Carmona e Lopes, 2022). Tem dez itens, leva poucos minutos e é a escala mais usada nas avaliações de usabilidade.
 - **A nota entra como descrição, sem limiar.** Com uma pessoa não há média nem comparação com referência publicada. Uma conclusão em uma tentativa é compatível com taxas de 2,5% a 100%.
+- **Quando: em abril, com o sistema inteiro, é o que decide o R7.** Em janeiro, a mesma tarefa, só com a pesquisa de preços e sem a escala, serve de ensaio para o campo e guarda o registro do primeiro uso.
 - **O maior risco é a cortesia.** Quem responde conhece quem fez o sistema. A escala é respondida a sós, antes de qualquer conversa, e a observação tem mais peso que a nota.
 
 ## 3. O que conta como ajuda
@@ -65,9 +66,19 @@ O fim da nota trata também do R6 (conformidade da pesquisa de preços), que est
 
 ## 6. Protocolo recomendado para o R7
 
-**Quando.** Na sessão de janeiro, depois do último item cronometrado, fora do relógio do R3. Se ela estiver cansada, no dia seguinte, sempre antes do teste de campo. Custo estimado de 30 minutos.
+**Quando.** Duas vezes, com papéis diferentes:
 
-**Tarefa.** Um processo sintético, de demonstração, com três itens, entregue num cartão que diz o que obter, e nunca como. Seis passos:
+| | Janeiro, antes do campo | Abril, com o sistema inteiro |
+|---|---|---|
+| Papel | Ensaio do fluxo e registro do primeiro uso | **Decide o R7** |
+| O que cobre | Pesquisa de preços, do cadastro ao mapa | Pesquisa de preços, ETP e TR |
+| Escala SUS | Não | Sim |
+| Se ela travar | Conserto antes de congelar a versão do campo (C38) | Refuta o R7 naquela versão |
+| Custo | Uns 30 minutos, no fim da sessão do R3 ou noutro dia antes do campo | Uma sessão própria |
+
+Medir só em abril é mais barato, mas perde o primeiro uso e deixa o campo começar sem ela ter emitido um mapa. Medir só em janeiro deixa de fora metade do sistema.
+
+**Tarefa de janeiro.** Um processo sintético, de demonstração, com três itens, entregue num cartão que diz o que obter, e nunca como. Seis passos:
 
 1. entrar no sistema;
 2. cadastrar o processo e os três itens;
@@ -76,7 +87,7 @@ O fim da nota trata também do R6 (conformidade da pesquisa de preços), que est
 5. encerrar a pesquisa;
 6. emitir o mapa de cotação e abrir o PDF.
 
-A assinatura digital fica de fora, porque depende do certificado dela e tem prova própria (D28).
+A assinatura digital fica de fora, porque depende do certificado dela e tem prova própria (D28). Em abril, a tarefa ganha os passos da geração, que se escrevem quando ela existir.
 
 **Durante.** O autor observa calado. Se ela perguntar algo, a primeira resposta é sempre a mesma: "faça como faria se eu não estivesse aqui". O registro, por passo:
 
@@ -89,13 +100,13 @@ A assinatura digital fica de fora, porque depende do certificado dela e tem prov
 
 Os três minutos são escolha de protocolo, sem fonte.
 
-**Resultado.** Cada passo termina em *sem ajuda*, *com ajuda* ou *não concluído*. O R7 é **aceito** se os seis passos terminam sem ajuda e o mapa emitido está correto. Caso contrário, é **refutado nesta versão**, com a lista dos passos que falharam. A regra é dura de propósito: o requisito diz "sem apoio", e uma ajuda já é apoio.
+**Resultado.** Cada passo termina em *sem ajuda*, *com ajuda* ou *não concluído*. Em abril, o R7 é **aceito** se todos os passos terminam sem ajuda e os documentos emitidos estão corretos. Caso contrário, é **refutado nesta versão**, com a lista dos passos que falharam. A regra é dura de propósito: o requisito diz "sem apoio", e uma ajuda já é apoio.
 
-**A escala.** Logo depois do sexto passo, antes de qualquer conversa, ela responde à SUS a sós, em outro cômodo ou com o autor fora. A instrução é neutra: não há resposta certa, e nota baixa ajuda a melhorar o sistema. O texto dos itens é o publicado, sem retoque.
+**A escala, em abril.** Logo depois do último passo, antes de qualquer conversa, ela responde à SUS a sós, em outro cômodo ou com o autor fora. A instrução é neutra: não há resposta certa, e nota baixa ajuda a melhorar o sistema. O texto dos itens é o publicado, sem retoque.
 
-**Como se relata.** Primeiro os passos e as ajudas; depois a nota, com o "uma participante" na mesma frase e sem faixa de adjetivo. Também se declara que, antes da tarefa, ela já tinha usado o sistema nos itens cronometrados, o que ajuda no passo 3.
+**Como se relata.** Primeiro os passos e as ajudas; depois a nota, com o "uma participante" na mesma frase e sem faixa de adjetivo. Também se declara quanto ela já tinha usado o sistema: em janeiro, os itens cronometrados; em abril, todo o teste de campo.
 
-**No teste de campo.** Cada pedido de ajuda dela, em processo real, é anotado com data e motivo. É descrição complementar, e não muda o resultado da sessão.
+**No teste de campo.** Cada pedido de ajuda dela, em processo real, é anotado com data e motivo. É descrição complementar, e não decide o R7.
 
 ## 7. R6: proposta curta, para decidir antes do teste de campo
 
@@ -125,12 +136,12 @@ O primeiro caso vem de órgão que publica no portal meses depois de contratar. 
 
 ## 8. Recomendação
 
-**R7: tarefa completa com o critério "seis passos sem ajuda", mais a SUS brasileira como descrição (alternativa A).** O motivo é que o resultado prometido é operar sem apoio, e isso se observa. A escala cumpre a promessa do texto com um instrumento citável e quase sem custo. Aplicar uma vez basta.
+**R7: tarefa completa com o critério "nenhum passo com ajuda", em abril, mais a SUS brasileira como descrição (alternativa A). Em janeiro, a mesma tarefa como ensaio.** O motivo é que o resultado prometido é operar sem apoio, e isso se observa. A escala cumpre a promessa do texto com um instrumento citável e quase sem custo. Aplicar a escala uma vez basta.
 
 **O que faria a recomendação mudar:**
 
 - a orientação preferir outro instrumento, ou pedir mais participantes; com mais gente de setores de licitação, a taxa e a média passariam a ter sentido;
-- o cansaço na sessão tornar a tarefa inviável no mesmo fim de semana: nesse caso, a primeira pesquisa do teste de campo pode servir de tarefa, com perda da observação direta;
+- a geração do ETP e do TR atrasar além de abril: nesse caso, o R7 se mede só com a pesquisa de preços, e o texto diz isso;
 - o critério "nenhuma ajuda" parecer duro demais para o autor ou para a orientação: a alternativa é relatar a contagem sem aceitar nem refutar.
 
 ## 9. Fontes e quanto foi lido
