@@ -27,7 +27,7 @@
         <string>1</string>
     </dict>
 
-    <!-- Runs after the nightly retry at 06:30, so the two do not compete for the PNCP listing. -->
+    <!-- Runs one hour after the nightly retry starts at 06:30. It asks the OpenTimestamps calendars, not PNCP. -->
     <key>StartCalendarInterval</key>
     <dict>
         <key>Hour</key>
