@@ -58,6 +58,7 @@ td.num { white-space: nowrap; }
 .muted { font-size: 8.5pt; }
 .item h2 { margin-top: 8pt; }
 .item > p, .item > h3 { break-after: avoid; }
+.keep { break-after: avoid; }
 a { color: #000; }
 code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 </style>
@@ -168,8 +169,8 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 
 <h2>4. Como conferir este documento</h2>
 <p><strong>Forma:</strong> {{ forma }}, versão {{ versao_forma }}.</p>
-<p><strong>Resumo SHA-256 (inteiro) do arquivo {{ nome_anexo }}:</strong></p>
-<p>{{ sha256 }}</p>
+<p class="keep"><strong>Resumo SHA-256 (inteiro) do arquivo {{ nome_anexo }}:</strong></p>
+<p class="keep">{{ sha256 }}</p>
 <ol>
   <li>Extraia o anexo <strong>{{ nome_anexo }}</strong> deste PDF.</li>
   <li>Calcule o SHA-256 do arquivo extraído.</li>
