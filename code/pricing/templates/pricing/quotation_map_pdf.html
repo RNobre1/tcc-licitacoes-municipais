@@ -38,6 +38,8 @@ dd { margin: 0; }
 table { border-collapse: collapse; width: 100%; font-size: 8.5pt; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; page-break-inside: avoid; }
+/* A price and its disregard justification are one group: they never split across pages. */
+tbody.price { break-inside: avoid; }
 th, td {
   border: 0.5pt solid #000;
   padding: 2pt 3pt;
@@ -129,6 +131,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     </thead>
     <tbody>
     {% for p in item.prices %}
+    <tbody class="price">
       <tr>
         <td>
           <strong>{{ p.agency }}</strong><br>
@@ -150,6 +153,10 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
           <span class="muted">Consultado em {{ p.consulted_at }}</span>
         </td>
       </tr>
+      {% if p.disregard_justification %}
+      <tr class="disregard"><td colspan="7">Justificativa da desconsideração: {{ p.disregard_justification }}</td></tr>
+      {% endif %}
+    </tbody>
     {% endfor %}
     </tbody>
   </table>

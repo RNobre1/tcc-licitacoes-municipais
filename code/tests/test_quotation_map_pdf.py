@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from quotation_map_factories import closed_procurement
+from weasyprint import HTML
 
 from pricing import issuance, quotation_map_pdf
 from pricing.canonical_form import CANONICAL_KEYS
@@ -197,6 +198,7 @@ def _price_entry(situation: str) -> dict:
         k.ID_CANDIDATO: 1,
         k.PRECO_CALCULO: "27.8",
         k.SITUACAO: situation,
+        k.JUSTIFICATIVA_DESCONSIDERACAO: None,
         k.PROCEDENCIA: _provenance(),
     }
 
@@ -517,3 +519,77 @@ def test_source_text_starts_with_a_capital_letter(issuer, monkeypatch):
     _issue_real(closed_procurement(), issuer)
 
     assert "<dd>Contratações públicas similares" in captured[-1]
+
+
+DISREGARD_TEXT = "Preço de outra região, sem frete comparável."
+
+
+def test_disregarded_price_has_its_justification_in_a_row_kept_with_the_price(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(
+        closed_procurement(
+            prices=("27.80", "27.90", "28.00", "28.10", "900.00"),
+            disregards={5: DISREGARD_TEXT},
+        ),
+        issuer,
+    )
+
+    html = captured[-1]
+    group = next(
+        chunk
+        for chunk in html.split('<tbody class="price">')
+        if "Desconsiderado pela servidora" in chunk
+    ).split("</tbody>", 1)[0]
+    justification = (
+        '<tr class="disregard"><td colspan="7">'
+        f"Justificativa da desconsideração: {DISREGARD_TEXT}</td></tr>"
+    )
+    assert justification in group
+    assert group.index("Desconsiderado pela servidora") < group.index(
+        "Justificativa da desconsideração"
+    )
+    assert html.count('<tr class="disregard">') == 1
+    assert re.search(r"tbody\.price\s*\{[^}]*break-inside:\s*avoid", html)
+
+
+def _page_texts(html: str) -> list[str]:
+    """Text of each page as WeasyPrint lays it out from the same HTML the PDF is written from."""
+    document = HTML(
+        string=html,
+        url_fetcher=BundledFontFetcher(quotation_map_pdf.FONT_DIR),
+    ).render()
+    texts = []
+    for page in document.pages:
+        words: list[str] = []
+        stack = [page._page_box]
+        while stack:
+            box = stack.pop()
+            text = getattr(box, "text", None)
+            if text:
+                words.append(text.decode() if isinstance(text, bytes) else text)
+            stack.extend(getattr(box, "children", ()))
+        texts.append(" ".join(words))
+    return texts
+
+
+def test_price_and_its_justification_stay_on_the_same_page_when_the_table_breaks(
+    issuer, monkeypatch
+):
+    captured = _capture_html(monkeypatch)
+    prices = [f"{20 + index * 0.13 + (index % 5) * 0.01:.2f}" for index in range(60)]
+    disregards = {
+        number: (f"Justificativa longa número {number} para verificar a quebra. ")
+        * (1 + (number * 3) % 6)
+        for number in range(1, 61)
+        if number % 2 == 1
+    }
+    _issue_real(closed_procurement(prices=prices, disregards=disregards), issuer)
+
+    pages = _page_texts(captured[-1])
+    assert len(pages) > 3
+    for number in disregards:
+        price = f"R$ {prices[number - 1]}".replace(".", ",")
+        justification_pages = [i for i, text in enumerate(pages) if f"número {number} para" in text]
+        price_pages = [i for i, text in enumerate(pages) if price in text]
+        assert justification_pages == price_pages, (number, price, justification_pages, price_pages)

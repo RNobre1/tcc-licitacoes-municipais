@@ -174,6 +174,7 @@ def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
         "source_quantity": _number(prov[k.QUANTIDADE_ORIGEM]),
         "price": _money(entry[k.PRECO_CALCULO]),
         "situation": _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
+        "disregard_justification": entry[k.JUSTIFICATIVA_DESCONSIDERACAO] or None,
         "portal_address": prov[k.ENDERECO_PORTAL],
         "consulted_at": _instant_br(_parse_utc(prov[k.CONSULTADO_EM])),
     }
