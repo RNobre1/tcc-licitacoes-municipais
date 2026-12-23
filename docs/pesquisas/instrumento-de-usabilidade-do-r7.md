@@ -27,7 +27,7 @@ O fim da nota trata também do R6 (conformidade da pesquisa de preços), que est
 - **O instrumento recomendado é a *System Usability Scale* (SUS) na versão brasileira validada** (Lourenço, Carmona e Lopes, 2022). Tem dez itens, leva poucos minutos e é a escala mais usada nas avaliações de usabilidade.
 - **A nota entra como descrição, sem limiar.** Com uma pessoa não há média nem comparação com referência publicada. Uma conclusão em uma tentativa é compatível com taxas de 2,5% a 100%.
 - **Quando: em abril, com o sistema inteiro, é o que decide o R7.** Em janeiro, a mesma tarefa, só com a pesquisa de preços e sem a escala, serve de ensaio para o campo e guarda o registro do primeiro uso.
-- **O maior risco é a cortesia.** Quem responde conhece quem fez o sistema. A escala é respondida a sós, antes de qualquer conversa, e a observação tem mais peso que a nota.
+- **O maior risco é a resposta para agradar.** Quem conduz a sessão é quem fez o sistema. A escala é respondida a sós, antes de qualquer conversa, e a observação tem mais peso que a nota.
 
 ## 3. O que conta como ajuda
 
@@ -62,7 +62,13 @@ O fim da nota trata também do R6 (conformidade da pesquisa de preços), que est
 - **Permite dizer o que aconteceu.** Esta usuária, neste sistema, concluiu ou não cada passo sem ajuda, e onde travou. É evidência sobre um caso, no mesmo limite que o texto já declara para o R3.
 - **O R7 cobre a operação, e não a instalação.** Quem instala e mantém o sistema no teste é o autor. Isso fica escrito ao lado do resultado.
 
-[Fonte] Bispo Júnior (2022) trata do viés de desejabilidade social: a tendência de responder o que agrada. As medidas que ele reúne incluem privacidade, autopreenchimento, postura neutra de quem pesquisa e confronto com a observação. [Inf.] Aqui o viés tende a favorecer o sistema, porque o autor conduz a sessão. Por isso o critério do R7 fica na observação, que depende menos de opinião.
+[Fonte] Bispo Júnior (2022) trata do viés de desejabilidade social na pesquisa qualitativa em saúde. Três pontos servem aqui:
+
+- o **efeito de demanda**: quem responde procura agradar e dar a resposta que acredita ser a esperada;
+- as medidas de controle incluem confrontar a resposta com outra fonte, como a observação, garantir a privacidade e formular a pergunta de modo a deixar claro que uma resposta desfavorável não é problema;
+- quem conhece melhor o entrevistador **tende a dar menos** respostas de conveniência.
+
+O terceiro ponto joga a favor da sinceridade. [Inf.] Só que, na fonte, o entrevistador não é o autor daquilo que se avalia, e aqui é. O efeito de demanda continua plausível, e o sentido dele é favorecer o sistema. Por isso o critério do R7 fica na observação, que depende menos de opinião, e a escala é respondida a sós. Responder a sós é escolha deste protocolo, e não recomendação dessa fonte.
 
 ## 6. Protocolo recomendado para o R7
 
@@ -148,7 +154,7 @@ O primeiro caso vem de órgão que publica no portal meses depois de contratar. 
 
 **Lidas inteiras:**
 
-1. BROOKE, J. SUS: a "quick and dirty" usability scale. In: JORDAN, P. W. et al. (ed.). *Usability evaluation in industry*. London: Taylor & Francis, 1996. Lida na cópia que o próprio autor publicou no ResearchGate, que não traz a paginação do livro. **Páginas e dados do livro a conferir antes de ir ao `refs.bib`.**
+1. BROOKE, J. SUS: a "quick and dirty" usability scale. In: *Usability evaluation in industry*. CRC Press, 1996. p. 207–212. DOI 10.1201/9781498710411-35. Lida na cópia que o próprio autor publicou no ResearchGate, sem a paginação do livro. As páginas vêm do registro da editora no Crossref, da reedição digital; outras citações dão 189–194, da edição impressa da Taylor & Francis. **Organizadores, editora e páginas a decidir antes de ir ao `refs.bib`.**
 2. LOURENÇO, D. F.; CARMONA, E. V.; LOPES, M. H. B. de M. Tradução e adaptação transcultural da System Usability Scale para o português do Brasil. *Aquichan*, v. 22, n. 2, e2228, 2022. DOI 10.5294/aqui.2022.22.2.8. O registro do Crossref troca os sobrenomes da segunda autora; o PDF traz "Elenice Valentim Carmona".
 3. BISPO JÚNIOR, J. P. Viés de desejabilidade social na pesquisa qualitativa em saúde. *Revista de Saúde Pública*, v. 56, 101, 2022. DOI 10.11606/s1518-8787.2022056004164.
 
