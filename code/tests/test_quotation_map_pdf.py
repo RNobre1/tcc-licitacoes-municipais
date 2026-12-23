@@ -456,3 +456,26 @@ def test_timezone_is_stated_once_in_the_header_and_not_after_each_date(issuer, m
     assert html.count("Datas e horas na hora legal do Pará, UTC−3") == 1
     assert "(hora legal do Pará" not in html
     assert re.search(r"\d{2}/\d{2}/\d{4}, às \d{2}h\d{2}", html)
+
+
+def test_price_table_has_seven_groups_in_reading_order_and_keeps_identifiers_whole(
+    issuer, monkeypatch
+):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    html = captured[-1]
+    table = html.split('<table class="prices">', 1)[1].split("</thead>", 1)[0]
+    assert re.findall(r"<th[^>]*>(.*?)</th>", table) == [
+        "Contratação",
+        "Registro no PNCP",
+        "Descrição de origem",
+        "Unidade e quantidade",
+        "Preço",
+        "Data do resultado",
+        "Situação",
+    ]
+    assert re.search(r'<span class="nowrap">\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}</span>', html)
+    assert re.search(r'<span class="nowrap">\d{14}-\d-\d{6}/\d{4}</span>', html)
+    assert "Consultado em " in html

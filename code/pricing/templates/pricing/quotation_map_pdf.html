@@ -45,11 +45,11 @@ th, td {
   overflow-wrap: break-word;
   hyphens: none;
 }
-/* Identifiers (CNPJ, Número de controle, links) may break inside the token; words never do. */
-td.tok { overflow-wrap: anywhere; hyphens: manual; }
+/* Identifiers (CNPJ, Número de controle) never break; the link may break inside its token. */
+.tok { overflow-wrap: anywhere; hyphens: manual; }
 table.prices { table-layout: fixed; }
 table.prices th, table.prices td { padding: 2pt 2pt; }
-td.nowrap, th.nowrap { white-space: nowrap; }
+.nowrap { white-space: nowrap; }
 th { font-weight: 700; }
 td.num { text-align: right; white-space: nowrap; }
 .sec { break-before: auto; }
@@ -114,28 +114,37 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   <h3>Preços do cálculo</h3>
   <table class="prices">
     <colgroup>
-      <col style="width: 6.4%"><col style="width: 7.0%"><col style="width: 6.3%"><col style="width: 6.2%"><col style="width: 2.3%"><col style="width: 6.5%"><col style="width: 4.0%"><col style="width: 6.1%"><col style="width: 7.8%"><col style="width: 6.4%"><col style="width: 6.2%"><col style="width: 5.2%"><col style="width: 6.2%"><col style="width: 5.7%"><col style="width: 5.7%"><col style="width: 6.0%"><col style="width: 6.0%">
+      <col style="width: 21%"><col style="width: 24%"><col style="width: 17%"><col style="width: 11%"><col style="width: 8%"><col style="width: 9%"><col style="width: 10%">
     </colgroup>
     <thead>
       <tr>
-        <th>Órgão</th><th>CNPJ</th><th>Unidade compradora</th><th>Município</th><th>UF</th>
-        <th>Número de controle PNCP</th><th class="nowrap">Item</th><th>Resultado</th><th>Data do resultado</th>
-        <th>Modalidade</th><th>Descrição de origem</th><th>Unidade de origem</th>
-        <th class="num">Quantidade de origem</th><th class="num">Preço</th><th>Situação</th>
-        <th>Endereço do registro</th><th>Consulta em</th>
+        <th>Contratação</th><th>Registro no PNCP</th><th>Descrição de origem</th>
+        <th>Unidade e quantidade</th><th class="num">Preço</th><th>Data do resultado</th><th>Situação</th>
       </tr>
     </thead>
     <tbody>
     {% for p in item.precos %}
       <tr>
-        <td>{{ p.orgao }}</td><td class="tok">{{ p.cnpj_orgao }}</td><td>{{ p.unidade_compradora }}</td>
-        <td>{{ p.municipio }}</td><td>{{ p.uf }}</td><td class="tok">{{ p.controle }}</td>
-        <td class="nowrap">{{ p.numero_item }}</td><td>{{ p.sequencial }}</td><td class="nowrap">{{ p.data_resultado }}</td>
-        <td>{{ p.modalidade }}</td><td>{{ p.descricao_origem }}</td><td>{{ p.unidade_origem }}</td>
-        <td class="num">{{ p.quantidade_origem }}</td><td class="num">{{ p.preco }}</td>
-        <td>{{ p.situacao }}</td>
-        <td class="tok"><a href="{{ p.endereco_portal }}">{{ p.endereco_portal }}</a></td>
-        <td>{{ p.consultado_em }}</td>
+        <td>
+          <strong>{{ p.orgao }}</strong><br>
+          CNPJ <span class="nowrap">{{ p.cnpj_orgao }}</span><br>
+          {{ p.unidade_compradora }}<br>
+          {{ p.municipio }}/{{ p.uf }}<br>
+          {{ p.modalidade }}
+        </td>
+        <td>
+          Número de controle <span class="nowrap">{{ p.controle }}</span><br>
+          Item {{ p.numero_item }}, resultado {{ p.sequencial }}<br>
+          <a class="tok" href="{{ p.endereco_portal }}">{{ p.endereco_portal }}</a>
+        </td>
+        <td>{{ p.descricao_origem }}</td>
+        <td>{{ p.quantidade_origem }} {{ p.unidade_origem }}</td>
+        <td class="num">{{ p.preco }}</td>
+        <td class="nowrap">{{ p.data_resultado }}</td>
+        <td>
+          {{ p.situacao }}<br>
+          <span class="muted">Consultado em {{ p.consultado_em }}</span>
+        </td>
       </tr>
     {% endfor %}
     </tbody>
