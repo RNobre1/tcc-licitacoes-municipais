@@ -21,14 +21,14 @@ def _plist(name: str) -> dict:
     return plistlib.loads(path.read_bytes())
 
 
-def test_quotation_map_timestamps_plist_runs_once_a_day_at_six_thirty():
-    """D30 item 3: the timestamp confirmation runs every day at 06:30."""
+def test_quotation_map_timestamps_plist_runs_once_a_day_at_seven_thirty():
+    """D30 item 3: the timestamp confirmation runs every day at 07:30, after the 06:30 retry."""
     data = _plist("br.dev.rnobre.tcc-quotation-map-timestamps.plist")
 
     assert data["Label"] == "br.dev.rnobre.tcc-quotation-map-timestamps"
     assert data["ProgramArguments"][-1] == "update_quotation_map_timestamps"
     assert "manage.py" in data["ProgramArguments"]
-    assert data["StartCalendarInterval"] == {"Hour": 6, "Minute": 30}
+    assert data["StartCalendarInterval"] == {"Hour": 7, "Minute": 30}
     assert data["RunAtLoad"] is False
     assert data["WorkingDirectory"] == "/REPLACE_WITH_PATH_TO_REPO/code"
     assert data["StandardOutPath"].startswith("/REPLACE_WITH_HOME/Library/Logs/")
