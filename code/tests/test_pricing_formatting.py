@@ -1,9 +1,12 @@
+import re
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from django.template import Context, Template
 
 from pricing.formatting import (
+    format_brazilian_decimal,
     format_decimal,
     format_grouped_decimal,
     format_grouped_price,
@@ -118,6 +121,44 @@ def test_grouped_decimal_template_filter_and_plain_form_value_stay_apart():
     assert tpl.render(Context({"val": None})) == "—"
     # Form fields and hidden inputs keep the plain value, which the parser reads back.
     assert format_decimal(Decimal("1267.5")) == "1267,50"
+
+
+@pytest.mark.parametrize(
+    "value,min_places,expected",
+    [
+        ("0", 0, "0"),
+        ("0", 2, "0,00"),
+        ("-0.000000", 2, "-0,00"),
+        ("50.0000", 0, "50"),
+        ("50.0000", 2, "50,00"),
+        ("1267.5", 0, "1.267,5"),
+        ("1267.5", 2, "1.267,50"),
+        ("1.500000", 2, "1,50"),
+        ("27.8512", 2, "27,8512"),
+        ("0.001", 2, "0,001"),
+        ("0.000001", 0, "0,000001"),
+        ("1E+3", 2, "1.000,00"),
+        ("-1267", 0, "-1.267"),
+        ("12345678901234567890", 0, "12.345.678.901.234.567.890"),
+    ],
+)
+def test_format_brazilian_decimal_keeps_every_digit_and_never_goes_below_min_places(
+    value, min_places, expected
+):
+    assert format_brazilian_decimal(value, min_places=min_places) == expected
+
+
+def test_the_brazilian_thousands_rule_is_written_only_in_pricing_formatting():
+    # The thousands dots and commas are produced by one function; screen and PDF both import it.
+    root = Path(__file__).resolve().parents[1]
+    rule = re.compile(r"maketrans\(\s*\",\.\"|:,[.}]")
+    writers = {
+        path.relative_to(root).as_posix()
+        for area in ("pricing", "procurement")
+        for path in (root / area).rglob("*.py")
+        if "tests" not in path.parts and rule.search(path.read_text(encoding="utf-8"))
+    }
+    assert writers == {"pricing/formatting.py"}
 
 
 @pytest.mark.parametrize(

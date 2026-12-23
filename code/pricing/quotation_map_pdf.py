@@ -33,7 +33,11 @@ from pricing.estimation import (
     EstimationMethodSource,
     item_display_places,
 )
-from pricing.formatting import ORGANIZATION_TIMEZONE, ORGANIZATION_TIMEZONE_LABEL
+from pricing.formatting import (
+    ORGANIZATION_TIMEZONE,
+    ORGANIZATION_TIMEZONE_LABEL,
+    format_brazilian_decimal,
+)
 from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
 
@@ -113,16 +117,8 @@ def _parse_utc(value: str | None) -> datetime.datetime | None:
     return None if value is None else datetime.datetime.fromisoformat(value)
 
 
-def _brazilian_decimal(value: str, *, min_places: int) -> str:
-    """Dot for thousands, comma for decimals. Every digit of the value is kept, nothing rounded."""
-    number = Decimal(value)
-    exponent = number.normalize().as_tuple().exponent
-    places = max(min_places, -exponent if exponent < 0 else 0)
-    return f"{number:,.{places}f}".translate(str.maketrans(",.", ".,"))
-
-
 def _money(value: str | None) -> str:
-    return NOT_INFORMED if value is None else f"R$ {_brazilian_decimal(value, min_places=2)}"
+    return NOT_INFORMED if value is None else f"R$ {format_brazilian_decimal(value, min_places=2)}"
 
 
 def _money_at(value: str | None, places: int) -> str:
@@ -130,11 +126,11 @@ def _money_at(value: str | None, places: int) -> str:
     if value is None:
         return NOT_INFORMED
     rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
-    return f"R$ {format(rounded, f',.{places}f').translate(str.maketrans(',.', '.,'))}"
+    return f"R$ {format_brazilian_decimal(rounded, min_places=places)}"
 
 
 def _number(value: str | None) -> str:
-    return NOT_INFORMED if value is None else _brazilian_decimal(value, min_places=0)
+    return NOT_INFORMED if value is None else format_brazilian_decimal(value, min_places=0)
 
 
 def _text(value: str | None) -> str:
@@ -178,7 +174,7 @@ def _capitalized(value: str) -> str:
 
 
 def _criterion_number(value: Any) -> str:
-    return _brazilian_decimal(str(value), min_places=0)
+    return format_brazilian_decimal(str(value), min_places=0)
 
 
 def _criterion_sentence(criterion: dict[str, Any]) -> str:

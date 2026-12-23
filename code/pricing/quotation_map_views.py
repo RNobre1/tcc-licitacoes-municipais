@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from pricing import issuance, quotation_map_stamp
-from pricing.formatting import format_decimal
+from pricing.formatting import format_grouped_price
 from pricing.issuance import QuotationMapIssuanceRefused
 from pricing.models import IssuedQuotationMap
 from pricing.quotation_map_pdf import (
@@ -38,7 +38,7 @@ def _refusal_text(refused: QuotationMapIssuanceRefused) -> str:
         agency = gap.agency_name or "órgão não identificado"
         lines.append(
             f"Item {gap.item_number}, candidato {gap.candidate_id}, "
-            f"preço {format_decimal(gap.price)} ({agency}): "
+            f"preço {format_grouped_price(gap.price)} ({agency}): "
             f"{gap.missing_summary} {gap.action_hint}"
         )
     return "\n".join(lines)
