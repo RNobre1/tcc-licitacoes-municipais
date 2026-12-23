@@ -1823,6 +1823,58 @@ def test_a_stop_is_seen_before_the_next_listing_page_is_requested(monkeypatch):
     assert listing_pages == [1, 2]
 
 
+def test_a_stop_on_the_catch_up_listing_is_seen_before_the_next_page(monkeypatch):
+    import time
+
+    from semantic_index.daily_update import (
+        CATCH_UP_LISTING_DEADLINE_SECONDS,
+        StopFlag,
+        run_daily_index_update,
+    )
+
+    stop = StopFlag()
+    listing_pages: list[int] = []
+    calls_after_stop: list[int] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        params = params or {}
+        if "/contratacoes/publicacao" not in url:
+            return 404, {}
+        if params.get("codigoModalidadeContratacao") != 6:
+            return 204, None
+        page = params["pagina"]
+        if stop.requested:
+            calls_after_stop.append(page)
+        listing_pages.append(page)
+        # Same slow PNCP as above, on the catch-up path: the 600 s listing transport, not the
+        # plain one, must check the stop before each page.
+        time.sleep(0.01)
+        if page == 2:
+            stop.request()
+        return 200, {
+            "data": [],
+            "totalRegistros": 0,
+            "totalPaginas": 15,
+            "numeroPagina": page,
+            "paginasRestantes": 15 - page,
+        }
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+
+    run_daily_index_update(
+        target_date_raw="2026-12-20",
+        dry_run=True,
+        stop=stop,
+        rate_limit=1000,
+        listing_deadline_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+        stdout_write=lambda _message: None,
+        stderr_write=lambda _message: None,
+    )
+
+    assert listing_pages == [1, 2]
+    assert calls_after_stop == []
+
+
 @pytest.mark.django_db
 def test_a_stop_during_a_purchase_stops_its_next_item_page(monkeypatch):
     import time

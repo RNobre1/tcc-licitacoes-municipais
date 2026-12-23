@@ -865,10 +865,10 @@ def test_a_long_listing_with_a_429_block_every_ten_pages_still_succeeds(monkeypa
         budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
     )()
 
-    statuses = [listing("https://pncp.invalid/listing", {})[0] for _ in range(100)]
+    statuses = [listing("https://pncp.invalid/listing", {})[0] for _ in range(210)]
 
-    assert statuses == [200] * 100
-    assert len(blocked_at) == 9
+    assert statuses == [200] * 210
+    assert len(blocked_at) == 20  # 20 blocks x 45 s = 900 s, more than the 600 s budget
 
 
 def test_a_listing_that_stops_answering_fails_600_seconds_after_its_last_answer(monkeypatch):
