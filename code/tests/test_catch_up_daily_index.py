@@ -829,3 +829,87 @@ def test_run_catch_up_docstring_says_partial_days_come_last():
     doc = " ".join(run_catch_up.__doc__.split())
 
     assert "partial failures last" in doc
+
+
+def test_a_long_listing_with_a_429_block_every_ten_pages_still_succeeds(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    answered = [0]
+    blocked_at: list[int] = []
+    block_until = [0.0]
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    too_many = (429, {"error": "Too Many Requests", "retry_after": None, "headers": {}})
+
+    def pages(url, params=None, *, timeout=None):
+        if now[0] < block_until[0]:
+            return too_many
+        if answered[0] > 0 and answered[0] % 10 == 0 and answered[0] not in blocked_at:
+            blocked_at.append(answered[0])
+            block_until[0] = now[0] + 40  # PNCP keeps refusing for about 40 s after a 429
+            return too_many
+        answered[0] += 1
+        return 200, {"ok": True}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    statuses = [listing("https://pncp.invalid/listing", {})[0] for _ in range(100)]
+
+    assert statuses == [200] * 100
+    assert len(blocked_at) == 9
+
+
+def test_a_listing_that_stops_answering_fails_600_seconds_after_its_last_answer(monkeypatch):
+    from semantic_index.daily_update import ListingDeadlineExceeded, _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    calls = [0]
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        calls[0] += 1
+        if calls[0] <= 20:
+            now[0] += 40  # 20 slow pages that answer: 800 s in all
+            return 200, {"ok": True}
+        return 503, {}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    for _ in range(20):
+        assert listing("https://pncp.invalid/listing", {})[0] == 200
+    with pytest.raises(ListingDeadlineExceeded):
+        listing("https://pncp.invalid/listing", {})
+
+    assert sum(slept) == CATCH_UP_LISTING_DEADLINE_SECONDS
+
+
+def test_listing_deadline_docstring_says_only_the_next_wait_raises():
+    doc = " ".join(ListingDeadline.__doc__.split())
+
+    assert "the next wait raises ListingDeadlineExceeded" in doc
+    assert "request raises" not in doc

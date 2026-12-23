@@ -547,13 +547,14 @@ class ListingDeadlineExceeded(Exception):
 
 
 class ListingDeadline:
-    """Time budget for one publications list call, charged only with time spent failing.
+    """Time budget for one publications list call: failure time since the last answer.
 
-    Retry waits and the duration of each failed request are charged to it; a request that
-    answers successfully is not, however long it took, so a slow but working list is never cut
-    short. A wait is cut to the budget left, and once the budget is spent the next wait or
-    request raises ListingDeadlineExceeded, so a PNCP outage fails the day instead of retrying
-    for an hour.
+    Retry waits and failed requests are charged to it. Every answered request (2xx) gives the
+    whole budget back, so a long list that keeps answering, with rate-limit blocks along the
+    way, never runs out, while a PNCP that stops answering fails the day once the budget is
+    spent, counted from its last answer. A wait is cut to the budget left, and once the budget
+    is spent the next wait raises ListingDeadlineExceeded, so an outage fails the day instead of
+    retrying for an hour.
     """
 
     def __init__(
@@ -575,6 +576,10 @@ class ListingDeadline:
     def charge(self, seconds: float) -> None:
         self._spent += seconds
 
+    def reset(self) -> None:
+        """An answered request gives the whole budget back."""
+        self._spent = 0.0
+
     def ensure_budget(self) -> None:
         if self.remaining <= 0:
             raise ListingDeadlineExceeded("publications list still failing after its time budget")
@@ -590,8 +595,8 @@ MIN_LISTING_REQUEST_TIMEOUT = 1.0
 
 
 class _BudgetedRequest:
-    """One listing call's requests: each timeout is capped by the budget left, and a failed
-    request charges its duration to the budget."""
+    """One listing call's requests: each timeout is capped by the budget left, a failed request
+    charges its duration to the budget, and an answered one gives the budget back."""
 
     def __init__(
         self,
@@ -618,7 +623,9 @@ class _BudgetedRequest:
             answered = 200 <= status < 300
             return status, data
         finally:
-            if not answered:
+            if answered:
+                self._deadline.reset()
+            else:
                 self._deadline.charge(self._deadline.clock() - started)
 
 
