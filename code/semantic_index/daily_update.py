@@ -1113,7 +1113,9 @@ def run_daily_index_update(
             status = "failed"
         elif interrupted:
             status = "interrupted"
-        elif failures:
+        elif failures or (invalid_purchases and items_built == 0):
+            # Invalid purchases that built nothing are most likely an upstream format change:
+            # the day stays open, so the next run retries it instead of closing it empty.
             status = "partial_failure"
         else:
             status = "success"
