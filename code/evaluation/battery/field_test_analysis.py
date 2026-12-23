@@ -162,6 +162,7 @@ def parse_surveys(
 
     surveys: list[Survey] = []
     seen_orders: set[int] = set()
+    procurement_positions: dict[int, tuple[int, int]] = {}
     for position, entry in enumerate(raw, start=1):
         if not isinstance(entry, Mapping):
             raise ValueError(f"survey at position {position} must be a JSON object")
@@ -196,6 +197,13 @@ def parse_surveys(
             procurement_id = entry["procurement_id"]
             if not _is_int(procurement_id) or procurement_id < 1:
                 raise ValueError(f"{where}: procurement_id must be a positive integer")
+            if procurement_id in procurement_positions:
+                first_position, first_order = procurement_positions[procurement_id]
+                raise ValueError(
+                    f"{where}: repeats the procurement of survey at position {first_position} "
+                    f"(order {first_order}); a procurement is one quotation"
+                )
+            procurement_positions[procurement_id] = (position, order)
             if lookup is None:
                 raise ValueError(f"{where}: no price survey lookup is configured")
             record = lookup(procurement_id)
