@@ -1,13 +1,78 @@
+import datetime
+import threading
 from decimal import Decimal
 from io import StringIO
 
 import pytest
 from django.core.management import call_command
 
-from pricing import views
+from ingestion.models import PublicItem, RawRecord
+from pricing import candidates, views
 from procurement.models import Procurement, RequestedItem
+from semantic_index.search import ScoredPublicItem
 
 pytestmark = pytest.mark.django_db
+
+
+def _unexpected_lookup(public_item, timeout=None, fetch_fn=None):
+    pytest.fail(f"unexpected PNCP lookup for public item {public_item.pk}")
+
+
+def _make_public_item(
+    pk: int,
+    *,
+    pending: bool,
+    awarded_unit_price: Decimal | None = None,
+) -> PublicItem:
+    public_item = PublicItem.objects.create(
+        id=pk,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=100 + pk,
+        item_number=1,
+        description=f"Candidato sintético {pk}",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("30.00"),
+        awarded_unit_price=awarded_unit_price,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name=f"Órgão {pk}",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    itens = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/2026/{100 + pk}/itens",
+        fetched_at=datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC),
+        status_code=200,
+        payload=[{"numeroItem": 1, "temResultado": pending}],
+    )
+    public_item.raw_records.add(itens)
+    return public_item
+
+
+def _awarded_result(price: float) -> RawRecord:
+    return RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/1/itens/1/resultados",
+        fetched_at=datetime.datetime(2026, 12, 22, 12, 5, tzinfo=datetime.UTC),
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": price,
+            }
+        ],
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_pncp_lookup_by_default(monkeypatch):
+    monkeypatch.setattr(candidates, "fetch_item_results_network", _unexpected_lookup)
 
 
 def _make_procurement(title: str = "Processo sintético") -> Procurement:
@@ -87,3 +152,67 @@ def test_warm_visits_the_procurements_in_the_order_given(monkeypatch):
         views.resolve_screening_query(second, None)[0],
         views.resolve_screening_query(first, None)[0],
     ]
+
+
+def _search_returns(monkeypatch, *public_items: PublicItem) -> None:
+    results = [ScoredPublicItem(item=public_item, score=0.9) for public_item in public_items]
+    monkeypatch.setattr(views, "search_function", lambda query, date_window, limit: results)
+
+
+def test_warm_stores_the_awarded_price_of_a_pending_candidate_with_a_fifteen_second_lookup(
+    monkeypatch,
+):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    pending = _make_public_item(9101, pending=True)
+    _search_returns(monkeypatch, pending)
+    lookups = []
+
+    def fake_lookup(public_item, timeout=None, fetch_fn=None):
+        lookups.append(
+            (public_item.pk, timeout, threading.current_thread() is threading.main_thread())
+        )
+        return _awarded_result(10.0)
+
+    monkeypatch.setattr(candidates, "fetch_item_results_network", fake_lookup)
+
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+
+    # One lookup at a time on the calling thread: the page budget and its worker pool are not used.
+    assert lookups == [(9101, 15.0, True)]
+    pending.refresh_from_db()
+    assert pending.awarded_unit_price == Decimal("10.00")
+    assert candidates.is_fetch_failure_cached(pending) is False
+
+
+def test_warm_looks_up_a_public_item_shared_by_two_items_only_once(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    _make_item(procurement, short_description="Papel A4", description="Papel A4 branco 75 g")
+    shared = _make_public_item(9102, pending=True)
+    _search_returns(monkeypatch, shared)
+    lookups = []
+
+    def fake_lookup(public_item, timeout=None, fetch_fn=None):
+        lookups.append(public_item.pk)
+        return _awarded_result(10.0)
+
+    monkeypatch.setattr(candidates, "fetch_item_results_network", fake_lookup)
+
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+
+    assert lookups == [9102]
+
+
+def test_warm_does_not_look_up_candidates_without_a_pending_result(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    no_result = _make_public_item(9103, pending=False)
+    already_priced = _make_public_item(9104, pending=True, awarded_unit_price=Decimal("12.00"))
+    _search_returns(monkeypatch, no_result, already_priced)
+
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+
+    # The autouse fixture fails the test on any lookup, so reaching this line is the assertion.
+    already_priced.refresh_from_db()
+    assert already_priced.awarded_unit_price == Decimal("12.00")
