@@ -2344,3 +2344,73 @@ def via_getattr():
         "via_with_and_walrus",
         "via_getattr",
     }
+
+
+ITEM_FORM_DATA = {
+    "short_description": "Caneta",
+    "description": "Caneta esferográfica azul",
+    "quantity": "10",
+    "unit": "CAT:UN",
+    "requesting_department": "Educação",
+}
+
+
+def _is_price_survey_lock(sql: str) -> bool:
+    return 'FROM "pricing_pricesurvey"' in sql and "FOR UPDATE" in sql
+
+
+def _is_requested_item_write(sql: str) -> bool:
+    return sql.startswith(
+        (
+            'INSERT INTO "procurement_requesteditem"',
+            'UPDATE "procurement_requesteditem"',
+            'DELETE FROM "procurement_requesteditem"',
+        )
+    )
+
+
+@pytest.mark.parametrize("action", ["create", "edit", "delete"])
+def test_item_writes_lock_the_price_survey_before_touching_items(client, action):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    if action == "create":
+        url, data = reverse("procurement:detail", args=[proc.id]), ITEM_FORM_DATA
+    elif action == "edit":
+        url, data = reverse("procurement:item_edit", args=[item.id]), ITEM_FORM_DATA
+    else:
+        url, data = reverse("procurement:item_delete", args=[item.id]), {}
+
+    with CaptureQueriesContext(connection) as context:
+        response = client.post(url, data)
+
+    assert response.status_code == 302
+    sqls = [query["sql"] for query in context.captured_queries]
+    lock_positions = [i for i, sql in enumerate(sqls) if _is_price_survey_lock(sql)]
+    write_positions = [i for i, sql in enumerate(sqls) if _is_requested_item_write(sql)]
+    assert lock_positions, "item write must lock the PriceSurvey row when it exists"
+    assert write_positions, "item write must reach requested items"
+    assert lock_positions[0] < write_positions[0]
+
+
+def test_saving_the_survey_justification_locks_the_price_survey(client):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    proc, _items = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+
+    with CaptureQueriesContext(connection) as context:
+        response = client.post(
+            reverse("pricing:survey", args=[proc.id]),
+            {
+                "estimation_method": EstimationMethod.MEAN.value,
+                "methodology_justification": "Média.",
+            },
+        )
+
+    assert response.status_code == 302
+    sqls = [query["sql"] for query in context.captured_queries]
+    assert any(_is_price_survey_lock(sql) for sql in sqls)

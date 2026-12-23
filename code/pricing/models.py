@@ -326,6 +326,15 @@ class PriceSurvey(models.Model):
                 continue
 
 
+def lock_price_survey_for_item_writes(procurement_id: int) -> None:
+    """Lock the survey row before an item write, when a survey exists.
+
+    Closing builds its item list while holding this same lock, so item writes and closing
+    run one after the other. Call inside a transaction.
+    """
+    PriceSurvey.objects.select_for_update().filter(procurement_id=procurement_id).first()
+
+
 IMMUTABLE_ISSUED_MAP_MESSAGE = (
     "Mapa de cotação emitido é somente de inclusão: alteração e exclusão são recusadas. "
     "Para mudar os dados, emita uma nova versão."
