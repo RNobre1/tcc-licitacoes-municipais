@@ -578,6 +578,56 @@ class ScreeningQuery(models.Model):
         return f"ScreeningQuery item={ref}: {self.query_text[:50]}"
 
 
+class ScreeningPresentation(models.Model):
+    """Append-only record of one list the screening page showed to one user.
+
+    `candidates` keeps the shown order: position, candidate id, similarity, comparability band,
+    price and its kind, unit, quantity, agency, date, description and provenance. Decimal values
+    are stored as text so no decimal place is lost. The expected price is not stored, only whether
+    one was given: its value can be a sealed budget. The rule for writing a row (only when the list
+    differs from the user's last one for the item) lives in `pricing.screening_audit`; the database
+    refuses UPDATE and DELETE.
+    """
+
+    item = models.ForeignKey(
+        RequestedItem,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="screening_presentations",
+    )
+    recorded_item_id = models.PositiveBigIntegerField()
+    item_short_description = models.CharField(max_length=255, blank=True, default="")
+    item_description = models.TextField(blank=True, default="")
+    item_unit = models.CharField(max_length=50, blank=True, default="")
+    presented_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="screening_presentations",
+    )
+    presented_at = models.DateTimeField(auto_now_add=True)
+    query_text = models.TextField()
+    is_item_text = models.BooleanField(default=True)
+    expected_price_given = models.BooleanField(default=False)
+    window_start = models.DateField()
+    window_end = models.DateField()
+    corpus_collection = models.CharField(max_length=200, blank=True, default="")
+    corpus_first_date = models.DateField(null=True, blank=True)
+    corpus_last_date = models.DateField(null=True, blank=True)
+    corpus_indexed_count = models.PositiveIntegerField(null=True, blank=True)
+    corpus_partial_warned = models.BooleanField(default=False)
+    outcome = models.CharField(max_length=32)
+    pncp_failure_count = models.PositiveIntegerField(default=0)
+    candidates = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        ref = self.item_id if self.item_id is not None else self.recorded_item_id
+        return f"ScreeningPresentation item={ref} by={self.presented_to_id}: {self.outcome}"
+
+
 class _ScreeningDecisionChoice(models.TextChoices):
     ACCEPT = "accept", "Aceitar"
     REJECT = "reject", "Descartar"

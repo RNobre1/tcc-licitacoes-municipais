@@ -53,6 +53,7 @@ from .estimation import (
     resolve_estimation_method,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
+from .screening_audit import record_screening_presentation
 from .search_outcome import (
     ModelUnavailableError,
     SearchOutcome,
@@ -143,6 +144,7 @@ class CorpusInfo:
     empty_index: bool = False
     model_error: bool = False
     db_error: bool = False
+    collection_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -228,6 +230,7 @@ def get_corpus_info(
     qdrant_error = False
     model_error = False
     empty_index = False
+    collection_name = ""
     start_date = None
     end_date = None
 
@@ -257,6 +260,7 @@ def get_corpus_info(
 
             index_cache_key = _corpus_index_cache_key(model)
             coll_name = index_cache_key.removeprefix("corpus_index_info:")
+            collection_name = coll_name
             cached_index_info = cache.get(index_cache_key)
             if cached_index_info is not None:
                 indexed_count, start_date, end_date, empty_index = cached_index_info
@@ -338,6 +342,7 @@ def get_corpus_info(
         empty_index=empty_index,
         model_error=model_error,
         db_error=db_error,
+        collection_name=collection_name,
     )
 
 
@@ -1333,6 +1338,19 @@ def screening(request, item_id):
         and not corpus_info.empty_index
         and corpus_info.indexed_items_count > 0
         and outcome in (SearchOutcome.FOUND, SearchOutcome.NO_MATCH)
+    )
+    record_screening_presentation(
+        item=item,
+        user=request.user,
+        query_text=current_query,
+        is_item_text=is_item_text,
+        expected_price=expected_price,
+        date_window=date_window,
+        corpus_info=corpus_info,
+        outcome=outcome,
+        pncp_failure_count=search_result.pncp_failure_count,
+        candidates=candidates,
+        partial_corpus_warned=show_partial_corpus_note,
     )
 
     return render(
