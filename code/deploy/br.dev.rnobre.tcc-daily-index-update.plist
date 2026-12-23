@@ -27,7 +27,8 @@
         <string>1</string>
     </dict>
 
-    <!-- Two runs a night. The 05:00 run is the retry: with nothing pending it exits at once. -->
+    <!-- Two runs a night. The 06:30 run is the retry: with nothing pending it exits at once.
+         PNCP publication listing was down every morning from 04:00 for about an hour in the runs of 2026-11-28 to 2026-12-03. -->
     <key>StartCalendarInterval</key>
     <array>
         <dict>
@@ -38,9 +39,9 @@
         </dict>
         <dict>
             <key>Hour</key>
-            <integer>5</integer>
+            <integer>6</integer>
             <key>Minute</key>
-            <integer>0</integer>
+            <integer>30</integer>
         </dict>
     </array>
 

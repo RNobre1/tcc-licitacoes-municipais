@@ -27,10 +27,11 @@
         <string>1</string>
     </dict>
 
+    <!-- Runs after the nightly retry at 06:30, so the two do not compete for the PNCP listing. -->
     <key>StartCalendarInterval</key>
     <dict>
         <key>Hour</key>
-        <integer>6</integer>
+        <integer>7</integer>
         <key>Minute</key>
         <integer>30</integer>
     </dict>
