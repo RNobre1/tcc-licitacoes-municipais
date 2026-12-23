@@ -413,6 +413,45 @@ def test_screening_and_decide_write_no_extra_session_keys_and_remove_parser(
         assert all(key.startswith("_auth_") for key in s.get_decoded())
 
 
+def _columns_holding(needle: str) -> set[tuple[str, str]]:
+    """Every (table, column) whose text holds the needle, sessions aside.
+
+    Dates and instants are skipped: the microseconds of any timestamp can hold the digits by
+    chance, and a typed value cannot land in such a column.
+    """
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT c.table_name, c.column_name FROM information_schema.columns c "
+            "JOIN information_schema.tables t USING (table_schema, table_name) "
+            "WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' "
+            "AND c.table_name <> 'django_session' "
+            "AND c.data_type NOT LIKE 'timestamp%' AND c.data_type NOT LIKE 'time %' "
+            "AND c.data_type <> 'date'"
+        )
+        columns = cur.fetchall()
+        assert columns
+        holding = set()
+        for table, column in columns:
+            cur.execute(
+                f'SELECT EXISTS (SELECT 1 FROM "{table}" WHERE "{column}"::text LIKE %s)',
+                [f"%{needle}%"],
+            )
+            if cur.fetchone()[0]:
+                holding.add((table, column))
+    return holding
+
+
+def test_column_scan_finds_a_typed_value_and_ignores_microseconds_of_an_instant():
+    from django.db.migrations.recorder import MigrationRecorder
+
+    applied = datetime.datetime(2026, 12, 23, 12, 0, 0, 948219, tzinfo=datetime.UTC)
+    MigrationRecorder.Migration.objects.create(app="probe", name="probe", applied=applied)
+    assert _columns_holding("48219") == set()
+
+    MigrationRecorder.Migration.objects.create(app="probe", name="typed 48219", applied=applied)
+    assert _columns_holding("48219") == {("django_migrations", "name")}
+
+
 @pytest.mark.enforce_login
 def test_expected_price_sentinel_is_stored_only_in_the_presentation_table(
     logged_in_client, monkeypatch, caplog
@@ -449,31 +488,10 @@ def test_expected_price_sentinel_is_stored_only_in_the_presentation_table(
         == 200
     )
 
+    # In the presentation table the value lives only in its own column, exactly as typed.
+    for needle in ("48219", "48.219"):
+        assert _columns_holding(needle) <= {("pricing_screeningpresentation", "expected_price")}
     with connection.cursor() as cur:
-        cur.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' "
-            "AND table_name <> 'django_session'"
-        )
-        tables = [row[0] for row in cur.fetchall()]
-        assert tables
-        for table in tables:
-            if table == "pricing_screeningpresentation":
-                continue
-            for needle in ("48219", "48.219"):
-                cur.execute(
-                    f'SELECT count(*) FROM "{table}" x WHERE x::text LIKE %s',
-                    [f"%{needle}%"],
-                )
-                assert cur.fetchone()[0] == 0, f"{needle!r} leaked into {table}"
-
-        # In the presentation table the value lives only in its own column, exactly as typed.
-        cur.execute(
-            "SELECT count(*) FROM pricing_screeningpresentation x "
-            "WHERE (to_jsonb(x) - 'expected_price')::text LIKE %s",
-            ["%48219%"],
-        )
-        assert cur.fetchone()[0] == 0
         cur.execute("SELECT expected_price FROM pricing_screeningpresentation")
         assert [row[0] for row in cur.fetchall()] == ["48219.37"]
 
