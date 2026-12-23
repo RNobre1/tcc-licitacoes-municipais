@@ -616,6 +616,51 @@ def test_max_days_runs_unfinished_days_before_partial_failures(clock_on_21_dec):
     assert listing_calls == [date(2026, 12, 18), date(2026, 12, 19)]
 
 
+@pytest.mark.django_db
+def test_days_that_failed_before_do_not_keep_a_new_day_from_running(clock_on_21_dec):
+    """Two days the PNCP never answers would otherwise stop every night before yesterday runs."""
+    _registry(
+        ("2026-12-17", "failed"),
+        ("2026-12-18", "failed"),
+        ("2026-12-19", "success"),
+    )
+    listing_calls: list[date] = []
+    never_answers = frozenset({date(2026, 12, 17), date(2026, 12, 18)})
+
+    with pytest.raises(CommandError, match="PNCP is unreachable"):
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-20",
+            transport=_daily_transport(listing_calls=listing_calls, unreachable_on=never_answers),
+            embedding_model=FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+            qdrant_client=_make_memory_qdrant(),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    assert listing_calls == [date(2026, 12, 20), date(2026, 12, 17), date(2026, 12, 18)]
+    assert [(e["target_date"], e["status"]) for e in _new_entries(3)] == [
+        ("2026-12-20", "success"),
+        ("2026-12-17", "failed"),
+        ("2026-12-18", "failed"),
+    ]
+
+
+def test_catch_up_list_shows_new_days_then_failed_days_then_partial_ones(clock_on_21_dec):
+    _registry(
+        ("2026-12-16", "partial_failure"),
+        ("2026-12-17", "failed"),
+        ("2026-12-18", "interrupted"),
+    )
+    out = io.StringIO()
+
+    call_command("catch_up_daily_index", "--list", "--until", "2026-12-20", stdout=out)
+
+    days = [line.split()[0] for line in out.getvalue().splitlines()]
+    assert days == ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-17", "2026-12-16"]
+
+
 def test_catch_up_list_shows_partial_failures_last(clock_on_21_dec):
     _registry(
         ("2026-12-16", "success"),
