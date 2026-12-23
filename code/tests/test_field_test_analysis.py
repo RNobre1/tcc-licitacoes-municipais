@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import textwrap
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -516,3 +517,41 @@ def test_a_complete_log_from_order_one_has_no_order_warning():
     assert not any(
         "missing from the log" in w or "starts at order" in w for w in result["warnings"]
     )
+
+
+def _docstring_example() -> dict:
+    """Extract the JSON example from the module docstring, so it cannot go stale."""
+    _, marker, rest = (fta.__doc__ or "").partition("Example log")
+    assert marker, "the module docstring has no example log"
+    block = rest.split("::", 1)[1]
+    body: list[str] = []
+    for line in block.splitlines():
+        if not line.strip():
+            if body:
+                body.append("")
+            continue
+        if not line.startswith("    "):
+            break
+        body.append(line)
+    return json.loads(textwrap.dedent("\n".join(body)))
+
+
+def test_the_docstring_example_is_a_valid_log_that_the_analysis_accepts():
+    raw = _docstring_example()
+    surveys = parse_surveys(
+        raw["surveys"],
+        lookup=lambda _pid: PriceSurveyRecord(
+            started_at=datetime(2026, 1, 5, 11, 0, tzinfo=UTC),
+            closed_at=datetime(2026, 1, 5, 15, 0, tzinfo=UTC),
+            item_count=4,
+        ),
+    )
+
+    result = analyze_field_test(
+        surveys,
+        fixes=parse_fixes(raw["fixes"], known_orders={survey.order for survey in surveys}),
+        start_condition="system",
+    )
+
+    assert [point["order"] for point in result["points"]] == [1, 2]
+    assert result["warnings"] == []
