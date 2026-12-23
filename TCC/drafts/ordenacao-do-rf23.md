@@ -46,7 +46,7 @@ texto; *código* é o comportamento do sistema hoje.
 | A10 | Num item de teste, os 20 primeiros tiveram semelhança entre 0,89 e 0,90, todos na faixa alta, e dois não comparáveis subiram para 8º e 9º com preço esperado | `TCC/sessões/2026-12-01.md` (caso do item de teste); `docs/tasks/backlog.md`, C15, evidência de 01/12 | medição |
 | A11 | A grafia da unidade também contribuiu, e o vocabulário fechado da RN16 resolveu depois | Mesma sessão; [[../decisões/2026-12-05-vocabulario-de-unidades]] | medição, decisão |
 | A12 | Escore único descartado: (i) o operador vê qual dimensão puxou, (ii) o escore compensatório tira o limite do ganho atribuível ao preço e a leitura do R2, (iii) exigiria um peso sem fonte nem medição | (i) texto da arquitetura e RF23; (ii) e (iii) [[../decisões/2026-10-28-ordenacao-rf23]], justificativa, e a nota de pesquisa, seções 5.1 e 7. O texto declara que são razões de projeto | inferência |
-| A13 | A crítica geral ao escore composto e a condição formal para representar uma preferência por escore | Latifis et al. (2026), p. 26; Chomicki (2003), seção 3.2. **Sem entrada em `refs.bib`** | fonte, `\pendente` |
+| A13 | A crítica ao escore composto, vinda de revisão sobre rankings de universidades | Latifis et al. (2026), p. 26. A condição formal de Chomicki (2003, p. 436) saiu do texto em 23/12: a regra adotada ordena por completo uma lista finita e, portanto, cabe num escore; citada ali, a condição pareceria apoiar um descarte que ela não apoia | fonte |
 | A14 | Alternativas consideradas: coluna escolhida pelo operador, fronteira de Pareto em camadas, grade de faixas, veto por valor, e por que cada uma ficou de fora | [[../decisões/2026-10-28-ordenacao-rf23]], tabela de opções; nota de pesquisa, seção 6.1 | decisão |
 | A15 | Nenhuma fonte consultada mede qual formato o operador entende melhor; a escolha é reversível; critérios de reabertura | [[../decisões/2026-10-28-ordenacao-rf23]], "Limite que precisa ser dito" e "Critério de revisão", itens 1 e 2; nota de pesquisa, seção 9 | decisão |
 | A16 | d = \|ln(p/e)\|, com p e e positivos e na mesma unidade; fator exp(d) com sentido, como em "1,35× acima" | [[../decisões/2026-10-28-ordenacao-rf23]], "Proximidade de valor"; `ranking.py`, `compute_proximity` e `format_proximity` | decisão, código |
@@ -62,7 +62,7 @@ texto; *código* é o comportamento do sistema hoje.
 | A26 | A ordem usa a distância e a semelhança sem o arredondamento da tela | Mesma nota, justificativa 1; `ranking.py`, `rank_candidates` arredonda a distância na nona casa, contra ruído de ponto flutuante (`docs/pesquisas/precisao-do-fator-de-proximidade.md`). Por isso o texto não diz "valor exato" | decisão, código |
 | A27 | Dois fatores iguais na tela podem estar em ordem aparentemente contrária; "1,07× acima" antes de "1,07× abaixo", com o menos parecido em cima | Mesma nota, contexto; `docs/pesquisas/precisao-do-fator-de-proximidade.md`, "A pergunta" (dados de demonstração, sintéticos) | medição, decisão |
 | A28 | Três casas reduzem os empates aparentes sem eliminá-los | Mesma nota, tabela de opções (empates dez vezes mais raros) | decisão |
-| A29 | Duas casas foram mantidas porque não alteram a ordem, nem R1 nem R2, e porque o ganho de três casas é pequeno (o efeito apareceu uma vez nos dados de demonstração e três casas só reduzem a frequência). Fora do `\pendente` só isso | Mesma nota, razões 1 e 2. A razão 3 (mais precisão dá mais peso ao fator de proximidade no julgamento de quem usa a tela) perdeu o apoio com a precisão julgada do C23 (05/12) e está no adendo de 22/12 da nota; a premissa vem de Pena-Marin et al. (2026), lida só no resumo, e vive inteira dentro do `\pendente`, escrita como hipótese do autor sem fonte lida. **Sem entrada em `refs.bib`** | decisão, hipótese, `\pendente` |
+| A29 | Duas casas foram mantidas porque não alteram a ordem, nem R1 nem R2, e porque o ganho de três casas é pequeno (o efeito apareceu uma vez nos dados de demonstração e três casas só reduzem a frequência). É tudo o que o texto afirma sobre isso | Mesma nota, razões 1 e 2. A razão 3 (mais precisão dá mais peso ao fator de proximidade no julgamento de quem usa a tela) perdeu o apoio com a precisão julgada do C23 (05/12) e está no adendo de 22/12 da nota; a premissa vem de Pena-Marin et al. (2026), lida só no resumo, e saiu do texto em 23/12, porque a fonte é paga e não foi lida | decisão |
 | A30 | A escolha é reaberta se a servidora, com o preço visível, questionar ou ler errado a ordem; a alternativa mudaria a chave de ordenação | Mesma nota, critério de revisão 1. O texto não nomeia a sessão; o adendo de 22/12 registra que a observação de uso da C5 passou à sessão do R3 (C33, 15/12), sem dizer se o preço esperado é digitado nela | decisão |
 | A31 | A8: Tailscale Serve, só na rede privada, sem endereço público; o canal termina no computador do autor; senha em todas as telas e limite de tentativas continuam | [[../decisões/2026-12-21-serve-no-lugar-do-funnel]]; [[../decisões/2026-12-16-acesso-da-servidora-pela-tailscale]]; `docs/projeto.md`, linha A8; política de dados do teste de campo (`docs/projeto.md`) | decisão |
 
@@ -101,20 +101,17 @@ siglas; está no recibo.
 
 ## Pendências marcadas no texto
 
-1. Citar Latifis et al. (2026) e Chomicki (2003), na crítica ao escore único.
-2. Citar Tofallis (2015) e Morley et al. (2018), nas propriedades da razão
-   logarítmica.
-3. Pena-Marin et al. (2026), no argumento das duas casas: premissa escrita como
-   hipótese do autor sem fonte lida, inteira dentro do marcador; ler por inteiro e
-   citar, ou tirar a frase.
-4. Ligar por referência cruzada à subseção do R2 em `04a-resultados-medidos`,
-   quando os dois ramos entrarem; o G(σ) da medição depende da C15.
+As três pendências de fonte foram resolvidas em 23/12. Latifis et al. (2026) e
+Morley et al. (2018) foram lidos na versão publicada e citados. Chomicki (2003)
+também foi lido na versão publicada, mas a frase dele saiu do texto (linha A13).
+Tofallis (2015) foi citado pela versão do autor, porque a da editora é paga. A
+frase apoiada em Pena-Marin et al. (2026) saiu. Resta:
 
-As três primeiras exigem, antes de a citação entrar: texto completo lido, PDF
-em `TCC/papers/`, metadados conferidos na fonte primária e entrada em
-`refs.bib`. A nota de pesquisa registra o estado de cada fonte, entre eles que
-Chomicki foi lido na versão preprint e Schley no manuscrito em revisão, com
-números que podem diferir do publicado.
+- Ligar por referência cruzada à subseção do R2 em `04a-resultados-medidos`,
+  quando os dois ramos entrarem; o G(σ) da medição depende da C15.
+
+Schley foi lido no manuscrito em revisão, com números que podem diferir do
+publicado.
 
 ## Pontos abertos para fora do C16
 

@@ -81,10 +81,10 @@ nota.
 
 | # | Fonte | Versão lida | Sustenta |
 |---|---|---|---|
-| C | Chomicki, J. *Preference Queries*. arXiv:cs/0207093 (27 jul 2002), 34 p. | **Preprint**, "versão expandida" de um artigo da EDBT 2002. A versão publicada é Chomicki, J. *Preference formulas in relational queries*. ACM TODS 28(4):427–466, 2003 (DOI 10.1145/958942.958946). **Conferir o publicado antes de citar** | Composição de preferências, ordem lexicográfica como composição priorizada, camadas por iteração, limite do escore único |
+| C | Chomicki, J. *Preference formulas in relational queries*. ACM TODS 28(4):427–466, 2003. DOI 10.1145/958942.958946 | **Publicada** (ACM, acesso livre), 40 p., lida em 23/12/2026. Antes, o preprint arXiv:cs/0207093 (27 jul 2002), 34 p. | Composição de preferências, ordem lexicográfica como composição priorizada, camadas por iteração, limite do escore único |
 | L | Latifis, K.; Sidiropoulos, A.; Evangelidis, G. *International university rankings: composite indicators and methodological approaches*. Front. Res. Metr. Anal. 11:1828850, 25 maio 2026. DOI 10.3389/frma.2026.1828850 | Publicada, acesso aberto, 30 p. Revisão narrativa, declarada como tal | Críticas ao escore composto; alternativas sem agregação |
-| T | Tofallis, C. *A better measure of relative prediction accuracy for model selection and model estimation*. J. Oper. Res. Soc. 66(8):1352–1362, 2015. DOI 10.1057/jors.2014.103 | **Preprint do autor**, 25 p. | Razão logarítmica, assimetria do erro percentual |
-| M | Morley, S. K.; Brito, T. V.; Welling, D. T. *Measures of model performance based on the log accuracy ratio*. Space Weather 16(1):69–88, 2018. DOI 10.1002/2017SW001669 | **Manuscrito aceito**, repositório do LANL, 55 p. | Razão logarítmica, leitura em fator e em percentual |
+| T | Tofallis, C. *A better measure of relative prediction accuracy for model selection and model estimation*. J. Oper. Res. Soc. 66(8):1352–1362, 2015. DOI 10.1057/jors.2014.103 | **Versão do autor** (arXiv:2105.05249), 25 p. A publicada é paga e não foi lida | Razão logarítmica, assimetria do erro percentual |
+| M | Morley, S. K.; Brito, T. V.; Welling, D. T. *Measures of model performance based on the log accuracy ratio*. Space Weather 16(1):69–88, 2018. DOI 10.1002/2017SW001669 | **Publicada** (AGU/Wiley, acesso livre), 20 p., lida em 23/12/2026. Antes, o manuscrito aceito do LANL, 55 p. | Razão logarítmica, leitura em fator e em percentual |
 | S | Schley, D. R.; Weingarten, E. *50 Years of Anchoring Effects: A Theoretical Re-Integration and Meta-Analysis*. Publicado como *Fifty Years of Anchoring Effects: A Theoretical Reintegration and Meta-Analysis*, Management Science, 19 maio 2026. DOI 10.1287/mnsc.2023.03238 | **Manuscrito em revisão**: o texto traz `[Blinded for review, 2025]`. Título e números podem diferir do publicado. **Conferir os números na versão final antes de citar** | Ancoragem: tamanho do efeito e moderadores |
 | A | Azzopardi, L. *Cognitive Biases in Search: A review and reflection of cognitive biases in Information Retrieval*. CHIIR '21, p. 27–37. DOI 10.1145/3406522.3446023 | Versão do repositório da Universidade de Strathclyde, 11 p. Artigo de perspectiva, "not a systematic review" | Ancoragem e vieses no julgamento de relevância |
 | K | Kazak, J. K.; Zarębska, W.; Sadowski, A.; Kamińska, J. A. *The anchoring effect in real estate decisions*. Real Estate Management and Valuation 34(1):53–62, 2026. DOI 10.2478/remav-2026-0005 | Publicada, acesso aberto, 10 p. | Ancoragem em profissionais, em tarefa de valoração de preço |
@@ -93,6 +93,44 @@ Duas correções de metadado vindas da conferência. O Consensus lista Kazak com
 2025; o cabeçalho do artigo traz volume 34, número 1, **2026** (recebido em
 2025-07-02, aceito em 2025-11-25). E o Consensus lista Schley com o título
 publicado, "Fifty Years", enquanto o manuscrito lido diz "50 Years".
+
+### O que mudou na leitura das versões publicadas (23/12/2026)
+
+**Chomicki.** A numeração mudou, e as referências a C nesta nota passaram à da
+versão publicada:
+
+| No preprint | Na publicada |
+|---|---|
+| definição 4.2 (Pareto) | definição 4.12 |
+| definição 5.1 (composição priorizada) | definição 4.4 |
+| exemplo 5.2 (a composição priorizada perde a transitividade) | proposição 4.6 |
+| teorema 4.3 (seleção e *winnow* comutam) | teorema 6.4 |
+| teorema 6.1 (representação por escore) | teorema 7.3 |
+| exemplo 6.1 (carro acessível) | exemplo 7.5 |
+| §6.1.2 (diferença para o topo) | seção 7.1 |
+| definição 7.1 (iteração) | definição 8.1 |
+| seção 8.1 (trabalhos relacionados) | seção 10.1 |
+
+A publicada acrescenta duas coisas que o preprint lido não tinha. A composição
+priorizada preserva ordens fracas e totais, e não preserva a ordem parcial
+estrita (prop. 4.6, p. 438). E há uma composição lexicográfica definida à parte,
+que também as preserva, ao contrário da de Pareto (def. 4.13 e prop. 4.15,
+p. 441). A tese sobre o escore não mudou: ser ordem fraca é condição necessária
+(p. 436 e 455), e nem toda preferência plausível tem função de escore
+(exemplo 1.2, p. 428).
+
+**Uma ressalva que vale registrar.** A condição de ordem fraca não impede um
+escore para a regra adotada: ela ordena totalmente uma lista finita de
+candidatos, e a posição na lista já é um escore. O descarte do escore único
+continua apoiado nas razões de projeto, e não neste teorema (**inferência**).
+
+**Morley.** Comparada só pelo que esta nota usa: as equações 8, 9 e 12 e os
+trechos citados estão na publicada com a mesma numeração. Não houve comparação
+linha a linha com o manuscrito.
+
+**Tofallis.** Há uma errata (J. Oper. Res. Soc. 66(3):524, DOI
+10.1057/jors.2014.124), que corrige uma equação da demonstração da seção 3.2.
+Nada do que esta nota usa muda. A versão publicada continua por ler.
 
 ## 5. Achados
 
@@ -103,8 +141,8 @@ sempre é possível.** Chomicki mostra que uma relação de preferência só pod
 representada por uma função de escore se for uma *ordem fraca*, o que exige que
 a indiferença seja transitiva: "in order for a preference relation to be
 representable using scoring functions the relation has to be a weak order"
-(C, seção 3.2; ver também o exemplo 1.2 e o teorema 6.1). A composição de Pareto
-(C, definição 4.2) não é ordem fraca em geral.
+(C, seção 3.2; ver também o exemplo 1.2 e o teorema 7.3). A composição de Pareto
+(C, definição 4.12) não é ordem fraca em geral.
 
 > **Inferência.** Exemplo mínimo, com as duas dimensões a maximizar: A = (2,2),
 > B = (1,1), C = (3,0). A domina B. C é incomparável com A e com B. Logo
@@ -139,22 +177,22 @@ representable using scoring functions the relation has to be a weak order"
   menção é lexicográfica sobre (profundidade de Pareto, desempate), L, p. 13.
 
 **O que Chomicki dá para a ordem lexicográfica.** Ela aparece como *composição
-priorizada* (definição 5.1): "prefer according to ≻C2 unless ≻C1 is
-applicable". Duas notas técnicas. A composição priorizada de relações
-transitivas não precisa ser transitiva (exemplo 5.2), mas isso vale para
-relações arbitrárias; sobre ordens fracas ela se comporta como a ordem
-lexicográfica usual (**inferência**). E a iteração do operador de seleção
-(definição 7.1) gera *camadas*: a primeira é a fronteira de Pareto, a segunda é
-a fronteira do que sobrou, e assim por diante (seção 7).
+priorizada* (definição 4.4): "prefer according to ≻C2 unless ≻C1 is
+applicable". Duas notas técnicas. A composição priorizada preserva ordens
+fracas e totais, mas não a ordem parcial estrita (proposição 4.6); que sobre
+ordens fracas ela se comporte como a ordem lexicográfica usual é
+**inferência**. E a iteração do operador de seleção (definição 8.1) gera
+*camadas*: a primeira é a fronteira de Pareto, a segunda é a fronteira do que
+sobrou, e assim por diante (seção 8).
 
 **Veto não comuta com ordenação.** Chomicki mostra que aplicar um filtro antes
 ou depois da seleção das preferidas dá resultados diferentes, salvo condição
-verificável (teorema 4.3; exemplo 6.1, "selecting the most desirable affordable
+verificável (teorema 6.4; exemplo 7.5, "selecting the most desirable affordable
 car will not give the same result as selecting the most desirable cars if they
 are affordable"). Isso importa porque o comportamento observado da servidora é
 um *veto* por valor, e RF23 pede *ordenação*.
 
-**Tolerância.** Chomicki define, no §6.1.2, o conjunto dos que diferem do topo
+**Tolerância.** Chomicki define, na seção 7.1, o conjunto dos que diferem do topo
 "by at most d" (ω com f − d). Pela aritmética, tolerância *par a par* ("empata
 se a diferença é ≤ δ") não é transitiva (0, δ e 2δ: o primeiro empata com o
 segundo, o segundo com o terceiro, o primeiro não empata com o terceiro).
@@ -250,7 +288,7 @@ orientação de randomização nem de cegamento.
 | C | **Fronteira de Pareto em camadas** | Sem pesos; mostra exatamente quem não é dominado; formalmente justificada (seção 5.1) | Camada pode ficar grande; dentro dela só há incomparabilidade, então "primeiros" deixa de ser "k primeiros"; recall@k do R1 perde comparabilidade com a linha de base lexical | Baixo no algoritmo (duas dimensões: ordenar e varrer). **Alto na avaliação**: exige métrica nova |
 | D | **Grade de faixas nas duas dimensões** | Casa com o gesto da servidora (descartar por valor, depois ler); interpretável | Dois conjuntos de cortes; mais parâmetros a fixar antes de medir | Médio |
 | E | Escore ponderado | Ordem total | **Proibido pela arquitetura**; não representa a preferência de duas dimensões (seção 5.1) | Baixo, e descartada |
-| F | **Veto por valor** (filtro de implausibilidade) | É o comportamento observado | Remove candidato, o que afeta o recall do R1 e o gabarito; filtro e seleção não comutam (Chomicki, teorema 4.3); RF23 pede ordenação, não filtro | Baixo. Só como *marcação visual*, não como remoção |
+| F | **Veto por valor** (filtro de implausibilidade) | É o comportamento observado | Remove candidato, o que afeta o recall do R1 e o gabarito; filtro e seleção não comutam (Chomicki, teorema 6.4); RF23 pede ordenação, não filtro | Baixo. Só como *marcação visual*, não como remoção |
 
 ### 6.2 Medida de proximidade
 
@@ -366,7 +404,8 @@ retrabalho no texto, salvo o parágrafo das duas dimensões.
 - Que a razão logarítmica é a medida certa para *preço de licitação*: as duas
   fontes são de previsão em outros domínios, e a hipótese de dispersão
   proporcional ao nível precisa ser verificada nos dados.
-- Os números de Schley (manuscrito) e a forma publicada de Chomicki (preprint).
+- Os números de Schley (manuscrito) e a forma publicada de Tofallis (lida a versão
+  do autor).
 
 ## 10. Fontes encontradas e não lidas
 
@@ -379,7 +418,7 @@ Fora da síntese, por falta de texto completo. Cada uma tem relevância declarad
 | Pirlot & Vincke (1992); Luce (1956) | Semiordens e agregação lexicográfica | Só resumo |
 | Vartia (1985), *How should relative changes be measured?* | Único indicador de mudança relativa simétrico, aditivo e normado | Sem cópia aberta |
 | Pan et al. (2023), Pareto multinível para ranking multiatributo | Tem estudo com usuários | Sem cópia aberta |
-| Kießling (2002), *Foundations of Preferences in Database Systems* | Linha de pesquisa citada por Chomicki (seção 8.1) com construtores de preferência e composições Pareto e lexicográfica; pode trazer medida de distância a um alvo, **o que não verifiquei** | O repositório não respondeu ao download |
+| Kießling (2002), *Foundations of Preferences in Database Systems* | Linha de pesquisa citada por Chomicki (seção 10.1) com construtores de preferência e composições Pareto e lexicográfica; pode trazer medida de distância a um alvo, **o que não verifiquei** | O repositório não respondeu ao download |
 | Agai (2026), ancoragem em licitações com preço de abertura e estimativa oficial | Mesmo domínio | Só resumo; amostra pequena (65, 22 e 21 por grupo); veículo não avaliado |
 
 **Próximo passo de leitura**, se a decisão for aprovada: Shokouhi e Carter, pelo
