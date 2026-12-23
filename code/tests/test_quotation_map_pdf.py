@@ -14,6 +14,7 @@ from weasyprint import HTML
 
 from pricing import issuance, quotation_map_pdf
 from pricing.canonical_form import CANONICAL_KEYS
+from pricing.estimation import EstimationMethod
 from pricing.issuance import QuotationMapIssuanceRefused
 from pricing.models import IssuedQuotationMap
 from pricing.quotation_map_fetcher import BundledFontFetcher, ExternalResourceRefused
@@ -688,3 +689,40 @@ def test_concurrent_renders_do_not_overlap_and_leave_the_weasyprint_logger_as_it
     second.join(timeout=10)
 
     assert (logger.level, logger.propagate, list(logger.handlers)) == before
+
+
+def test_fetcher_refuses_a_font_file_outside_the_bundled_directory(tmp_path):
+    outside = tmp_path / "fonte-de-fora.woff2"
+    outside.write_bytes(b"not a real font")
+    fetcher = BundledFontFetcher(quotation_map_pdf.FONT_DIR)
+
+    with pytest.raises(ExternalResourceRefused):
+        fetcher(outside.as_uri())
+
+
+def test_summary_unit_value_is_the_estimate_of_the_chosen_method_not_the_mean(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+
+    _issue_real(
+        closed_procurement(
+            prices=("10.00", "20.00", "60.00"),
+            estimation_method=EstimationMethod.MEDIAN.value,
+        ),
+        issuer,
+    )
+
+    context = contexts[-1]
+    assert context["summary"][0]["unit_value"] == "R$ 20,00"
+    assert context["items"][0]["estimated_unit_value"] == "R$ 20,00"
+    assert context["items"][0]["mean"] == "R$ 30,00"
+
+
+def test_pdf_band_is_the_displayed_band_on_the_item_grid_not_the_exact_one(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+
+    # Exact band 0,01224 to 0,019125: displayed inward on four places it is 0,0123 to 0,0191.
+    _issue_real(closed_procurement(prices=("0.0153", "0.0153", "0.0153")), issuer)
+
+    item = contexts[-1]["items"][0]
+    assert item["band_lower"] == "R$ 0,0123"
+    assert item["band_upper"] == "R$ 0,0191"

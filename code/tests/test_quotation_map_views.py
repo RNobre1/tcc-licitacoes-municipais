@@ -105,6 +105,16 @@ def test_data_download_keeps_the_version_name_and_the_stamp_is_that_name_plus_ot
     )
 
 
+def test_a_version_is_only_downloadable_under_its_own_procurement(logged_in_client):
+    issued = closed_procurement()
+    _post_issue(logged_in_client, issued)
+    other = closed_procurement()
+
+    response = logged_in_client.get(_download_url(other.id, 1, "pdf"))
+
+    assert response.status_code == 404
+
+
 def test_issuing_is_only_by_post(logged_in_client):
     proc = closed_procurement()
 

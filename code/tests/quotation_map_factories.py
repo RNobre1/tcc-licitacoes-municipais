@@ -168,6 +168,7 @@ def closed_procurement(
     incomplete_candidate: int | None = None,
     demonstration: bool = False,
     disregards: dict[int, str] | None = None,
+    estimation_method: str = EstimationMethod.MEAN.value,
 ) -> Procurement:
     """Closed synthetic survey: one item, accepted candidates with PNCP records.
 
@@ -185,7 +186,7 @@ def closed_procurement(
     PriceSurvey.record_started(proc)
     PriceSurvey.record(
         proc,
-        estimation_method=EstimationMethod.MEAN.value,
+        estimation_method=estimation_method,
         methodology_justification="Média da série fictícia.",
     )
     survey_number = next(_SURVEY_NUMBERS)
