@@ -949,3 +949,157 @@ def test_decide_returns_oob_description_cell_when_pending_price_lookup_finds_old
     ).group(1)
     assert "Publicado em 01/10/2025" in desc_cell
     assert "Contratação concluída em 01/05/2025, há mais de um ano" in desc_cell
+
+
+@pytest.mark.django_db
+def test_out_of_list_accepted_block_shows_old_contract_warning_and_reuses_description_snippet(
+    client, monkeypatch
+):
+    now_utc = datetime.datetime(2026, 6, 16, 1, 30, tzinfo=datetime.UTC)  # 2026-06-15 Santarem
+    monkeypatch.setattr(timezone, "now", lambda: now_utc)
+
+    proc = Procurement.objects.create(title="Processo fora da lista C46")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Papel A4",
+        description="Papel sulfite A4",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+
+    pi_in = _make_item_with_result(
+        purchase_sequence=901,
+        data_resultado="2026-02-01",
+        published_on=datetime.date(2026, 6, 1),
+        agency_name="Prefeitura Na Lista",
+    )
+    pi_out_old = _make_item_with_result(
+        purchase_sequence=902,
+        data_resultado="2025-06-14",
+        published_on=datetime.date(2026, 6, 1),
+        agency_name="Prefeitura Fora Antiga",
+    )
+    pi_out_recent = _make_item_with_result(
+        purchase_sequence=903,
+        data_resultado="2025-06-15",
+        published_on=datetime.date(2026, 6, 1),
+        agency_name="Prefeitura Fora Recente",
+    )
+    ScreeningDecision.record(item=item, candidate_id=pi_out_old.id, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=pi_out_recent.id, decision="accept")
+
+    _stub_screening(monkeypatch, [pi_in])
+
+    html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
+    out_section = re.search(
+        r'<section id="out-of-list-accepted"[^>]*>(.*?)</section>', html, re.S
+    ).group(1)
+
+    out_old_li = re.search(
+        rf'<li id="out-of-list-candidate-{pi_out_old.id}"[^>]*>(.*?)</li>',
+        out_section,
+        re.S,
+    ).group(1)
+    assert f'id="out-of-list-candidate-{pi_out_old.id}-description"' in out_old_li
+    assert "hx-swap-oob" not in out_old_li
+    assert "Prefeitura Fora Antiga" in out_old_li
+    assert "<span>Publicado em 01/06/2026</span>" in out_old_li
+    assert '<span class="cand-age-warning">' in out_old_li
+    assert "Contratação concluída em 14/06/2025, há mais de um ano" in out_old_li
+
+    out_recent_li = re.search(
+        rf'<li id="out-of-list-candidate-{pi_out_recent.id}"[^>]*>(.*?)</li>',
+        out_section,
+        re.S,
+    ).group(1)
+    assert "<span>Publicado em 01/06/2026</span>" in out_recent_li
+    assert "Contratação concluída em" not in out_recent_li
+
+    templates_dir = CODE_ROOT / "pricing" / "templates" / "pricing"
+    screening_tpl = (templates_dir / "screening.html").read_text(encoding="utf-8")
+    desc_tpl = (templates_dir / "_candidate_description.html").read_text(encoding="utf-8")
+    assert "pricing/_candidate_description.html" in screening_tpl
+    assert "cand-age-warning" not in screening_tpl
+    assert "pricing/_candidate_description_content.html" in desc_tpl
+    assert (templates_dir / "_candidate_description_content.html").exists()
+
+
+@pytest.mark.django_db
+def test_decide_from_out_of_list_returns_oob_div_description_when_pending_lookup_finds_old_contract(
+    client, monkeypatch
+):
+    monkeypatch.setattr(
+        timezone, "now", lambda: datetime.datetime(2026, 6, 15, 15, 0, tzinfo=datetime.UTC)
+    )
+    proc = Procurement.objects.create(title="Processo decide fora da lista OOB C46")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Papel",
+        description="Papel sulfite A4",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+    cnpj = "00000000000090"
+    seq = 890
+    pi = PublicItem.objects.create(
+        cnpj=cnpj,
+        year=2025,
+        purchase_sequence=seq,
+        item_number=1,
+        description="Papel sulfite A4 fora da lista pendente",
+        unit="UNIDADE",
+        unit_normalized="UNIDADE",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("25.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2025, 10, 1),
+        agency_name="Órgão Fora Sob Demanda",
+        agency_cnpj=cnpj,
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    items_rec = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/2025/{seq}/itens",
+        fetched_at=timezone.now(),
+        payload=[{"numeroItem": 1, "temResultado": True}],
+        status_code=200,
+    )
+    pi.raw_records.add(items_rec)
+    ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    fetched_rec = RawRecord(
+        endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/2025/{seq}/itens/1/resultados",
+        fetched_at=timezone.now(),
+        payload=[
+            {
+                "numeroItem": 1,
+                "sequencialResultado": 1,
+                "dataResultado": "2025-05-01",
+                "valorUnitarioHomologado": 19.50,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+            }
+        ],
+        status_code=200,
+    )
+    monkeypatch.setattr(views, "fetch_item_results_network", lambda *a, **kw: fetched_rec)
+
+    response = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": "accept", "item_id": item.id, "out_of_list": "1"},
+    )
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert "<tr" not in html
+    assert f'<td id="candidate-{pi.id}-description"' not in html
+    assert f'<div id="out-of-list-candidate-{pi.id}-description" hx-swap-oob="true">' in html
+    desc_div = re.search(
+        rf'<div id="out-of-list-candidate-{pi.id}-description"[^>]*>(.*?)</div>',
+        html,
+        re.S,
+    ).group(1)
+    assert "Publicado em 01/10/2025" in desc_div
+    assert "Contratação concluída em 01/05/2025, há mais de um ano" in desc_div
