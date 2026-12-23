@@ -8,12 +8,10 @@ from __future__ import annotations
 
 import datetime
 import io
-from collections.abc import Callable
+import logging
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
-from urllib.request import url2pathname
 
 from django.conf import settings
 from django.template.loader import render_to_string
@@ -31,22 +29,17 @@ NOT_INFORMED = "não informada"
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
 
 
-class ExternalResourceRefused(Exception):
-    """The PDF renderer asked for a resource outside the allowed static font files."""
+class _FontLoadWatch(logging.Handler):
+    """Collects WeasyPrint's warnings for fonts it could not load."""
 
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.failures: list[str] = []
 
-def restricted_url_fetcher(url: str, timeout: float = 10, ssl_context: Any = None) -> dict:
-    """Serve only the bundled Atkinson Hyperlegible Next files; refuse everything else."""
-    parsed = urlparse(url)
-    if parsed.scheme == "file":
-        path = Path(url2pathname(parsed.path)).resolve()
-        if path.suffix == ".woff2" and path.parent == FONT_DIR.resolve() and path.is_file():
-            return {
-                "file_obj": path.open("rb"),
-                "redirected_url": url,
-                "mime_type": "font/woff2",
-            }
-    raise ExternalResourceRefused(url)
+    def emit(self, record: logging.LogRecord) -> None:
+        message = record.getMessage()
+        if "cannot be loaded" in message:
+            self.failures.append(message)
 
 
 def _parse_utc(value: str | None) -> datetime.datetime | None:
@@ -195,7 +188,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
 def render_quotation_map_pdf(
     document: CanonicalDocument,
     *,
-    fetcher: Callable[..., dict] = restricted_url_fetcher,
+    fetcher: Any = None,
 ) -> bytes:
     """Render the PDF/A-3u with the canonical JSON attached as `Data`."""
     # WeasyPrint loads Pango when imported; keep that out of the module import so a missing
@@ -205,6 +198,10 @@ def render_quotation_map_pdf(
     except (ImportError, OSError) as exc:
         raise PdfRendererUnavailable(str(exc)) from exc
 
+    from pricing.quotation_map_fetcher import BundledFontFetcher
+
+    if fetcher is None:
+        fetcher = BundledFontFetcher(FONT_DIR)
     font_urls = {
         "fonte_regular": (FONT_DIR / "AtkinsonHyperlegibleNext-Regular.woff2").as_uri(),
         "fonte_negrito": (FONT_DIR / "AtkinsonHyperlegibleNext-Bold.woff2").as_uri(),
@@ -217,7 +214,17 @@ def render_quotation_map_pdf(
         description=f"Dados da pesquisa, forma {document.payload[CANONICAL_KEYS.FORMA]}",
         relationship="Data",
     )
-    return HTML(string=html, url_fetcher=fetcher).write_pdf(
-        attachments=[attachment],
-        pdf_variant=PDF_VARIANT,
-    )
+    watch = _FontLoadWatch()
+    weasyprint_logger = logging.getLogger("weasyprint")
+    weasyprint_logger.addHandler(watch)
+    try:
+        pdf = HTML(string=html, url_fetcher=fetcher).write_pdf(
+            attachments=[attachment],
+            pdf_variant=PDF_VARIANT,
+        )
+    finally:
+        weasyprint_logger.removeHandler(watch)
+    # A font that does not load would be replaced by a system face without any error: refuse.
+    if watch.failures:
+        raise PdfRendererUnavailable("; ".join(watch.failures))
+    return pdf

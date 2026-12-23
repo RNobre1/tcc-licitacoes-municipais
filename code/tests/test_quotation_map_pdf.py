@@ -11,11 +11,8 @@ from pricing import issuance, quotation_map_pdf
 from pricing.canonical_form import CANONICAL_KEYS
 from pricing.issuance import QuotationMapIssuanceRefused
 from pricing.models import IssuedQuotationMap
-from pricing.quotation_map_pdf import (
-    ExternalResourceRefused,
-    render_quotation_map_pdf,
-    restricted_url_fetcher,
-)
+from pricing.quotation_map_fetcher import BundledFontFetcher, ExternalResourceRefused
+from pricing.quotation_map_pdf import render_quotation_map_pdf
 from procurement.models import RequestedItem
 
 pytestmark = pytest.mark.django_db
@@ -96,12 +93,17 @@ def test_pdf_is_pdfa3u_and_carries_the_canonical_json_as_data_attachment(issuer)
 
 
 def test_fetcher_serves_only_the_bundled_fonts_and_refuses_everything_else():
+    from weasyprint.urls import URLFetcherResponse
+
+    fetcher = BundledFontFetcher(quotation_map_pdf.FONT_DIR)
     font = quotation_map_pdf.FONT_DIR / "AtkinsonHyperlegibleNext-Regular.woff2"
-    served = restricted_url_fetcher(font.as_uri())
+    served = fetcher(font.as_uri())
     try:
-        assert served["mime_type"] == "font/woff2"
+        assert isinstance(served, URLFetcherResponse)
+        assert served.content_type == "font/woff2"
+        assert served.url == font.as_uri()
     finally:
-        served["file_obj"].close()
+        served.close()
 
     for refused_url in (
         "https://exemplo.invalid/imagem.png",
@@ -110,7 +112,7 @@ def test_fetcher_serves_only_the_bundled_fonts_and_refuses_everything_else():
         (quotation_map_pdf.FONT_DIR / ".." / "LICENSE").as_uri(),
     ):
         with pytest.raises(ExternalResourceRefused):
-            restricted_url_fetcher(refused_url)
+            fetcher(refused_url)
 
 
 def test_external_image_in_a_description_is_text_and_triggers_no_request(issuer, monkeypatch):
@@ -118,9 +120,10 @@ def test_external_image_in_a_description_is_text_and_triggers_no_request(issuer,
     RequestedItem.objects.filter(procurement=proc).update(description=EXTERNAL_IMAGE)
     requested: list[str] = []
 
-    def spy_fetcher(url, *args, **kwargs):
-        requested.append(url)
-        return restricted_url_fetcher(url, *args, **kwargs)
+    class SpyFetcher(BundledFontFetcher):
+        def fetch(self, url, headers=None):
+            requested.append(url)
+            return super().fetch(url, headers)
 
     captured = _capture_html(monkeypatch)
 
@@ -128,7 +131,9 @@ def test_external_image_in_a_description_is_text_and_triggers_no_request(issuer,
         proc.id,
         user=issuer,
         research_responsible=RESPONSIBLE,
-        render_pdf=lambda document: render_quotation_map_pdf(document, fetcher=spy_fetcher),
+        render_pdf=lambda document: render_quotation_map_pdf(
+            document, fetcher=SpyFetcher(quotation_map_pdf.FONT_DIR)
+        ),
     )
 
     assert record.version == 1
@@ -205,3 +210,68 @@ def test_pdf_html_carries_the_canonical_digest_and_the_total_row(issuer, monkeyp
 
     assert "Valor total do mapa" in captured[-1]
     assert record.canonical_sha256 in captured[-1]
+
+
+def _unreadable_font_fetcher(url, *args, **kwargs):
+    from weasyprint.urls import URLFetcherResponse
+
+    return URLFetcherResponse(url, body=b"nao e uma fonte", headers={"Content-Type": "font/woff2"})
+
+
+def test_pdf_embeds_only_the_bundled_font(issuer):
+    record = _issue_real(closed_procurement(), issuer)
+
+    pdf = bytes(record.pdf_bytes)
+    names = set(
+        re.findall(rb"/BaseFont\s*/([A-Za-z0-9+_,\-]+)", b"".join([pdf, *_pdf_streams(pdf)]))
+    )
+
+    assert names, "no embedded font was found in the PDF"
+    assert all(b"Atkinson" in name for name in names), names
+
+
+def test_font_that_does_not_load_refuses_the_issuance_instead_of_falling_back(issuer):
+    proc = closed_procurement()
+
+    with pytest.raises(QuotationMapIssuanceRefused):
+        issuance.issue_quotation_map(
+            proc.id,
+            user=issuer,
+            research_responsible=RESPONSIBLE,
+            render_pdf=lambda document: render_quotation_map_pdf(
+                document, fetcher=_unreadable_font_fetcher
+            ),
+        )
+
+    assert IssuedQuotationMap.objects.count() == 0
+
+
+def test_external_image_is_refused_without_stopping_the_render_or_asking_the_network(monkeypatch):
+    import socket
+
+    from weasyprint import HTML
+
+    def no_network(self, *args, **kwargs):
+        raise AssertionError("the PDF renderer tried to open a network connection")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    html = (
+        "<!doctype html><html><body><p>Texto</p>"
+        '<img src="https://exemplo.invalid/imagem.png" alt="fictícia"></body></html>'
+    )
+
+    pdf = HTML(string=html, url_fetcher=BundledFontFetcher(quotation_map_pdf.FONT_DIR)).write_pdf()
+
+    assert pdf.startswith(b"%PDF")
+
+
+def test_missing_bundled_font_refuses_the_issuance_instead_of_falling_back(
+    issuer, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(quotation_map_pdf, "FONT_DIR", tmp_path)
+    proc = closed_procurement()
+
+    with pytest.raises(QuotationMapIssuanceRefused):
+        _issue_real(proc, issuer)
+
+    assert IssuedQuotationMap.objects.count() == 0

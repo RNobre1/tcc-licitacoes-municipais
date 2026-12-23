@@ -17,9 +17,9 @@
 @page {
   size: A4 landscape;
   margin: 16mm 12mm 18mm 12mm;
-  @bottom-left { content: "{{ rodape }}"; font-size: 8pt; color: #000; }
-  @bottom-right { content: "página " counter(page) " de " counter(pages); font-size: 8pt; color: #000; }
-  {% if demonstracao %}@top-center { content: "{{ banner }}"; font-size: 9pt; font-weight: 700; color: #000; }{% endif %}
+  @bottom-left { content: "{{ rodape }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 8pt; color: #000; }
+  @bottom-right { content: "página " counter(page) " de " counter(pages); font-family: "Atkinson Hyperlegible Next"; font-size: 8pt; color: #000; }
+  {% if demonstracao %}@top-center { content: "{{ banner }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 9pt; font-weight: 700; color: #000; }{% endif %}
 }
 body {
   font-family: "Atkinson Hyperlegible Next", sans-serif;
@@ -43,7 +43,7 @@ th, td {
   text-align: left;
   vertical-align: top;
   overflow-wrap: break-word;
-  hyphens: auto;
+  hyphens: none;
 }
 /* Identifiers (CNPJ, Número de controle, links) may break inside the token; words never do. */
 td.tok { overflow-wrap: anywhere; hyphens: manual; }
@@ -56,6 +56,7 @@ td.num { text-align: right; white-space: nowrap; }
 .item { break-before: page; }
 .muted { font-size: 8.5pt; }
 a { color: #000; }
+code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 </style>
 </head>
 <body>
