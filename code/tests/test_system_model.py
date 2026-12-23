@@ -409,7 +409,7 @@ def test_arctic_battery_vector_test_skips_with_clear_reason_when_files_absent(
     monkeypatch.setattr(mod, "ARCTIC_VECTORS_DIR", tmp_path / "missing_arctic")
 
     with pytest.raises(pytest.skip.Exception, match="Recorded Arctic battery files are absent"):
-        mod.test_arctic_system_model_matches_recorded_battery_query_vectors()
+        mod.test_arctic_system_model_matches_recorded_battery_query_vectors(monkeypatch)
 
 
 def test_no_hardcoded_hf_model_ids_outside_single_source_of_truth(tmp_path: Path):
