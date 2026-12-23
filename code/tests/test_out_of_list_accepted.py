@@ -395,7 +395,7 @@ def test_deciding_any_candidate_updates_out_of_list_stamps_via_oob_and_vice_vers
     item = _make_item()
     pi_out = _make_public_item(7150, description="Outlier fora da lista", awarded="50.00")
     in_list = [
-        _make_public_item(7151 + i, description=f"Na lista {i}", awarded="10.00") for i in range(4)
+        _make_public_item(7151 + i, description=f"Na lista {i}", awarded="10.00") for i in range(3)
     ]
     pi_trigger = _make_public_item(7159, description="Gatilho MAD", awarded="10.00")
 
