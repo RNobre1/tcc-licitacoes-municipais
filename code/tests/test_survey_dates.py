@@ -2,6 +2,7 @@ import datetime
 import re
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from django.test import Client
@@ -681,6 +682,9 @@ def _scan_codebase_orm_and_awarded_price_writes(
     - Dynamic **kwargs dictionaries passed to ORM methods or setattr
     - bulk_update / save(..., update_fields=...) where fields is a dynamic variable
     - Unannotated external helper functions returning ORM instances or querysets
+    - save() on an unannotated parameter: only attribute stores on it are tracked
+    - Writes to PublicItem fields other than awarded_unit_price (unit, secret_budget): they
+      change the calculation but are not tracked
     """
     import ast
 
@@ -1681,6 +1685,61 @@ def test_late_on_demand_awarded_price_advances_closed_at_and_repeat_same_price_d
     assert survey.closed_at == t_late
 
 
+def test_failed_late_awarded_price_leaves_in_memory_item_without_the_rolled_back_price(
+    monkeypatch,
+):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    for pk in (9441, 9442, 9443):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    pi_pending = PublicItem.objects.create(
+        id=9444,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19444,
+        item_number=1,
+        description="Candidato sem homologado ainda",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("15.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9444",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    ScreeningDecision.record(item=item, candidate_id=pi_pending.id, decision="accept")
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    def _failing_advance(cls, *args, **kwargs):
+        raise RuntimeError("falha ao avançar o encerramento")
+
+    monkeypatch.setattr(PriceSurvey, "advance_closing", classmethod(_failing_advance))
+
+    with pytest.raises(RuntimeError, match="falha ao avançar"):
+        PriceSurvey.record_candidate_awarded_price(pi_pending, awarded_unit_price=Decimal("17.50"))
+
+    assert pi_pending.awarded_unit_price is None
+    pi_pending.refresh_from_db()
+    assert pi_pending.awarded_unit_price is None
+
+
 def test_late_on_demand_awarded_price_updates_only_affected_closed_surveys_in_same_tx(
     monkeypatch,
 ):
@@ -1939,7 +1998,7 @@ def test_awarded_price_persistence_runtime_error_leaves_candidate_as_estimated_o
     client, monkeypatch
 ):
     from ingestion.models import RawRecord
-    from pricing.candidates import candidate_from_public_item, fetch_awarded_price_on_demand
+    from pricing.candidates import fetch_awarded_price_on_demand
 
     proc, [item] = _make_procurement_with_items(1)
     pi_pending = PublicItem.objects.create(
@@ -1999,25 +2058,29 @@ def test_awarded_price_persistence_runtime_error_leaves_candidate_as_estimated_o
     pi_pending.refresh_from_db()
     assert pi_pending.awarded_unit_price is None
 
-    # Screening view also renders HTTP 200 and keeps the candidate marked as estimado
+    # Screening view: the search returns the pending candidate, so the screen must ask PNCP for
+    # its price (the spy has to be called); the rolled-back write leaves it marked as estimado.
+    network_calls = []
+
+    def _network_spy(*args, **kwargs):
+        network_calls.append(kwargs)
+        return raw_result
+
     monkeypatch.setattr(
         views,
         "search_function",
-        lambda **kwargs: [candidate_from_public_item(pi_pending, similarity=0.9)],
+        lambda **kwargs: [SimpleNamespace(item=pi_pending, score=0.9)],
     )
     monkeypatch.setattr(
         views,
         "corpus_info_function",
         lambda: views.CorpusInfo(1, None, None, is_partial=False),
     )
-    monkeypatch.setattr(
-        views,
-        "fetch_item_results_network",
-        lambda *args, **kwargs: raw_result,
-    )
+    monkeypatch.setattr(views, "fetch_item_results_network", _network_spy)
 
     response = client.get(reverse("pricing:screening", args=[item.id]))
     assert response.status_code == 200
+    assert len(network_calls) == 1
     html = response.content.decode()
     assert "estimado" in html
 
@@ -2289,3 +2352,171 @@ def via_getattr():
         "via_with_and_walrus",
         "via_getattr",
     }
+
+
+ITEM_FORM_DATA = {
+    "short_description": "Caneta",
+    "description": "Caneta esferográfica azul",
+    "quantity": "10",
+    "unit": "CAT:UN",
+    "requesting_department": "Educação",
+}
+
+
+def _is_price_survey_lock(sql: str) -> bool:
+    return 'FROM "pricing_pricesurvey"' in sql and "FOR UPDATE" in sql
+
+
+def _is_requested_item_write(sql: str) -> bool:
+    return sql.startswith(
+        (
+            'INSERT INTO "procurement_requesteditem"',
+            'UPDATE "procurement_requesteditem"',
+            'DELETE FROM "procurement_requesteditem"',
+        )
+    )
+
+
+@pytest.mark.parametrize("action", ["create", "edit", "delete"])
+def test_item_writes_lock_the_price_survey_before_touching_items(client, action):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    if action == "create":
+        url, data = reverse("procurement:detail", args=[proc.id]), ITEM_FORM_DATA
+    elif action == "edit":
+        url, data = reverse("procurement:item_edit", args=[item.id]), ITEM_FORM_DATA
+    else:
+        url, data = reverse("procurement:item_delete", args=[item.id]), {}
+
+    with CaptureQueriesContext(connection) as context:
+        response = client.post(url, data)
+
+    assert response.status_code == 302
+    sqls = [query["sql"] for query in context.captured_queries]
+    lock_positions = [i for i, sql in enumerate(sqls) if _is_price_survey_lock(sql)]
+    write_positions = [i for i, sql in enumerate(sqls) if _is_requested_item_write(sql)]
+    assert lock_positions, "item write must lock the PriceSurvey row when it exists"
+    assert write_positions, "item write must reach requested items"
+    assert lock_positions[0] < write_positions[0]
+
+
+def test_saving_the_survey_justification_locks_the_price_survey(client):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    proc, _items = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+
+    with CaptureQueriesContext(connection) as context:
+        response = client.post(
+            reverse("pricing:survey", args=[proc.id]),
+            {
+                "estimation_method": EstimationMethod.MEAN.value,
+                "methodology_justification": "Média.",
+            },
+        )
+
+    assert response.status_code == 302
+    sqls = [query["sql"] for query in context.captured_queries]
+    assert any(_is_price_survey_lock(sql) for sql in sqls)
+
+
+def _make_pending_public_item(pk: int) -> PublicItem:
+    return PublicItem.objects.create(
+        id=pk,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=100 + pk,
+        item_number=1,
+        description=f"Candidato pendente {pk}",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("15.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name=f"Órgão {pk}",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+
+def test_record_candidate_awarded_price_locks_survey_then_decisions_then_public_item(
+    monkeypatch,
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    for pk in (9471, 9472, 9473):
+        ScreeningDecision.record(
+            item=item, candidate_id=_make_public_item(pk).id, decision="accept"
+        )
+    pi_pending = _make_pending_public_item(9474)
+    ScreeningDecision.record(item=item, candidate_id=pi_pending.id, decision="accept")
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    with CaptureQueriesContext(connection) as context:
+        PriceSurvey.record_candidate_awarded_price(pi_pending, awarded_unit_price=Decimal("17.50"))
+
+    sqls = [query["sql"] for query in context.captured_queries]
+
+    def first_lock(table: str) -> int | None:
+        # The locked table is the first FROM of a query; subqueries may name other tables.
+        def locks(sql: str) -> bool:
+            first_from = re.search(r'\bFROM "([^"]+)"', sql)
+            return bool(
+                first_from and first_from.group(1) == table and sql.rstrip().endswith("FOR UPDATE")
+            )
+
+        return next((i for i, sql in enumerate(sqls) if locks(sql)), None)
+
+    survey_at = first_lock("pricing_pricesurvey")
+    decision_at = first_lock("pricing_screeningdecision")
+    public_item_at = first_lock("ingestion_publicitem")
+    assert survey_at is not None, "closing-sensitive survey rows must be locked"
+    assert decision_at is not None, "accepted decisions must be locked"
+    assert public_item_at is not None, "the public item record must be locked"
+    assert survey_at < decision_at < public_item_at
+
+
+def test_guard_docstring_names_the_two_cases_it_does_not_catch(tmp_path):
+    # Known misses, checked on fixtures: the guard passes both, and its docstring says so.
+    # If the scanner ever starts catching one, this test fails and the docstring must change.
+    (tmp_path / "pricing").mkdir()
+    (tmp_path / "pricing" / "public_item_flip.py").write_text(
+        "def flip(public_item):\n"
+        "    public_item.unit = 'caixa'\n"
+        "    public_item.secret_budget = True\n"
+        "    public_item.save(update_fields=['unit', 'secret_budget'])\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pricing" / "unannotated_save.py").write_text(
+        "def close(survey):\n    survey.save()\n",
+        encoding="utf-8",
+    )
+
+    outside, _writers, _awarded = _scan_codebase_orm_and_awarded_price_writes(code_dir=tmp_path)
+
+    assert outside == []
+    doc = _scan_codebase_orm_and_awarded_price_writes.__doc__ or ""
+    assert "PublicItem" in doc and "secret_budget" in doc
+    assert "save()" in doc and "unannotated parameter" in doc

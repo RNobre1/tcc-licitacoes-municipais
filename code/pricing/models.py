@@ -289,7 +289,6 @@ class PriceSurvey(models.Model):
                     if locked_item.awarded_unit_price != awarded_unit_price:
                         locked_item.awarded_unit_price = awarded_unit_price
                         locked_item.save(update_fields=["awarded_unit_price"])
-                    public_item.awarded_unit_price = locked_item.awarded_unit_price
                     after_candidate = candidate_from_public_item(locked_item)
 
                     decisions_by_procurement: dict[int, list[tuple[str, bool]]] = {}
@@ -320,9 +319,20 @@ class PriceSurvey(models.Model):
                             if before_calc != after_calc:
                                 cls.advance_closing(survey.procurement_id, at=now)
                                 break
+                # Reflect the price in memory only after the transaction has committed.
+                public_item.awarded_unit_price = locked_item.awarded_unit_price
                 return
             except _LockOrderRetry:
                 continue
+
+
+def lock_price_survey_for_item_writes(procurement_id: int) -> None:
+    """Lock the survey row before an item write, when a survey exists.
+
+    Closing builds its item list while holding this same lock, so item writes and closing
+    run one after the other. Call inside a transaction.
+    """
+    PriceSurvey.objects.select_for_update().filter(procurement_id=procurement_id).first()
 
 
 IMMUTABLE_ISSUED_MAP_MESSAGE = (

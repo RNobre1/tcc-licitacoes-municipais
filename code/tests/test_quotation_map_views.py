@@ -92,6 +92,39 @@ def test_price_gap_refusal_lists_candidate_price_agency_and_action(logged_in_cli
     assert IssuedQuotationMap.objects.count() == 0
 
 
+def test_price_gap_message_prints_each_price_the_way_the_pdf_does():
+    from decimal import Decimal
+
+    from pricing.issuance import PriceGap, QuotationMapIssuanceRefused
+    from pricing.quotation_map_views import _refusal_text
+
+    gaps = [
+        PriceGap(
+            item_number=1,
+            candidate_id=7,
+            price=Decimal("1267.5"),
+            agency_name="Órgão Fictício",
+            reason_code="sem_procedencia",
+            missing_summary="Falta a procedência.",
+            action_hint="Ação: descartar o candidato na triagem.",
+        ),
+        PriceGap(
+            item_number=2,
+            candidate_id=8,
+            price=Decimal("50"),
+            agency_name="Órgão Fictício",
+            reason_code="sem_procedencia",
+            missing_summary="Falta a procedência.",
+            action_hint="Ação: descartar o candidato na triagem.",
+        ),
+    ]
+
+    text = _refusal_text(QuotationMapIssuanceRefused([], gaps))
+
+    assert "preço 1.267,50 (Órgão Fictício)" in text
+    assert "preço 50,00 (Órgão Fictício)" in text
+
+
 def test_data_download_keeps_the_version_name_and_the_stamp_is_that_name_plus_ots(
     logged_in_client,
 ):

@@ -90,7 +90,7 @@
                 <tr>
                     <td>{{ forloop.counter }}</td>
                     <td>{{ item.description }}</td>
-                    <td class="col-quantity">{{ item.quantity|format_decimal }}</td>
+                    <td class="col-quantity">{{ item.quantity|grouped_decimal }}</td>
                     <td>{{ item.unit|unit_display }}</td>
                     <td>{{ item.requesting_department }}</td>
                     <td>{{ item.short_description|default:"—" }}</td>

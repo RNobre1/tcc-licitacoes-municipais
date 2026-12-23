@@ -1,6 +1,7 @@
 import datetime
 import html
 import math
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -77,6 +78,53 @@ def format_decimal(value: Any) -> str:
     return f"{norm:.{target_places}f}".replace(".", ",")
 
 
+_PLAIN_DECIMAL_RE = re.compile(r"(-?)([0-9]+)(,[0-9]+)?")
+
+
+def format_grouped_decimal(value: Any) -> str:
+    """Format like format_decimal, with dot thousands in the integer part: 1267.5 -> "1.267,50".
+
+    For read-only display. Form fields and hidden inputs keep format_decimal, because the
+    parser reads them back.
+    """
+    text = format_decimal(value)
+    match = _PLAIN_DECIMAL_RE.fullmatch(text)
+    if match is None:
+        return text
+    sign, whole, fraction = match.groups(default="")
+    return f"{sign}{_format_br_integer(int(whole))}{fraction}"
+
+
+def format_brazilian_decimal(value: Decimal | str, *, min_places: int) -> str:
+    """Dot for thousands, comma for decimals. Every digit of a finite value is kept.
+
+    The value keeps its own decimal places (trailing zeros do not count), but never fewer than
+    `min_places`. Nothing is rounded. The quotation map PDF and the screen both print money and
+    counts with it, so this is the only place where the thousands rule is written.
+    """
+    number = Decimal(value)
+    exponent = number.normalize().as_tuple().exponent
+    places = max(min_places, -exponent if exponent < 0 else 0)
+    return f"{number:,.{places}f}".translate(str.maketrans(",.", ".,"))
+
+
+def format_grouped_price(value: Any) -> str:
+    """Price with dot thousands, at least two decimals and every digit kept: 27.8512 -> "27,8512".
+
+    Same rule as the quotation map PDF (its _brazilian_decimal), so the screen and the PDF
+    show a price the same way. Used for the estimate panel's prices and criterion range.
+    """
+    if value is None:
+        return "—"
+    try:
+        number = value if isinstance(value, Decimal) else Decimal(str(value).strip())
+    except InvalidOperation, ValueError:
+        return str(value)
+    if not number.is_finite():
+        return str(value)
+    return format_brazilian_decimal(number, min_places=2)
+
+
 def format_similarity(value: Any) -> str:
     """Format a semantic similarity score to two decimal places with Brazilian comma."""
     if value is None:
@@ -122,7 +170,7 @@ def format_candidate_description(value: Any) -> str:
 
 
 def _format_br_integer(value: int) -> str:
-    return f"{int(value):,}".replace(",", ".")
+    return format_brazilian_decimal(Decimal(int(value)), min_places=0)
 
 
 def format_partial_corpus_note(corpus_info: Any) -> str:
