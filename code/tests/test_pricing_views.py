@@ -3540,6 +3540,72 @@ def test_screening_on_demand_pool_timeout_counts_notice_without_caching_failure(
         server.server_close()
 
 
+def test_screening_custom_fetch_pool_timeout_counts_notice_and_never_caches_failure(
+    client, monkeypatch
+):
+    """A PoolTimeout from the fetch seam shows the PNCP notice and leaves no failure cache."""
+    import httpx
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from ingestion.models import PublicItem, RawRecord
+    from pricing.candidates import is_fetch_failure_cached
+    from pricing.search_outcome import format_pncp_failure_notice
+    from semantic_index.search import ScoredPublicItem
+
+    today = datetime.date.today()
+    raw_items = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/00000000000009/compras/{today.year}/86500/itens",
+        params={"pagina": 1},
+        fetched_at=timezone.now(),
+        payload=[{"numeroItem": 1, "temResultado": True}],
+        status_code=200,
+    )
+    pi = PublicItem.objects.create(
+        cnpj="00000000000009",
+        year=today.year,
+        purchase_sequence=86500,
+        item_number=1,
+        description="Item custom fetch PoolTimeout",
+        unit="pacote",
+        quantity=Decimal("10"),
+        agency_name="Órgão Custom",
+        published_on=today,
+        awarded_unit_price=None,
+        estimated_unit_price=Decimal("30.00"),
+        secret_budget=False,
+        modality=6,
+        state="PA",
+        item_kind="product",
+    )
+    pi.raw_records.add(raw_items)
+    cache.delete(f"pncp_fetch_failed_{pi.pk}")
+
+    def pool_busy(public_item, timeout=None):
+        raise httpx.PoolTimeout("pool busy")
+
+    monkeypatch.setattr(views, "fetch_awarded_price_on_demand", pool_busy)
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(1, today, today, is_partial=False, db_items_count=1),
+    )
+
+    try:
+        response = client.get(reverse("pricing:screening", args=[1]))
+        assert response.status_code == 200
+        assert format_pncp_failure_notice(1) in response.content.decode()
+        assert is_fetch_failure_cached(pi) is False
+        assert cache.get(f"pncp_fetch_failed_{pi.pk}") is None
+    finally:
+        cache.delete(f"pncp_fetch_failed_{pi.pk}")
+
+
 def _make_awarded_candidate(
     cand_id: int,
     price: Decimal,
