@@ -75,14 +75,20 @@ compõem foram escolhidos pela servidora dentro de uma ferramenta que busca por
 palavra. Os itens tidos como relevantes são, por construção, os que uma busca
 lexical alcança --- e um método semântico que encontre item comparável descrito
 com outras palavras é contado como erro. A literatura de avaliação documenta o
-efeito: conjuntos montados apenas com sistemas de uma família avaliam mal os de
-outra \pendente{citar Yilmaz et al. 2020 após conferir a entrada}.
+efeito: conjuntos montados só com sistemas tradicionais, de base lexical,
+avaliaram mal os sistemas neurais e podem subestimá-los, enquanto os montados com
+sistemas neurais avaliaram bem os dois tipos \cite{yilmaz2020reliability}. Há
+evidência em contrário. Numa coleção clássica, os novos julgamentos quase não
+mudaram a ordem dos sistemas, mas ela foi construída com muitos sistemas,
+variados e lidos a fundo, e os autores dizem que a qualidade depende disso
+\cite[p.~5]{voorhees2022old}. O conjunto deste trabalho é o caso oposto: vem de uma
+ferramenta só, e só dos preços que a servidora escolheu.
 
 A correção proposta reúne os primeiros resultados de todos os métodos
 comparados, incluindo a busca lexical, embaralha-os e submete o conjunto a
 julgamento sem identificação de origem. No R1, o resultado esperado de
 recuperação (Tabela~\ref{tab:resultados-esperados}), o conjunto reúne o método
-semântico escolhido e a busca por palavra, os dois lados do único contraste. A
+semântico escolhido e a busca lexical, os dois lados do único contraste. A
 assimetria que a correção desfaz, e o
 tamanho que ela teve num ensaio, estão no critério de aceitação de R1, na
 subseção~\ref{subsec:avaliacao}.
@@ -263,7 +269,7 @@ não bater. No ajuste se fixam no máximo quatro parâmetros: os dois limites de
 faixa da ordenação dos candidatos, definida no requisito funcional RF23
 (Tabela~\ref{tab:rf-essenciais}) e descrita na
 subseção~\ref{subsec:arquitetura}, e os dois
-parâmetros da busca por palavra. O resto
+parâmetros da busca lexical. O resto
 usa valor padrão declarado. Os limites de faixa em uso, 0,80 e 0,60, são
 provisórios e só valem para o protótipo, e usá-los numa medição seria escolher o
 limiar olhando o resultado.
@@ -272,7 +278,7 @@ limiar olhando o resultado.
 \label{subsec:bateria}
 
 Antes da medição do R1, uma bateria compara modelos de representação no
-subconjunto de ajuste e escolhe qual deles enfrenta a busca por palavra. A
+subconjunto de ajuste e escolhe qual deles enfrenta a busca lexical. A
 orientação pediu a comparação do modelo provisório com dois ou três outros, e
 entraram três. O critério principal para escolhê-los foi a evidência de
 qualidade em português, e não a conveniência de execução, porque a comparação
@@ -299,9 +305,12 @@ vocabulário das descrições de compra pública. Modelos maiores, com três vez
 meia ou mais os parâmetros do E5, sem contar os do vocabulário, ficaram de fora
 pelo custo estimado de calcular os vetores de todo o espaço de busca.
 
-A linha de base é a busca por palavra com o BM25, função que pontua cada
+A linha de base é a busca lexical com o BM25, função que pontua cada
 descrição pelos termos que ela divide com a consulta, com peso maior para o
-termo raro e correção pelo tamanho da descrição \cite{robertson2009bm25}. As
+termo raro e correção pelo tamanho da descrição \cite{robertson2009bm25}. Ela
+não é a busca do banco de preços comercial, que neste texto se chama busca por
+palavra. A do banco exige os termos digitados e devolve os registros sem ordem de
+relevância, e a lexical ordena todos os registros pela pontuação. As
 palavras são separadas por espaço e passadas para minúsculas. Os dois parâmetros
 do BM25, o $k_1$, que regula a saturação da frequência do termo, e o $b$, que
 regula a normalização pelo tamanho, saem de uma grade de 12 combinações no
@@ -395,7 +404,7 @@ medição e a ordem dos sistemas mudam conforme o sistema que escolheu
 palavra.
 
 Há um único contraste confirmatório: o finalista da bateria
-(subseção~\ref{subsec:bateria}) contra a busca por palavra (lexical), o BM25
+(subseção~\ref{subsec:bateria}) contra a busca lexical, o BM25
 ajustado, em P@10, sobre os 139 itens do subconjunto de medição.
 
 R1 é aceito se o limite inferior do intervalo de 95\% da diferença pareada de
@@ -448,12 +457,12 @@ teste diz se a diferença é provável, e não se ela é grande o bastante para
 importar a quem usa \cite{fuhr2017mistakes}. O valor de 0,05 é escolha do autor,
 fixada antes da troca de métrica e mantida depois dela. Quando a métrica que
 decidia era o \textit{Recall}@10, empate ou perda não refutavam o sistema,
-porque o gabarito favorece a busca por palavra. Na precisão julgada, esse viés
+porque o gabarito favorece a busca lexical. Na precisão julgada, esse viés
 sai do instrumento: os dois métodos contribuem para o conjunto julgado, e o
 julgador decide sem saber de qual método veio cada par. Manter a regra deixaria
 R1 sem resultado que o refutasse, e por isso ela foi retirada antes de qualquer
 julgamento. Ela continua só no \textit{Recall}@10 diagnóstico, em que o gabarito
-segue favorecendo a busca por palavra; e, se o maior dos dois \textit{Recall}@10
+segue favorecendo a busca lexical; e, se o maior dos dois \textit{Recall}@10
 ficar abaixo de 0,08, ele é lido como inconclusivo pelo instrumento, e não como
 empate.
 

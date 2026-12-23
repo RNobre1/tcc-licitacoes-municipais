@@ -774,6 +774,102 @@ os dois bancos dispensa chave estrangeira e se resume ao identificador: o ponto
 vetorial grava a chave de \code{PublicItem} (\code{point.id = PublicItem.id}),
 permitindo hidratar diretamente no banco relacional os candidatos recuperados.
 
+\subsubsection{Valor estimado e mapa de cotação}
+\label{subsec:fechamento}
+
+A triagem termina quando o operador aceita os preços que servem a cada item. O
+que falta depois disso, do cálculo ao documento, é o que a norma cobra. O
+documento da pesquisa traz as fontes, os preços coletados, o método estatístico,
+as justificativas e a memória de cálculo \cite[art.~3º]{brasil2021in65}. Essa
+parte foi implementada em dezembro de 2026 e cobre os requisitos de RF25 a RF28
+(Tabela~\ref{tab:rf-essenciais}): o cálculo, o mapa de cotação, a conferência de
+autenticidade e as datas da pesquisa.
+
+O valor estimado de um item é a média, a mediana ou o menor dos preços aceitos,
+os três métodos que a instrução normativa nomeia \cite[art.~6º]{brasil2021in65}.
+O operador escolhe um método para a pesquisa inteira e pode trocá-lo num item,
+com justificativa própria. Nenhum vem marcado, porque um método marcado de
+antemão seria escolha do sistema, e não de quem responde pelo processo. As
+justificativas também são texto do operador. O sistema registra os fatos:
+quantos preços entraram, quais saíram e por qual critério.
+
+A mesma norma manda desconsiderar os valores inexequíveis, inconsistentes e
+excessivamente elevados, por critério fundamentado e descrito no processo, e não
+diz qual \cite[art.~6º, § 3º]{brasil2021in65}. O critério adotado mede a
+distância entre cada preço e a mediana em múltiplos do desvio absoluto mediano
+(MAD), que resiste ao próprio valor discrepante, enquanto a média e o
+desvio-padrão se deslocam com ele \cite{leys2013detecting}. A conta usa o
+logaritmo do preço, para que o dobro e a metade fiquem à mesma distância. Com
+cinco preços ou mais, sai do cálculo o que estiver a mais de três MAD da
+mediana. Leys et al. sugerem 2,5 como padrão e pedem que o limiar seja
+justificado e relatado \cite[p.~766]{leys2013detecting}. Aqui ele é 3, o mais
+conservador dos valores que eles discutem: o valor estimado serve de teto para
+as propostas, e descartar um preço legítimo custa mais do que manter um
+discrepante moderado. Essa razão é do autor, e não das fontes.
+
+Com três ou quatro preços, nenhum descarte é automático. O sistema sinaliza o
+preço, e o operador decide, com justificativa escrita. Numa simulação do autor
+com três preços sintéticos, sem erro nenhum entre eles, o critério deixaria menos
+de três em 15\% a 28\% das amostras, conforme a dispersão, e a norma pede três ou
+mais. Outro cuidado trata dos preços repetidos. Quando metade ou mais deles são iguais, como
+acontece se o mesmo preço de ata aparece em vários órgãos, o MAD é zero, e a
+regra descartaria qualquer valor diferente da mediana. A escala tem por isso um
+piso, $\ln(1{,}25)/3$, com o qual um preço entre 80\% e 125\% da mediana nunca é
+descartado. O valor do piso é escolha de calibração do autor. A ideia de uma
+constante para o caso em que os valores se concentram na mediana vem de um
+método usado em estatística oficial, o de Hidiroglou e Berthelot, aqui conhecido
+pela descrição de \citaautor{dorazio2025outlier}, feita para painéis de dados
+maiores que uma pesquisa de preços \cite[p.~3]{dorazio2025outlier}.
+
+Encerrada a pesquisa, o operador emite o mapa de cotação num arquivo
+\textit{Portable Document Format} (PDF). Cada preço traz
+a procedência até o registro de origem: o órgão e a unidade compradora, o número
+de controle da contratação no PNCP, o item e o resultado, a descrição original,
+o endereço do registro e o momento da consulta. Se um único preço não tiver a
+procedência completa, o mapa inteiro é recusado. O documento traz ainda as duas
+datas da pesquisa. O início é a primeira busca e não muda; alterar um preço ou o
+método depois do encerramento move o encerramento.
+
+O mapa emitido não muda. A emissão congela uma cópia dos dados do cálculo, e uma
+alteração posterior só aparece numa versão nova, com data própria, enquanto a
+anterior continua guardada. É aqui que o mapa encontra o recorte de banco de
+dados deste trabalho. A coleta diária pode corrigir ou apagar um registro
+público no dia seguinte, e a pesquisa precisa continuar reproduzível como era na
+data em que foi feita (RN08). No PostgreSQL, um gatilho recusa alteração e
+exclusão dos mapas emitidos. Ele protege contra erro da aplicação, e não contra
+quem administra o banco, e por isso a conferência não pode depender dele.
+
+Quem recebe o mapa precisa conferi-lo sem o sistema, que não ficará no ar depois
+da pesquisa. Um endereço de consulta, como o do banco de preços comercial,
+deixaria de funcionar junto com ele. A conferência se apoia em três peças, e
+nenhuma depende do computador do autor:
+
+\begin{itemize}
+  \item \textbf{o conteúdo}: os dados do cálculo vão anexados ao PDF, e o
+    documento imprime o resumo criptográfico SHA-256 do anexo. Quem recalcula o
+    resumo do arquivo extraído sabe se os dados são os que foram emitidos;
+  \item \textbf{a autoria}: a servidora assina o PDF com o seu certificado
+    digital, da Infraestrutura de Chaves Públicas Brasileira (ICP-Brasil), que a
+    lei admite no processo licitatório
+    \cite[art.~12, § 2º]{brasil2021lei14133};
+  \item \textbf{a data}: o resumo é registrado na cadeia de blocos do Bitcoin
+    pelo OpenTimestamps, serviço público e
+    gratuito\footnote{\url{https://opentimestamps.org/}}, o que prova que ele já
+    existia quando o bloco foi gerado.
+\end{itemize}
+
+Só o resumo sai da máquina. Um resumo publicado poderia ser atacado por
+tentativa, testando valores estimados até um deles coincidir, e por isso os
+dados levam um número aleatório que acompanha apenas o documento. Num ensaio com
+dados fictícios, a emissão completa, com o carimbo de data, levou 4,3\,s. Um
+carimbo de teste entrou num bloco gerado menos de uma hora depois do envio, e a
+raiz desse bloco conferiu com a de um explorador público.
+
+\pendente{Antes do teste de campo: provar que a assinatura com o certificado da
+servidora preserva o arquivo anexado (D28) e fixar a regra de arredondamento do
+valor estimado, que a instrução normativa não traz (D14). Hoje o mapa mostra a
+média e a mediana arredondadas, e o valor exato fica no arquivo anexado.}
+
 \subsubsection{Pilha tecnológica}
 \label{subsec:pilha}
 

@@ -8,7 +8,8 @@ dez primeiros resultados trazem preços do mesmo produto pedido. O R2 verifica s
 o ganho vem do texto da descrição ou apenas do preço que a servidora já conhece.
 Entram também a comparação dos modelos de representação que antecedeu o R1, a
 auditoria que mudou a métrica do R1, a concordância entre os julgadores, a
-comparação com uma busca por palavra e o índice da coleção nacional. O R3, que
+comparação com a busca por palavra do banco de preços e o índice da coleção
+nacional. O R3, que
 mede o tempo de decisão por item, o teste de campo e os resultados R4 a R8 da
 mesma tabela (Tabela~\ref{tab:resultados-esperados}) ainda não foram medidos.
 
@@ -52,7 +53,7 @@ O Arctic tem o maior \textit{Recall}@10, quase o dobro do segundo colocado, e fo
 o finalista sem que o desempate pelo MRR@20 fosse necessário. É também o único
 que se separa do BM25: a diferença é de 0,0535, com intervalo de 95\% de 0,013 a
 0,099, e nos outros três modelos o intervalo da diferença contém o zero. Neste
-subconjunto, o ganho detectável sobre a busca por palavra apareceu em um só dos
+subconjunto, o ganho detectável sobre a busca lexical apareceu em um só dos
 quatro modelos.
 
 A ordem medida não repete a que orientou parte da escolha dos candidatos. O
@@ -105,7 +106,7 @@ O \textit{Recall}@10 conta como relevantes só os preços que a servidora
 escolheu, num gabarito montado por quem buscou por palavra. A auditoria da
 subseção~\ref{subsec:res-auditoria} achou, entre os primeiros resultados do E5 e
 do BM25, descrições do mesmo produto que o gabarito conta como erro. Como o
-gabarito favorece a busca por palavra, a falta de separação entre um modelo e o
+gabarito favorece a busca lexical, a falta de separação entre um modelo e o
 BM25 nesta tabela não mostra que os dois se equivalem. O Arctic não entrou na
 auditoria, e quanto o gabarito o afeta nesta métrica não foi medido. A tabela
 também não informa a precisão que decide o R1, que não foi medida para o E5, o
