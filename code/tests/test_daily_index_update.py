@@ -1322,6 +1322,11 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     # Order and success rule, as the command help states them.
     assert "partial failures come last" in readme
     assert "only when it started after its day ended" in readme
+    # New pacing defaults and the reason for them, in one sentence.
+    assert "`2.0` and `3`" in readme
+    assert "`6.0` and `8`" in readme
+    assert "`--request-timeout`" in readme
+    assert "rate limit, not PNCP, was the bottleneck" in readme
     assert "SIGINT" in readme
     assert "130" in readme
     assert "143" in readme
