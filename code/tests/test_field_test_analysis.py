@@ -476,3 +476,43 @@ def test_a_procurement_listed_twice_is_refused_with_both_positions():
 
     assert "position 1" in str(excinfo.value)
     assert "987654" not in str(excinfo.value)
+
+
+def test_an_order_gap_is_pointed_out_and_the_count_goes_on():
+    surveys = parse_surveys(
+        [
+            _raw(1, "system", hours=4, items=4),
+            _raw(2, "current_tool", hours=2),
+            _raw(4, "system", hours=9),
+            _raw(5, "current_tool", hours=6),
+        ]
+    )
+
+    result = analyze_field_test(surveys, start_condition="system")
+
+    assert any("orders missing from the log: 3" in w for w in result["warnings"])
+    assert result["summary"]["ratio_system_over_current_tool"] == pytest.approx(math.sqrt(3) / 2)
+
+
+def test_a_log_that_does_not_start_at_order_one_is_pointed_out():
+    surveys = parse_surveys(
+        [
+            _raw(2, "system", hours=9),
+            _raw(3, "current_tool", hours=2),
+            _raw(4, "system", hours=4, items=4),
+            _raw(5, "current_tool", hours=6),
+        ]
+    )
+
+    result = analyze_field_test(surveys, start_condition="system")
+
+    assert any("log starts at order 2, not 1" in w for w in result["warnings"])
+    assert result["summary"]["ratio_system_over_current_tool"] is not None
+
+
+def test_a_complete_log_from_order_one_has_no_order_warning():
+    result = analyze_field_test(_fixture_surveys(), start_condition="system")
+
+    assert not any(
+        "missing from the log" in w or "starts at order" in w for w in result["warnings"]
+    )
