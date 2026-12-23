@@ -706,7 +706,7 @@ def test_switching_estimate_rounding_to_round_down_updates_every_surface(
         methodology_justification="Média da série.",
     )
 
-    # Item 1 (MEAN, qty 2.5): 10.01 & 10.02 -> unit 10.015->10.01; total 25.025->25.02
+    # Item 1 (MEAN, qty 2.5): 10.00 & 10.03 -> unit 10.015->10.01; total 25.025->25.02
     item1 = RequestedItem.objects.create(
         procurement=proc,
         short_description="Item Media",
@@ -714,7 +714,7 @@ def test_switching_estimate_rounding_to_round_down_updates_every_surface(
         quantity=Decimal("2.5"),
         unit="CAT:UN",
     )
-    # Item 2 (MEDIAN override, qty 2.5): 20.01 & 20.02 -> unit 20.015->20.01; total 50.025->50.02
+    # Item 2 (MEDIAN override, qty 2.5): 20.00 & 20.03 -> unit 20.015->20.01; total 50.025->50.02
     item2 = RequestedItem.objects.create(
         procurement=proc,
         short_description="Item Mediana",
@@ -754,8 +754,8 @@ def test_switching_estimate_rounding_to_round_down_updates_every_surface(
     )
 
     items_and_prices = [
-        (item1, ("10.01", "10.02"), 20),
-        (item2, ("20.01", "20.02"), 30),
+        (item1, ("10.00", "10.03"), 20),
+        (item2, ("20.00", "20.03"), 30),
         (item3, ("30.0150", "30.0550"), 40),
     ]
     public_items_by_item = {}

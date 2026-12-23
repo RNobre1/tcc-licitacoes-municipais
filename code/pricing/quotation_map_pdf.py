@@ -12,7 +12,13 @@ import logging
 import re
 import threading
 from collections.abc import Mapping
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import (  # rounding-exempt: maps ESTIMATE_ROUNDING rule to Portuguese PDF wording
+    ROUND_CEILING,
+    ROUND_DOWN,
+    ROUND_FLOOR,
+    ROUND_UP,
+    Decimal,
+)
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -20,6 +26,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.template.loader import render_to_string
 
+from pricing import money
 from pricing.canonical_form import (
     CANONICAL_KEYS,
     PT_METHOD,
@@ -50,9 +57,34 @@ TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
-ROUNDING_NOTE = (
+_ROUNDING_NOTE_BY_RULE: Mapping[str, str] = {
+    ROUND_DOWN: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem truncadas; o valor exato está no arquivo de dados anexado."
+    ),
+    ROUND_FLOOR: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem truncadas; o valor exato está no arquivo de dados anexado."
+    ),
+    ROUND_UP: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem arredondadas para cima; "
+        "o valor exato está no arquivo de dados anexado."
+    ),
+    ROUND_CEILING: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem arredondadas para cima; "
+        "o valor exato está no arquivo de dados anexado."
+    ),
+}
+_DEFAULT_ROUNDING_NOTE = (
     "Média e mediana aparecem arredondadas; o valor exato está no arquivo de dados anexado."
 )
+
+
+def rounding_note_for_rule(rule: str | None = None) -> str:
+    """Return the Portuguese rounding note matching the active estimate rounding rule."""
+    active_rule = money.ESTIMATE_ROUNDING if rule is None else rule
+    return _ROUNDING_NOTE_BY_RULE.get(active_rule, _DEFAULT_ROUNDING_NOTE)
+
+
+ROUNDING_NOTE = rounding_note_for_rule()
 
 # Wording of the screen for each price situation, keyed by the status enum so a new status
 # fails the type check until it gets a sentence here.
@@ -129,10 +161,13 @@ def _estimated_money(value: str | None) -> str:
 
 
 def _money_at(value: str | None, places: int) -> str:
-    """Money with exactly `places` decimals, rounded commercially like the canonical centavos."""
+    """Money with exactly `places` decimals, following `money.ESTIMATE_ROUNDING`."""
     if value is None:
         return NOT_INFORMED
-    rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    rounded = Decimal(value).quantize(  # rounding-exempt: follows money.ESTIMATE_ROUNDING
+        Decimal(1).scaleb(-places),
+        rounding=money.ESTIMATE_ROUNDING,
+    )
     return f"R$ {format_brazilian_decimal(rounded, min_places=places)}"
 
 
@@ -277,7 +312,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "source": _capitalized(methodology[k.FONTE]),
         "criterion_name": criterion[k.NOME],
         "criterion_explanation": _criterion_sentence(criterion),
-        "rounding_note": ROUNDING_NOTE,
+        "rounding_note": rounding_note_for_rule(),
         "criterion_threshold": _criterion_number(criterion[k.LIMIAR_DESVIO]),
         "criterion_constant": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
         "criterion_tolerance": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
