@@ -37,3 +37,9 @@ def logged_in_client(db, django_user_model) -> Client:
 def demo_procurements(db) -> None:
     """Load the demo procurements and items into the test database, as the app does."""
     call_command("load_demo_procurements", stdout=StringIO())
+
+
+@pytest.fixture(autouse=True)
+def _quotation_map_stamping_off(settings):
+    """No test reaches an OpenTimestamps calendar; tests that need stamping switch it on."""
+    settings.QUOTATION_MAP_STAMPING_ENABLED = False

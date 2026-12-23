@@ -30,7 +30,7 @@
         <td>
           <a href="{{ version.pdf_url }}">Baixar PDF</a> ·
           <a href="{{ version.data_url }}">Baixar dados</a> ·
-          {% if version.stamp_url %}<a href="{{ version.stamp_url }}">Baixar carimbo</a>{% else %}{{ version.stamp_label }}{% endif %}
+          {{ version.stamp_label }}{% if version.stamp_url %} · <a href="{{ version.stamp_url }}">Baixar carimbo</a>{% endif %}
         </td>
       </tr>
     {% endfor %}

@@ -4,12 +4,14 @@ Nenhuma destas views registra em log a descrição, o preço ou o responsável: 
 diz o motivo ao usuário, e o log fica de fora.
 """
 
+import logging
+
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
-from pricing import issuance
+from pricing import issuance, quotation_map_stamp
 from pricing.formatting import format_decimal
 from pricing.issuance import QuotationMapIssuanceRefused
 from pricing.models import IssuedQuotationMap
@@ -19,7 +21,10 @@ from procurement.models import Procurement
 DOWNLOAD_KINDS = {
     "pdf": ("application/pdf", "pdf"),
     "dados": ("application/json", "json"),
+    "carimbo": ("application/octet-stream", "ots"),
 }
+
+logger = logging.getLogger(__name__)
 
 
 def _refusal_text(refused: QuotationMapIssuanceRefused) -> str:
@@ -38,7 +43,7 @@ def _refusal_text(refused: QuotationMapIssuanceRefused) -> str:
 def issue_quotation_map(request, procurement_id: int):
     procurement = get_object_or_404(Procurement, pk=procurement_id)
     try:
-        issuance.issue_quotation_map(
+        record = issuance.issue_quotation_map(
             procurement.id,
             user=request.user,
             research_responsible=request.POST.get("research_responsible", ""),
@@ -49,6 +54,13 @@ def issue_quotation_map(request, procurement_id: int):
             _refusal_text(refused),
             content_type="text/plain; charset=utf-8",
         )
+    # issue_quotation_map has already committed the version, so the stamp is sent outside its
+    # transaction. A failure leaves the version valid and the stamp pending; only the class of
+    # the error is logged.
+    try:
+        quotation_map_stamp.submit_proof(record)
+    except Exception as exc:
+        logger.warning("Carimbo do mapa de cotação não enviado: %s", type(exc).__name__)
     return redirect(reverse("procurement:detail", args=[procurement.id]) + "#quotation-map")
 
 
@@ -58,7 +70,15 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
         raise Http404("Arquivo não disponível.")
     record = get_object_or_404(IssuedQuotationMap, procurement_id=procurement_id, version=version)
     content_type, extension = DOWNLOAD_KINDS[kind]
-    body = bytes(record.pdf_bytes) if kind == "pdf" else record.canonical_text.encode("utf-8")
+    if kind == "pdf":
+        body = bytes(record.pdf_bytes)
+    elif kind == "dados":
+        body = record.canonical_text.encode("utf-8")
+    else:
+        row = getattr(record, "timestamp", None)
+        if row is None:
+            raise Http404("Carimbo ainda pendente.")
+        body = bytes(row.proof)
     response = HttpResponse(body, content_type=content_type)
     response["Content-Disposition"] = (
         f'attachment; filename="mapa-de-cotacao-{procurement_id}-v{version}.{extension}"'

@@ -9,10 +9,10 @@ from django.urls import reverse
 from pricing.formatting import format_survey_instant
 from pricing.issuance import blockers_sentence, issue_blockers, quotation_map_change_notice
 from pricing.models import IssuedQuotationMap, PriceSurvey
+from pricing.quotation_map_stamp import timestamp_state
 from pricing.views import ProcurementEstimationSummary, can_close_price_survey
 
 DIGEST_PREFIX_LENGTH = 16
-STAMP_PENDING = "carimbo pendente"
 
 
 @dataclass(frozen=True)
@@ -36,8 +36,15 @@ class QuotationMapSection:
 
 
 def _stamp(record: IssuedQuotationMap) -> tuple[str, str | None]:
-    """Timestamp state for one version. Until the timestamp table exists, always pending."""
-    return STAMP_PENDING, None
+    """Label of the stamp state, and the download link when a proof exists."""
+    state = timestamp_state(getattr(record, "timestamp", None))
+    if not state.has_proof:
+        return state.label, None
+    url = reverse(
+        "pricing:quotation_map_download",
+        args=[record.procurement_id, record.version, "carimbo"],
+    )
+    return state.label, url
 
 
 def _version_row(record: IssuedQuotationMap) -> QuotationMapVersion:
@@ -67,6 +74,7 @@ def build_quotation_map_section(
     """Build the section from the same summary the procurement page already computed."""
     records = list(
         IssuedQuotationMap.objects.filter(procurement=procurement)
+        .select_related("timestamp")
         .defer("canonical_text", "pdf_bytes")
         .order_by("-version")
     )
