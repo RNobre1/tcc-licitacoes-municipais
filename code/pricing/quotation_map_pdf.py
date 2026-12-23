@@ -84,14 +84,19 @@ def _date_br(value: str | None) -> str:
     return datetime.date.fromisoformat(value).strftime("%d/%m/%Y")
 
 
+def _criterion_number(value: Any) -> str:
+    return _brazilian_decimal(str(value), min_places=0)
+
+
 def _criterion_sentence(criterion: dict[str, Any]) -> str:
     k = CANONICAL_KEYS
     return (
         "Preço discrepante é o que se afasta da mediana do item por mais de "
-        f"{criterion[k.LIMIAR_DESVIO]} vezes o desvio absoluto mediano escalado "
-        f"(constante {criterion[k.CONSTANTE_ESCALA]}, com piso de escala "
-        f"{criterion[k.PISO_ESCALA]}). O descarte automático exige pelo menos "
-        f"{criterion[k.MINIMO_DESCARTE_AUTOMATICO]} preços; abaixo disso o preço fica "
+        f"{_criterion_number(criterion[k.LIMIAR_DESVIO])} vezes o desvio absoluto mediano escalado "
+        f"(constante {_criterion_number(criterion[k.CONSTANTE_ESCALA])}, com piso de escala "
+        f"{_criterion_number(criterion[k.PISO_ESCALA])}). O descarte automático exige pelo menos "
+        f"{_criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO])} preços; "
+        "abaixo disso o preço fica "
         "sinalizado para conferência."
     )
 
@@ -172,12 +177,12 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "fonte": methodology[k.FONTE],
         "criterio_nome": criterion[k.NOME],
         "criterio_explicacao": _criterion_sentence(criterion),
-        "criterio_limiar": criterion[k.LIMIAR_DESVIO],
-        "criterio_constante": criterion[k.CONSTANTE_ESCALA],
-        "criterio_tolerancia": criterion[k.TOLERANCIA_DISTANCIA],
-        "criterio_piso": criterion[k.PISO_ESCALA],
-        "criterio_minimo_descarte": criterion[k.MINIMO_DESCARTE_AUTOMATICO],
-        "criterio_minimo_triagem": criterion[k.MINIMO_TRIAGEM_DISCREPANCIA],
+        "criterio_limiar": _criterion_number(criterion[k.LIMIAR_DESVIO]),
+        "criterio_constante": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
+        "criterio_tolerancia": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
+        "criterio_piso": _criterion_number(criterion[k.PISO_ESCALA]),
+        "criterio_minimo_descarte": _criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO]),
+        "criterio_minimo_triagem": _criterion_number(criterion[k.MINIMO_TRIAGEM_DISCREPANCIA]),
         "resumo": [
             {
                 "numero": item[k.NUMERO],

@@ -348,3 +348,36 @@ def test_unreadable_font_is_logged_as_unreadable_by_name(issuer, monkeypatch, ca
 
     assert "fonte ilegível: AtkinsonHyperlegibleNext-Regular.woff2" in caplog.text
     assert RESPONSIBLE not in caplog.text
+
+
+def _capture_context(monkeypatch) -> list[dict]:
+    captured: list[dict] = []
+    real_build = quotation_map_pdf.build_pdf_context
+
+    def spy(document, **kwargs):
+        context = real_build(document, **kwargs)
+        captured.append(context)
+        return context
+
+    monkeypatch.setattr(quotation_map_pdf, "build_pdf_context", spy)
+    return captured
+
+
+def test_criterion_numbers_are_brazilian_and_keep_their_value(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    context = contexts[-1]
+    assert context["criterio_constante"] == "1,4826"
+    assert context["criterio_piso"] == "0,074381"
+    assert context["criterio_tolerancia"] == "0,000000001"
+    sentence = quotation_map_pdf._criterion_sentence(
+        {
+            CANONICAL_KEYS.LIMIAR_DESVIO: "3",
+            CANONICAL_KEYS.CONSTANTE_ESCALA: "1.482600",
+            CANONICAL_KEYS.PISO_ESCALA: "0.074381",
+            CANONICAL_KEYS.MINIMO_DESCARTE_AUTOMATICO: 5,
+        }
+    )
+    assert "constante 1,4826, com piso de escala 0,074381" in sentence
