@@ -913,3 +913,63 @@ def test_listing_deadline_docstring_says_only_the_next_wait_raises():
 
     assert "the next wait raises ListingDeadlineExceeded" in doc
     assert "request raises" not in doc
+
+
+def test_the_first_429_wait_of_a_listing_is_45_seconds_then_follows_the_backoff(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        if now[0] < 100:  # PNCP refuses with 429 until the block ends at 100 s
+            return 429, {"error": "Too Many Requests", "retry_after": None, "headers": {}}
+        return 200, {"ok": True}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert slept == [45.0, 90.0]
+
+
+def test_a_5xx_wait_of_a_listing_stays_at_30_seconds(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    calls = [0]
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        calls[0] += 1
+        return (503, {}) if calls[0] == 1 else (200, {"ok": True})
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert slept == [30.0]

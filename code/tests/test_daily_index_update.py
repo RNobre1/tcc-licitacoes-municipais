@@ -1342,6 +1342,7 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     # The budget counts only time spent failing; a request that answers, however slowly, is free.
     assert "gives the whole budget back" in readme
     assert "since its last answer" in readme
+    assert "wait 45 seconds before retrying" in readme
     # Known limit: restoring PostgreSQL alone can leave old vectors under other items.
     assert "restoring a PostgreSQL copy" in readme
     assert "which skips nothing" in readme

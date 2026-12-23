@@ -592,6 +592,10 @@ class ListingDeadline:
 
 
 MIN_LISTING_REQUEST_TIMEOUT = 1.0
+# PNCP keeps refusing for 31 to 41 s after a 429 (measured with a probe every 10 s), so a 30 s
+# first wait lands inside the block and costs a second wait; 45 s clears it in one.
+LISTING_RATE_LIMIT_INITIAL_WAIT = 45.0
+LISTING_SERVER_ERROR_BACKOFF = 30.0
 
 
 class _BudgetedRequest:
@@ -652,6 +656,8 @@ def _listing_transport_factory(
             rate_limiter=rate_limiter,
             log_func=log_func,
             sleep_func=deadline.sleep,
+            rate_limit_initial_wait=LISTING_RATE_LIMIT_INITIAL_WAIT,
+            backoff_factor=LISTING_SERVER_ERROR_BACKOFF,
         )
 
     return make_listing_transport
