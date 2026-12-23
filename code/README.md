@@ -133,7 +133,7 @@ uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
 - **Estimated price only until D17:** Items entering through `update_daily_index` carry only the estimated price (`estimated_unit_price`) until D17 (awarded-price collection), because `temResultado` is captured the next day (`items_with_result` in the log) and never refreshed by this routine.
 - **Recovery after failure:** If a night fails or a modality stops partway through, re-run that date safely with `update_daily_index --date YYYY-MM-DD`, or let `catch_up_daily_index` resume every unfinished day at once (see the next section).
 - **Dry run (`--dry-run`):** Fetches and counts the target day's publications, purchases, and items without writing to PostgreSQL, Qdrant, or the nightly log.
-- **Nightly log (`show_daily_index_log`):** Each non-dry run appends one JSON line to `~/.local/state/preparatory-phase-support/daily_index_runs.jsonl` (outside the repository; override with `--log-file`) recording `started_at`, `finished_at`, `duration_seconds`, public counts (purchases, items, `items_with_result`, points), and failure reasons (exception class and HTTP status, never raw payloads). No confidential prices (`expected_price` / `secret_budget` estimates) or user data are ever logged. If building a purchase fails, the shared builder may print the database error (which can include public PNCP item data) to `stderr` (the `launchd` error log), while the JSONL log keeps the exception class and HTTP status only. Inspect the previous night's run with:
+- **Nightly log (`show_daily_index_log`):** Each non-dry run appends one JSON line to `~/.local/state/preparatory-phase-support/daily_index_runs.jsonl` (outside the repository; override with `--log-file`) recording `started_at`, `finished_at`, `duration_seconds`, public counts (purchases, items, `items_with_result`, points), and failure reasons (exception class and HTTP status, never raw payloads). No confidential prices (`expected_price` / `secret_budget` estimates) or user data are ever logged. If building a purchase fails, the shared builder may print the database error (which can include public PNCP item data) to `stderr` (the `launchd` error log), while the JSONL log keeps the exception class and HTTP status only. A purchase whose `numeroItem` is not an integer of 1 or more is listed under `invalid_purchases` and counted in `purchases_invalid`, not under `failures`; a day whose only problem is such a purchase ends `success`. Inspect the previous night's run with:
   ```bash
   uv run --env-file .env python manage.py show_daily_index_log
   uv run --env-file .env python manage.py show_daily_index_log --date 2026-12-20
@@ -167,7 +167,9 @@ uv run --env-file .env python manage.py catch_up_daily_index --rate-limit 1 --co
 
 ### Scheduling on macOS (`launchd`)
 
-A template LaunchAgent plist is provided at [`deploy/br.dev.rnobre.tcc-daily-index-update.plist`](deploy/br.dev.rnobre.tcc-daily-index-update.plist), configured to run daily at `02:00` local time (`America/Sao_Paulo`):
+A template LaunchAgent plist is provided at [`deploy/br.dev.rnobre.tcc-daily-index-update.plist`](deploy/br.dev.rnobre.tcc-daily-index-update.plist). It runs `catch_up_daily_index` at `02:00` and `05:00` local time (`America/Sao_Paulo`): the `05:00` run is the retry, and with nothing pending it exits at once. The field test uses this template together with two others, described in [Running the field test from a Mac](#running-the-field-test-from-a-mac).
+
+If no run has been recorded yet, catch-up has no first day to start from: it does nothing and exits `0`. Record a first day once with `update_daily_index --date YYYY-MM-DD`.
 
 1. Ensure PostgreSQL and Qdrant are running (`make up`) and `.env` is configured in `code/`.
 2. Copy the template to `~/Library/LaunchAgents/` and replace `/REPLACE_WITH_PATH_TO_REPO` and `/REPLACE_WITH_HOME` with your local paths:
@@ -215,6 +217,73 @@ The January field test is described, never decided: R3 stays with the timing ses
 uv run --env-file .env python manage.py draw_field_test_start --seed <N> --output <draw.json>
 uv run --env-file .env python manage.py analyze_field_test --log <log.json> [--start <draw.json>] [--output <analysis.json>]
 ```
+
+## Running the field test from a Mac
+
+The field test runs for weeks with the Mac on day and night. Three LaunchAgents keep it running. The first runs `catch_up_daily_index` at 02:00 and 05:00; the second runs `update_quotation_map_timestamps` at 06:30; the third keeps the server up. The three files are `br.dev.rnobre.tcc-daily-index-update.plist`, `br.dev.rnobre.tcc-quotation-map-timestamps.plist` and `br.dev.rnobre.tcc-server.plist`, in `code/deploy/`.
+
+### Pinned checkout
+
+The server and the routines run from their own checkout, pinned to the frozen tag, not from the development checkout. A merge in the development checkout would change files that the running processes read. Create it with `git worktree add`, from the development checkout. The tag must exist locally (`git fetch --tags` first):
+
+```bash
+DEV_REPO="/Users/you/Documents/My Projects/tcc"
+FIELD_CHECKOUT="/Users/you/Documents/My Projects/field-test/tcc"
+git -C "$DEV_REPO" worktree add "$FIELD_CHECKOUT" <frozen-tag>
+cp "$DEV_REPO/code/.env" "$FIELD_CHECKOUT/code/.env"
+chmod 600 "$FIELD_CHECKOUT/code/.env"
+cd "$FIELD_CHECKOUT/code" && uv sync --frozen && uv run --env-file .env python manage.py collectstatic --noinput
+```
+
+Do not run `migrate` against the database during the field test, from any checkout: the schema stays the one the tag was tested with.
+
+### Installing the three LaunchAgents
+
+Copy the three templates together and replace their two markers: `/REPLACE_WITH_PATH_TO_REPO/code` with the `code` directory of the pinned checkout, and `/REPLACE_WITH_HOME` with your home. Run this from the `code` directory of the pinned checkout. The path may contain spaces, because every value is quoted. A `|` or `&` in the path is not supported, since `sed` reads them specially.
+
+```bash
+REPO_CODE="/Users/you/Documents/My Projects/field-test/tcc/code"
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+for plist in br.dev.rnobre.tcc-daily-index-update br.dev.rnobre.tcc-quotation-map-timestamps br.dev.rnobre.tcc-server; do
+  sed -e "s|/REPLACE_WITH_PATH_TO_REPO/code|$REPO_CODE|g" \
+      -e "s|/REPLACE_WITH_HOME|$HOME|g" \
+      "deploy/$plist.plist" > "$HOME/Library/LaunchAgents/$plist.plist"
+done
+```
+
+Check each file, then load them, then confirm they are running:
+
+```bash
+for plist in "$HOME"/Library/LaunchAgents/br.dev.rnobre.tcc-*.plist; do plutil -lint "$plist"; done
+for name in br.dev.rnobre.tcc-daily-index-update br.dev.rnobre.tcc-quotation-map-timestamps br.dev.rnobre.tcc-server; do
+  launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$name.plist"
+  launchctl print "gui/$(id -u)/$name" | head -n 20
+done
+```
+
+To remove them, unload and delete each one:
+
+```bash
+for name in br.dev.rnobre.tcc-daily-index-update br.dev.rnobre.tcc-quotation-map-timestamps br.dev.rnobre.tcc-server; do
+  launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/$name.plist"
+  rm "$HOME/Library/LaunchAgents/$name.plist"
+done
+```
+
+### During a timed session
+
+The nightly routine stays unloaded for the whole timed session, because the base must stay still from the first item to the last. Unload it before the session starts (`launchctl bootout` as above, for `br.dev.rnobre.tcc-daily-index-update` only) and load it again after the last item. The other two stay loaded.
+
+### After a restart
+
+- The LaunchAgents start when you log in to your user session, not at boot. With FileVault on, a restart stops at the login screen, and the password must be typed before any of the three starts.
+- OrbStack must open at login, or the containers stay down. Set it once on the Mac: `orbctl config set app.start_at_login true`.
+- `caffeinate -is` keeps the Mac awake while it is idle, and `caffeinate -s` only works while the Mac is on power. A closed lid still makes the Mac sleep, so keep the lid open during the test.
+- The restart policy in `compose.yaml` takes effect when the containers are recreated. Apply it once with `make up`, with the collection stopped. That recreates Postgres and Qdrant one time; their volumes are kept.
+
+### Test commands on macOS
+
+Run the tests with `uv run --env-file .env python -m pytest`, not with the `pytest` script in `.venv/bin`. On macOS that script starts with `/bin/sh`, which drops the `DYLD_*` variables before Python runs, so WeasyPrint cannot find Pango. `python -m pytest` keeps them.
 
 ## Testing
 

@@ -164,7 +164,7 @@ def test_readme_copy_command_writes_three_plists_even_with_spaces_in_the_path(tm
     assert len(copy_blocks) == 1, "one copy block with REPO_CODE=... must exist"
     script = copy_blocks[0]
     assert "launchctl" not in script, "the copy block must not load anything"
-    example = "/Users/you/Documents/My Projects/tcc-checkout/code"
+    example = "/Users/you/Documents/My Projects/field-test/tcc/code"
     assert example in script
 
     checkout = tmp_path / "My Projects" / "tcc checkout" / "code"
