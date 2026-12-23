@@ -187,6 +187,11 @@ def _fake_tool(bin_dir: Path, name: str, fail_on_arg: str | None = None) -> None
     path.chmod(0o755)
 
 
+needs_zsh = pytest.mark.skipif(
+    shutil.which("zsh") is None, reason="the field test runs on macOS, with zsh"
+)
+
+
 def _run_block(work: Path, block: str, *, fail_bootout: bool = False):
     """Run one README block under zsh, with fake launchctl and git on PATH.
 
@@ -221,7 +226,7 @@ def _field_section() -> str:
     return _section(README.read_text(encoding="utf-8"), FIELD_SECTION)
 
 
-@pytest.mark.skipif(shutil.which("zsh") is None, reason="the field test runs on macOS, with zsh")
+@needs_zsh
 def test_readme_field_test_blocks_parse_in_zsh(tmp_path):
     """Guard: every copyable block of the field test section is valid zsh."""
     blocks = _bash_blocks(_field_section())
@@ -244,6 +249,7 @@ def test_readme_make_targets_cited_in_the_field_section_exist_in_the_makefile():
         assert re.search(rf"^{re.escape(target)}:", makefile, re.M), f"no make {target} target"
 
 
+@needs_zsh
 def test_readme_pinned_checkout_refuses_to_run_while_the_frozen_tag_is_empty(tmp_path):
     """The pinned-checkout block stops before git runs when FROZEN_TAG was not filled in."""
     pinned = _one(_bash_blocks(_subsection(_field_section(), "### Pinned checkout")), "FROZEN_TAG")
@@ -254,6 +260,7 @@ def test_readme_pinned_checkout_refuses_to_run_while_the_frozen_tag_is_empty(tmp
     assert calls == [], "git must not run while FROZEN_TAG is empty"
 
 
+@needs_zsh
 def test_readme_session_stop_disables_then_boots_out_and_start_enables_then_bootstraps(tmp_path):
     """The nightly routine stays off for the session and comes back after it, across logins."""
     uid = os.getuid()
@@ -277,6 +284,7 @@ def test_readme_session_stop_disables_then_boots_out_and_start_enables_then_boot
     ]
 
 
+@needs_zsh
 def test_readme_install_boots_out_before_bootstrap_and_tolerates_a_service_not_loaded(tmp_path):
     """Reinstalling must work when the agents are already loaded or were never loaded."""
     uid = os.getuid()
@@ -294,6 +302,7 @@ def test_readme_install_boots_out_before_bootstrap_and_tolerates_a_service_not_l
         assert out < boot, f"bootout must come before bootstrap for {name}"
 
 
+@needs_zsh
 def test_readme_removal_boots_out_each_agent_and_deletes_its_plist(tmp_path):
     uid = os.getuid()
     install = _bash_blocks(_subsection(_field_section(), "### Installing the three LaunchAgents"))
