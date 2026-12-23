@@ -341,6 +341,15 @@ def analyze_field_test(
                 f"same condition as order {previous.order}"
             )
 
+    orders = [survey.order for survey in ordered]
+    if orders[0] != 1:
+        warnings.append(f"log starts at order {orders[0]}, not 1")
+    missing = sorted(set(range(orders[0], orders[-1] + 1)) - set(orders))
+    if missing:
+        warnings.append(
+            "orders missing from the log: " + ", ".join(str(order) for order in missing)
+        )
+
     if start_condition is None:
         warnings.append("draw not given: the starting condition is not checked")
     elif ordered[0].condition != start_condition:
