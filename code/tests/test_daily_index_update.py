@@ -2117,3 +2117,35 @@ def test_format_daily_log_entry_lists_invalid_purchases_and_reads_old_records():
     old_text = format_daily_log_entry(old_entry)
     assert "Invalid purchases: none" in old_text
     assert "IntegrityError" in old_text
+
+
+@pytest.mark.django_db
+def test_update_daily_index_day_with_only_invalid_purchases_is_not_success(tmp_path: Path):
+    """D30(7): a day that built no item and has invalid purchases is retried, not closed.
+
+    If PNCP changes the numeroItem format, every purchase is invalid and the day must stay open.
+    """
+    transport = _purchases_transport({1: [_item_payload(-3)], 2: [_item_payload(0)]})
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
+        pytest.raises(CommandError, match="invalid numeroItem"),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    entry = _last_log_entry(log_file)
+    assert entry["status"] == "partial_failure"
+    assert entry["failures"] == []
+    assert len(entry["invalid_purchases"]) == 2
+    assert entry["counts"]["items_built"] == 0
