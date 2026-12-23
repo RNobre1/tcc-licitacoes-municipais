@@ -729,10 +729,11 @@ de os produtos chegarem, que é elemento recorrente das justificativas.
 **Sobre a edição.** O documento gerado precisa ser editável, sem exceção.
 
 **Sobre o esforço residual.** Até duas horas de revisão manual em um Estudo
-Técnico Preliminar tornam o apoio compensador, comparado ao mais de um dia que a
-redação exige hoje. O limite foi declarado como uma hora na primeira sessão e
-revisto para duas na validação, com a justificativa de que o ajuste atual às
-vezes passa de um dia inteiro.
+Técnico Preliminar tornam o apoio compensador. Hoje, redigir o estudo técnico e o
+termo de referência toma um dia com dedicação exclusiva, e cerca de três com a
+atenção dividida, pelo relato da entrevista. O limite foi declarado como uma hora
+na primeira sessão e revisto para duas na validação, com a justificativa de que o
+ajuste atual às vezes passa de um dia inteiro.
 
 **Sobre a verificação da pesquisa de preços.** A conferência é feita
 visualmente, campo por campo: fonte, data, descrição e unidade de medida. O
