@@ -578,6 +578,149 @@ class ScreeningQuery(models.Model):
         return f"ScreeningQuery item={ref}: {self.query_text[:50]}"
 
 
+SCREENING_AUDIT_IMMUTABLE_MESSAGE = (
+    "Registro da triagem é somente de inclusão: alteração e exclusão são recusadas."
+)
+
+
+class ImmutableScreeningAuditError(RuntimeError):
+    """Raised when code tries to change or remove a screening presentation or decision event."""
+
+
+class ScreeningPresentation(models.Model):
+    """Append-only record of one list the screening page showed to one user.
+
+    `candidates` keeps the shown order: position, candidate id, similarity, comparability band,
+    price and its kind, unit, quantity, agency, date, description, provenance and the proximity to
+    the expected price, as the screen showed it. Decimal values are stored as text in canonical
+    form (exact, no trailing zeros). `expected_price` is the exact decimal the operator typed; only
+    this table holds it, because it can be a sealed budget.
+
+    `expected_price_given` and `expected_price` describe three kinds of row. A row written now
+    has both: `True` and its number, or `False` and no number. A row written before migration 0011
+    has the flag but no number, because the number was never stored: `True` and no
+    `expected_price`. The flag is kept for that reason and is never repaired.
+
+    The rule for writing a row (only when the list differs from the user's last one for the item)
+    lives in `pricing.screening_audit`; the database refuses UPDATE and DELETE.
+    """
+
+    item = models.ForeignKey(
+        RequestedItem,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="screening_presentations",
+    )
+    recorded_item_id = models.PositiveBigIntegerField()
+    item_short_description = models.CharField(max_length=255, blank=True, default="")
+    item_description = models.TextField(blank=True, default="")
+    item_unit = models.CharField(max_length=50, blank=True, default="")
+    presented_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="screening_presentations",
+    )
+    presented_at = models.DateTimeField(auto_now_add=True)
+    query_text = models.TextField()
+    is_item_text = models.BooleanField(default=True)
+    expected_price_given = models.BooleanField(default=False)
+    expected_price = models.TextField(null=True, blank=True)
+    window_start = models.DateField()
+    window_end = models.DateField()
+    corpus_collection = models.CharField(max_length=200, blank=True, default="")
+    corpus_first_date = models.DateField(null=True, blank=True)
+    corpus_last_date = models.DateField(null=True, blank=True)
+    corpus_indexed_count = models.PositiveIntegerField(null=True, blank=True)
+    corpus_partial_warned = models.BooleanField(default=False)
+    outcome = models.CharField(max_length=32)
+    pncp_failure_count = models.PositiveIntegerField(default=0)
+    candidates = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        ref = self.item_id if self.item_id is not None else self.recorded_item_id
+        return f"ScreeningPresentation item={ref} by={self.presented_to_id}: {self.outcome}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        # Django clears _state.adding after the first insert, so any later save is an update.
+        if not self._state.adding:
+            raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
+
+
+class _ScreeningDecisionAction(models.TextChoices):
+    ACCEPT = "accept", "Aceitar"
+    REJECT = "reject", "Descartar"
+    DISREGARD = "disregard", "Desconsiderar"
+    RESTORE = "restore", "Voltar a considerar"
+
+
+class ScreeningDecisionEvent(models.Model):
+    """Append-only record of one change of a candidate's screening decision.
+
+    Written in the same transaction as the `ScreeningDecision` change, by
+    `pricing.screening_audit.change_screening_decision` only. `presentation` is the latest
+    presentation of the item, by the same user, that listed the candidate, or None.
+    """
+
+    Action = _ScreeningDecisionAction
+
+    item = models.ForeignKey(
+        RequestedItem,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="screening_decision_events",
+    )
+    recorded_item_id = models.PositiveBigIntegerField()
+    item_short_description = models.CharField(max_length=255, blank=True, default="")
+    item_description = models.TextField(blank=True, default="")
+    candidate_id = models.PositiveBigIntegerField()
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="screening_decision_events",
+    )
+    decided_at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=16, choices=Action.choices)
+    justification = models.TextField(blank=True, default="")
+    presentation = models.ForeignKey(
+        ScreeningPresentation,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="decision_events",
+    )
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(action__in=_ScreeningDecisionAction.values),
+                name="valid_screening_decision_event_action",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        ref = self.item_id if self.item_id is not None else self.recorded_item_id
+        return f"ScreeningDecisionEvent item={ref} candidate={self.candidate_id}: {self.action}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        # Django clears _state.adding after the first insert, so any later save is an update.
+        if not self._state.adding:
+            raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
+
+
 class _ScreeningDecisionChoice(models.TextChoices):
     ACCEPT = "accept", "Aceitar"
     REJECT = "reject", "Descartar"

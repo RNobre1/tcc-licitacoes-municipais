@@ -62,12 +62,20 @@ def format_proximity(price, expected_price, proximity, candidate_unit, item_unit
     return "—"
 
 
-def _band_rank(similarity: float) -> int:
+def comparability_band(similarity: float) -> str:
+    """Return the comparability band of a similarity score: 'high', 'medium' or 'low'."""
     if similarity >= BAND_HIGH_MIN:
-        return 0  # High band
+        return "high"
     if similarity >= BAND_MEDIUM_MIN:
-        return 1  # Medium band
-    return 2  # Low band
+        return "medium"
+    return "low"
+
+
+_BAND_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _band_rank(similarity: float) -> int:
+    return _BAND_RANK[comparability_band(similarity)]
 
 
 def rank_candidates(candidates, expected_price=None, item_unit=None) -> list[PriceCandidate]:
