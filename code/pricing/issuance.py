@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -29,6 +30,8 @@ from pricing.views import (
 )
 from procurement.models import Procurement
 
+logger = logging.getLogger(__name__)
+
 NOT_STARTED = "Pesquisa ainda não iniciada."
 NOT_CLOSED = "Só emite pesquisa encerrada."
 NO_ITEMS = "Nenhum item cadastrado."
@@ -36,7 +39,7 @@ NOT_READY = "Pesquisa fora da regra de encerramento."
 NO_RESPONSIBLE = "Informe o responsável pela pesquisa."
 MISSING_PROVENANCE = "Há preço sem procedência: o mapa inteiro não foi emitido."
 PDF_UNAVAILABLE = (
-    "A biblioteca WeasyPrint não carregou; o PDF não pôde ser gerado e nada foi emitido."
+    "Não foi possível gerar o PDF do mapa. Nada foi emitido. Avise o responsável pelo sistema."
 )
 
 
@@ -231,6 +234,8 @@ def issue_quotation_map(
         try:
             pdf_bytes = render_pdf(document)
         except PdfRendererUnavailable as exc:
+            # The cause names only the library or the font file: never the research data.
+            logger.warning("Mapa de cotação não emitido, PDF indisponível: %s", exc)
             raise QuotationMapIssuanceRefused([PDF_UNAVAILABLE]) from exc
 
         return IssuedQuotationMap.objects.create(

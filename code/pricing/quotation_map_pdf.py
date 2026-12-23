@@ -9,9 +9,11 @@ from __future__ import annotations
 import datetime
 import io
 import logging
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.template.loader import render_to_string
@@ -25,21 +27,25 @@ PDF_VARIANT = "pdf/a-3u"
 TEMPLATE_NAME = "pricing/quotation_map_pdf.html"
 FONT_DIR = Path(settings.BASE_DIR, "static", "vendor", "atkinson-hyperlegible-next")
 TITLE = "Mapa de cotação da pesquisa de preços"
+FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
 
 
 class _FontLoadWatch(logging.Handler):
-    """Collects WeasyPrint's warnings for fonts it could not load."""
+    """Collects the names of the font files WeasyPrint could not load.
+
+    WeasyPrint logs each failed @font-face at DEBUG level with its URL; only the file name is kept.
+    """
 
     def __init__(self) -> None:
-        super().__init__(level=logging.WARNING)
-        self.failures: list[str] = []
+        super().__init__(level=logging.DEBUG)
+        self.names: list[str] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        message = record.getMessage()
-        if "cannot be loaded" in message:
-            self.failures.append(message)
+        match = FAILED_FONT_RE.search(record.getMessage())
+        if match:
+            self.names.append(Path(urlparse(match.group(1)).path).name)
 
 
 def _parse_utc(value: str | None) -> datetime.datetime | None:
@@ -204,7 +210,9 @@ def render_quotation_map_pdf(
     try:
         from weasyprint import HTML, Attachment
     except (ImportError, OSError) as exc:
-        raise PdfRendererUnavailable(str(exc)) from exc
+        raise PdfRendererUnavailable(
+            f"biblioteca WeasyPrint indisponível: {type(exc).__name__}"
+        ) from exc
 
     from pricing.quotation_map_fetcher import BundledFontFetcher
 
@@ -224,7 +232,10 @@ def render_quotation_map_pdf(
     )
     watch = _FontLoadWatch()
     weasyprint_logger = logging.getLogger("weasyprint")
+    previous_level, previous_propagate = weasyprint_logger.level, weasyprint_logger.propagate
     weasyprint_logger.addHandler(watch)
+    weasyprint_logger.setLevel(logging.DEBUG)
+    weasyprint_logger.propagate = False
     try:
         pdf = HTML(string=html, url_fetcher=fetcher).write_pdf(
             attachments=[attachment],
@@ -232,7 +243,13 @@ def render_quotation_map_pdf(
         )
     finally:
         weasyprint_logger.removeHandler(watch)
+        weasyprint_logger.setLevel(previous_level)
+        weasyprint_logger.propagate = previous_propagate
     # A font that does not load would be replaced by a system face without any error: refuse.
-    if watch.failures:
-        raise PdfRendererUnavailable("; ".join(watch.failures))
+    if watch.names:
+        details = ", ".join(
+            f"fonte {'ausente' if not (FONT_DIR / name).is_file() else 'ilegível'}: {name}"
+            for name in sorted(set(watch.names))
+        )
+        raise PdfRendererUnavailable(details)
     return pdf

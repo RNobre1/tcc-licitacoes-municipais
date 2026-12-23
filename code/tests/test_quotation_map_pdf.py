@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import re
 import sys
 import zlib
@@ -67,8 +68,7 @@ def test_issuance_refuses_when_pdf_library_is_unavailable_and_saves_nothing(issu
     with pytest.raises(QuotationMapIssuanceRefused) as refused:
         _issue_real(proc, issuer)
 
-    assert any("WeasyPrint" in reason for reason in refused.value.reasons)
-    assert any("nada foi emitido" in reason for reason in refused.value.reasons)
+    assert tuple(refused.value.reasons) == (issuance.PDF_UNAVAILABLE,)
     assert IssuedQuotationMap.objects.count() == 0
 
 
@@ -290,3 +290,61 @@ def test_quantity_keeps_no_decimals_when_whole_and_groups_thousands():
     assert quotation_map_pdf._number("1000") == "1.000"
     assert quotation_map_pdf._number("2.5") == "2,5"
     assert quotation_map_pdf._number(None) == quotation_map_pdf.NOT_INFORMED
+
+
+def test_every_pdf_failure_shows_the_same_plain_message(issuer, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "weasyprint", None)
+    with pytest.raises(QuotationMapIssuanceRefused) as library_missing:
+        _issue_real(closed_procurement(), issuer)
+    monkeypatch.undo()
+    monkeypatch.setattr(quotation_map_pdf, "FONT_DIR", tmp_path)
+    with pytest.raises(QuotationMapIssuanceRefused) as font_missing:
+        _issue_real(closed_procurement(), issuer)
+
+    assert (
+        tuple(library_missing.value.reasons)
+        == tuple(font_missing.value.reasons)
+        == (issuance.PDF_UNAVAILABLE,)
+    )
+    assert "WeasyPrint" not in issuance.PDF_UNAVAILABLE
+    assert "Nada foi emitido." in issuance.PDF_UNAVAILABLE
+    assert IssuedQuotationMap.objects.count() == 0
+
+
+def test_log_names_each_cause_and_never_the_research_data(issuer, monkeypatch, tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger="pricing")
+    monkeypatch.setitem(sys.modules, "weasyprint", None)
+    with pytest.raises(QuotationMapIssuanceRefused):
+        _issue_real(closed_procurement(), issuer)
+    library_log = caplog.text
+    caplog.clear()
+    monkeypatch.undo()
+    monkeypatch.setattr(quotation_map_pdf, "FONT_DIR", tmp_path)
+    with pytest.raises(QuotationMapIssuanceRefused):
+        _issue_real(closed_procurement(), issuer)
+    font_log = caplog.text
+
+    assert "biblioteca" in library_log
+    assert "AtkinsonHyperlegibleNext" not in library_log
+    assert "fonte ausente: AtkinsonHyperlegibleNext-Regular.woff2" in font_log
+    assert str(tmp_path) not in font_log
+    for research_data in (RESPONSIBLE, "Processo fictício de emissão", "Item fictício"):
+        assert research_data not in library_log + font_log
+
+
+def test_unreadable_font_is_logged_as_unreadable_by_name(issuer, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="pricing")
+    proc = closed_procurement()
+
+    with pytest.raises(QuotationMapIssuanceRefused):
+        issuance.issue_quotation_map(
+            proc.id,
+            user=issuer,
+            research_responsible=RESPONSIBLE,
+            render_pdf=lambda document: render_quotation_map_pdf(
+                document, fetcher=_unreadable_font_fetcher
+            ),
+        )
+
+    assert "fonte ilegível: AtkinsonHyperlegibleNext-Regular.woff2" in caplog.text
+    assert RESPONSIBLE not in caplog.text
