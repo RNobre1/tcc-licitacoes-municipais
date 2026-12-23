@@ -381,3 +381,13 @@ def test_criterion_numbers_are_brazilian_and_keep_their_value(issuer, monkeypatc
         }
     )
     assert "constante 1,4826, com piso de escala 0,074381" in sentence
+
+
+def test_range_ends_use_the_displayed_centavo_value_with_reais(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+
+    _issue_real(closed_procurement(prices=("27.80", "27.90", "28.00", "28.10", "28.20")), issuer)
+
+    item = contexts[-1]["itens"][0]
+    assert re.fullmatch(r"R\$ \d+,\d{2}", item["faixa_inferior"]), item["faixa_inferior"]
+    assert re.fullmatch(r"R\$ \d+,\d{2}", item["faixa_superior"]), item["faixa_superior"]

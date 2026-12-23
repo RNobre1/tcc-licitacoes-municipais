@@ -146,8 +146,8 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "origem_metodo": item[k.ORIGEM_METODO],
         "justificativa_troca_metodo": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
         "justificativa_conjunto": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
-        "faixa_inferior": _number(faixa[k.INFERIOR]) if faixa else NOT_INFORMED,
-        "faixa_superior": _number(faixa[k.SUPERIOR]) if faixa else NOT_INFORMED,
+        "faixa_inferior": _money(faixa[k.INFERIOR_EXIBICAO]) if faixa else NOT_INFORMED,
+        "faixa_superior": _money(faixa[k.SUPERIOR_EXIBICAO]) if faixa else NOT_INFORMED,
     }
 
 
