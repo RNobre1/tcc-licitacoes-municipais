@@ -17,7 +17,7 @@ from django.conf import settings
 from django.template.loader import render_to_string
 
 from pricing.canonical_form import CANONICAL_KEYS, CanonicalDocument
-from pricing.formatting import format_decimal, format_survey_instant
+from pricing.formatting import format_survey_instant
 from pricing.issuance import PdfRendererUnavailable
 
 ATTACHMENT_NAME = "dados-da-pesquisa.json"
@@ -46,12 +46,20 @@ def _parse_utc(value: str | None) -> datetime.datetime | None:
     return None if value is None else datetime.datetime.fromisoformat(value)
 
 
+def _brazilian_decimal(value: str, *, min_places: int) -> str:
+    """Dot for thousands, comma for decimals. Every digit of the value is kept, nothing rounded."""
+    number = Decimal(value)
+    exponent = number.normalize().as_tuple().exponent
+    places = max(min_places, -exponent if exponent < 0 else 0)
+    return f"{number:,.{places}f}".translate(str.maketrans(",.", ".,"))
+
+
 def _money(value: str | None) -> str:
-    return NOT_INFORMED if value is None else f"R$ {format_decimal(Decimal(value))}"
+    return NOT_INFORMED if value is None else f"R$ {_brazilian_decimal(value, min_places=2)}"
 
 
 def _number(value: str | None) -> str:
-    return NOT_INFORMED if value is None else format_decimal(Decimal(value))
+    return NOT_INFORMED if value is None else _brazilian_decimal(value, min_places=0)
 
 
 def _text(value: str | None) -> str:

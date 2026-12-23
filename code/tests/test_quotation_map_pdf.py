@@ -275,3 +275,18 @@ def test_missing_bundled_font_refuses_the_issuance_instead_of_falling_back(
         _issue_real(proc, issuer)
 
     assert IssuedQuotationMap.objects.count() == 0
+
+
+def test_money_has_thousands_dots_and_at_least_two_decimals_without_rounding():
+    assert quotation_map_pdf._money("11188") == "R$ 11.188,00"
+    assert quotation_map_pdf._money("1000000") == "R$ 1.000.000,00"
+    assert quotation_map_pdf._money("27.8") == "R$ 27,80"
+    assert quotation_map_pdf._money("27.8123") == "R$ 27,8123"
+    assert quotation_map_pdf._money(None) == quotation_map_pdf.NOT_INFORMED
+
+
+def test_quantity_keeps_no_decimals_when_whole_and_groups_thousands():
+    assert quotation_map_pdf._number("10") == "10"
+    assert quotation_map_pdf._number("1000") == "1.000"
+    assert quotation_map_pdf._number("2.5") == "2,5"
+    assert quotation_map_pdf._number(None) == quotation_map_pdf.NOT_INFORMED
