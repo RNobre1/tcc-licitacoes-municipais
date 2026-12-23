@@ -8,10 +8,13 @@ from pricing.formatting import (
     format_candidate_description as _format_candidate_description,
 )
 from pricing.formatting import format_decimal as _format_decimal
+from pricing.formatting import format_grouped_decimal as _format_grouped_decimal
+from pricing.formatting import format_grouped_price as _format_grouped_price
 from pricing.formatting import (
     format_partial_corpus_note as _format_partial_corpus_note,
 )
 from pricing.formatting import format_similarity as _format_similarity
+from pricing.formatting import format_survey_instant as _format_survey_instant
 from pricing.search_outcome import (
     SearchOutcome,
     format_outcome_message,
@@ -46,8 +49,25 @@ def format_decimal(value: Any) -> str:
 
 
 @register.filter
+def grouped_decimal(value: Any) -> str:
+    """Read-only quantity or price with dot thousands; form fields keep format_decimal."""
+    return _format_grouped_decimal(value)
+
+
+@register.filter
+def grouped_price(value: Any) -> str:
+    """Estimate prices and criterion range: dot thousands, two decimals at least, no rounding."""
+    return _format_grouped_price(value)
+
+
+@register.filter
 def format_similarity(value: Any) -> str:
     return _format_similarity(value)
+
+
+@register.filter
+def format_survey_instant(value: Any) -> str:
+    return _format_survey_instant(value)
 
 
 @register.filter

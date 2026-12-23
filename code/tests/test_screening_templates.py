@@ -432,6 +432,17 @@ def test_screening_passes_expected_price_to_candidate_fragments():
     assert '<input type="hidden" name="expected_price" value="12,50">' in rendered
 
 
+def test_expected_price_fields_that_come_back_through_the_form_carry_no_thousands_grouping():
+    rendered = _render_screening(
+        _make_item(),
+        [_make_candidate(id=1)],
+        expected_price=Decimal("1267.5"),
+    )
+    assert '<input type="hidden" name="expected_price" value="1267,50">' in rendered
+    assert 'name="expected_price" value="1267,50" autocomplete="off"' in rendered
+    assert "?expected_price=1267,50" in rendered
+
+
 def test_screening_renders_ignored_expected_price_notice_when_input_was_unusable():
     item = _make_item()
     rendered_notice = render_to_string(
@@ -540,6 +551,42 @@ def test_estimate_panel_renders_values_in_brazilian_currency_and_justification_n
         "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06)."
         in rendered
     )
+
+
+def test_estimate_panel_notices_keep_a_four_decimal_price_and_group_thousands():
+    estimate = {
+        "count": 3,
+        "requires_justification": False,
+        "calculation_memo": {
+            "discarded_entries": [{"agency": "Órgão Fictício", "price": Decimal("27.8512")}],
+            "flagged_entries": [{"agency": "Órgão Dois", "price": Decimal("1267")}],
+            "manually_disregarded_entries": [],
+        },
+    }
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+    assert "R$ 27,8512<br>Desconsiderado" in rendered
+    assert "R$ 1.267,00<br>Possível discrepante" in rendered
+
+
+def test_estimate_panel_groups_thousands_in_value_range_and_discarded_prices():
+    estimate = {
+        "estimated_value": Decimal("1267.5"),
+        "count": 3,
+        "requires_justification": False,
+        "calculation_memo": {
+            "criterion_range": {
+                "display_lower": Decimal("1000.00"),
+                "display_upper": Decimal("1500.00"),
+            },
+            "discarded_entries": [{"agency": "Órgão Fictício", "price": Decimal("1267.5")}],
+            "flagged_entries": [],
+            "manually_disregarded_entries": [],
+        },
+    }
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+    assert "R$ 1.267,50</span>" in rendered
+    assert "Faixa do critério: de R$ 1.000,00 a R$ 1.500,00" in rendered
+    assert "R$ 1.267,50<br>Desconsiderado" in rendered
 
 
 def test_estimate_panel_renders_hx_swap_oob_attribute_when_flagged():
@@ -874,7 +921,7 @@ def test_candidate_fragment_formats_price_quantity_and_similarity():
         is_estimated=True,
     )
     flat_int = _flat(_render_candidate_fragment(candidate_int_price))
-    assert ">1000<" in flat_int
+    assert ">1.000<" in flat_int
     assert ">28<" in flat_int
     assert '<span class="estimated-marker">estimado</span>' in flat_int
     assert '<td class="col-similarity num">0,89</td>' in flat_int
@@ -894,6 +941,18 @@ def test_screening_formats_requested_item_quantity_without_trailing_zeros():
     item_micro = _make_item(quantity=Decimal("0.0450"))
     rendered_micro = _render_screening(item_micro, candidates=[])
     assert "<strong>Quantidade:</strong> 0,0450</p>" in rendered_micro
+
+
+def test_screening_groups_thousands_in_requested_item_quantity():
+    rendered = _render_screening(_make_item(quantity=Decimal("1267.5000")), candidates=[])
+    assert "<strong>Quantidade:</strong> 1.267,50</p>" in rendered
+
+
+def test_candidate_fragment_groups_thousands_in_quantity_and_price():
+    candidate = _make_candidate(quantity=Decimal("1267"), price=Decimal("1267.5"))
+    rendered = _render_candidate_fragment(candidate)
+    assert '<span class="meta-sub num">1.267</span>' in rendered
+    assert '<td class="col-price num">1.267,50</td>' in rendered
 
 
 def test_candidate_fragment_renders_edital_link_for_http_provenance():
@@ -1093,6 +1152,7 @@ def test_estimate_panel_renders_discarded_outlier_with_exact_portuguese_text():
             upper=17.67,
             display_lower=Decimal("8.15"),
             display_upper=Decimal("17.67"),
+            display_places=2,
         ),
     )
     estimate = {
@@ -1148,6 +1208,7 @@ def test_estimate_panel_renders_flagged_outlier_with_exact_portuguese_text():
             upper=6.89,
             display_lower=Decimal("3.62"),
             display_upper=Decimal("6.89"),
+            display_places=2,
         ),
     )
     estimate = {
@@ -1261,6 +1322,7 @@ def test_estimate_panel_renders_criterion_range_without_scale_label_for_mad_and_
                 upper=12.50,
                 display_lower=Decimal("8.00"),
                 display_upper=Decimal("12.50"),
+                display_places=2,
             ),
         )
         estimate = {
@@ -1430,11 +1492,16 @@ def test_estimate_panel_renders_inward_rounded_criterion_range_matching_included
 
 
 @pytest.mark.parametrize(
-    "median_price",
-    [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
+    ("median_price", "expected_range"),
+    [
+        (Decimal("0.001"), "de R$ 0,001 a R$ 0,001"),
+        (Decimal("0.002"), "de R$ 0,002 a R$ 0,002"),
+        (Decimal("0.003"), "de R$ 0,003 a R$ 0,003"),
+        (Decimal("0.004"), "de R$ 0,004 a R$ 0,005"),
+    ],
 )
-def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_inverted(
-    median_price,
+def test_estimate_panel_shows_the_criterion_range_on_the_item_grid_for_sub_centavo_prices(
+    median_price, expected_range
 ):
     from pricing.candidates import Candidate
     from pricing.estimation import build_calculation_memo, requires_justification
@@ -1454,7 +1521,7 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
     ]
     memo = build_calculation_memo(candidates)
     assert memo.criterion_range is not None
-    assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
+    assert memo.criterion_range.display_places == 3
 
     estimate = {
         "mean": memo.mean,
@@ -1466,8 +1533,7 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
     }
     rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
 
-    assert "Faixa do critério" not in rendered
-    assert "0,01 a R$ 0,00" not in rendered
+    assert f"Faixa do critério: {expected_range}" in rendered
 
 
 def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_td():

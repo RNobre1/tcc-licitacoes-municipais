@@ -1,8 +1,14 @@
+from django.db import transaction
 from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import redirect, render
 
-from pricing.models import ESTIMATION_METHOD_CHOICES, PriceSurvey
-from pricing.views import summarize_procurement_estimation
+from pricing.models import (
+    ESTIMATION_METHOD_CHOICES,
+    PriceSurvey,
+    lock_price_survey_for_item_writes,
+)
+from pricing.quotation_map_section import build_quotation_map_section
+from pricing.views import can_close_price_survey, summarize_procurement_estimation
 
 from . import repository
 from .forms import ProcurementForm, RequestedItemForm
@@ -49,15 +55,22 @@ def procurement_detail(request, procurement_id: int):
     elif request.method == "POST":
         item_form = RequestedItemForm(request.POST)
         if item_form.is_valid():
-            item = item_form.save(commit=False)
-            item.procurement = procurement
-            item.save()
+            with transaction.atomic():
+                lock_price_survey_for_item_writes(procurement.pk)
+                item = item_form.save(commit=False)
+                item.procurement = procurement
+                item.save()
             return redirect("procurement:detail", procurement_id=procurement.id)
     else:
         item_form = RequestedItemForm()
 
     price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
     estimation_summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
+    can_close_survey = (
+        price_survey is not None
+        and price_survey.closed_at is None
+        and can_close_price_survey(price_survey, estimation_summary)
+    )
     return render(
         request,
         "procurement/procurement_detail.html",
@@ -68,6 +81,10 @@ def procurement_detail(request, procurement_id: int):
             "estimation_method_choices": ESTIMATION_METHOD_CHOICES,
             "survey_pending_labels": estimation_summary.survey_pending_labels,
             "item_summaries": estimation_summary.item_summaries,
+            "can_close_survey": can_close_survey,
+            "quotation_map": build_quotation_map_section(
+                procurement, price_survey=price_survey, summary=estimation_summary
+            ),
         },
     )
 
@@ -83,7 +100,9 @@ def item_edit(request, item_id: int):
     if request.method == "POST":
         form = RequestedItemForm(request.POST, instance=item)
         if form.is_valid():
-            form.save()
+            with transaction.atomic():
+                lock_price_survey_for_item_writes(item.procurement_id)
+                form.save()
             return redirect("procurement:detail", procurement_id=item.procurement_id)
     else:
         form = RequestedItemForm(instance=item)
@@ -105,7 +124,9 @@ def item_delete(request, item_id: int):
         return _demo_read_only_response()
 
     if request.method == "POST":
-        item.delete()
+        with transaction.atomic():
+            lock_price_survey_for_item_writes(procurement.pk)
+            item.delete()
         return redirect("procurement:detail", procurement_id=procurement.id)
 
     return render(

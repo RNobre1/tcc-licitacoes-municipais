@@ -75,7 +75,16 @@ the code, not about interface text.
 
 | Portuguese | Identifier | Meaning |
 | --- | --- | --- |
-| pesquisa de preços | `PriceSurvey` | Per-procurement price survey record storing the chosen statistical `estimation_method` (blank until chosen) and free-text `methodology_justification` (`created_at`, `updated_at`) |
+| pesquisa de preços | `PriceSurvey` | Per-procurement price survey record storing the chosen statistical `estimation_method` (blank until chosen), free-text `methodology_justification`, `started_at`, and `closed_at` (`created_at`, `updated_at`) |
+| início da pesquisa | `started_at` | UTC timestamp recorded on `PriceSurvey` when item screening is first opened for the procurement; immutable once set |
+| encerramento da pesquisa | `closed_at` | UTC timestamp recorded on `PriceSurvey` when the operator closes the survey; moves to the change timestamp on post-closing price or effective-method changes |
+| fuso horário do órgão | `ORGANIZATION_TIMEZONE` | IANA timezone (`America/Santarem`, labeled `ORGANIZATION_TIMEZONE_LABEL`) used to display survey instants without altering stored UTC timestamps or `PNCP_TIMEZONE` |
+| rótulo do fuso horário do órgão | `ORGANIZATION_TIMEZONE_LABEL` | Portuguese timezone label (`"hora legal do Pará"`) paired with `ORGANIZATION_TIMEZONE` when formatting survey instants |
+| formatar instante da pesquisa | `format_survey_instant` | Helper that converts a UTC survey timestamp to `ORGANIZATION_TIMEZONE` with its dynamic `UTC` offset and Portuguese wording |
+| pode encerrar pesquisa | `can_close_price_survey` | Single predicate checking that a `PriceSurvey` is started, has at least one item, and has zero survey or item pending requirements |
+| preço elegível para cálculo | `eligible_calculation_price` | Pure helper returning a candidate's usable awarded price when its unit matches the requested item's unit, or `None` |
+| preço que entra no cálculo | `candidate_calculation_price` | Single pure predicate returning the price a candidate brings to an item's calculation (accepted, not `manually_disregarded`, matching unit, usable awarded price), or `None` |
+| registrar preço homologado do candidato | `record_candidate_awarded_price` | Model-layer method persisting an on-demand `awarded_unit_price` update and advancing `closed_at` on affected closed surveys when a candidate's calculation price changes |
 | estimação do item | `ItemEstimation` | Per-item estimation record (`item` nullable `SET_NULL` + snapshot copies): optional item-level `estimation_method` override, `method_justification`, `sample_justification`, `created_at`, and `updated_at` |
 | método do valor estimado | `EstimationMethod` | Closed vocabulary of regulated statistical estimation methods (`mean`, `median`, `min` — IN 65/2021, art. 6) |
 | origem do método | `EstimationMethodSource` | Origin of an item's effective `estimation_method` (`survey` for the procurement's `PriceSurvey`, `item` for an item-level override), stored as `method_source` |
@@ -83,6 +92,7 @@ the code, not about interface text.
 | triagem | `screening` | The operator deciding, candidate by candidate, whether it is comparable |
 | decisão da triagem | `ScreeningDecision` | Database record of the operator's current decision (`accept` or `reject`, from `Decision`) and optional manual disregard (`manually_disregarded`, `disregard_justification`) for a candidate on a `RequestedItem`: nullable `item` (`SET_NULL`), snapshot copies (`recorded_item_id`, `item_short_description`, `item_description`), `candidate_id`, `decision`, creation timestamp, and last-changed timestamp (`updated_at`) |
 | consulta da triagem | `ScreeningQuery` | Database record of each executed screening search for a `RequestedItem`: nullable `item` (`SET_NULL`), snapshot copies (`recorded_item_id`, `item_short_description`, `item_description`), `query_text`, `is_item_text`, and creation timestamp (never `expected_price`) |
+| aquecimento da triagem | `warm_screenings` | Management command that runs the screen's own search for each item of the given procurements and stores the awarded prices of their pending candidates before the operator opens the screen. It records no survey start, no `ScreeningQuery` and no decision, so a PNCP outage on the day of the session does not delay the screen |
 | identificador registrado do item | `recorded_item_id` | Snapshot copy of `RequestedItem.id` stored on `ScreeningQuery`, `ScreeningDecision`, and `ItemEstimation` at record time so records remain grouped if the item is deleted |
 | nome registrado do item | `item_short_description` | Snapshot copy of `RequestedItem.short_description` stored on `ScreeningQuery`, `ScreeningDecision`, and `ItemEstimation` at record time |
 | descrição registrada do item | `item_description` | Snapshot copy of `RequestedItem.description` stored on `ScreeningQuery`, `ScreeningDecision`, and `ItemEstimation` at record time |
@@ -119,7 +129,13 @@ the code, not about interface text.
 | resumo da estimação da contratação | `ProcurementEstimationSummary` | Survey-level and item-level estimation summaries (`survey_pending`, `survey_pending_labels`, `item_summaries`) for one `Procurement` |
 | resumir estimação da contratação | `summarize_procurement_estimation` | Function that batch-computes `ProcurementEstimationSummary` for a `Procurement` |
 | mapa de cotação | `QuotationMap` | The comparison sheet listing each accepted price and where it came from |
+| mapa de cotação emitido | `IssuedQuotationMap` | Append-only database snapshot of an issued quotation map (version, issuance instant, user, `research_responsible`, `canonical_form` metadata, canonical JSON, SHA-256 digest, PDF bytes, PDF SHA-256, and `calculation_fingerprint`) |
+| carimbo de tempo do mapa de cotação | `QuotationMapTimestamp` | Separate timestamping record per `IssuedQuotationMap` storing OpenTimestamps `.ots` proof bytes, submission instant, confirmation instant, and confirmed Bitcoin block height |
+| forma canônica | `canonical_form` | Deterministic accent-free Portuguese UTF-8 JSON representation (`mapa-de-cotacao` v1) hashed with SHA-256 and embedded in the PDF as `dados-da-pesquisa.json` |
+| impressão do cálculo | `calculation_fingerprint` | SHA-256 digest of the survey calculation state (excluding version, salt, issuance instant, `research_responsible`, and `provenance`) used to detect post-issuance changes |
+| responsável pela pesquisa | `research_responsible` | Required name and role (`nome e cargo`) of the public servant responsible for the price survey recorded on `IssuedQuotationMap` |
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
+| procedência do preço | `PriceProvenance` | Resolved PNCP provenance record for one calculation price (`agency`, control number, item number, result sequence, source item fields, portal and API URLs, and lookup timestamp), or `ProvenanceFailure` when unresolved |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |
 | contrato vigente | `active_contract` | A contract still in force. Like a price registration record, it skips the survey |
 | trilha de auditoria | `audit_trail` | Who decided what, when, and based on what |
@@ -187,7 +203,7 @@ the code, not about interface text.
 | condição: sistema ou ferramenta atual | `condition` (`system` / `current_tool`) | Which tool the clerk uses for an item: our `system` or the `current_tool` (commercial price database) |
 | candidato examinado | `examined_candidate` | A search result opened for inspection, marked, or unmarked by the clerk during the timing session |
 | sem preço | `no_price` | Outcome when the clerk gives up on finding usable reference prices for an item; its active time until giving up stays in the decisive analysis |
-| bloco e par | `block` and `pair` | Contiguous group of at most 5 items under the same condition within a procurement (`block`), and a matched pair of one `system` block and one `current_tool` block from the same procurement (`pair`, or solo when unpartnered) |
+| bloco e par | `block` and `pair` | Contiguous group of at most 3 items (`MAX_BLOCK_ITEMS`) under the same condition within a procurement (`block`), and a matched pair of one `system` block and one `current_tool` block from the same procurement (`pair`, or solo when unpartnered) |
 | ensaio | `rehearsal` | Practice run (`--rehearsal` / `ENSAIO` banner) whose exported files are refused by the decisive R3 analysis |
 | tempo ativo | `active_seconds` | Active seconds spent on a timed item from `Iniciar` to completion or giving up, excluding paused intervals and post-prompt confirmation |
 | preços escolhidos | `prices_chosen` | Non-negative integer count of prices selected by the clerk for an item (`0` when `no_price`) |
@@ -196,10 +212,36 @@ the code, not about interface text.
 | intervalo de suspensão | `suspended_gap` | System-recorded pause event when `Date.now()` outpaces same-boot `performance.now()` (`Δepoch − Δperf > 60 s`) between heartbeats while the item is running without reload |
 | itens longos | `long_items` | Sorted list of plan indices whose `active_seconds` exceeds 1,800 s, surfaced as an analysis warning without altering calculations |
 | itens com intervalo automático | `gap_items` | Sorted list of plan indices whose recorded events contain `closed_gap` or `suspended_gap`, surfaced as an analysis warning without altering calculations |
+| método do intervalo | `interval_method` | Method used to compute R3 timing confidence intervals (`"t_on_log_time"` — Student's t interval on log-transformed active times) |
+| graus de liberdade | `degrees_of_freedom` | Residual degrees of freedom (`n - num_nonempty_cells`) across `(procurement, condition)` cells in the R3 timing analysis |
+| variância residual logarítmica | `log_residual_variance` | Pooled within-cell variance `s²` of `ln(active_seconds)` across `(procurement, condition)` cells |
+| tamanhos das células | `strata_sizes` | Per-`(procurement, condition)` item counts recorded in the R3 timing analysis |
+| sorteio da sessão de tempo | `timing_session_draw` | Stratified reproducible draw of 40 items from `measurement_split` (excluding judged and price-guess items) for the R3 timing session |
+| cadastro da sessão de tempo | `timing_session_registration` | Command (`register_timing_session_items`) creating `Procurement` and `RequestedItem` rows from `cadastro.json` via `RequestedItemForm` |
 | palpite de preço | `price_guess` | Expected price guessed by the clerk for an already-quoted item without consulting any tool, measured after the timed items |
 | sorteio dos palpites | `price_guess_draw` | Stratified reproducible draw of 20 items from the evaluation set (excluding the 06/12 judgment sample) for the price-guess step |
 | folha da sessão | `session_sheet` | Operator-facing sheet listing only order number, description, unit, and quantity (no prices or identifiers) |
 | âncora de pontuação | `scoring_anchor` | Reference table linking each drawn item's order number, item identifier, quotation report, and geometric-mean anchor of its chosen prices |
+
+### Field test (C40)
+
+The January field test measures the real quotations as they arrive. It describes the time and never decides R3; the R3 decision stays with the timing session.
+
+| Portuguese | Identifier | Meaning |
+| --- | --- | --- |
+| teste de campo | `field_test` | Descriptive timing of the real price quotations in January, alternating the `system` and `current_tool` conditions by whole procurement. It reports the numbers and never accepts or refutes anything |
+| sorteio do teste de campo | `field_test_draw` | Seeded draw (`draw_field_test_start`) of the condition of the first quotation only; the following quotations alternate. The draw file records the seed, the algorithm, the drawn condition and the date |
+| condição no campo | `condition` (`system` / `current_tool`) | Which tool a quotation used: `system` or `current_tool`, the commercial price database. It is the timing session's vocabulary, imported from `VALID_CONDITIONS`, not a second one |
+| cotação do campo | `survey` (entry of `surveys`) | One real quotation in the field-test log. Its dates come from its `PriceSurvey` when it is given by `procurement_id`, or from dates typed in the log |
+| ordem da cotação | `order` | Position of a quotation in the sequence of the field test; the alternation and the draw are checked against it |
+| número de itens da cotação | `item_count` | Number of requested items of the procurement (`RequestedItem` rows, or the count typed in the log) |
+| tempo corrido | `elapsed_hours` | Wall-clock hours from `started_at` to `closed_at`, with no discount for nights, weekends or pauses |
+| tempo por item | `hours_per_item` | `elapsed_hours` divided by `item_count` |
+| média geométrica do tempo por item | `geometric_mean_hours_per_item` | `exp` of the mean of `ln(hours_per_item)` over the closed quotations of one condition; computed only with at least two closed quotations |
+| razão do campo | `ratio_system_over_current_tool` | Geometric mean of `system` divided by the geometric mean of `current_tool`, shown next to the points |
+| fonte da data | `date_source` | Where the dates come from: `system_record` (our own price survey record, assigned by the code only), `price_bank` (the commercial price database, which records the time automatically) or `message` (the clerk's WhatsApp message). A hand-typed `system` quotation can only use `message` |
+| cotação aberta | `status` = `open` | A quotation without `closed_at`; it is listed with `null` hours and left out of the averages |
+| correção bloqueante | `fixes` | Blocking correction made during the field test (C38), recorded with its date, the affected quotation `order` and a reason. It is reported next to the numbers and does not change them |
 
 ## Names to avoid
 

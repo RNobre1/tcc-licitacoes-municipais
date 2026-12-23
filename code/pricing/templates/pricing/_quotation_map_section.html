@@ -1,0 +1,42 @@
+<section id="quotation-map" class="paper-card quotation-map-card">
+  <h2>Mapa de cotação</h2>
+
+  {% if quotation_map.change_notice %}
+  <p class="survey-pending" role="status">{{ quotation_map.change_notice }}</p>
+  {% endif %}
+
+  {% if quotation_map.can_issue %}
+  <form method="post" action="{% url 'pricing:issue_quotation_map' procurement.id %}">
+    {% csrf_token %}
+    <label for="id_research_responsible">Responsável pela pesquisa (nome e cargo)</label>
+    <input type="text" id="id_research_responsible" name="research_responsible" required maxlength="200" value="{{ quotation_map.default_responsible }}">
+    <button type="submit" class="btn-primary">Gerar mapa de cotação</button>
+  </form>
+  {% else %}
+  <p class="survey-status">{{ quotation_map.blocked_reason }}</p>
+  {% endif %}
+
+  {% if quotation_map.versions %}
+  <table>
+    <thead>
+      <tr><th>Versão</th><th>Emitida em</th><th>Início do resumo SHA-256</th><th>Arquivos</th></tr>
+    </thead>
+    <tbody>
+    {% for version in quotation_map.versions %}
+      <tr>
+        <td>{{ version.version }}</td>
+        <td>{{ version.issued_at }}</td>
+        <td><code>{{ version.digest_prefix }}</code></td>
+        <td>
+          <a href="{{ version.pdf_url }}">Baixar PDF</a> ·
+          <a href="{{ version.data_url }}">Baixar dados</a> ·
+          {{ version.stamp_label }}{% if version.stamp_url %} · <a href="{{ version.stamp_url }}">Baixar carimbo</a>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="survey-status">Nenhuma versão emitida.</p>
+  {% endif %}
+</section>

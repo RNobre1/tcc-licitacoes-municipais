@@ -1,5 +1,6 @@
 import datetime
 import threading
+import time
 from decimal import Decimal
 
 import pytest
@@ -10,9 +11,10 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from ingestion.models import PublicItem
-from pricing import views
-from pricing.models import ScreeningDecision
+from ingestion.models import PublicItem, RawRecord
+from pricing import candidates, views
+from pricing.estimation import EstimationMethod
+from pricing.models import PriceSurvey, ScreeningDecision
 from procurement.models import Procurement, RequestedItem
 
 pytestmark = pytest.mark.django_db
@@ -736,3 +738,174 @@ def test_decisions_and_estimate_survive_logout_and_new_session(django_user_model
     assert "R$ 25,00" in html
     assert "Aceito" in html
     assert "Descartado" in html
+
+
+def _make_pending_candidate(pk: int, *, estimated: str) -> PublicItem:
+    """A candidate whose PNCP result exists but whose awarded price is still missing."""
+    pi = PublicItem.objects.create(
+        id=pk,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=100 + pk,
+        item_number=1,
+        description=f"Candidato pendente {pk}",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal(estimated),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name=f"Órgão {pk}",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    itens = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/2026/{100 + pk}/itens",
+        fetched_at=datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC),
+        status_code=200,
+        payload=[{"numeroItem": 1, "temResultado": True}],
+    )
+    pi.raw_records.add(itens)
+    return pi
+
+
+def _awarded_result(price: float) -> RawRecord:
+    return RawRecord(
+        endpoint="/api/pncp/v1/orgaos/00000000000007/compras/2026/1/itens/1/resultados",
+        fetched_at=datetime.datetime(2026, 12, 22, 12, 5, tzinfo=datetime.UTC),
+        status_code=200,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": price,
+            }
+        ],
+    )
+
+
+def _patch_pncp_lookup(monkeypatch, fake) -> None:
+    # The decision reaches PNCP through the view's name; the default fetch uses candidates'.
+    monkeypatch.setattr(views, "fetch_item_results_network", fake)
+    monkeypatch.setattr(candidates, "fetch_item_results_network", fake)
+
+
+def _wait_for_lookup_threads() -> None:
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread() and thread.name.startswith(
+            "ThreadPoolExecutor"
+        ):
+            thread.join(timeout=5)
+
+
+def test_decide_fetches_the_awarded_price_records_it_and_shows_it(client, monkeypatch):
+    item = _make_item()
+    pi = _make_pending_candidate(8301, estimated="22.00")
+    calls: list[int] = []
+
+    def pncp_lookup(public_item, timeout=None, fetch_fn=None):
+        calls.append(public_item.pk)
+        return _awarded_result(10.00)
+
+    _patch_pncp_lookup(monkeypatch, pncp_lookup)
+
+    response = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": "accept", "item_id": item.id},
+    )
+
+    assert response.status_code == 200
+    assert calls == [pi.id]
+    pi.refresh_from_db()
+    assert pi.awarded_unit_price == Decimal("10.00")
+    assert ScreeningDecision.objects.filter(
+        item=item, candidate_id=pi.id, decision="accept"
+    ).exists()
+    assert "R$ 10,00" in response.content.decode()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_decide_answer_after_the_page_budget_changes_neither_price_nor_closing(client, monkeypatch):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    t_late = datetime.datetime(2026, 12, 22, 18, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    item = _make_item()
+    proc = item.procurement
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pi = _make_pending_candidate(8302, estimated="15.00")
+    ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    for pk in (8303, 8304):
+        ScreeningDecision.record(
+            item=item, candidate_id=_make_public_item(pk, price="20.00").id, decision="accept"
+        )
+    now[0] = t_close
+    PriceSurvey.close(proc)
+    closed_at = PriceSurvey.objects.get(procurement=proc).closed_at
+
+    release = threading.Event()
+
+    def late_pncp_lookup(public_item, timeout=None, fetch_fn=None):
+        release.wait(timeout=5)
+        return _awarded_result(10.00)
+
+    _patch_pncp_lookup(monkeypatch, late_pncp_lookup)
+    monkeypatch.setattr(views, "PAGE_FETCH_BUDGET_SECONDS", 0.05)
+
+    now[0] = t_late
+    started = time.monotonic()
+    response = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": "accept", "item_id": item.id},
+    )
+    elapsed = time.monotonic() - started
+    release.set()
+    _wait_for_lookup_threads()
+
+    assert response.status_code == 200
+    assert elapsed < 2, "the page must not wait for the lookup past the budget"
+    assert "estimado" in response.content.decode()
+    pi.refresh_from_db()
+    assert pi.awarded_unit_price is None
+    assert PriceSurvey.objects.get(procurement=proc).closed_at == closed_at
+
+
+@pytest.mark.django_db(transaction=True)
+def test_second_decision_does_not_open_another_pncp_lookup_after_a_late_answer(client, monkeypatch):
+    item = _make_item()
+    pi = _make_pending_candidate(8305, estimated="15.00")
+    release = threading.Event()
+    calls: list[int] = []
+
+    def late_pncp_lookup(public_item, timeout=None, fetch_fn=None):
+        calls.append(public_item.pk)
+        release.wait(timeout=5)
+        return _awarded_result(10.00)
+
+    _patch_pncp_lookup(monkeypatch, late_pncp_lookup)
+    monkeypatch.setattr(views, "PAGE_FETCH_BUDGET_SECONDS", 0.05)
+
+    for _ in range(2):
+        response = client.post(
+            reverse("pricing:decide", args=[pi.id]),
+            {"decision": "accept", "item_id": item.id},
+        )
+        assert response.status_code == 200
+    release.set()
+    _wait_for_lookup_threads()
+
+    assert calls == [pi.id]
+    assert ScreeningDecision.objects.filter(
+        item=item, candidate_id=pi.id, decision="accept"
+    ).exists()

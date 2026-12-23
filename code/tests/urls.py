@@ -33,6 +33,7 @@ pricing_patterns = (
             name="disregard",
         ),
         path("procurements/<int:procurement_id>/survey/", _stub_view, name="survey"),
+        path("procurements/<int:procurement_id>/survey/close/", _stub_view, name="close_survey"),
     ],
     "pricing",
 )

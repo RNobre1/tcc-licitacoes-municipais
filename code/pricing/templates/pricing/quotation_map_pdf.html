@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("{{ font_regular }}") format("woff2");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("{{ font_bold }}") format("woff2");
+  font-weight: 700;
+}
+@page {
+  size: A4 landscape;
+  margin: 14mm 12mm 16mm 12mm;
+  @bottom-left { content: "{{ footer }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 8pt; color: #000; }
+  @bottom-right { content: "página " counter(page) " de " counter(pages); font-family: "Atkinson Hyperlegible Next"; font-size: 8pt; color: #000; }
+  {% if demonstration %}@top-center { content: "{{ banner }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 9pt; font-weight: 700; color: #000; }{% endif %}
+}
+body {
+  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-size: 9.5pt;
+  color: #000;
+  background: #fff;
+}
+h1 { font-size: 16pt; margin: 0 0 4pt 0; }
+h2 { font-size: 12pt; margin: 14pt 0 6pt 0; break-after: avoid; }
+h3 { font-size: 10.5pt; margin: 8pt 0 3pt 0; break-after: avoid; }
+p { margin: 3pt 0; }
+dl { display: grid; grid-template-columns: 34mm 1fr; gap: 2pt 6pt; margin: 0; }
+dl.memo { grid-template-columns: 42mm 1fr 42mm 1fr; break-inside: avoid; }
+dt { font-weight: 700; }
+dd { margin: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 8.5pt; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+/* A price and its disregard justification are one group: they never split across pages. */
+tbody.price { break-inside: avoid; }
+th, td {
+  border: 0.5pt solid #000;
+  padding: 2pt 3pt;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+/* Identifiers (CNPJ, Número de controle) never break; the link may break inside its token. */
+.tok { overflow-wrap: anywhere; hyphens: manual; }
+table.prices { table-layout: fixed; }
+table.prices th, table.prices td { padding: 1pt 2.5pt; font-size: 8pt; line-height: 1.2; }
+.nowrap { white-space: nowrap; }
+th { font-weight: 700; }
+th.num, td.num { text-align: right; }
+td.num { white-space: nowrap; }
+.sec { break-before: auto; }
+.muted { font-size: 8.5pt; }
+.item h2 { margin-top: 8pt; }
+.item > p, .item > h3 { break-after: avoid; }
+.keep { break-after: avoid; }
+a { color: #000; }
+code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
+</style>
+</head>
+<body>
+
+<h1>{{ title }}</h1>
+<p><strong>Processo:</strong> {{ procurement_object }}</p>
+
+<dl>
+  <dt>Versão</dt><dd>{{ version }}</dd>
+  <dt>Emitido em</dt><dd>{{ issued_at }}</dd>
+  <dt>Pesquisa iniciada</dt><dd>{{ survey_started_at }}</dd>
+  <dt>Pesquisa encerrada</dt><dd>{{ survey_closed_at }}</dd>
+  <dt>Responsável</dt><dd>{{ responsible }}</dd>
+</dl>
+<p class="muted">{{ timezone_note }}</p>
+
+<h2>1. Metodologia</h2>
+<dl>
+  <dt>Método</dt><dd>{{ method }}</dd>
+  <dt>Justificativa</dt><dd>{{ justification }}</dd>
+  <dt>Fonte consultada</dt><dd>{{ source }}</dd>
+  <dt>Critério de preço discrepante</dt><dd>{{ criterion_name }}</dd>
+</dl>
+<p>{{ criterion_explanation }}</p>
+<p>{{ rounding_note }}</p>
+<p class="muted">Parâmetros: limiar de desvio {{ criterion_threshold }}; constante de escala {{ criterion_constant }}; piso de escala {{ criterion_floor }}; tolerância de distância {{ criterion_tolerance }}; mínimo para descarte automático {{ criterion_min_auto_discard }}; mínimo para triagem {{ criterion_min_screening }}.</p>
+
+<h2>2. Quadro-resumo</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Nº</th><th>Item</th><th class="num">Quantidade</th><th>Unidade</th>
+      <th class="num">Preços no cálculo</th><th class="num">Valor unitário estimado</th>
+      <th class="num">Valor total</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for row in summary %}
+    <tr>
+      <td>{{ row.number }}</td><td>{{ row.item_name }}</td>
+      <td class="num">{{ row.quantity }}</td><td>{{ row.unit }}</td>
+      <td class="num">{{ row.prices_in_calculation }}</td>
+      <td class="num">{{ row.unit_value }}</td><td class="num">{{ row.total_value }}</td>
+    </tr>
+  {% endfor %}
+    <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ map_total }}</th></tr>
+  </tbody>
+</table>
+
+<h2>3. Itens</h2>
+{% for item in items %}
+<div class="item">
+  <h2>3.{{ item.number }} Item {{ item.number }}: {{ item.name }}</h2>
+  <p>{{ item.description }}</p>
+  <p class="muted">Quantidade {{ item.quantity }} {{ item.unit }}. Valor unitário estimado {{ item.estimated_unit_value }}; valor total {{ item.total_value }}.</p>
+
+  <h3>Preços do cálculo</h3>
+  <table class="prices">
+    <colgroup>
+      <col style="width: 24%"><col style="width: 25%"><col style="width: 14%"><col style="width: 9%"><col style="width: 8%"><col style="width: 8%"><col style="width: 12%">
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Contratação</th><th>Registro no PNCP</th><th>Descrição de origem</th>
+        <th>Unidade e quantidade</th><th class="num">Preço</th><th>Data do resultado</th><th>Situação</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for p in item.prices %}
+    <tbody class="price">
+      <tr>
+        <td>
+          <strong>{{ p.agency }}</strong><br>
+          CNPJ <span class="nowrap">{{ p.agency_cnpj }}</span><br>
+          {{ p.buying_unit }}<br>
+          {{ p.municipality }}/{{ p.state }} · {{ p.modality }}
+        </td>
+        <td>
+          Número de controle <span class="nowrap">{{ p.control_number }}</span><br>
+          Item {{ p.item_number }}, resultado {{ p.result_sequence }}<br>
+          <a class="tok" href="{{ p.portal_address }}">{{ p.portal_address }}</a>
+        </td>
+        <td>{{ p.source_description }}</td>
+        <td>{{ p.source_quantity }} {{ p.source_unit }}</td>
+        <td class="num">{{ p.price }}</td>
+        <td class="nowrap">{{ p.result_date }}</td>
+        <td>
+          {{ p.situation }}<br>
+          <span class="muted">Consultado em {{ p.consulted_at }}</span>
+        </td>
+      </tr>
+      {% if p.disregard_justification %}
+      <tr class="disregard"><td colspan="7">Justificativa da desconsideração: {{ p.disregard_justification }}</td></tr>
+      {% endif %}
+    </tbody>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Memória do cálculo</h3>
+  <dl class="memo">
+    <dt>Média</dt><dd>{{ item.mean }}</dd>
+    <dt>Mediana</dt><dd>{{ item.median }}</dd>
+    <dt>Menor valor</dt><dd>{{ item.min_value }}</dd>
+    <dt>Método</dt><dd>{{ item.method }} ({{ item.method_source }})</dd>
+    <dt>Faixa do critério</dt><dd>de {{ item.band_lower }} a {{ item.band_upper }}</dd>
+    <dt>Preços contados</dt><dd>{{ item.count_screening }} na triagem; {{ item.count_calculation }} no cálculo</dd>
+    <dt>Justificativa do método</dt><dd>{{ item.method_change_justification }}</dd>
+    <dt>Justificativa do conjunto</dt><dd>{{ item.set_justification }}</dd>
+  </dl>
+</div>
+{% endfor %}
+
+<h2>4. Como conferir este documento</h2>
+<p><strong>Forma:</strong> {{ form }}, versão {{ form_version }}.</p>
+<p class="keep"><strong>Resumo SHA-256 (inteiro) do arquivo {{ attachment_name }}:</strong></p>
+<p class="keep">{{ sha256 }}</p>
+<ol>
+  <li>Extraia o anexo <strong>{{ attachment_name }}</strong> deste PDF.</li>
+  <li>Calcule o SHA-256 do arquivo extraído.</li>
+  <li>Compare o resultado com o resumo impresso acima. Os dois precisam ser idênticos.</li>
+  <li>Confira a assinatura digital do documento, feita fora deste sistema com o certificado do responsável.</li>
+  <li>Confira o carimbo de tempo com o arquivo <strong>{{ stamp_name }}</strong>, baixado no sistema, por exemplo com <code>ots verify -f {{ attachment_name }} {{ stamp_name }}</code>. O carimbo se confirma algumas horas depois da emissão.</li>
+</ol>
+
+</body>
+</html>

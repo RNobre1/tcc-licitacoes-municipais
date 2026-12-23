@@ -1,10 +1,13 @@
 import math
 import statistics
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from enum import StrEnum
+from typing import Any
+
+from ingestion.units import pricing_units_match
 
 from .candidates import Candidate
 
@@ -15,15 +18,33 @@ MAD_FLOOR = math.log(1.25) / MAD_OUTLIER_THRESHOLD
 MAD_MIN_AUTO_DISCARD_COUNT = 5
 MAD_MIN_SCREENING_COUNT = 3
 MAD_CRITERION_LABEL = "MAD sobre o logaritmo do preço"
-_CENTAVO = Decimal("0.01")
 
 
-def _quantize_displayed_lower(bound: float) -> Decimal:
-    return Decimal(str(bound)).quantize(_CENTAVO, rounding=ROUND_CEILING)
+def decimal_places(value: Decimal) -> int:
+    """Decimal places a value needs; trailing zeros do not count."""
+    exponent = value.normalize().as_tuple().exponent
+    return max(0, -exponent) if isinstance(exponent, int) else 0
 
 
-def _quantize_displayed_upper(bound: float) -> Decimal:
-    return Decimal(str(bound)).quantize(_CENTAVO, rounding=ROUND_FLOOR)
+def item_display_places(prices: Iterable[Decimal]) -> int:
+    """Decimal places of an item's figures: at least centavos, and enough for each of its prices.
+
+    Every price of the item then lies on the grid of these places, so the displayed band can round
+    inward to it without dropping a price that was used or inverting its ends.
+    """
+    return max([2, *(decimal_places(price) for price in prices)])
+
+
+def _grid(places: int) -> Decimal:
+    return Decimal(1).scaleb(-places)
+
+
+def _quantize_displayed_lower(bound: float, places: int) -> Decimal:
+    return Decimal(str(bound)).quantize(_grid(places), rounding=ROUND_CEILING)
+
+
+def _quantize_displayed_upper(bound: float, places: int) -> Decimal:
+    return Decimal(str(bound)).quantize(_grid(places), rounding=ROUND_FLOOR)
 
 
 class EstimationMethod(StrEnum):
@@ -72,6 +93,7 @@ class CriterionRange:
     upper: float
     display_lower: Decimal
     display_upper: Decimal
+    display_places: int
 
 
 @dataclass(frozen=True)
@@ -162,6 +184,29 @@ def resolve_estimation_method(
     if survey_method:
         return EstimationMethod(survey_method), EstimationMethodSource.SURVEY
     return None, None
+
+
+def eligible_calculation_price(candidate: Any | None, item_unit: str) -> Decimal | None:
+    """Return candidate's usable awarded price if its unit matches item_unit, else None."""
+    if candidate is None or not pricing_units_match(candidate.unit, item_unit):
+        return None
+    price = candidate.usable_calculation_price
+    if price is not None and price > Decimal("0.00"):
+        return price
+    return None
+
+
+def candidate_calculation_price(
+    candidate: Any | None,
+    item_unit: str,
+    *,
+    decision: str | None,
+    manually_disregarded: bool,
+) -> Decimal | None:
+    """Return the price a candidate brings to an item's calculation, or None."""
+    if decision != "accept" or manually_disregarded:
+        return None
+    return eligible_calculation_price(candidate, item_unit)
 
 
 def calculate_mean(prices: Sequence[Decimal]) -> Decimal:
@@ -282,30 +327,33 @@ def build_calculation_memo(
 
         median_price = math.exp(median_log)
         tolerance_threshold = MAD_OUTLIER_THRESHOLD + MAD_DISTANCE_TOLERANCE
+        places = item_display_places(price for _, price in usable)
         display_lower = _quantize_displayed_lower(
-            math.exp(median_log - tolerance_threshold * scale)
+            math.exp(median_log - tolerance_threshold * scale), places
         )
         display_upper = _quantize_displayed_upper(
-            math.exp(median_log + tolerance_threshold * scale)
+            math.exp(median_log + tolerance_threshold * scale), places
         )
         # Practically unreachable: ROUND_CEILING/ROUND_FLOOR keep quantized bounds inside the
         # tolerance interval except at sub-ULP float boundaries; kept as a defensive guard.
+        grid = _grid(places)
         if (
             display_lower < display_upper
             and abs(math.log(float(display_lower)) - median_log) / scale > tolerance_threshold
         ):
-            display_lower += _CENTAVO
+            display_lower += grid
         if (
             display_upper > display_lower
             and abs(math.log(float(display_upper)) - median_log) / scale > tolerance_threshold
         ):
-            display_upper -= _CENTAVO
+            display_upper -= grid
 
         criterion_range = CriterionRange(
             lower=median_price * math.exp(-MAD_OUTLIER_THRESHOLD * scale),
             upper=median_price * math.exp(MAD_OUTLIER_THRESHOLD * scale),
             display_lower=display_lower,
             display_upper=display_upper,
+            display_places=places,
         )
 
         for (candidate, price), log_price in zip(usable, log_prices, strict=True):

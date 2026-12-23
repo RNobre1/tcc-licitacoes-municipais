@@ -7,13 +7,12 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-from django.db import connections
+from django.db import connections, transaction
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from ingestion.units import pricing_units_match
 from pricing.models import (
     ESTIMATION_METHOD_CHOICES,
     ItemEstimation,
@@ -35,6 +34,7 @@ from .candidates import (
     ON_DEMAND_FETCH_TIMEOUT_SECONDS,
     Candidate,
     apply_fetched_item_result_record,
+    as_candidate,
     candidate_from_public_item,
     fetch_awarded_price_on_demand,
     fetch_item_results_network,
@@ -48,6 +48,7 @@ from .estimation import (
     EstimationMethod,
     PendingRequirement,
     build_calculation_memo,
+    eligible_calculation_price,
     requires_justification,
     resolve_estimation_method,
 )
@@ -160,6 +161,11 @@ class ItemEstimationSummary:
     estimated_value: Decimal | None
     pending: tuple[PendingRequirement, ...]
     pending_labels: tuple[str, ...]
+    calculation_memo: CalculationMemo | None = None
+    effective_method: str = ""
+    method_source: str = ""
+    method_justification: str = ""
+    sample_justification: str = ""
 
 
 @dataclass(frozen=True)
@@ -169,6 +175,7 @@ class ProcurementEstimationSummary:
     survey_pending: tuple[PendingRequirement, ...]
     survey_pending_labels: tuple[str, ...]
     item_summaries: dict[int, ItemEstimationSummary]
+    items: tuple[RequestedItem, ...] = ()
 
 
 def _corpus_index_cache_key(model: Any = None) -> str:
@@ -384,6 +391,36 @@ def record_screening_query(item, query_text: str, *, is_item_text: bool) -> None
         )
 
 
+def search_screening_results(
+    query: str,
+    *,
+    search_fn: Any = None,
+    limit: int = MAX_SCREENING_CANDIDATES,
+) -> list[Any]:
+    """Run the screening semantic search for a composed query under the mandatory date window.
+
+    The screen and the warm-up command both call this, so both ask the same question with the
+    same window and the same limit.
+    """
+    fn = search_fn or search_function
+    date_window = get_screening_date_window()
+    limit = max(0, min(limit, MAX_SCREENING_CANDIDATES))
+    return list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
+
+
+def screening_pairs(raw_results: list[Any]) -> list[tuple[Any, Any]]:
+    """Pair each search result with its score; a bare result gets None as its score."""
+    extracted: list[tuple[Any, Any]] = []
+    for res in raw_results:
+        if hasattr(res, "item") and hasattr(res, "score"):
+            extracted.append((res.item, res.score))
+        elif isinstance(res, tuple) and len(res) == 2:
+            extracted.append((res[0], res[1]))
+        else:
+            extracted.append((res, None))
+    return extracted
+
+
 def run_screening_search(
     item,
     expected_price: Decimal | None = None,
@@ -405,11 +442,8 @@ def run_screening_search(
             pncp_failure_count=0,
         )
 
-    fn = search_fn or search_function
-    date_window = get_screening_date_window()
-    limit = max(0, min(limit, MAX_SCREENING_CANDIDATES))
     try:
-        raw_results = list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
+        raw_results = search_screening_results(query, search_fn=search_fn, limit=limit)
     except Exception as exc:
         logger.warning(
             "Screening semantic search failed for item %s",
@@ -423,14 +457,7 @@ def run_screening_search(
             pncp_failure_count=0,
         )
 
-    extracted = []
-    for res in raw_results:
-        if hasattr(res, "item") and hasattr(res, "score"):
-            extracted.append((res.item, res.score))
-        elif isinstance(res, tuple) and len(res) == 2:
-            extracted.append((res[0], res[1]))
-        else:
-            extracted.append((res, None))
+    extracted = screening_pairs(raw_results)
 
     db_items = [
         public_item
@@ -726,7 +753,7 @@ def _compute_item_estimate_panel(
 
     calculation_candidates = []
     for raw_candidate in candidates:
-        candidate = _as_candidate(raw_candidate)
+        candidate = as_candidate(raw_candidate)
         if not isinstance(candidate, Candidate):
             raise TypeError(f"Expected Candidate, got {type(candidate).__name__}")
         calculation_candidates.append(candidate)
@@ -751,8 +778,7 @@ def _compute_item_estimate_panel(
         for c in calculation_candidates
         if (
             decisions.get(c.id) == ScreeningDecision.Decision.ACCEPT
-            and pricing_units_match(c.unit, item.unit)
-            and c.usable_calculation_price is not None
+            and eligible_calculation_price(c, item.unit) is not None
         )
     ]
     memo = build_calculation_memo(
@@ -849,14 +875,16 @@ def build_estimate_panel(
     )
 
 
-def summarize_procurement_estimation(
-    procurement,
+def summarize_loaded_procurement_estimation(
+    items: list[RequestedItem],
     *,
-    price_survey: PriceSurvey | None = None,
+    price_survey: PriceSurvey | None,
+    item_estimations: dict[int, ItemEstimation],
+    accepted_ids_by_item: dict[int, list[int]],
+    manual_disregards_by_item: dict[int, dict[int, str]],
+    public_items: dict[int, Any],
 ) -> ProcurementEstimationSummary:
-    """Batch-compute item estimated values and survey/item pending requirements."""
-    from ingestion.models import PublicItem
-
+    """Compute estimation summary from pre-loaded (or locked) survey/item/decision rows."""
     survey_method = price_survey.estimation_method if price_survey is not None else ""
     survey_pending: list[PendingRequirement] = []
     if price_survey is None or not price_survey.methodology_justification.strip():
@@ -864,47 +892,17 @@ def summarize_procurement_estimation(
     survey_pending_tuple = tuple(survey_pending)
     survey_pending_labels = tuple(PENDING_REQUIREMENT_LABELS[p] for p in survey_pending_tuple)
 
-    items = list(procurement.items)
     if not items:
         return ProcurementEstimationSummary(
             survey_pending=survey_pending_tuple,
             survey_pending_labels=survey_pending_labels,
             item_summaries={},
+            items=(),
         )
-
-    item_ids = [item.id for item in items]
-    item_estimations = {
-        est.item_id: est for est in ItemEstimation.objects.filter(item_id__in=item_ids)
-    }
-
-    accepted_ids_by_item: dict[int, list[int]] = {item_id: [] for item_id in item_ids}
-    manual_disregards_by_item: dict[int, dict[int, str]] = {item_id: {} for item_id in item_ids}
-    all_candidate_ids: set[int] = set()
-    for row_item_id, candidate_id, manually_disregarded, disregard_justification in (
-        ScreeningDecision.objects.filter(
-            item_id__in=item_ids,
-            decision=ScreeningDecision.Decision.ACCEPT,
-        )
-        .order_by("candidate_id")
-        .values_list(
-            "item_id",
-            "candidate_id",
-            "manually_disregarded",
-            "disregard_justification",
-        )
-    ):
-        accepted_ids_by_item[row_item_id].append(candidate_id)
-        all_candidate_ids.add(candidate_id)
-        if manually_disregarded:
-            manual_disregards_by_item[row_item_id][candidate_id] = disregard_justification
-
-    public_items = (
-        PublicItem.objects.in_bulk(sorted(all_candidate_ids)) if all_candidate_ids else {}
-    )
 
     item_summaries: dict[int, ItemEstimationSummary] = {}
     for item in items:
-        accepted_ids = accepted_ids_by_item[item.id]
+        accepted_ids = accepted_ids_by_item.get(item.id, [])
         panel_candidates, _ = _resolve_accepted_candidates(
             item, accepted_ids, public_items=public_items
         )
@@ -915,7 +913,7 @@ def summarize_procurement_estimation(
             panel_candidates,
             survey_method=survey_method,
             item_estimation=item_estimations.get(item.id),
-            manual_disregards=manual_disregards_by_item[item.id],
+            manual_disregards=manual_disregards_by_item.get(item.id, {}),
         )
 
         pending: list[PendingRequirement] = []
@@ -933,12 +931,125 @@ def summarize_procurement_estimation(
             estimated_value=panel["estimated_value"],
             pending=pending_tuple,
             pending_labels=tuple(PENDING_REQUIREMENT_LABELS[p] for p in pending_tuple),
+            calculation_memo=panel["calculation_memo"],
+            effective_method=panel["estimation_method"],
+            method_source=panel["method_source"],
+            method_justification=panel["method_justification"],
+            sample_justification=panel["sample_justification"],
         )
 
     return ProcurementEstimationSummary(
         survey_pending=survey_pending_tuple,
         survey_pending_labels=survey_pending_labels,
         item_summaries=item_summaries,
+        items=tuple(items),
+    )
+
+
+@dataclass(frozen=True)
+class EstimationRows:
+    """Rows the estimation summary reads, each table loaded once."""
+
+    items: list[RequestedItem]
+    item_estimations: dict[int, ItemEstimation]
+    accepted_ids_by_item: dict[int, list[int]]
+    manual_disregards_by_item: dict[int, dict[int, str]]
+    public_items: dict[int, Any]
+
+
+def load_estimation_rows(procurement, *, lock: bool = False) -> EstimationRows:
+    """Read the summary's rows, each table once. With lock, take them FOR UPDATE in RF28 order:
+    requested items, item estimations, screening decisions, public items."""
+    from ingestion.models import PublicItem
+
+    items_query = procurement.requested_items.order_by("id")
+    items = list(items_query.select_for_update() if lock else items_query)
+    if not items:
+        return EstimationRows(
+            items=[],
+            item_estimations={},
+            accepted_ids_by_item={},
+            manual_disregards_by_item={},
+            public_items={},
+        )
+
+    item_ids = [item.id for item in items]
+    estimations_query = ItemEstimation.objects.filter(item_id__in=item_ids).order_by("pk")
+    item_estimations = {
+        est.item_id: est
+        for est in (estimations_query.select_for_update() if lock else estimations_query)
+    }
+
+    decisions_query = ScreeningDecision.objects.filter(
+        item_id__in=item_ids,
+        decision=ScreeningDecision.Decision.ACCEPT,
+    ).order_by("pk")
+    if lock:
+        decisions_query = decisions_query.select_for_update()
+    accepted_ids_by_item: dict[int, list[int]] = {item_id: [] for item_id in item_ids}
+    manual_disregards_by_item: dict[int, dict[int, str]] = {item_id: {} for item_id in item_ids}
+    for (
+        row_item_id,
+        candidate_id,
+        manually_disregarded,
+        disregard_justification,
+    ) in decisions_query.values_list(
+        "item_id",
+        "candidate_id",
+        "manually_disregarded",
+        "disregard_justification",
+    ):
+        accepted_ids_by_item[row_item_id].append(candidate_id)
+        if manually_disregarded:
+            manual_disregards_by_item[row_item_id][candidate_id] = disregard_justification
+    for accepted_ids in accepted_ids_by_item.values():
+        accepted_ids.sort()
+
+    candidate_ids = sorted({cid for ids in accepted_ids_by_item.values() for cid in ids})
+    public_items: dict[int, Any] = {}
+    if candidate_ids:
+        public_query = PublicItem.objects.filter(pk__in=candidate_ids).order_by("pk")
+        public_items = {
+            pi.pk: pi for pi in (public_query.select_for_update() if lock else public_query)
+        }
+
+    return EstimationRows(
+        items=items,
+        item_estimations=item_estimations,
+        accepted_ids_by_item=accepted_ids_by_item,
+        manual_disregards_by_item=manual_disregards_by_item,
+        public_items=public_items,
+    )
+
+
+def summarize_procurement_estimation(
+    procurement,
+    *,
+    price_survey: PriceSurvey | None = None,
+) -> ProcurementEstimationSummary:
+    """Batch-compute item estimated values and survey/item pending requirements."""
+    rows = load_estimation_rows(procurement)
+    return summarize_loaded_procurement_estimation(
+        rows.items,
+        price_survey=price_survey,
+        item_estimations=rows.item_estimations,
+        accepted_ids_by_item=rows.accepted_ids_by_item,
+        manual_disregards_by_item=rows.manual_disregards_by_item,
+        public_items=rows.public_items,
+    )
+
+
+def can_close_price_survey(
+    price_survey: PriceSurvey | None,
+    estimation_summary: ProcurementEstimationSummary,
+) -> bool:
+    """Return whether the survey is started, has items, and has zero pending requirements."""
+    return bool(
+        price_survey is not None
+        and price_survey.started_at is not None
+        and estimation_summary.item_summaries
+        and not estimation_summary.survey_pending
+        and all(not s.pending for s in estimation_summary.item_summaries.values())
     )
 
 
@@ -946,24 +1057,6 @@ def get_item_decisions(item) -> dict[int, str]:
     if item is None:
         return {}
     return dict(ScreeningDecision.objects.filter(item=item).values_list("candidate_id", "decision"))
-
-
-def _as_candidate(candidate: Any) -> Candidate:
-    if isinstance(candidate, demo_data.PriceCandidate):
-        return Candidate(
-            id=candidate.id,
-            description=candidate.description,
-            unit=candidate.unit,
-            quantity=candidate.quantity,
-            agency=candidate.agency,
-            date=candidate.date,
-            source=candidate.source,
-            provenance=candidate.provenance,
-            similarity=candidate.similarity,
-            awarded_unit_price=candidate.price,
-            item_id=candidate.item_id,
-        )
-    return candidate
 
 
 def _resolve_accepted_candidates(
@@ -984,7 +1077,7 @@ def _resolve_accepted_candidates(
     out_of_list_accepted_count = 0
     for accepted_id in accepted_ids:
         if accepted_id in current_by_id:
-            panel_candidates.append(_as_candidate(current_by_id[accepted_id]))
+            panel_candidates.append(as_candidate(current_by_id[accepted_id]))
             continue
 
         public_item = public_items.get(accepted_id)
@@ -995,7 +1088,7 @@ def _resolve_accepted_candidates(
 
         demo_candidate = demo_data.get_candidate(accepted_id)
         if demo_candidate is not None and demo_candidate.item_id == item.id:
-            panel_candidates.append(_as_candidate(demo_candidate))
+            panel_candidates.append(as_candidate(demo_candidate))
             out_of_list_accepted_count += 1
 
     return panel_candidates, out_of_list_accepted_count
@@ -1038,6 +1131,43 @@ def build_item_estimate_panel(
     return estimate, out_of_list_accepted_count
 
 
+def _fetch_awarded_price_within_page_budget(public_item: Any) -> None:
+    """Apply the PNCP awarded price only if the lookup ends within the page budget.
+
+    Only the network lookup runs on the worker thread. The page thread applies an answer that
+    arrives in time; a late one is recorded as a failure, so nothing is written after the
+    response leaves and a second click does not open another lookup.
+    """
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    if not has_pending_result(public_item) or is_fetch_failure_cached(public_item):
+        return
+
+    def _fetch_network_only() -> Any:
+        try:
+            return fetch_item_results_network(public_item, timeout=ON_DEMAND_FETCH_TIMEOUT_SECONDS)
+        finally:
+            connections.close_all()
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(_fetch_network_only)
+    done, _ = wait([future], timeout=PAGE_FETCH_BUDGET_SECONDS)
+    executor.shutdown(wait=False, cancel_futures=True)
+    if not done:
+        record_fetch_failure(public_item)
+        return
+    try:
+        record = future.result()
+    except httpx.PoolTimeout:
+        # Local connection-pool contention is not a PNCP outage; retry on next open.
+        return
+    except Exception:
+        record_fetch_failure(public_item)
+        return
+    with contextlib.suppress(Exception):
+        apply_fetched_item_result_record(public_item, record)
+
+
 @require_POST
 def decide(request, candidate_id):
     from ingestion.models import PublicItem
@@ -1076,7 +1206,7 @@ def decide(request, candidate_id):
     item_unit = item.unit
 
     if pi is not None:
-        fetch_awarded_price_on_demand(pi)
+        _fetch_awarded_price_within_page_budget(pi)
         candidate = candidate_from_public_item(pi, item_id=item_id)
 
     ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=decision)
@@ -1126,6 +1256,8 @@ def screening(request, item_id):
         raise Http404("Item not found")
 
     procurement = get_procurement_for_item(item_id)
+    if procurement is not None:
+        PriceSurvey.record_started(procurement)
 
     raw_expected_price = request.GET.get("expected_price")
     expected_price = parse_expected_price(raw_expected_price)
@@ -1253,6 +1385,39 @@ def survey(request, procurement_id: int):
 
 
 @require_POST
+def close_survey(request, procurement_id: int):
+    """Close a procurement price survey when eligible; idempotent if already closed."""
+    procurement = get_procurement(procurement_id)
+    if procurement is None:
+        raise Http404("Procurement not found")
+
+    with transaction.atomic():
+        price_survey = (
+            PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
+        )
+        if price_survey is not None and price_survey.closed_at is not None:
+            return redirect("procurement:detail", procurement_id=procurement.id)
+
+        estimation_summary = summarize_procurement_estimation(
+            procurement, price_survey=price_survey
+        )
+        if not can_close_price_survey(price_survey, estimation_summary):
+            if price_survey is None or price_survey.started_at is None:
+                message = "Pesquisa ainda não iniciada."
+            elif not estimation_summary.item_summaries:
+                message = "Nenhum item cadastrado."
+            else:
+                message = "Há pendências na pesquisa ou nos itens."
+            return HttpResponseBadRequest(
+                message,
+                content_type="text/plain; charset=utf-8",
+            )
+
+        PriceSurvey.close(procurement)
+    return redirect("procurement:detail", procurement_id=procurement.id)
+
+
+@require_POST
 def item_method(request, item_id: int):
     """Save or reset item-level estimation method override and return OOB estimate panel."""
     item = get_item(item_id)
@@ -1333,7 +1498,7 @@ def disregard(request, item_id: int, candidate_id: int):
         candidate = candidate_from_public_item(pi, item_id=item.id)
     else:
         raw_demo = demo_data.get_candidate(candidate_id)
-        candidate = _as_candidate(raw_demo) if raw_demo is not None else None
+        candidate = as_candidate(raw_demo) if raw_demo is not None else None
 
     if candidate is None:
         raise Http404("Candidate not found")

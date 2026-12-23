@@ -1,7 +1,7 @@
 ---
 tipo: decisão
 data: 2026-12-22
-status: aceita pelo autor; a apresentar à orientação em 12/01/2027
+status: aceita pelo autor, com um ponto reaberto (C43); a apresentar à orientação em 12/01/2027
 tags: [decisão-relevante, avaliação, r3, c42, c34, intervalo, bloco, amostra, sorteio]
 ---
 
@@ -64,8 +64,9 @@ dentro da conta e a pausa a cada dois pares de blocos.
   explica em poucas linhas na banca.
 - **Blocos de três ficam no meio do caminho.** Com a semelhança entre itens
   vizinhos variando de 0,2 a 0,6, a cobertura do t fica em 92% a 93%, contra
-  81% a 92% com blocos de cinco. Blocos de dois chegariam a 93% a 95%, com mais
-  trocas de ferramenta.
+  81% a 92% com blocos de cinco. A medição da noite de 22/12, com a ordem dos
+  blocos que o protocolo manda, dá 90% a 93%, e é ela que o texto cita. Blocos
+  de dois chegariam a 93% a 95%, com mais trocas de ferramenta.
 - **Quarenta itens** compram de volta parte do poder que o t custa. Para uma
   redução verdadeira de 50%, o R3 sai aceito em 82% das vezes com σ de 0,5 e em
   45% com σ de 0,8.
@@ -85,6 +86,29 @@ dentro da conta e a pausa a cada dois pares de blocos.
   parecido, o intervalo ainda cobre um pouco menos do que diz.
 - A tabela de poder da decisão de 14/12 deixa de valer. Vale a da nota de
   pesquisa, com o desenho verdadeiro.
+
+## Correção na noite de 22/12: o bloco tem três, a sequência chega a seis
+
+A revisão independente do código mostrou que a frase "no máximo três itens
+seguidos da mesma condição", na seção "Decisão", não descreve o que o protocolo
+faz. O bloco tem até três itens. Os blocos andam aos pares, com uma moeda por
+par, como o protocolo de 08/12 manda, e dois pares vizinhos podem se emendar em
+até seis itens da mesma condição.
+
+As duas regras não cabem juntas: ou uma moeda por par, ou no máximo três
+seguidos. A escolha é do autor e está aberta como C43. Até ela fechar, o gerador
+da página segue com uma moeda por par, e a outra ordem fica pronta como opção. A
+medição está na seção 3.1 da nota de pesquisa. Nada disso muda o sorteio dos 40
+itens nem a conta do intervalo.
+
+## O que a própria fonte recomenda e esta decisão não segue
+
+A revisão do texto apontou que Motulsky, a fonte do intervalo, recomenda usar de
+rotina a variante de Welch, com uma variância para cada condição (p. 19). A
+decisão do autor foi só o t comum. Na simulação, os dois cobriram na mesma
+proporção em todos os cenários, porque as condições dividem os itens quase ao
+meio, que é o caso em que a fonte diz que a escolha pesa menos. O texto declara a
+recomendação e o motivo.
 
 ## Critério de revisão
 

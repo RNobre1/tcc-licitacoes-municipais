@@ -195,6 +195,22 @@ def test_parse_decimal_br():
     assert _parse_decimal_br(" 0,50 ") == Decimal("0.50")
 
 
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("1.650", Decimal("1650")),
+        ("30.000", Decimal("30000")),
+        ("2.352", Decimal("2352")),
+        ("1.234.567", Decimal("1234567")),
+        ("510", Decimal("510")),
+        ("25.00", Decimal("25.00")),
+        ("25,00", Decimal("25.00")),
+    ],
+)
+def test_parse_decimal_br_reads_dot_groups_of_three_digits_as_thousands(raw, expected):
+    assert _parse_decimal_br(raw) == expected
+
+
 def test_parser_fails_on_missing_price_date():
     text = SYNTHETIC_REPORT_TEXT.replace("Data: 10/05/2026 09:00", "")
     with pytest.raises(ParseError, match="missing date"):

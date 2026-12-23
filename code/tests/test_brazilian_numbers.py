@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from config.numbers import parse_brazilian_decimal
+from config.numbers import is_thousands_only, parse_brazilian_decimal
 from pricing.formatting import format_decimal
 
 
@@ -80,3 +80,13 @@ def test_parse_brazilian_decimal_refuses_ambiguous_or_invalid_inputs(raw):
 def test_format_decimal_round_trips_through_parse_brazilian_decimal(value):
     displayed = format_decimal(value)
     assert parse_brazilian_decimal(displayed) == value
+
+
+@pytest.mark.parametrize("raw", ["1.650", "30.000", "2.352", "1.234.567"])
+def test_is_thousands_only_accepts_dot_groups_of_three_digits(raw):
+    assert is_thousands_only(raw)
+
+
+@pytest.mark.parametrize("raw", ["25.00", "1.234,56", "510", "0.500", "1.5", "1.2345", "01.650"])
+def test_is_thousands_only_refuses_any_other_shape(raw):
+    assert not is_thousands_only(raw)

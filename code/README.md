@@ -117,6 +117,7 @@ uv run --env-file .env python manage.py prune_index
 ```
 
 - `prune_index` derives the collection name from `--model` and `--revision` (matching `index_public_items` defaults) without loading the embedding model, scrolls point IDs in batches (`--batch-size`, default `1000`), and deletes points absent from PostgreSQL.
+- `warm_screenings <procurement_id> [<procurement_id> ...]` stores the awarded prices of the screening candidates of every item of the given procurements before the screen is opened, recording no survey start, no screening query and no decision; it exits with an error while a lookup still fails, and rerunning it fetches only what is missing.
 
 ## Daily Index Update (A3)
 
@@ -130,7 +131,7 @@ uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
 
 - **Idempotency & slice isolation:** Re-running `update_daily_index --date YYYY-MM-DD` skips purchases already stored in `RawRecord`, updates `PublicItem` rows idempotently within the target day without overwriting existing awarded prices or `/resultados` provenance, and upserts Qdrant points by `PublicItem.pk` without touching other dates.
 - **Estimated price only until D17:** Items entering through `update_daily_index` carry only the estimated price (`estimated_unit_price`) until D17 (awarded-price collection), because `temResultado` is captured the next day (`items_with_result` in the log) and never refreshed by this routine.
-- **Recovery after failure:** If a night fails or a modality stops partway through, re-run that date safely with `update_daily_index --date YYYY-MM-DD`.
+- **Recovery after failure:** If a night fails or a modality stops partway through, re-run that date safely with `update_daily_index --date YYYY-MM-DD`, or let `catch_up_daily_index` resume every unfinished day at once (see the next section).
 - **Dry run (`--dry-run`):** Fetches and counts the target day's publications, purchases, and items without writing to PostgreSQL, Qdrant, or the nightly log.
 - **Nightly log (`show_daily_index_log`):** Each non-dry run appends one JSON line to `~/.local/state/preparatory-phase-support/daily_index_runs.jsonl` (outside the repository; override with `--log-file`) recording `started_at`, `finished_at`, `duration_seconds`, public counts (purchases, items, `items_with_result`, points), and failure reasons (exception class and HTTP status, never raw payloads). No confidential prices (`expected_price` / `secret_budget` estimates) or user data are ever logged. If building a purchase fails, the shared builder may print the database error (which can include public PNCP item data) to `stderr` (the `launchd` error log), while the JSONL log keeps the exception class and HTTP status only. Inspect the previous night's run with:
   ```bash
@@ -138,6 +139,31 @@ uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
   uv run --env-file .env python manage.py show_daily_index_log --date 2026-12-20
   uv run --env-file .env python manage.py show_daily_index_log --last 5 --json
   ```
+
+### Catch-up, stop and resume
+
+`catch_up_daily_index` runs every day from the first logged day up to yesterday that has no successful run, one daily run per day. Days that never ran or failed come first, in date order; days with partial failures come last. A run counts as successful only when it started after its day ended:
+
+```bash
+uv run --env-file .env python manage.py catch_up_daily_index --list
+uv run --env-file .env python manage.py catch_up_daily_index
+uv run --env-file .env python manage.py catch_up_daily_index --until 2026-12-20 --max-days 5
+uv run --env-file .env python manage.py catch_up_daily_index --rate-limit 1 --concurrency 2
+```
+
+- `--list` shows the pending days and their last status, without fetching anything.
+- `--until YYYY-MM-DD` sets the last day to catch up (default: yesterday in `America/Sao_Paulo`; later dates are refused).
+- `--max-days N` runs at most N pending days in this pass; run the command again for the rest.
+- `--rate-limit` (PNCP requests per second) and `--concurrency` (purchases fetched in parallel, from 1 to 8) apply to both commands. The defaults are `2.0` and `3` for `update_daily_index` and `6.0` and `8` for `catch_up_daily_index`; `--request-timeout` (seconds to wait for each PNCP response) defaults to `90` for both. At 2 requests per second the rate limit, not PNCP, was the bottleneck, and the afternoon publications pages took 28 to 34 seconds each, so the old 30-second timeout cut some of them short.
+- Each day prints a `start` line and an `end` line with its status, purchase and item counts, and duration.
+
+**Stopping and resuming.** Ctrl-C (SIGINT) or SIGTERM lets the indexing batch already in flight finish. The stop is checked before each PNCP request, retries included, so no new request is sent after it. A request already sent cannot be recalled: the day stops only when that request answers or reaches `--request-timeout` (90 seconds by default). A purchase that is still waiting for another PNCP request is abandoned, not waited for: it writes nothing and is fetched again on resume (at most `--concurrency` purchases are affected). The day is recorded as `interrupted` in the log, and the command exits with `130` (SIGINT) or `143` (SIGTERM). Run the same command again to resume: purchases already stored are skipped, and indexing skips a Qdrant point whose stored payload already matches the current `PublicItem`. Known limit: the payload identifies neither the description nor the item itself. A changed description alone does not refresh that point's vector, and after restoring a PostgreSQL copy while Qdrant stays as it was, old vectors can remain under other items. The remedy for either is `index_public_items`, which skips nothing.
+
+**PNCP unreachable.** The catch-up command gives each publications listing call (one per modality) a budget of 10 minutes during an outage, then fails that day. The budget counts the waits and failed requests since its last answer, and every answered request gives the whole budget back: a long list with rate-limit blocks along the way finishes, while a PNCP that stops answering fails the day 10 minutes after its last answer. A rate-limit block (429) makes a listing wait 45 seconds before retrying, then back off. A request's timeout never exceeds the budget left; the retry that follows a wait cut to the budget still gets one request, with a timeout of at least 1 second. A listing that is down from the first modality therefore fails the day after about 10 minutes, and time spent earlier in the day does not shorten the budget of a later listing. Two failed days in a row stop the pass with a `PNCP is unreachable` message; run the same command later and it resumes from the first unfinished day. The nightly `update_daily_index` keeps its long retry patience (about 55 minutes of backoff per request), because it runs unattended.
+
+**Partial failures.** A day that finishes with failures does not stop a catch-up pass. Those days are listed at the end, are not `success` in the log, and are retried by the next run. `update_daily_index` exits non-zero when it finishes with failures.
+
+**One writing run at a time.** `update_daily_index` and `catch_up_daily_index` take an exclusive lock, `daily_index.lock` beside the run log. A second writing run stops at once with `Another daily index run is already active`, before it fetches anything. `--dry-run` and `--list` do not take the lock. The kernel releases the lock when its holder exits, even if killed, so a crash never leaves it behind.
 
 ### Scheduling on macOS (`launchd`)
 
@@ -165,6 +191,30 @@ A template LaunchAgent plist is provided at [`deploy/br.dev.rnobre.tcc-daily-ind
    launchctl bootout "gui/$(id -u)" ~/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist
    rm ~/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist
    ```
+
+## Quotation Map PDF and Timestamp
+
+The quotation map PDF is rendered by WeasyPrint 70.0, which needs Pango and HarfBuzz from the system:
+
+- Ubuntu (also used by CI): `sudo apt-get install --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`.
+- macOS with Homebrew: `brew install pango`. dyld does not search Homebrew's library path for bare names, so set `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` in `.env` (`/usr/local/lib` on Intel Macs).
+
+Issuing a map stamps it with OpenTimestamps. Only the SHA-256 of the canonical data file is sent, to the four public aggregators of the official client; the proof is stored once at least two of them answer. Set `QUOTATION_MAP_STAMPING_ENABLED=false` to make no network call from issuance or from the command below. Bitcoin confirmation comes later, so run this periodically:
+
+```bash
+uv run --env-file .env python manage.py update_quotation_map_timestamps
+```
+
+The command sends the stamps still missing and asks the whitelisted calendars for the Bitcoin attestation. It prints counts only. The procurement page shows one of three states: `carimbo pendente`, `carimbo enviado, aguardando confirmação` or `carimbo confirmado no bloco N`; the `.ots` proof is downloadable once it exists.
+
+## Field Test Summary (C40)
+
+The January field test is described, never decided: R3 stays with the timing session. The condition of the first quotation is drawn once, before the field test starts, and the next ones alternate by whole procurement. The conditions are `system` and `current_tool`, the same vocabulary as the timing session. The analysis reports the time per item of each quotation, the geometric mean per condition and the ratio system over current; it has no interval, no test and no threshold. The log format and a synthetic example are in the docstring of `evaluation/battery/field_test_analysis.py`.
+
+```
+uv run --env-file .env python manage.py draw_field_test_start --seed <N> --output <draw.json>
+uv run --env-file .env python manage.py analyze_field_test --log <log.json> [--start <draw.json>] [--output <analysis.json>]
+```
 
 ## Testing
 

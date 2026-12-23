@@ -40,6 +40,8 @@ _ASSET_EXTENSIONS = (
     ".yml",
 )
 _DEMO_CODE_RE = re.compile(r"^DEMO-\d+/\d{4}-\d{2}$")
+# Exact PDF/A conformance name passed to WeasyPrint; it is not a Hugging Face repository.
+_PDF_CONFORMANCE_NAMES = frozenset({"pdf/a-3u"})
 _TIMEZONES = zoneinfo.available_timezones()
 _MODEL_VAR_NAMES = {"DEFAULT_MODEL", "MODEL_NAME", "EMBEDDING_MODEL", "SYSTEM_MODEL"}
 _MODEL_CALL_NAMES = {
@@ -64,6 +66,8 @@ def _is_non_model_slash_literal(value: str) -> bool:
     if value in _TIMEZONES:
         return True
     if value.startswith(_MIME_PREFIXES):
+        return True
+    if value in _PDF_CONFORMANCE_NAMES:
         return True
     if value.lower().endswith(_ASSET_EXTENSIONS):
         return True
@@ -405,7 +409,7 @@ def test_arctic_battery_vector_test_skips_with_clear_reason_when_files_absent(
     monkeypatch.setattr(mod, "ARCTIC_VECTORS_DIR", tmp_path / "missing_arctic")
 
     with pytest.raises(pytest.skip.Exception, match="Recorded Arctic battery files are absent"):
-        mod.test_arctic_system_model_matches_recorded_battery_query_vectors()
+        mod.test_arctic_system_model_matches_recorded_battery_query_vectors(monkeypatch)
 
 
 def test_no_hardcoded_hf_model_ids_outside_single_source_of_truth(tmp_path: Path):

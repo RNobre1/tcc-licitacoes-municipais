@@ -810,3 +810,55 @@ def test_run_price_guess_draw_additional_error_branches(tmp_path: Path):
     rep_c_path.write_text(json.dumps(rep_c_data, indent=2), encoding="utf-8")
     with pytest.raises(ValueError, match="missing from quotation report"):
         run_price_guess_draw(eval_dir=miss_rep_dir, output_dir=miss_rep_dir / "palpites")
+
+
+def test_i1_price_guess_draw_common_errors_omit_identifiers(tmp_path: Path):
+    from evaluation.battery.price_guess_draw import run_price_guess_draw
+
+    sentinels = ("Demo_Cotacao_A", "Demo_Cotacao_B", "Demo_Cotacao_C", "I001", "I002")
+
+    # 1. Duplicate report_id across quotation report files (via draw_common.load_quotation_reports)
+    dup_rep_dir = _build_demo_eval_dir(tmp_path / "pg_dup_rep")
+    rep_b_copy = json.loads((dup_rep_dir / "Demo_Cotacao_B.json").read_text(encoding="utf-8"))
+    rep_b_copy["report_id"] = "Demo_Cotacao_A"
+    (dup_rep_dir / "Demo_Cotacao_B_dup.json").write_text(
+        json.dumps(rep_b_copy, indent=2), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="Duplicate quotation report_id") as exc:
+        run_price_guess_draw(eval_dir=dup_rep_dir, output_dir=dup_rep_dir / "palpites")
+    for s in sentinels:
+        assert s not in str(exc.value), f"Sentinel {s!r} leaked in: {exc.value!r}"
+
+    # 2. Ambiguous query match in draw_common.resolve_sample_exclusions
+    amb_dir = _build_demo_eval_dir(tmp_path / "pg_amb")
+    rep_a_path = amb_dir / "Demo_Cotacao_A.json"
+    rep_a_data = json.loads(rep_a_path.read_text(encoding="utf-8"))
+    rep_a_data["items"][2]["short_description"] = rep_a_data["items"][1]["short_description"]
+    rep_a_data["items"][2]["description"] = rep_a_data["items"][1]["description"]
+    rep_a_path.write_text(json.dumps(rep_a_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="ambiguously") as exc:
+        run_price_guess_draw(eval_dir=amb_dir, output_dir=amb_dir / "palpites")
+    for s in sentinels:
+        assert s not in str(exc.value), f"Sentinel {s!r} leaked in: {exc.value!r}"
+
+    # 3. Inconsistent consulta in draw_common.resolve_sample_exclusions
+    inc_dir = _build_demo_eval_dir(tmp_path / "pg_inc")
+    pa_path = inc_dir / "julgamento" / "pares-amostra.json"
+    pa_data = json.loads(pa_path.read_text(encoding="utf-8"))
+    pa_data[1]["consulta"] = "Different query for same sample item code"
+    pa_path.write_text(json.dumps(pa_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="inconsistent") as exc:
+        run_price_guess_draw(eval_dir=inc_dir, output_dir=inc_dir / "palpites")
+    for s in sentinels:
+        assert s not in str(exc.value), f"Sentinel {s!r} leaked in: {exc.value!r}"
+
+    # 4. Duplicate item_number in quotation report via draw_common.load_quotation_reports
+    dup_num_dir = _build_demo_eval_dir(tmp_path / "pg_dup_num")
+    rep_c_path = dup_num_dir / "Demo_Cotacao_C.json"
+    rep_c_data = json.loads(rep_c_path.read_text(encoding="utf-8"))
+    rep_c_data["items"][1]["item_number"] = 1
+    rep_c_path.write_text(json.dumps(rep_c_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="2nd item.*3rd quotation report") as exc:
+        run_price_guess_draw(eval_dir=dup_num_dir, output_dir=dup_num_dir / "palpites")
+    for s in sentinels:
+        assert s not in str(exc.value), f"Sentinel {s!r} leaked in: {exc.value!r}"

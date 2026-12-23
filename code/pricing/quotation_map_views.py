@@ -1,0 +1,94 @@
+"""Issuance and downloads of the quotation map. Login only (global middleware); POST only to issue.
+
+None of these views logs the description, the price, or the responsible person: the error response
+gives the reason to the user, and the log is left out.
+"""
+
+import logging
+
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.views.decorators.http import require_GET, require_POST
+
+from pricing import issuance, quotation_map_stamp
+from pricing.formatting import format_grouped_price
+from pricing.issuance import QuotationMapIssuanceRefused
+from pricing.models import IssuedQuotationMap
+from pricing.quotation_map_pdf import (
+    data_file_name,
+    download_stem,
+    render_quotation_map_pdf,
+    stamp_file_name,
+)
+from procurement.models import Procurement
+
+DOWNLOAD_KINDS = {
+    "pdf": "application/pdf",
+    "dados": "application/json",
+    "carimbo": "application/octet-stream",
+}
+
+logger = logging.getLogger(__name__)
+
+
+def _refusal_text(refused: QuotationMapIssuanceRefused) -> str:
+    lines = list(refused.reasons)
+    for gap in refused.gaps:
+        agency = gap.agency_name or "órgão não identificado"
+        lines.append(
+            f"Item {gap.item_number}, candidato {gap.candidate_id}, "
+            f"preço {format_grouped_price(gap.price)} ({agency}): "
+            f"{gap.missing_summary} {gap.action_hint}"
+        )
+    return "\n".join(lines)
+
+
+@require_POST
+def issue_quotation_map(request, procurement_id: int):
+    procurement = get_object_or_404(Procurement, pk=procurement_id)
+    try:
+        record = issuance.issue_quotation_map(
+            procurement.id,
+            user=request.user,
+            research_responsible=request.POST.get("research_responsible", ""),
+            render_pdf=render_quotation_map_pdf,
+        )
+    except QuotationMapIssuanceRefused as refused:
+        return HttpResponseBadRequest(
+            _refusal_text(refused),
+            content_type="text/plain; charset=utf-8",
+        )
+    # issue_quotation_map has already committed the version, so the stamp is sent outside its
+    # transaction. A failure leaves the version valid and the stamp pending; only the class of
+    # the error is logged.
+    try:
+        quotation_map_stamp.submit_proof(record)
+    except Exception as exc:
+        logger.warning("Quotation map stamp not sent: %s", type(exc).__name__)
+    return redirect(reverse("procurement:detail", args=[procurement.id]) + "#quotation-map")
+
+
+@require_GET
+def quotation_map_download(request, procurement_id: int, version: int, kind: str):
+    if kind not in DOWNLOAD_KINDS:
+        raise Http404("Arquivo não disponível.")
+    record = get_object_or_404(IssuedQuotationMap, procurement_id=procurement_id, version=version)
+    content_type = DOWNLOAD_KINDS[kind]
+    if kind == "pdf":
+        body = bytes(record.pdf_bytes)
+    elif kind == "dados":
+        body = record.canonical_text.encode("utf-8")
+    else:
+        row = getattr(record, "timestamp", None)
+        if row is None:
+            raise Http404("Carimbo ainda pendente.")
+        body = bytes(row.proof)
+    response = HttpResponse(body, content_type=content_type)
+    names = {
+        "pdf": download_stem(procurement_id, version) + ".pdf",
+        "dados": data_file_name(procurement_id, version),
+        "carimbo": stamp_file_name(procurement_id, version),
+    }
+    response["Content-Disposition"] = f'attachment; filename="{names[kind]}"'
+    return response

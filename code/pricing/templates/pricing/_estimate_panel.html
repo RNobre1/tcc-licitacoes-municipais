@@ -1,30 +1,30 @@
-{% load l10n %}
+{% load l10n pricing_extras %}
 <section id="estimate-panel" class="paper-card estimate-panel" aria-live="polite"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
     <h2>Valor estimado</h2>
     {% if estimate.estimated_value is not None %}
         <p class="estimate-chosen">
             <strong>Valor estimado:</strong>
-            <span class="num">R$ {{ estimate.estimated_value|floatformat:2 }}</span>
+            <span class="num">R$ {{ estimate.estimated_value|floatformat:"2g" }}</span>
             <small>({{ estimate.estimation_method_label }} — {% if estimate.method_source == "item" %}método deste item{% else %}método da pesquisa{% endif %})</small>
         </p>
     {% endif %}
     <div class="estimate-grid grid">
         <p>
             <strong>Média:</strong>
-            <span class="num">{% if estimate.mean is not None %}R$ {{ estimate.mean|floatformat:2 }}{% else %}—{% endif %}</span>
+            <span class="num">{% if estimate.mean is not None %}R$ {{ estimate.mean|floatformat:"2g" }}{% else %}—{% endif %}</span>
         </p>
         <p>
             <strong>Mediana:</strong>
-            <span class="num">{% if estimate.median is not None %}R$ {{ estimate.median|floatformat:2 }}{% else %}—{% endif %}</span>
+            <span class="num">{% if estimate.median is not None %}R$ {{ estimate.median|floatformat:"2g" }}{% else %}—{% endif %}</span>
         </p>
         <p>
             <strong>Menor valor:</strong>
-            <span class="num">{% if estimate.min is not None %}R$ {{ estimate.min|floatformat:2 }}{% else %}—{% endif %}</span>
+            <span class="num">{% if estimate.min is not None %}R$ {{ estimate.min|floatformat:"2g" }}{% else %}—{% endif %}</span>
         </p>
     </div>
     <p class="estimate-count"><strong>Preços no cálculo:</strong> {{ estimate.count }}</p>
-    {% if estimate.calculation_memo and estimate.calculation_memo.criterion_range and estimate.calculation_memo.criterion_range.display_lower <= estimate.calculation_memo.criterion_range.display_upper %}
-        <p class="estimate-range"><small>Faixa do critério: de R$ {{ estimate.calculation_memo.criterion_range.display_lower }} a R$ {{ estimate.calculation_memo.criterion_range.display_upper }}</small></p>
+    {% if estimate.calculation_memo and estimate.calculation_memo.criterion_range %}
+        <p class="estimate-range"><small>Faixa do critério: de R$ {{ estimate.calculation_memo.criterion_range.display_lower|grouped_price }} a R$ {{ estimate.calculation_memo.criterion_range.display_upper|grouped_price }}</small></p>
     {% endif %}
     {% if estimate.requires_justification %}
         <p class="notice notice-warning"><small>Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06).</small></p>
@@ -48,11 +48,11 @@
         {% if estimate.calculation_memo.discarded_entries or estimate.calculation_memo.flagged_entries or estimate.calculation_memo.manually_disregarded_entries %}
             <div class="estimate-outliers">
                 {% for entry in estimate.calculation_memo.discarded_entries %}
-                    <p class="notice notice-warning"><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|floatformat:2 }}<br>Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)</small></p>
+                    <p class="notice notice-warning"><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|grouped_price }}<br>Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)</small></p>
                 {% endfor %}
                 {% for entry in estimate.calculation_memo.flagged_entries %}
                     <div class="notice notice-warning">
-                        <p><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|floatformat:2 }}<br>Possível discrepante: fora da faixa do critério. Com menos de cinco preços, o sistema não descarta sozinho</small></p>
+                        <p><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|grouped_price }}<br>Possível discrepante: fora da faixa do critério. Com menos de cinco preços, o sistema não descarta sozinho</small></p>
                         {% if item_id %}
                             <form method="post" action="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-post="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-swap="none" class="disregard-form">
                                 {% csrf_token %}
@@ -69,7 +69,7 @@
                 {% endfor %}
                 {% for entry in estimate.calculation_memo.manually_disregarded_entries %}
                     <div class="notice notice-warning">
-                        <p><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|floatformat:2 }}<br>Desconsiderado pela servidora: {{ entry.disregard_justification }}</small></p>
+                        <p><small><strong>{{ entry.agency }}</strong> — R$ {{ entry.price|grouped_price }}<br>Desconsiderado pela servidora: {{ entry.disregard_justification }}</small></p>
                         {% if item_id %}
                             <form method="post" action="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-post="{% url 'pricing:disregard' item_id entry.candidate_id %}" hx-swap="none" class="restore-disregard-form">
                                 {% csrf_token %}

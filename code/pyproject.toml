@@ -5,12 +5,14 @@ requires-python = ">=3.14"
 dependencies = [
     "django>=6.1.2",
     "httpx==0.28.1",
+    "opentimestamps==0.5.0",
     "psycopg[binary]>=3.3.6",
     "qdrant-client>=1.20.0",
     "rank-bm25>=0.2.2",
     "sentence-transformers>=5.1,<6",
     "transformers==4.57.1",
     "waitress>=3.0.2",
+    "weasyprint==70.0",
     "whitenoise>=6.12.0",
 ]
 

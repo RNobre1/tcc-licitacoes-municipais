@@ -92,8 +92,13 @@
 % O guia (2.4) tira as referências da regra do espaçamento 1,5: cada uma em
 % espaço simples, separadas entre si por uma linha simples em branco. Sem isto
 % a lista sai em 1,5 como o corpo — compila igual e fica fora da norma.
-\renewcommand*{\bibfont}{\normalfont\singlespacing}
-\setlength{\bibitemsep}{\baselineskip}
+%
+% A distância entre as entradas é fixada dentro de \bibfont, e não no preâmbulo.
+% O biblatex-abnt a redefine ao abrir a lista (\bibsetup), com a entrelinha de 1,5
+% do corpo ainda em vigor, e a linha em branco sairia maior que a simples que o
+% guia pede. O \bibfont roda depois disso.
+\renewcommand*{\bibfont}{%
+  \normalfont\singlespacing\setlength{\bibitemsep}{\baselineskip}}
 
 % --- Numeração de seções ------------------------------------------------------
 % O guia limita a numeração à seção quinária e proíbe ponto após o indicativo.

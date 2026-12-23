@@ -8,6 +8,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from config.numbers import is_thousands_only
+
 
 class ParseError(Exception):
     """Raised when quotation report parsing encounters an invalid or unparseable layout."""
@@ -111,6 +113,8 @@ def _parse_decimal_br(val_str: str) -> Decimal:
     cleaned = val_str.strip()
     if "," in cleaned:
         cleaned = cleaned.replace(".", "").replace(",", ".")
+    elif is_thousands_only(cleaned):
+        cleaned = cleaned.replace(".", "")
     return Decimal(cleaned)
 
 

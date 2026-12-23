@@ -1,6 +1,18 @@
-from django.core.management.base import BaseCommand
+from contextlib import nullcontext
 
-from semantic_index.daily_update import run_daily_index_update
+from django.core.management.base import BaseCommand, CommandError
+
+from semantic_index.daily_update import (
+    DEFAULT_CONCURRENCY,
+    DEFAULT_RATE_LIMIT,
+    DEFAULT_REQUEST_TIMEOUT,
+    StopFlag,
+    add_pacing_arguments,
+    daily_index_lock,
+    interrupt_exit_code,
+    run_daily_index_update,
+    stop_on_signals,
+)
 
 
 class Command(BaseCommand):
@@ -34,15 +46,30 @@ class Command(BaseCommand):
                 "~/.local/state/preparatory-phase-support/daily_index_runs.jsonl)."
             ),
         )
+        add_pacing_arguments(parser)
 
     def handle(self, *args, **options):
-        run_daily_index_update(
-            target_date_raw=options.get("date"),
-            dry_run=bool(options.get("dry_run")),
-            log_file=options.get("log_file"),
-            transport=options.get("transport"),
-            embedding_model=options.get("embedding_model"),
-            qdrant_client=options.get("qdrant_client"),
-            stdout_write=self.stdout.write,
-            stderr_write=self.stderr.write,
-        )
+        dry_run = bool(options.get("dry_run"))
+        stop = StopFlag()
+        lock = nullcontext() if dry_run else daily_index_lock()
+        with lock, stop_on_signals(stop):
+            entry = run_daily_index_update(
+                target_date_raw=options.get("date"),
+                dry_run=dry_run,
+                log_file=options.get("log_file"),
+                transport=options.get("transport"),
+                embedding_model=options.get("embedding_model"),
+                qdrant_client=options.get("qdrant_client"),
+                stdout_write=self.stdout.write,
+                stderr_write=self.stderr.write,
+                stop=stop,
+                rate_limit=options.get("rate_limit", DEFAULT_RATE_LIMIT),
+                concurrency=options.get("concurrency", DEFAULT_CONCURRENCY),
+                request_timeout=options.get("request_timeout", DEFAULT_REQUEST_TIMEOUT),
+            )
+        if entry["status"] == "interrupted":
+            raise SystemExit(interrupt_exit_code(stop))
+        if entry["status"] == "partial_failure":
+            raise CommandError(
+                f"update_daily_index completed with {len(entry['failures'])} failure(s)"
+            )

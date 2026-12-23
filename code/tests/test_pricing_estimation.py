@@ -1,4 +1,5 @@
 import math
+import random
 from collections.abc import Sequence  # noqa: F401
 from datetime import date
 from decimal import Decimal
@@ -1020,14 +1021,82 @@ class TestCalculationMemoAndMadScreening:
         "median_price",
         [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
     )
-    def test_criterion_range_with_sub_centavo_median_has_empty_display_interval(self, median_price):
+    def test_criterion_range_with_sub_centavo_median_is_on_the_item_grid_and_keeps_the_price(
+        self, median_price
+    ):
+        memo = build_calculation_memo(self._candidates_from_prices([median_price] * 3))
+        assert memo.criterion_range is not None
+        assert memo.criterion_range.display_places == 3
+        assert memo.criterion_range.display_lower <= memo.criterion_range.display_upper
+        assert (
+            memo.criterion_range.display_lower <= median_price <= memo.criterion_range.display_upper
+        )
+        assert all(entry.status == CalculationPriceStatus.USED for entry in memo.entries)
+
+    @pytest.mark.parametrize(
+        ("prices", "expected_lower", "expected_upper", "places"),
+        [
+            # Reviewer case: a centavo grid inverted the band (lower 0.02, upper 0.01).
+            (["0.015", "0.015", "0.0151"], "0.0120", "0.0187", 4),
+            # Reviewer case: a centavo grid dropped the used price 0.043.
+            (["0.035", "0.035", "0.043"], "0.028", "0.043", 3),
+        ],
+    )
+    def test_display_band_rounds_inward_to_the_decimal_places_of_the_item(
+        self, prices, expected_lower, expected_upper, places
+    ):
+        memo = build_calculation_memo(self._candidates_from_prices([Decimal(p) for p in prices]))
+        criterion = memo.criterion_range
+        assert criterion is not None
+        assert criterion.display_places == places
+        assert criterion.display_lower == Decimal(expected_lower)
+        assert criterion.display_upper == Decimal(expected_upper)
+        assert all(entry.status == CalculationPriceStatus.USED for entry in memo.entries)
+
+    def test_display_band_has_at_least_centavos_and_every_item_price_on_its_grid(self):
         memo = build_calculation_memo(
-            self._candidates_from_prices([median_price, median_price, median_price])
+            self._candidates_from_prices([Decimal("10.00"), Decimal("10.50"), Decimal("11.00")])
         )
         assert memo.criterion_range is not None
-        assert memo.criterion_range.display_lower == Decimal("0.01")
-        assert memo.criterion_range.display_upper == Decimal("0.00")
-        assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
+        assert memo.criterion_range.display_places == 2
+
+    def test_display_band_keeps_used_prices_inside_and_discarded_or_flagged_outside(self):
+        rng = random.Random(20261222)
+        checked = 0
+        for _ in range(3000):
+            places = rng.choice([2, 3, 4])
+            unit = Decimal(1).scaleb(-places)
+            centre = Decimal(rng.randint(10, 5000)) * unit
+            spread = rng.choice([0.001, 0.02, 0.1, 0.5])
+            prices = []
+            for _ in range(rng.randint(3, 12)):
+                if rng.random() < 0.15:
+                    raw = float(centre) * rng.uniform(0.2, 5.0)
+                else:
+                    raw = float(centre) * (1 + rng.uniform(-spread, spread))
+                price = Decimal(str(round(raw, places + 2))).quantize(unit)
+                prices.append(price if price > 0 else unit)
+            memo = build_calculation_memo(self._candidates_from_prices(prices))
+            criterion = memo.criterion_range
+            if criterion is None:
+                continue
+            checked += 1
+            assert criterion.display_lower <= criterion.display_upper, prices
+            for entry in memo.entries:
+                if entry.status == CalculationPriceStatus.USED:
+                    assert criterion.display_lower <= entry.price <= criterion.display_upper, (
+                        prices,
+                        entry.price,
+                    )
+                elif entry.status in (
+                    CalculationPriceStatus.DISCARDED,
+                    CalculationPriceStatus.FLAGGED,
+                ):
+                    assert (
+                        entry.price < criterion.display_lower
+                        or entry.price > criterion.display_upper
+                    ), (prices, entry.price)
+        assert checked > 2000
 
 
 class TestEstimationMethodAndManualDisregard:
