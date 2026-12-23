@@ -69,6 +69,11 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      - name: Install WeasyPrint system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+
       - name: Install dependencies from lockfile
         run: uv sync --locked
 
@@ -147,6 +152,11 @@ jobs:
           working-directory: code
           enable-cache: true
           cache-dependency-glob: uv.lock
+
+      - name: Install WeasyPrint system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
 
       - name: Install dependencies from lockfile
         run: uv sync --locked
