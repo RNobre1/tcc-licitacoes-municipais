@@ -22,8 +22,8 @@ def _refuse_external_network():
     attempts = network_guard.take_blocked_attempts()
     if attempts:
         pytest.fail(
-            "Teste tentou rede externa e a exceção foi capturada pelo código: "
-            f"{', '.join(attempts)}. Use um dublê (mock) no lugar da rede.",
+            "The test tried the external network and the code swallowed the error: "
+            f"{', '.join(attempts)}. Use a test double instead of the network.",
             pytrace=False,
         )
 

@@ -1,7 +1,7 @@
-"""Probe de test_network_guard: engole o erro de rede como um código de produção poderia.
+"""Probe for test_network_guard: swallows the network error as production code could.
 
-O nome não casa com test_*.py, então a suíte normal não coleta este arquivo; ele só
-roda quando o teste de prova o chama explicitamente.
+The name does not match test_*.py, so the regular suite does not collect this file; it runs
+only when the guard test calls it by path.
 """
 
 import contextlib

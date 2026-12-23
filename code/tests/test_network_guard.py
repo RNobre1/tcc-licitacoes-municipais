@@ -55,7 +55,7 @@ def test_loopback_server_still_answers_through_urllib(loopback_url):
 
 
 def test_pncp_host_is_refused_through_httpx():
-    with pytest.raises(httpx.ConnectError, match="Rede externa bloqueada"):
+    with pytest.raises(httpx.ConnectError, match="External network refused"):
         httpx.get("https://pncp.gov.br/api/pncp/v1/orgaos", timeout=2.0, trust_env=False)
     assert network_guard.take_blocked_attempts() == ["pncp.gov.br"]
 
@@ -95,7 +95,7 @@ def test_a_swallowed_block_still_fails_the_test_that_made_it():
     )
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
-    assert "Teste tentou rede externa" in output
+    assert "The test tried the external network" in output
     assert "pncp.gov.br" in output
 
 

@@ -1,15 +1,14 @@
-"""Bloqueio de rede externa durante a suíte de testes.
+"""Refuse external network connections while the test suite runs.
 
-Com o guarda instalado, uma conexão Python a destino que não seja loopback nem um host
-configurado (banco e Qdrant) levanta ExternalNetworkBlocked. A barreira fica na resolução
-de nomes (socket.getaddrinfo) e no connect de socket, então valem threads, urllib, httpx
-e qualquer biblioteca que use o módulo socket.
+Once installed, a Python connection to anything but loopback or a configured host (database
+and Qdrant) raises ExternalNetworkBlocked. The check sits at name resolution
+(socket.getaddrinfo) and at socket connect, so it covers threads, urllib, httpx and any
+library built on the socket module.
 
-O código de produção pode capturar erros de rede (por exemplo, para registrar falha de
-cache). Por isso cada tentativa bloqueada também é anotada aqui, e a fixture do conftest
-falha o teste no teardown mesmo quando a exceção foi engolida.
+Production code may swallow network errors (to cache a failure, for instance). Each refused
+attempt is therefore recorded too, and the conftest fixture fails the test at teardown.
 
-Limite: o libpq (driver do PostgreSQL) abre o próprio socket em C e não passa por aqui.
+Known limit: libpq (the PostgreSQL driver) opens its own socket in C and is not intercepted.
 """
 
 from __future__ import annotations
@@ -27,18 +26,18 @@ _LOOPBACK_NAMES = frozenset({"localhost"})
 
 
 class ExternalNetworkBlocked(ConnectionError):
-    """Tentativa de conexão a um destino externo durante os testes."""
+    """A test tried to connect to an external destination."""
 
     def __init__(self, destination: str) -> None:
         super().__init__(
-            f"Rede externa bloqueada nos testes: conexão a {destination!r}. "
-            "Use um dublê (mock) ou um servidor em loopback."
+            f"External network refused in tests: connection to {destination!r}. "
+            "Use a test double or a loopback server."
         )
         self.destination = destination
 
 
 def allowed_names_from_environment(environ: Mapping[str, str]) -> frozenset[str]:
-    """Hosts nomeados pela configuração do ambiente, além de localhost."""
+    """Hosts named by the environment configuration, plus localhost."""
     database_host = environ.get("DATABASE_HOST", "").strip() or DEFAULT_DATABASE_HOST
     qdrant_url = environ.get("QDRANT_URL", "").strip() or DEFAULT_QDRANT_URL
     names = {"localhost", database_host.lower()}
@@ -61,7 +60,7 @@ def is_allowed_destination(
     allowed_names: frozenset[str],
     allowed_ips: frozenset[str] | set[str],
 ) -> bool:
-    """Loopback, hosts configurados e os IPs que esses hosts resolveram são permitidos."""
+    """Loopback, the configured hosts and the addresses they resolved to are allowed."""
     normalized = host.lower()
     if normalized in allowed_names or normalized in _LOOPBACK_NAMES:
         return True
@@ -127,7 +126,7 @@ def _guarded_connect_ex(self, address):
 
 
 def install(environ: Mapping[str, str] | None = None) -> None:
-    """Liga o bloqueio para todo o processo, inclusive threads."""
+    """Turn the refusal on for the whole process, threads included."""
     global _allowed_names
     with _lock:
         _allowed_names = allowed_names_from_environment(os.environ if environ is None else environ)
@@ -138,7 +137,7 @@ def install(environ: Mapping[str, str] | None = None) -> None:
 
 
 def take_blocked_attempts() -> list[str]:
-    """Devolve os destinos bloqueados desde a última chamada e zera o registro."""
+    """Return the destinations refused since the last call and clear the record."""
     with _lock:
         taken = list(_blocked)
         _blocked.clear()
