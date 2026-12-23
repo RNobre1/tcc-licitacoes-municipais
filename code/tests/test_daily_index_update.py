@@ -1292,17 +1292,19 @@ def test_show_daily_index_log_prints_previous_night_and_supports_filters(tmp_pat
     assert "No daily index runs" in out_missing.getvalue()
 
 
-def test_launchd_plist_template_is_valid_and_scheduled_at_night():
+def test_launchd_plist_template_is_valid_and_runs_catch_up_at_two_and_five():
+    """D30 item 2: the nightly routine catches up at 02:00 and retries at 05:00."""
     code_dir = Path(__file__).resolve().parent.parent
     plist_path = code_dir / "deploy" / "br.dev.rnobre.tcc-daily-index-update.plist"
     assert plist_path.is_file(), f"Missing launchd plist template at {plist_path}"
 
     data = plistlib.loads(plist_path.read_bytes())
     assert data["Label"] == "br.dev.rnobre.tcc-daily-index-update"
-    assert "update_daily_index" in data["ProgramArguments"]
+    assert "catch_up_daily_index" in data["ProgramArguments"]
+    assert "update_daily_index" not in data["ProgramArguments"]
     assert data["RunAtLoad"] is False
     calendar = data["StartCalendarInterval"]
-    assert 0 <= int(calendar["Hour"]) < 6
+    assert [(entry["Hour"], entry["Minute"]) for entry in calendar] == [(2, 0), (5, 0)]
     assert "StandardOutPath" in data
     assert "StandardErrorPath" in data
     assert str(code_dir) not in data["WorkingDirectory"]
