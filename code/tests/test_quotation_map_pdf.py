@@ -593,3 +593,31 @@ def test_price_and_its_justification_stay_on_the_same_page_when_the_table_breaks
         justification_pages = [i for i, text in enumerate(pages) if f"número {number} para" in text]
         price_pages = [i for i, text in enumerate(pages) if price in text]
         assert justification_pages == price_pages, (number, price, justification_pages, price_pages)
+
+
+def test_mean_median_and_minimum_are_rounded_to_the_item_places_with_one_note(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(prices=("10.00", "10.00", "11.00")), issuer)
+
+    item = contexts[-1]["items"][0]
+    assert item["mean"] == "R$ 10,33"
+    assert item["median"] == "R$ 10,00"
+    assert item["min_value"] == "R$ 10,00"
+    note = "Média e mediana aparecem arredondadas; o valor exato está no arquivo de dados anexado."
+    assert captured[-1].count(note) == 1
+
+
+def test_item_with_four_decimal_prices_shows_its_figures_with_four_decimals(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+
+    _issue_real(closed_procurement(prices=("27.8512", "27.9034", "28.0107")), issuer)
+
+    item = contexts[-1]["items"][0]
+    assert item["mean"] == "R$ 27,9218"
+    assert item["median"] == "R$ 27,9034"
+    assert item["min_value"] == "R$ 27,8512"
+    assert re.fullmatch(r"R\$ \d+,\d{4}", item["band_lower"]), item["band_lower"]
+    assert re.fullmatch(r"R\$ \d+,\d{4}", item["band_upper"]), item["band_upper"]
+    assert item["estimated_unit_value"] == "R$ 27,92"

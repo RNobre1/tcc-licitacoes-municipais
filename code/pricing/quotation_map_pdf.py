@@ -11,7 +11,7 @@ import io
 import logging
 import re
 from collections.abc import Mapping
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -26,7 +26,12 @@ from pricing.canonical_form import (
     PT_PRICE_STATUS,
     CanonicalDocument,
 )
-from pricing.estimation import CalculationPriceStatus, EstimationMethod, EstimationMethodSource
+from pricing.estimation import (
+    CalculationPriceStatus,
+    EstimationMethod,
+    EstimationMethodSource,
+    item_display_places,
+)
 from pricing.formatting import ORGANIZATION_TIMEZONE, ORGANIZATION_TIMEZONE_LABEL
 from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
@@ -39,6 +44,9 @@ TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
+ROUNDING_NOTE = (
+    "Média e mediana aparecem arredondadas; o valor exato está no arquivo de dados anexado."
+)
 
 # Wording of the screen for each price situation, keyed by the status enum so a new status
 # fails the type check until it gets a sentence here.
@@ -92,6 +100,14 @@ def _brazilian_decimal(value: str, *, min_places: int) -> str:
 
 def _money(value: str | None) -> str:
     return NOT_INFORMED if value is None else f"R$ {_brazilian_decimal(value, min_places=2)}"
+
+
+def _money_at(value: str | None, places: int) -> str:
+    """Money with exactly `places` decimals, rounded commercially like the canonical centavos."""
+    if value is None:
+        return NOT_INFORMED
+    rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    return f"R$ {format(rounded, f',.{places}f').translate(str.maketrans(',.', '.,'))}"
 
 
 def _number(value: str | None) -> str:
@@ -183,6 +199,7 @@ def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
 def _item_view(item: dict[str, Any]) -> dict[str, Any]:
     k = CANONICAL_KEYS
     band = item[k.FAIXA_CRITERIO]
+    places = item_display_places(Decimal(entry[k.PRECO_CALCULO]) for entry in item[k.PRECOS])
     return {
         "number": item[k.NUMERO],
         "name": item[k.NOME],
@@ -194,15 +211,15 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "prices": [_price_row(entry) for entry in item[k.PRECOS]],
         "count_screening": item[k.CONTAGEM_INICIAL],
         "count_calculation": item[k.CONTAGEM_RESTANTE],
-        "mean": _money(item[k.MEDIA]),
-        "median": _money(item[k.MEDIANA]),
-        "min_value": _money(item[k.MENOR_VALOR]),
+        "mean": _money_at(item[k.MEDIA], places),
+        "median": _money_at(item[k.MEDIANA], places),
+        "min_value": _money_at(item[k.MENOR_VALOR], places),
         "method": _wording(item[k.METODO_EFETIVO], _METHOD_BY_SLUG),
         "method_source": _wording(item[k.ORIGEM_METODO], _METHOD_SOURCE_BY_SLUG),
         "method_change_justification": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
         "set_justification": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
-        "band_lower": _money(band[k.INFERIOR_EXIBICAO]) if band else NOT_INFORMED,
-        "band_upper": _money(band[k.SUPERIOR_EXIBICAO]) if band else NOT_INFORMED,
+        "band_lower": _money_at(band[k.INFERIOR_EXIBICAO], places) if band else NOT_INFORMED,
+        "band_upper": _money_at(band[k.SUPERIOR_EXIBICAO], places) if band else NOT_INFORMED,
     }
 
 
@@ -233,6 +250,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "source": _capitalized(methodology[k.FONTE]),
         "criterion_name": criterion[k.NOME],
         "criterion_explanation": _criterion_sentence(criterion),
+        "rounding_note": ROUNDING_NOTE,
         "criterion_threshold": _criterion_number(criterion[k.LIMIAR_DESVIO]),
         "criterion_constant": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
         "criterion_tolerance": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
