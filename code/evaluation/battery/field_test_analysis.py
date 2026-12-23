@@ -398,8 +398,7 @@ def render_terminal_lines(result: Mapping[str, Any]) -> list[str]:
             lines.append(f"{condition}: no summary ({entry['reason']})")
         else:
             lines.append(
-                f"{condition}: geometric mean {mean:.2f} h/item "
-                f"over {entry['closed_count']} closed"
+                f"{condition}: geometric mean {mean:.2f} h/item over {entry['closed_count']} closed"
             )
     ratio = summary["ratio_system_over_current"]
     if ratio is None:

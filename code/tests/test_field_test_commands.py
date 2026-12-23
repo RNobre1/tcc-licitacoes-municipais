@@ -263,8 +263,14 @@ def test_analyze_without_output_prints_the_table_and_writes_nothing(field_test_d
 
 
 def test_analyze_reports_a_wrong_start_and_a_broken_alternation_without_failing(tmp_path):
-    procurement = _procurement(
+    first = _procurement(
         "Processo qualquer",
+        started=datetime(2026, 1, 5, 11, 0, tzinfo=UTC),
+        closed=datetime(2026, 1, 5, 15, 0, tzinfo=UTC),
+        items=2,
+    )
+    second = _procurement(
+        "Outro processo qualquer",
         started=datetime(2026, 1, 5, 11, 0, tzinfo=UTC),
         closed=datetime(2026, 1, 5, 15, 0, tzinfo=UTC),
         items=2,
@@ -277,13 +283,13 @@ def test_analyze_reports_a_wrong_start_and_a_broken_alternation_without_failing(
                     "order": 1,
                     "condition": "system",
                     "material_type": "M",
-                    "procurement_id": procurement.id,
+                    "procurement_id": first.id,
                 },
                 {
                     "order": 2,
                     "condition": "system",
                     "material_type": "M",
-                    "procurement_id": procurement.id,
+                    "procurement_id": second.id,
                 },
             ]
         },
@@ -400,4 +406,13 @@ def test_analyze_refuses_a_fix_for_an_order_that_is_not_in_the_log(field_test_da
     log = _write_json(tmp_path / "com-correcao.json", data)
 
     with pytest.raises(CommandError, match="order"):
+        _run("analyze_field_test", "--log", str(log))
+
+
+def test_analyze_refuses_an_unknown_top_level_field(field_test_data, tmp_path):
+    data = json.loads(field_test_data["log"].read_text(encoding="utf-8"))
+    data["fix"] = []  # a misspelled "fixes" would otherwise be dropped without a word
+    log = _write_json(tmp_path / "com-erro-de-digitacao.json", data)
+
+    with pytest.raises(CommandError, match="unknown top-level field"):
         _run("analyze_field_test", "--log", str(log))

@@ -339,13 +339,28 @@ def _with_bad_second_entry(bad: dict, *, lookup=None) -> None:
         (_raw(1, "current", hours=1), "repeated"),
         (_raw(2, "current", hours=1, start="2026-01-05T08:00:00"), "offset"),
         (_raw(2, "current", hours=1, source="whatsapp"), "date_source"),
-        ({k: v for k, v in _raw(2, "current", hours=1).items() if k != "material_type"}, "material_type"),
+        (
+            {k: v for k, v in _raw(2, "current", hours=1).items() if k != "material_type"},
+            "material_type",
+        ),
         ({**_raw(2, "current", hours=1), "closed": "2026-01-05T09:00:00-03:00"}, "unknown field"),
-        ({"order": 2, "condition": "current", "material_type": "M", "item_count": 1,
-          "started_at": START, "date_source": "message", "closed_at": "2026-01-05T09:00:00-03:00",
-          "procurement_id": 42}, "cannot be given together"),
-        ({"order": 2, "condition": "current", "material_type": "M", "procurement_id": 42},
-         "only valid for condition 'system'"),
+        (
+            {
+                "order": 2,
+                "condition": "current",
+                "material_type": "M",
+                "item_count": 1,
+                "started_at": START,
+                "date_source": "message",
+                "closed_at": "2026-01-05T09:00:00-03:00",
+                "procurement_id": 42,
+            },
+            "cannot be given together",
+        ),
+        (
+            {"order": 2, "condition": "current", "material_type": "M", "procurement_id": 42},
+            "only valid for condition 'system'",
+        ),
     ],
 )
 def test_invalid_survey_is_refused_with_its_position(bad, fragment):
@@ -375,9 +390,7 @@ def test_a_price_survey_without_a_start_is_refused():
     bad = {"order": 2, "condition": "system", "material_type": "M", "procurement_id": 42}
 
     with pytest.raises(ValueError, match="position 2") as excinfo:
-        _with_bad_second_entry(
-            bad, lookup=lambda _pid: PriceBankRecord(None, None, 4)
-        )
+        _with_bad_second_entry(bad, lookup=lambda _pid: PriceBankRecord(None, None, 4))
 
     assert "no started_at" in str(excinfo.value)
 
