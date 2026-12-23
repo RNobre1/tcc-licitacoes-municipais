@@ -202,3 +202,24 @@ def format_partial_corpus_note(corpus_info: Any) -> str:
             f"de {_format_br_integer(db_count)} itens do banco."
         )
     return f"{base}."
+
+
+_NAME_SEPARATORS = " \t-–—:;,."
+
+
+def item_description_beyond_name(description: str | None, name: str | None) -> str:
+    """Return the item description without the words the item name already says.
+
+    Case and spacing are ignored. The description is returned whole when it does
+    not start with the name, or when a letter or digit follows the name (so
+    "Papel A42" does not repeat "Papel A4"). It is empty when the description is
+    the name, or when only separators follow the name.
+    """
+    text = " ".join((description or "").split())
+    name_text = " ".join((name or "").split())
+    if not name_text or text[: len(name_text)].casefold() != name_text.casefold():
+        return text
+    rest = text[len(name_text) :]
+    if rest and rest[0].isalnum():
+        return text
+    return rest.lstrip(_NAME_SEPARATORS)
