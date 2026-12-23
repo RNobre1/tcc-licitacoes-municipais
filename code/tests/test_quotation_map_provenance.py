@@ -191,6 +191,39 @@ def test_resolve_provenance_picks_most_recent_result_matching_calculation_price(
     assert resolution.provenance.fetched_at == newer_matching.fetched_at
 
 
+@pytest.mark.parametrize(
+    ("raw_date", "expected"),
+    [
+        # PNCP sometimes publishes an empty date as day zero of the Modified Julian Date.
+        ("1858-11-17", None),
+        ("2021-03-31", None),
+        ("2021-04-01", datetime.date(2021, 4, 1)),
+        ("2026-10-28", datetime.date(2026, 10, 28)),
+    ],
+)
+def test_result_date_before_the_procurement_law_counts_as_not_informed(raw_date, expected):
+    pi = create_public_item_with_records(
+        awarded_price=Decimal("20.0000"),
+        results_payload=[
+            {
+                "numeroItem": 1,
+                "sequencialResultado": 1,
+                "dataResultado": raw_date,
+                "numeroControlePNCPCompra": "00000000000000-1-000001/2026",
+                "valorUnitarioHomologado": 20.0,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+            }
+        ],
+    )
+
+    resolution = resolve_price_provenance(pi, Decimal("20.00"))
+
+    assert resolution.ok is True
+    assert resolution.provenance is not None
+    assert resolution.provenance.result_date == expected
+
+
 def test_resolve_provenance_refuses_demo_candidate():
     resolution = resolve_price_provenance(
         None,
