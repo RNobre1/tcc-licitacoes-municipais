@@ -1681,6 +1681,61 @@ def test_late_on_demand_awarded_price_advances_closed_at_and_repeat_same_price_d
     assert survey.closed_at == t_late
 
 
+def test_failed_late_awarded_price_leaves_in_memory_item_without_the_rolled_back_price(
+    monkeypatch,
+):
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    for pk in (9441, 9442, 9443):
+        pi = _make_public_item(pk, price="10.00")
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    pi_pending = PublicItem.objects.create(
+        id=9444,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=19444,
+        item_number=1,
+        description="Candidato sem homologado ainda",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("15.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name="Órgão 9444",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    ScreeningDecision.record(item=item, candidate_id=pi_pending.id, decision="accept")
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    def _failing_advance(cls, *args, **kwargs):
+        raise RuntimeError("falha ao avançar o encerramento")
+
+    monkeypatch.setattr(PriceSurvey, "advance_closing", classmethod(_failing_advance))
+
+    with pytest.raises(RuntimeError, match="falha ao avançar"):
+        PriceSurvey.record_candidate_awarded_price(pi_pending, awarded_unit_price=Decimal("17.50"))
+
+    assert pi_pending.awarded_unit_price is None
+    pi_pending.refresh_from_db()
+    assert pi_pending.awarded_unit_price is None
+
+
 def test_late_on_demand_awarded_price_updates_only_affected_closed_surveys_in_same_tx(
     monkeypatch,
 ):

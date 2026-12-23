@@ -289,7 +289,6 @@ class PriceSurvey(models.Model):
                     if locked_item.awarded_unit_price != awarded_unit_price:
                         locked_item.awarded_unit_price = awarded_unit_price
                         locked_item.save(update_fields=["awarded_unit_price"])
-                    public_item.awarded_unit_price = locked_item.awarded_unit_price
                     after_candidate = candidate_from_public_item(locked_item)
 
                     decisions_by_procurement: dict[int, list[tuple[str, bool]]] = {}
@@ -320,6 +319,8 @@ class PriceSurvey(models.Model):
                             if before_calc != after_calc:
                                 cls.advance_closing(survey.procurement_id, at=now)
                                 break
+                # Reflect the price in memory only after the transaction has committed.
+                public_item.awarded_unit_price = locked_item.awarded_unit_price
                 return
             except _LockOrderRetry:
                 continue
