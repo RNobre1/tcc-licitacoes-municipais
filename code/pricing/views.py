@@ -391,6 +391,36 @@ def record_screening_query(item, query_text: str, *, is_item_text: bool) -> None
         )
 
 
+def search_screening_results(
+    query: str,
+    *,
+    search_fn: Any = None,
+    limit: int = MAX_SCREENING_CANDIDATES,
+) -> list[Any]:
+    """Run the screening semantic search for a composed query under the mandatory date window.
+
+    The screen and the warm-up command both call this, so both ask the same question with the
+    same window and the same limit.
+    """
+    fn = search_fn or search_function
+    date_window = get_screening_date_window()
+    limit = max(0, min(limit, MAX_SCREENING_CANDIDATES))
+    return list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
+
+
+def screening_pairs(raw_results: list[Any]) -> list[tuple[Any, Any]]:
+    """Pair each search result with its score; a bare result gets None as its score."""
+    extracted: list[tuple[Any, Any]] = []
+    for res in raw_results:
+        if hasattr(res, "item") and hasattr(res, "score"):
+            extracted.append((res.item, res.score))
+        elif isinstance(res, tuple) and len(res) == 2:
+            extracted.append((res[0], res[1]))
+        else:
+            extracted.append((res, None))
+    return extracted
+
+
 def run_screening_search(
     item,
     expected_price: Decimal | None = None,
@@ -412,11 +442,8 @@ def run_screening_search(
             pncp_failure_count=0,
         )
 
-    fn = search_fn or search_function
-    date_window = get_screening_date_window()
-    limit = max(0, min(limit, MAX_SCREENING_CANDIDATES))
     try:
-        raw_results = list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
+        raw_results = search_screening_results(query, search_fn=search_fn, limit=limit)
     except Exception as exc:
         logger.warning(
             "Screening semantic search failed for item %s",
@@ -430,14 +457,7 @@ def run_screening_search(
             pncp_failure_count=0,
         )
 
-    extracted = []
-    for res in raw_results:
-        if hasattr(res, "item") and hasattr(res, "score"):
-            extracted.append((res.item, res.score))
-        elif isinstance(res, tuple) and len(res) == 2:
-            extracted.append((res[0], res[1]))
-        else:
-            extracted.append((res, None))
+    extracted = screening_pairs(raw_results)
 
     db_items = [
         public_item
