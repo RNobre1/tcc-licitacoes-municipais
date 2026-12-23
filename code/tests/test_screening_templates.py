@@ -432,6 +432,17 @@ def test_screening_passes_expected_price_to_candidate_fragments():
     assert '<input type="hidden" name="expected_price" value="12,50">' in rendered
 
 
+def test_expected_price_fields_that_come_back_through_the_form_carry_no_thousands_grouping():
+    rendered = _render_screening(
+        _make_item(),
+        [_make_candidate(id=1)],
+        expected_price=Decimal("1267.5"),
+    )
+    assert '<input type="hidden" name="expected_price" value="1267,50">' in rendered
+    assert 'name="expected_price" value="1267,50" autocomplete="off"' in rendered
+    assert "?expected_price=1267,50" in rendered
+
+
 def test_screening_renders_ignored_expected_price_notice_when_input_was_unusable():
     item = _make_item()
     rendered_notice = render_to_string(
