@@ -228,7 +228,7 @@ The January field test measures the real quotations as they arrive. It describes
 
 | Portuguese | Identifier | Meaning |
 | --- | --- | --- |
-| teste de campo | `field_test` | Descriptive timing of the real price quotations in January, alternating the `system` and `current` conditions by whole procurement. It reports the numbers and never accepts or refutes anything |
+| teste de campo | `field_test` | Descriptive timing of the real price quotations in January, alternating the `system` and `current_tool` conditions by whole procurement. It reports the numbers and never accepts or refutes anything |
 | sorteio do teste de campo | `field_test_draw` | Seeded draw (`draw_field_test_start`) of the condition of the first quotation only; the following quotations alternate. The draw file records the seed, the algorithm, the drawn condition and the date |
 | condição no campo | `condition` (`system` / `current_tool`) | Which tool a quotation used: `system` or `current_tool`, the commercial price database. It is the timing session's vocabulary, imported from `VALID_CONDITIONS`, not a second one |
 | cotação do campo | `survey` (entry of `surveys`) | One real quotation in the field-test log. Its dates come from its `PriceSurvey` when it is given by `procurement_id`, or from dates typed in the log |
