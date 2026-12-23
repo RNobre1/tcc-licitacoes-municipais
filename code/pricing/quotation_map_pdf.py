@@ -189,7 +189,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
                 "item": item[k.NOME] or item[k.DESCRICAO_COMPLETA],
                 "quantidade": _number(item[k.QUANTIDADE]),
                 "unidade": item[k.UNIDADE],
-                "precos_no_calculo": len(item[k.PRECOS]),
+                "precos_no_calculo": item[k.CONTAGEM_RESTANTE],
                 "valor_unitario": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
                 "valor_total": _money(item[k.VALOR_TOTAL]),
             }

@@ -391,3 +391,12 @@ def test_range_ends_use_the_displayed_centavo_value_with_reais(issuer, monkeypat
     item = contexts[-1]["itens"][0]
     assert re.fullmatch(r"R\$ \d+,\d{2}", item["faixa_inferior"]), item["faixa_inferior"]
     assert re.fullmatch(r"R\$ \d+,\d{2}", item["faixa_superior"]), item["faixa_superior"]
+
+
+def test_price_count_is_the_number_that_entered_the_calculation(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+
+    _issue_real(closed_procurement(prices=("27.80", "27.90", "28.00", "27.85", "900.00")), issuer)
+
+    item = contexts[-1]["resumo"][0]
+    assert item["precos_no_calculo"] == 4
