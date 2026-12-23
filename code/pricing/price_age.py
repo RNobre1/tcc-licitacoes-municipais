@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -9,7 +10,7 @@ from django.utils import timezone
 
 from ingestion.results import select_valid_result
 
-from .formatting import ORGANIZATION_TIMEZONE
+from .formatting import ORGANIZATION_TIMEZONE, format_grouped_price
 
 _MIN_UTC = datetime.datetime.min.replace(tzinfo=datetime.UTC)
 
@@ -205,18 +206,23 @@ def load_candidate_result_dates(candidate_ids: Sequence[int]) -> dict[int, datet
     return result_dates
 
 
-def format_item_old_contract_warning(item_number: int, count: int) -> str:
+def format_item_old_contract_warning(
+    item_number: int,
+    entries: Sequence[tuple[str, Decimal]],
+) -> str:
     """Format the per-item procurement-detail warning for contracts older than one year."""
+    count = len(entries)
     if count <= 0:
-        raise ValueError("count must be positive")
+        raise ValueError("entries must be non-empty")
+    details = "; ".join(f"{agency} (R$ {format_grouped_price(price)})" for agency, price in entries)
     if count == 1:
         return (
-            f"Item {item_number}: 1 preço de contratação concluída há mais de um ano. "
+            f"Item {item_number}: 1 preço de contratação concluída há mais de um ano — {details}. "
             "Confira se o contrato ainda está em execução."
         )
     return (
-        f"Item {item_number}: {count} preços de contratações concluídas há mais de um ano. "
-        "Confira se os contratos ainda estão em execução."
+        f"Item {item_number}: {count} preços de contratações concluídas há mais de um ano — "
+        f"{details}. Confira se os contratos ainda estão em execução."
     )
 
 
@@ -256,11 +262,11 @@ def summarize_old_contract_warnings(
         memo = getattr(summary, "calculation_memo", None) if summary is not None else None
         if memo is None:
             continue
-        old_count = sum(
-            1
-            for cid in memo.counted_candidate_ids
-            if is_older_than_one_year(resolved_dates.get(cid), reference_date)
-        )
-        if old_count > 0:
-            warnings.append(format_item_old_contract_warning(item_number, old_count))
+        old_entries = [
+            (entry.agency, entry.price)
+            for entry in memo.remaining_entries
+            if is_older_than_one_year(resolved_dates.get(entry.candidate_id), reference_date)
+        ]
+        if old_entries:
+            warnings.append(format_item_old_contract_warning(item_number, old_entries))
     return tuple(warnings)

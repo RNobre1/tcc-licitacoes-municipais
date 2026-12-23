@@ -85,7 +85,7 @@ the code, not about interface text.
 | âncora da validade do preço | `PriceAgeAnchor` | Enum selecting which survey date anchors the one-year contract age check (`closing_or_today` vs `started_at`), configured in one place via `DEFAULT_PRICE_AGE_ANCHOR` |
 | data-limite de um ano | `one_year_cutoff_date` | Pure helper returning the same day and month of the prior year for a reference date (mapping Feb 29 to Mar 1) |
 | contratação concluída há mais de um ano | `is_older_than_one_year` | Pure predicate returning `True` when `result_date` is strictly before `one_year_cutoff_date` in `ORGANIZATION_TIMEZONE` (C46) |
-| avisos de contratação antiga | `old_contract_warnings` | Per-item non-blocking warning lines on `procurement_detail` counting prices in calculation (`remaining_entries`) from contracts concluded more than one year ago |
+| avisos de contratação antiga | `old_contract_warnings` | Per-item non-blocking warning lines on `procurement_detail` naming each price in calculation (`remaining_entries`, agency and value) from contracts concluded more than one year ago |
 | pode encerrar pesquisa | `can_close_price_survey` | Single predicate checking that a `PriceSurvey` is started, has at least one item, and has zero survey or item pending requirements |
 | preço elegível para cálculo | `eligible_calculation_price` | Pure helper returning a candidate's usable awarded price when its unit matches the requested item's unit, or `None` |
 | preço que entra no cálculo | `candidate_calculation_price` | Single pure predicate returning the price a candidate brings to an item's calculation (accepted, not `manually_disregarded`, matching unit, usable awarded price), or `None` |
