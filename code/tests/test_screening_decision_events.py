@@ -312,8 +312,8 @@ def test_timeline_is_reconstructed_from_the_two_tables_alone(
     ]
 
     first_presentation, second_presentation = [presentation_id for presentation_id, _ in shown]
-    assert shown[0][1] == [(1, pi_a.id, "26.5000"), (2, pi_b.id, "18.0000")]
-    assert shown[1][1] == [(1, pi_b.id, "18.0000")]
+    assert shown[0][1] == [(1, pi_a.id, "26.5"), (2, pi_b.id, "18")]
+    assert shown[1][1] == [(1, pi_b.id, "18")]
     assert decided == [
         (pi_a.id, "accept", viewer_id, first_presentation),
         (pi_b.id, "reject", viewer_id, first_presentation),
@@ -321,7 +321,17 @@ def test_timeline_is_reconstructed_from_the_two_tables_alone(
 
 
 def test_guard_every_decision_change_goes_through_change_screening_decision():
-    """Production code changes a screening decision only in the one shared function."""
+    """Production code changes a screening decision only in the one shared function.
+
+    Each production module is read as an AST. A call is flagged when its receiver names a
+    decision model, a reverse accessor (`screening_decisions`, `screening_decision_events`), or an
+    alias of either: an `import ... as` name, or a plain assignment such as
+    `Alias = ScreeningDecision`. Flagged calls are the write methods of the ORM and the decision
+    methods of the model, the ScreeningDecision constructor, and raw SQL that writes the table.
+
+    Limit: a write on an instance held in a variable (`linha = ...` then `linha.save()`) is not
+    flagged, because that needs type inference. Review of new call sites is what covers it.
+    """
     allowed = {("pricing/screening_audit.py", "change_screening_decision")}
     decision_writers = {"record", "disregard", "restore_disregarded"}
     orm_writers = {
@@ -335,6 +345,9 @@ def test_guard_every_decision_change_goes_through_change_screening_decision():
         "bulk_update",
         "raw",
     }
+    decision_names = {"ScreeningDecision", "screening_decisions"}
+    event_names = {"ScreeningDecisionEvent", "screening_decision_events"}
+    model_names = {"ScreeningDecision", "ScreeningDecisionEvent"}
     raw_sql = re.compile(
         r"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+pricing_screeningdecision\b", re.I
     )
@@ -354,9 +367,30 @@ def test_guard_every_decision_change_goes_through_change_screening_decision():
             else:
                 return names
 
+    def last_name(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        return None
+
+    def aliases_of(tree: ast.AST) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for imported in node.names:
+                    if imported.name in model_names and imported.asname:
+                        found[imported.asname] = imported.name
+            elif isinstance(node, ast.Assign) and last_name(node.value) in model_names:
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        found[target.id] = last_name(node.value)
+        return found
+
     class Scanner(ast.NodeVisitor):
-        def __init__(self, relative: str):
+        def __init__(self, relative: str, aliases: dict[str, str]):
             self.relative = relative
+            self.aliases = aliases
             self.scope: list[str] = []
 
         def _visit_scope(self, node):
@@ -371,18 +405,24 @@ def test_guard_every_decision_change_goes_through_change_screening_decision():
         def _allowed_here(self) -> bool:
             return (self.relative, self.scope[-1] if self.scope else "") in allowed
 
+        def _resolved(self, node: ast.AST) -> set[str]:
+            return {self.aliases.get(name, name) for name in chain_names(node)}
+
         def visit_Call(self, node: ast.Call):
             func = node.func
-            if isinstance(func, ast.Name) and func.id == "ScreeningDecision":
+            if (
+                isinstance(func, ast.Name)
+                and self.aliases.get(func.id, func.id) == "ScreeningDecision"
+            ):
                 self._flag(node, "ScreeningDecision(...) constructed")
             elif isinstance(func, ast.Attribute):
-                names = chain_names(func.value)
-                if "ScreeningDecision" in names and (
+                names = self._resolved(func.value)
+                if names & decision_names and (
                     func.attr in decision_writers or func.attr in orm_writers
                 ):
-                    self._flag(node, f"ScreeningDecision.{func.attr}")
-                if "ScreeningDecisionEvent" in names and func.attr in orm_writers:
-                    self._flag(node, f"ScreeningDecisionEvent.{func.attr}")
+                    self._flag(node, f"screening decision write: {func.attr}")
+                if names & event_names and func.attr in orm_writers:
+                    self._flag(node, f"screening decision event write: {func.attr}")
             self.generic_visit(node)
 
         def visit_Constant(self, node: ast.Constant):
@@ -400,7 +440,8 @@ def test_guard_every_decision_change_goes_through_change_screening_decision():
         parts = set(path.relative_to(CODE_ROOT).parts)
         if parts & {"tests", "migrations", ".venv", "__pycache__"}:
             continue
-        Scanner(relative).visit(ast.parse(path.read_text(encoding="utf-8"), filename=relative))
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+        Scanner(relative, aliases_of(tree)).visit(tree)
 
     assert offenders == []
 

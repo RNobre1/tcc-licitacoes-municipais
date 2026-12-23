@@ -22,9 +22,19 @@ from pricing.models import (
 from pricing.ranking import comparability_band
 
 
-def _as_text(value: Any) -> str | None:
-    """Store decimal values as text, so no decimal place is lost."""
-    return None if value is None else str(value)
+def canonical_decimal_text(value: Decimal | None) -> str | None:
+    """Return the exact decimal as text, without trailing zeros, so equal values store equal text.
+
+    The same price comes from the search as Decimal("26.5") and from the database as
+    Decimal("26.5000"). `format` does not round, unlike `Decimal.normalize`, which keeps only the
+    context precision, so no digit is lost.
+    """
+    if value is None:
+        return None
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
 
 
 def _candidate_entry(position: int, candidate: Any) -> dict[str, Any]:
@@ -34,10 +44,10 @@ def _candidate_entry(position: int, candidate: Any) -> dict[str, Any]:
         "candidate_id": candidate.id,
         "similarity": repr(float(similarity)),
         "band": comparability_band(similarity),
-        "price": _as_text(candidate.price),
+        "price": canonical_decimal_text(candidate.price),
         "price_kind": candidate.price_kind,
         "unit": candidate.unit,
-        "quantity": _as_text(candidate.quantity),
+        "quantity": canonical_decimal_text(candidate.quantity),
         "agency": candidate.agency,
         "published_on": candidate.date.isoformat(),
         "description": candidate.description,
