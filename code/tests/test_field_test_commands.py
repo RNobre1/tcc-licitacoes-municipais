@@ -121,7 +121,7 @@ def test_draw_refuses_a_negative_seed(tmp_path):
 
 @pytest.fixture
 def field_test_data(tmp_path):
-    """Two system procurements (price bank) and two current quotations (log), hand-computed.
+    """Two system procurements (price survey records) and two current quotations, hand-computed.
 
     system: 4 h over 4 items = 1 h/item and 9 h over 1 item = 9 h/item, geometric mean 3.
     current: 2 h over 1 item = 2 h/item and 6 h over 1 item = 6 h/item, geometric mean sqrt(12).
@@ -183,7 +183,7 @@ def field_test_data(tmp_path):
     return {"log": log_path, "start": start_path, "tmp": tmp_path}
 
 
-def test_analyze_uses_price_bank_dates_for_system_and_the_log_for_current(field_test_data):
+def test_analyze_uses_price_survey_dates_for_system_and_the_log_for_current(field_test_data):
     output = field_test_data["tmp"] / "analise.json"
 
     stdout, _ = _run(

@@ -10,7 +10,7 @@ import pytest
 
 from evaluation.battery import field_test_analysis as fta
 from evaluation.battery.field_test_analysis import (
-    PriceBankRecord,
+    PriceSurveyRecord,
     analyze_field_test,
     draw_first_condition,
     geometric_mean,
@@ -251,12 +251,12 @@ def test_an_open_quotation_is_listed_and_left_out_of_the_averages():
     assert any("order 5" in w and "open" in w for w in result["warnings"])
 
 
-def test_system_dates_come_from_the_price_bank_and_current_dates_from_the_log():
+def test_system_dates_come_from_the_price_survey_and_current_dates_from_the_log():
     calls: list[int] = []
 
-    def lookup(procurement_id: int) -> PriceBankRecord:
+    def lookup(procurement_id: int) -> PriceSurveyRecord:
         calls.append(procurement_id)
-        return PriceBankRecord(
+        return PriceSurveyRecord(
             started_at=datetime(2026, 1, 5, 11, 0, tzinfo=UTC),
             closed_at=datetime(2026, 1, 5, 15, 0, tzinfo=UTC),
             item_count=4,
@@ -382,8 +382,8 @@ def _with_bad_second_entry(bad: dict, *, lookup=None) -> None:
     ],
 )
 def test_invalid_survey_is_refused_with_its_position(bad, fragment):
-    def lookup(_pid: int) -> PriceBankRecord:
-        return PriceBankRecord(
+    def lookup(_pid: int) -> PriceSurveyRecord:
+        return PriceSurveyRecord(
             started_at=datetime(2026, 1, 5, 11, 0, tzinfo=UTC),
             closed_at=datetime(2026, 1, 5, 12, 0, tzinfo=UTC),
             item_count=1,
@@ -394,7 +394,7 @@ def test_invalid_survey_is_refused_with_its_position(bad, fragment):
     assert fragment in str(excinfo.value)
 
 
-def test_a_procurement_missing_from_the_price_bank_is_refused_without_its_identifier():
+def test_a_procurement_missing_from_the_price_survey_records_is_refused_without_its_identifier():
     bad = {"order": 2, "condition": "system", "material_type": "M", "procurement_id": 987654321}
 
     with pytest.raises(ValueError, match="position 2") as excinfo:
@@ -408,7 +408,7 @@ def test_a_price_survey_without_a_start_is_refused():
     bad = {"order": 2, "condition": "system", "material_type": "M", "procurement_id": 42}
 
     with pytest.raises(ValueError, match="position 2") as excinfo:
-        _with_bad_second_entry(bad, lookup=lambda _pid: PriceBankRecord(None, None, 4))
+        _with_bad_second_entry(bad, lookup=lambda _pid: PriceSurveyRecord(None, None, 4))
 
     assert "no started_at" in str(excinfo.value)
 

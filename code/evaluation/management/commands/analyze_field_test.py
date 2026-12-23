@@ -12,7 +12,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from evaluation.battery.field_test_analysis import (
-    PriceBankRecord,
+    PriceSurveyRecord,
     analyze_field_test,
     parse_fixes,
     parse_start_condition,
@@ -36,7 +36,7 @@ def _load_json(path: Path, label: str):
         raise CommandError(f"Invalid JSON in {label}") from exc
 
 
-def _price_bank_record(procurement_id: int) -> PriceBankRecord | None:
+def _price_survey_record(procurement_id: int) -> PriceSurveyRecord | None:
     survey = (
         PriceSurvey.objects.filter(procurement_id=procurement_id)
         .values("started_at", "closed_at")
@@ -45,7 +45,7 @@ def _price_bank_record(procurement_id: int) -> PriceBankRecord | None:
     if survey is None:
         return None
     item_count = RequestedItem.objects.filter(procurement_id=procurement_id).count()
-    return PriceBankRecord(
+    return PriceSurveyRecord(
         started_at=survey["started_at"],
         closed_at=survey["closed_at"],
         item_count=item_count,
@@ -87,7 +87,7 @@ class Command(BaseCommand):
                 start_path = Path(options["start"])
                 start_condition = parse_start_condition(_load_json(start_path, "draw file"))
                 start_sha256 = file_sha256(start_path)
-            surveys = parse_surveys(raw_log.get("surveys"), lookup=_price_bank_record)
+            surveys = parse_surveys(raw_log.get("surveys"), lookup=_price_survey_record)
             fixes = parse_fixes(
                 raw_log.get("fixes", []),
                 known_orders={survey.order for survey in surveys},

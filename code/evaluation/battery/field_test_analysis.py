@@ -61,7 +61,7 @@ _FIX_FIELDS = frozenset({"date", "order", "reason"})
 
 
 @dataclass(frozen=True, slots=True)
-class PriceBankRecord:
+class PriceSurveyRecord:
     """Dates and item count of one procurement's price survey, as the database holds them."""
 
     started_at: datetime | None
@@ -146,7 +146,7 @@ def _optional_instant(value: object, where: str, field: str) -> datetime | None:
 def parse_surveys(
     raw: object,
     *,
-    lookup: Callable[[int], PriceBankRecord | None] | None = None,
+    lookup: Callable[[int], PriceSurveyRecord | None] | None = None,
 ) -> list[Survey]:
     """Validate the ``surveys`` list. Every refusal names the quotation by its position.
 
@@ -195,10 +195,10 @@ def parse_surveys(
             if not _is_int(procurement_id) or procurement_id < 1:
                 raise ValueError(f"{where}: procurement_id must be a positive integer")
             if lookup is None:
-                raise ValueError(f"{where}: no price bank lookup is configured")
+                raise ValueError(f"{where}: no price survey lookup is configured")
             record = lookup(procurement_id)
             if record is None:
-                raise ValueError(f"{where}: procurement not found in the price bank")
+                raise ValueError(f"{where}: procurement not found in the price survey records")
             if record.started_at is None:
                 raise ValueError(f"{where}: price survey has no started_at")
             if not _is_int(record.item_count) or record.item_count < 1:
