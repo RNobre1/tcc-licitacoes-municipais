@@ -973,3 +973,126 @@ def test_a_5xx_wait_of_a_listing_stays_at_30_seconds(monkeypatch):
 
     assert listing("https://pncp.invalid/listing", {})[0] == 200
     assert slept == [30.0]
+
+
+def test_the_last_request_after_a_wait_cut_to_zero_asks_for_one_second(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    timeouts: list[float | None] = []
+    slept: list[float] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        timeouts.append(timeout)
+        if len(timeouts) == 1:
+            now[0] += 599.5  # the first attempt fails after 599.5 s: half a second is left
+            return 503, {}
+        return 200, {"ok": True}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert slept == [0.5]
+    assert timeouts == [90.0, 1.0]
+
+
+def test_a_4xx_answer_spends_the_listing_budget(monkeypatch):
+    from semantic_index.daily_update import ListingDeadlineExceeded, _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    calls: list[int] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        calls.append(1)
+        if len(calls) == 1:
+            now[0] += 599  # a slow 404 that takes 599 s; PNCP does not retry a 4xx
+            return 404, {}
+        return 503, {}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 404
+    with pytest.raises(ListingDeadlineExceeded):
+        listing("https://pncp.invalid/listing", {})
+
+    assert slept == [1.0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("cli_args", "expected"), [([], 8), (["--concurrency", "2"], 2)])
+def test_catch_up_concurrency_reaches_the_purchase_pool(
+    clock_on_21_dec, monkeypatch, cli_args: list[str], expected: int
+):
+    import concurrent.futures
+
+    import semantic_index.daily_update as daily_update
+    from tests.test_daily_index_update import _bulk_transport
+
+    _registry(("2026-12-19", "success"))
+    bulk = _bulk_transport(1)
+    real_run = daily_update.run_daily_index_update
+    real_pool = concurrent.futures.ThreadPoolExecutor
+    seen_runs: list[int] = []
+    seen_pools: list[int | None] = []
+
+    class SpyPool(real_pool):
+        def __init__(self, max_workers=None, *args, **kwargs):
+            seen_pools.append(max_workers)
+            super().__init__(max_workers, *args, **kwargs)
+
+    def spy_run(**kwargs):
+        seen_runs.append(kwargs["concurrency"])
+        return real_run(**kwargs)
+
+    monkeypatch.setattr(
+        "semantic_index.daily_update.urllib_transport",
+        lambda url, params=None, *, timeout=None: bulk(url, params),
+    )
+    monkeypatch.setattr("semantic_index.daily_update.run_daily_index_update", spy_run)
+    monkeypatch.setattr(concurrent.futures, "ThreadPoolExecutor", SpyPool)
+    monkeypatch.setattr(
+        "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
+        lambda **_kwargs: FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+    )
+    monkeypatch.setattr("semantic_index.get_qdrant_client", lambda **_kwargs: _make_memory_qdrant())
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-20",
+        "--rate-limit",
+        "1000",
+        *cli_args,
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert seen_runs == [expected]
+    assert seen_pools == [expected]
