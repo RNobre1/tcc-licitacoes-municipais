@@ -141,7 +141,7 @@ uv run --env-file .env python manage.py update_daily_index --date 2026-12-20
 
 ### Catch-up, stop and resume
 
-`catch_up_daily_index` runs every day from the first logged day up to yesterday that has no successful run, in date order, one daily run per day:
+`catch_up_daily_index` runs every day from the first logged day up to yesterday that has no successful run, one daily run per day. Days that never ran or failed come first, in date order; days with partial failures come last. A run counts as successful only when it started after its day ended:
 
 ```bash
 uv run --env-file .env python manage.py catch_up_daily_index --list

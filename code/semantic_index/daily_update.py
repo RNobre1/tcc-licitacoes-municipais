@@ -1174,8 +1174,9 @@ def run_catch_up(
     concurrency: int = CATCH_UP_CONCURRENCY,
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> CatchUpResult:
-    """Run each pending day up to `until` in date order, one daily run per day.
+    """Run each pending day up to `until`, one daily run per day.
 
+    Days that never ran or failed come first, in date order; days with partial failures last.
     Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
     A day that ends with partial failures does not stop the pass; it is reported at the end.
     """

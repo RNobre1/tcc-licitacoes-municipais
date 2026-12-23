@@ -1319,6 +1319,9 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "--max-days" in readme
     assert "--rate-limit" in readme
     assert "--concurrency" in readme
+    # Order and success rule, as the command help states them.
+    assert "partial failures come last" in readme
+    assert "only when it started after its day ended" in readme
     assert "SIGINT" in readme
     assert "130" in readme
     assert "143" in readme

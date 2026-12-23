@@ -811,3 +811,21 @@ def test_a_listing_request_never_waits_longer_than_the_budget_left(clock_on_21_d
 
     # The retry after the failed 500 s attempt waits 30 s; 70 s of the budget is left for it.
     assert timeouts[:2] == [90.0, 70.0]
+
+
+def test_catch_up_help_says_partial_days_come_last_and_when_a_success_counts():
+    from semantic_index.management.commands.catch_up_daily_index import Command
+
+    help_text = " ".join(Command.help.split())
+
+    assert "Index, in date order, every day" not in help_text
+    assert "partial failures come last" in help_text
+    assert "only when it started after its day ended" in help_text
+
+
+def test_run_catch_up_docstring_says_partial_days_come_last():
+    from semantic_index.daily_update import run_catch_up
+
+    doc = " ".join(run_catch_up.__doc__.split())
+
+    assert "partial failures last" in doc
