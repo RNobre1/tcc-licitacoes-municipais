@@ -1,9 +1,9 @@
 """Store the awarded prices of each item's screening candidates before the screen is opened."""
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from pricing import screening_warmup, views
-from procurement.models import RequestedItem
+from procurement.models import Procurement, RequestedItem
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 
@@ -17,17 +17,30 @@ class Command(BaseCommand):
         parser.add_argument("procurement_ids", nargs="+", type=int, metavar="procurement_id")
 
     def handle(self, *args, **options):
+        procurement_ids = list(dict.fromkeys(options["procurement_ids"]))
+        existing = set(
+            Procurement.objects.filter(id__in=procurement_ids).values_list("id", flat=True)
+        )
+        missing = [
+            str(procurement_id)
+            for procurement_id in procurement_ids
+            if procurement_id not in existing
+        ]
+        if missing:
+            # Checked before any search, so a typo in the list does no partial work.
+            raise CommandError(f"procurement id not found: {', '.join(missing)}")
         items = [
             item
-            for procurement_id in options["procurement_ids"]
+            for procurement_id in procurement_ids
             for item in RequestedItem.objects.filter(procurement_id=procurement_id).order_by("id")
         ]
         report = screening_warmup.warm_items(items)
         for line in report.lines:
+            suffix = "  search failed" if line.search_failed else ""
             self.stdout.write(
                 f"position {line.position}  item {line.item_id}  candidates {line.candidates}  "
                 f"already priced {line.already_priced}  fetched now {line.fetched_now}  "
-                f"no PNCP result {line.no_result}  failed {line.failed}"
+                f"no PNCP result {line.no_result}  failed {line.failed}{suffix}"
             )
         totals = report.totals()
         self.stdout.write(
@@ -39,3 +52,16 @@ class Command(BaseCommand):
         corpus = views.get_corpus_info(model=SYSTEM_EMBEDDING_MODEL)
         indexed = "unavailable" if corpus.qdrant_error else str(corpus.indexed_items_count)
         self.stdout.write(f"indexed items: {indexed}  database rows: {corpus.db_items_count}")
+        problems = []
+        if report.search_failures():
+            problems.append(f"{report.search_failures()} item search(es) failed")
+        if totals["failed"]:
+            problems.append(
+                f"{totals['failed']} candidate lookup(s) still failed after "
+                f"{screening_warmup.WARM_MAX_ATTEMPTS} attempts"
+            )
+        if problems:
+            raise CommandError(
+                "; ".join(problems)
+                + ". Run the same command again: it fetches only what is missing."
+            )

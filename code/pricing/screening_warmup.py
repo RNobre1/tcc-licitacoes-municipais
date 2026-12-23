@@ -33,6 +33,7 @@ class ItemLine:
     fetched_now: int
     no_result: int
     failed: int
+    search_failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,9 @@ class WarmupReport:
 
     def totals(self) -> dict[str, int]:
         return {key: sum(getattr(line, key) for line in self.lines) for key in _COUNT_KEYS}
+
+    def search_failures(self) -> int:
+        return sum(line.search_failed for line in self.lines)
 
 
 @dataclass
@@ -76,16 +80,23 @@ class _Warmup:
         self._priced_before: dict[Any, bool] = {}
         self._pending: dict[Any, bool] = {}
         self._lookups: dict[Any, _Lookup] = {}
-        self._rows: list[tuple[Any, list[Any]]] = []
+        self._rows: list[tuple[Any, list[Any], bool]] = []
 
     def visit_item(self, item: Any) -> None:
         query = views.compose_item_query(item)
         keys: list[Any] = []
+        search_failed = False
         if query:
-            for public_item, _score in views.screening_pairs(views.search_screening_results(query)):
+            try:
+                results = views.screening_pairs(views.search_screening_results(query))
+            except Exception:
+                # The item keeps its line and the command fails at the end; the other items go on.
+                search_failed = True
+                results = []
+            for public_item, _score in results:
                 keys.append(public_item.pk)
                 self._see(public_item)
-        self._rows.append((item, keys))
+        self._rows.append((item, keys, search_failed))
 
     def _see(self, public_item: Any) -> None:
         key = public_item.pk
@@ -122,7 +133,7 @@ class _Warmup:
 
     def report(self) -> WarmupReport:
         lines = []
-        for position, (item, keys) in enumerate(self._rows, start=1):
+        for position, (item, keys, search_failed) in enumerate(self._rows, start=1):
             counts = Counter(self._outcome(key) for key in keys)
             lines.append(
                 ItemLine(
@@ -133,6 +144,7 @@ class _Warmup:
                     fetched_now=counts["fetched_now"],
                     no_result=counts["no_result"],
                     failed=counts["failed"],
+                    search_failed=search_failed,
                 )
             )
         return WarmupReport(

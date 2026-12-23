@@ -5,6 +5,7 @@ from io import StringIO
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 
 from ingestion.client import PncpResponseError
 from ingestion.models import PublicItem, RawRecord
@@ -257,7 +258,8 @@ def test_warm_gives_up_after_three_attempts_and_caches_no_failure(monkeypatch, p
         _lookup_that_fails_then_succeeds(failures=99, calls=calls),
     )
 
-    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+    with pytest.raises(CommandError, match="still failed after 3 attempts"):
+        call_command("warm_screenings", str(procurement.id), stdout=StringIO())
 
     assert calls == [9106, 9106, 9106]
     assert pauses == [screening_warmup.WARM_RETRY_WAIT_SECONDS] * 2
@@ -476,3 +478,123 @@ def test_warm_records_no_survey_start_no_screening_query_and_no_decision(monkeyp
         list(ScreeningDecision.objects.values_list("pk", "decision", "updated_at"))
         == decisions_before
     )
+
+
+def test_warm_refuses_a_missing_procurement_before_any_search_or_output(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    searches = []
+
+    def fake_search(query, date_window, limit):
+        searches.append(query)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    missing_id = procurement.id + 1000
+    output = StringIO()
+
+    with pytest.raises(CommandError, match=str(missing_id)):
+        call_command("warm_screenings", str(procurement.id), str(missing_id), stdout=output)
+
+    assert searches == []
+    assert output.getvalue() == ""
+
+
+def test_warm_visits_a_procurement_given_twice_only_once(monkeypatch):
+    procurement = _make_procurement()
+    item = _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    searches = []
+
+    def fake_search(query, date_window, limit):
+        searches.append(query)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    output = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), str(procurement.id), stdout=output)
+
+    assert len(searches) == 1
+    assert _row(1, item.id, 0, 0, 0, 0, 0) in output.getvalue().splitlines()
+
+
+def test_warm_ends_with_a_command_error_when_a_lookup_still_fails_after_three_attempts(
+    monkeypatch, pauses
+):
+    procurement = _make_procurement()
+    item = _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    pending = _make_public_item(9121, pending=True)
+    _search_returns(monkeypatch, pending)
+    calls: list[int] = []
+    monkeypatch.setattr(
+        candidates,
+        "fetch_item_results_network",
+        _lookup_that_fails_then_succeeds(failures=99, calls=calls),
+    )
+    output = StringIO()
+
+    with pytest.raises(CommandError, match="still failed after 3 attempts"):
+        call_command("warm_screenings", str(procurement.id), stdout=output)
+
+    # The line and the totals are printed before the error ends the command.
+    assert _row(1, item.id, 1, 0, 0, 0, 1) in output.getvalue().splitlines()
+
+
+def test_warm_reports_a_failed_item_search_and_still_visits_the_other_items(monkeypatch):
+    procurement = _make_procurement()
+    broken = _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    healthy = _make_item(procurement, short_description="Caneta", description="Caneta azul")
+    pending = _make_public_item(9122, pending=True)
+    calls: list[str] = []
+
+    def fake_search(query, date_window, limit):
+        calls.append(query)
+        if len(calls) == 1:
+            raise RuntimeError("search backend unavailable")
+        return [ScoredPublicItem(item=pending, score=0.9)]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    monkeypatch.setattr(
+        candidates,
+        "fetch_item_results_network",
+        lambda public_item, timeout=None, fetch_fn=None: _awarded_result(10.0),
+    )
+    output = StringIO()
+
+    with pytest.raises(CommandError, match="item search"):
+        call_command("warm_screenings", str(procurement.id), stdout=output)
+
+    lines = output.getvalue().splitlines()
+    assert len(calls) == 2
+    assert _row(1, broken.id, 0, 0, 0, 0, 0) + "  search failed" in lines
+    assert _row(2, healthy.id, 1, 0, 1, 0, 0) in lines
+    pending.refresh_from_db()
+    assert pending.awarded_unit_price == Decimal("10.00")
+
+
+def test_second_run_makes_no_pncp_request_once_the_price_is_stored(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    _make_public_item(9123, pending=True)
+    calls: list[int] = []
+
+    def fake_search(query, date_window, limit):
+        # A fresh read from the database, as the real search returns it.
+        return [ScoredPublicItem(item=PublicItem.objects.get(pk=9123), score=0.9)]
+
+    def fake_lookup(public_item, timeout=None, fetch_fn=None):
+        calls.append(public_item.pk)
+        return _awarded_result(10.0)
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    monkeypatch.setattr(candidates, "fetch_item_results_network", fake_lookup)
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+    second = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), stdout=second)
+
+    assert calls == [9123]
+    assert (
+        "total: candidates 1  already priced 1  fetched now 0  no PNCP result 0  failed 0"
+        "  PNCP requests 0  distinct public items 1"
+    ) in second.getvalue().splitlines()
