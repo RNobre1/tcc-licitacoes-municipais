@@ -606,6 +606,10 @@ a.btn-outline:hover {
     padding: 0.7rem 0.65rem;
 }
 
+.screening-sheet > table .col-description {
+    min-width: 15rem;
+}
+
 .col-price {
     min-width: 4.5rem;
     white-space: nowrap;
@@ -639,6 +643,8 @@ a.btn-outline:hover {
 
 .cand-age-warning {
     color: var(--amber);
+    display: block;
+    flex: 0 0 100%;
 }
 
 .survey-age-warnings {

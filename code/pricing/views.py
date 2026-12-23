@@ -1247,6 +1247,12 @@ def decide(request, candidate_id):
     )
     estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
     oob_candidates = [c for c in accepted_candidates if c.id != candidate.id]
+    survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
+    price_age_ref_date = resolve_price_age_reference_date(survey)
+    result_date = getattr(candidate, "result_date", None)
+    old_contract_date = (
+        result_date if is_older_than_one_year(result_date, price_age_ref_date) else None
+    )
 
     return render(
         request,
@@ -1263,6 +1269,7 @@ def decide(request, candidate_id):
             "estimate": estimate,
             "oob_estimate": estimate,
             "oob_candidates": oob_candidates,
+            "old_contract_date": old_contract_date,
         },
     )
 

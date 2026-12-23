@@ -63,8 +63,11 @@
     </form>
 </td>
 {% for oob_candidate in oob_candidates %}
-    {% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True %}
+    {% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None old_contract_date=None hx_swap_oob=True %}
 {% endfor %}
+{% if old_contract_date and not hx_swap_oob %}
+    {% include "pricing/_candidate_description.html" with candidate=candidate old_contract_date=old_contract_date hx_swap_oob=True %}
+{% endif %}
 {% if oob_estimate %}
 <template>{% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}</template>
 {% endif %}
