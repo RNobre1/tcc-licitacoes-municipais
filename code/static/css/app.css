@@ -316,9 +316,13 @@ a.btn-outline:hover {
 }
 
 .list-sheet > table th:nth-child(2),
-.list-sheet > table td:nth-child(2),
-.items-sheet > table th:nth-child(2),
-.items-sheet > table td:nth-child(2) {
+.list-sheet > table td:nth-child(2) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.items-sheet > table .col-quantity {
     text-align: right;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

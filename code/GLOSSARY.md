@@ -202,7 +202,7 @@ the code, not about interface text.
 | condição: sistema ou ferramenta atual | `condition` (`system` / `current_tool`) | Which tool the clerk uses for an item: our `system` or the `current_tool` (commercial price database) |
 | candidato examinado | `examined_candidate` | A search result opened for inspection, marked, or unmarked by the clerk during the timing session |
 | sem preço | `no_price` | Outcome when the clerk gives up on finding usable reference prices for an item; its active time until giving up stays in the decisive analysis |
-| bloco e par | `block` and `pair` | Contiguous group of at most 5 items under the same condition within a procurement (`block`), and a matched pair of one `system` block and one `current_tool` block from the same procurement (`pair`, or solo when unpartnered) |
+| bloco e par | `block` and `pair` | Contiguous group of at most 3 items (`MAX_BLOCK_ITEMS`) under the same condition within a procurement (`block`), and a matched pair of one `system` block and one `current_tool` block from the same procurement (`pair`, or solo when unpartnered) |
 | ensaio | `rehearsal` | Practice run (`--rehearsal` / `ENSAIO` banner) whose exported files are refused by the decisive R3 analysis |
 | tempo ativo | `active_seconds` | Active seconds spent on a timed item from `Iniciar` to completion or giving up, excluding paused intervals and post-prompt confirmation |
 | preços escolhidos | `prices_chosen` | Non-negative integer count of prices selected by the clerk for an item (`0` when `no_price`) |
@@ -211,6 +211,12 @@ the code, not about interface text.
 | intervalo de suspensão | `suspended_gap` | System-recorded pause event when `Date.now()` outpaces same-boot `performance.now()` (`Δepoch − Δperf > 60 s`) between heartbeats while the item is running without reload |
 | itens longos | `long_items` | Sorted list of plan indices whose `active_seconds` exceeds 1,800 s, surfaced as an analysis warning without altering calculations |
 | itens com intervalo automático | `gap_items` | Sorted list of plan indices whose recorded events contain `closed_gap` or `suspended_gap`, surfaced as an analysis warning without altering calculations |
+| método do intervalo | `interval_method` | Method used to compute R3 timing confidence intervals (`"t_on_log_time"` — Student's t interval on log-transformed active times) |
+| graus de liberdade | `degrees_of_freedom` | Residual degrees of freedom (`n - num_nonempty_cells`) across `(procurement, condition)` cells in the R3 timing analysis |
+| variância residual logarítmica | `log_residual_variance` | Pooled within-cell variance `s²` of `ln(active_seconds)` across `(procurement, condition)` cells |
+| tamanhos das células | `strata_sizes` | Per-`(procurement, condition)` item counts recorded in the R3 timing analysis |
+| sorteio da sessão de tempo | `timing_session_draw` | Stratified reproducible draw of 40 items from `measurement_split` (excluding judged and price-guess items) for the R3 timing session |
+| cadastro da sessão de tempo | `timing_session_registration` | Command (`register_timing_session_items`) creating `Procurement` and `RequestedItem` rows from `cadastro.json` via `RequestedItemForm` |
 | palpite de preço | `price_guess` | Expected price guessed by the clerk for an already-quoted item without consulting any tool, measured after the timed items |
 | sorteio dos palpites | `price_guess_draw` | Stratified reproducible draw of 20 items from the evaluation set (excluding the 06/12 judgment sample) for the price-guess step |
 | folha da sessão | `session_sheet` | Operator-facing sheet listing only order number, description, unit, and quantity (no prices or identifiers) |

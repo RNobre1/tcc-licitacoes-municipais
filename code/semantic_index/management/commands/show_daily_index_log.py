@@ -51,6 +51,7 @@ class Command(BaseCommand):
             log_path,
             target_date=target_date,
             last=int(options["last"]),
+            warn=self.stderr.write,
         )
         if not entries:
             if options.get("json"):

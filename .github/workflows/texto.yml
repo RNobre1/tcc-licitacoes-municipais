@@ -13,22 +13,22 @@ on:
 permissions:
   contents: read
 
-# Push seguido de push no mesmo branch cancela a execução anterior.
+# Em pull request, um novo push no mesmo branch cancela a execução anterior.
+# Em master, cada push roda até o fim.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   manifesto:
     name: Manifesto de normas
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      # TODO: fixar as actions por SHA em vez de tag antes de o repositório
-      # receber contribuição externa. Não fixado agora porque exige conferir o
-      # SHA na origem — inventar o valor seria pior que a tag.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -45,11 +45,13 @@ jobs:
 
   conformidade:
     name: Conformidade do PDF
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: texlive/texlive:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Instala poppler e pytest
         run: |
@@ -62,7 +64,7 @@ jobs:
 
       - name: Publica os PDFs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pdfs
           path: texto/**/main.pdf
