@@ -287,20 +287,17 @@ abertos que vinha servindo como modelo provisório da busca
 de treino e o mesmo tokenizador, o programa que divide o texto em
 \textit{tokens}, os pedaços de palavra que o modelo lê
 \cite{wang2024multilingual,yu2024arctic}. O segundo é o EmbeddingGemma-300m, do
-Google, que entrou por ter o melhor desempenho em recuperação entre os modelos
-pequenos com avaliação nativa em português e vetor denso, em que todas as
-posições carregam valor. O terceiro, da
+Google \cite{schechtervera2025embeddinggemma}, que entrou por ter um dos
+melhores desempenhos em recuperação entre os modelos pequenos com avaliação
+nativa em português e vetor denso, em que todas as posições carregam valor
+\cite{stekel2026mtebbr}. O terceiro, da
 Universidade de Lisboa, é um codificador de sentenças treinado só em português,
-na variante ajustada para recuperação de informação (IR), o Serafim-100m-IR. Ele
+na variante ajustada para recuperação de informação (IR), o Serafim-100m-IR
+\cite{gomes2025serafim}. Ele
 entrou para ver como um modelo treinado na própria língua se sai com o
 vocabulário das descrições de compra pública. Modelos maiores, com três vezes e
 meia ou mais os parâmetros do E5, sem contar os do vocabulário, ficaram de fora
 pelo custo estimado de calcular os vetores de todo o espaço de busca.
-\pendente{Citar o EmbeddingGemma e o Serafim depois de ler a fonte de cada um
-por inteiro. As duas entradas ainda não existem em \code{refs.bib}, e falta
-também a da avaliação pública em português (MTEB-BR) em que a escolha do
-EmbeddingGemma se apoiou. A descrição do Serafim como codificador de sentenças
-da variante IR espera a mesma leitura.}
 
 A linha de base é a busca por palavra com o BM25, função que pontua cada
 descrição pelos termos que ela divide com a consulta, com peso maior para o
