@@ -78,6 +78,7 @@
 \RequirePackage{booktabs}
 \RequirePackage{longtable}
 \RequirePackage{float}
+\RequirePackage{tabela-continua} % tabela que quebra de página
 % Desenho do modelo de processo. Feito pelo próprio compositor, em TikZ, e não
 % importado como imagem: ver o porquê no cabeçalho do pacote.
 %
@@ -101,8 +102,12 @@
 \titleformat{\subsubsection}{\normalfont\normalsize\itshape}{\thesubsubsection}{0.5em}{}
 
 % --- Cabeçalho e rodapé ------------------------------------------------------
-% O modelo traz, no rodapé, o curso e o ano à esquerda, o endereço da
-% instituição ao centro e "página de total" à direita.
+% No modelo, "página de total" sai no topo à esquerda, e o rodapé traz o curso e
+% o ano à esquerda e o endereço da instituição à direita. Ele imprime o rodapé só
+% na primeira página; aqui ele se repete em todas.
+%
+% O endereço já esteve no centro do rodapé, e o nome do curso, que passa do meio
+% da folha, saía impresso por baixo dele.
 % O total de páginas sai de um rótulo posto no fim do documento, e não do pacote
 % `lastpage`, que não está nesta instalação. São duas linhas de LaTeX puro
 % contra uma dependência a instalar — e dependência nova é custo que viaja para
@@ -115,8 +120,8 @@
 \newcommand{\cursorodape}[1]{\renewcommand{\cursotcc@rodape}{#1}}
 \newcommand{\cursofim}{\label{cursotcc:fim}}
 \fancyfoot[L]{\footnotesize\cursotcc@rodape}
-\fancyfoot[C]{\footnotesize\url{www.ufopa.edu.br}}
-\fancyfoot[R]{\footnotesize\thepage{} de \pageref*{cursotcc:fim}}
+\fancyfoot[R]{\footnotesize\url{www.ufopa.edu.br}}
+\fancyhead[L]{\footnotesize\thepage{} de \pageref*{cursotcc:fim}}
 
 % --- Capa do artigo ----------------------------------------------------------
 % Título, autores com afiliação numerada e e-mail, resumo e palavras-chave —
@@ -161,6 +166,7 @@
 
 % --- Bibliografia ------------------------------------------------------------
 \RequirePackage[backend=biber,style=abnt,repeatfields=false]{biblatex}
+\RequirePackage{referencias-abnt}
 \newcommand{\cursobibliografia}{\printbibliography[title=Referências]}
 
 \endinput
