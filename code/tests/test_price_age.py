@@ -1,0 +1,565 @@
+import datetime
+import re
+from decimal import Decimal
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+from quotation_map_factories import create_public_item_with_records
+
+from ingestion.models import PublicItem, RawRecord
+from pricing import issuance, views
+from pricing.estimation import EstimationMethod
+from pricing.formatting import ORGANIZATION_TIMEZONE
+from pricing.models import IssuedQuotationMap, PriceSurvey, ScreeningDecision
+from procurement.models import Procurement, RequestedItem
+from semantic_index.search import ScoredPublicItem
+
+
+def _make_item_with_result(
+    *,
+    cnpj: str = "00000000000001",
+    year: int = 2026,
+    purchase_sequence: int = 1,
+    item_number: int = 1,
+    unit: str = "CAT:UN",
+    awarded_price: Decimal = Decimal("20.00"),
+    estimated_price: Decimal = Decimal("25.00"),
+    secret_budget: bool = False,
+    data_resultado: str | None = "2025-05-01",
+    results_payload: list | None = None,
+    include_results: bool = True,
+    published_on: datetime.date = datetime.date(2026, 6, 1),
+    agency_name: str = "Prefeitura Fictícia A",
+) -> PublicItem:
+    control = f"{cnpj}-1-{purchase_sequence:06d}/{year}"
+    payload = results_payload
+    if payload is None and include_results:
+        payload = [
+            {
+                "numeroItem": item_number,
+                "sequencialResultado": 1,
+                "dataResultado": data_resultado,
+                "numeroControlePNCPCompra": control,
+                "valorUnitarioHomologado": float(awarded_price),
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+            }
+        ]
+    pi = create_public_item_with_records(
+        cnpj=cnpj,
+        year=year,
+        purchase_sequence=purchase_sequence,
+        item_number=item_number,
+        awarded_price=awarded_price,
+        results_payload=payload,
+        include_results=include_results,
+    )
+    pi.unit = unit
+    pi.estimated_unit_price = estimated_price
+    pi.secret_budget = secret_budget
+    pi.published_on = published_on
+    pi.agency_name = agency_name
+    pi.save()
+    return pi
+
+
+def _stub_screening(monkeypatch, items: list[PublicItem]) -> None:
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(
+            len(items),
+            datetime.date(2025, 1, 1),
+            datetime.date(2026, 12, 1),
+            is_partial=False,
+        ),
+    )
+
+
+def test_one_year_cutoff_and_exact_boundary():
+    from pricing.price_age import is_older_than_one_year, one_year_cutoff_date
+
+    ref = datetime.date(2026, 6, 15)
+    assert one_year_cutoff_date(ref) == datetime.date(2025, 6, 15)
+    assert is_older_than_one_year(None, ref) is False
+    # Exact same day and month in previous year is NOT "more than one year".
+    assert is_older_than_one_year(datetime.date(2025, 6, 15), ref) is False
+    # One day strictly before is "more than one year".
+    assert is_older_than_one_year(datetime.date(2025, 6, 14), ref) is True
+
+
+def test_feb_29_boundary_both_as_reference_and_as_result_date():
+    from pricing.price_age import is_older_than_one_year, one_year_cutoff_date
+
+    # Leap-day reference date (2024-02-29): 2023-02-28 completed 1 year on 2024-02-28,
+    # while 2023-03-01 reaches 1 year on 2024-03-01.
+    leap_ref = datetime.date(2024, 2, 29)
+    assert one_year_cutoff_date(leap_ref) == datetime.date(2023, 3, 1)
+    assert is_older_than_one_year(datetime.date(2023, 2, 28), leap_ref) is True
+    assert is_older_than_one_year(datetime.date(2023, 3, 1), leap_ref) is False
+
+    # Leap-day result date (2024-02-29): becomes >1 year only on 2025-03-01, not 2025-02-28.
+    leap_result = datetime.date(2024, 2, 29)
+    assert is_older_than_one_year(leap_result, datetime.date(2025, 2, 28)) is False
+    assert is_older_than_one_year(leap_result, datetime.date(2025, 3, 1)) is True
+
+
+def test_resolve_reference_date_uses_organization_timezone_and_single_anchor():
+    from types import SimpleNamespace
+
+    from pricing.price_age import (
+        DEFAULT_PRICE_AGE_ANCHOR,
+        PriceAgeAnchor,
+        resolve_price_age_reference_date,
+    )
+
+    assert DEFAULT_PRICE_AGE_ANCHOR == PriceAgeAnchor.CLOSING_OR_TODAY
+    assert ORGANIZATION_TIMEZONE.key == "America/Santarem"
+
+    # 2026-06-16 01:30Z is still 2026-06-15 22:30 in America/Santarem (UTC-3).
+    late_utc = datetime.datetime(2026, 6, 16, 1, 30, tzinfo=datetime.UTC)
+    open_survey = SimpleNamespace(
+        started_at=datetime.datetime(2026, 6, 10, 12, 0, tzinfo=datetime.UTC),
+        closed_at=None,
+    )
+    assert resolve_price_age_reference_date(open_survey, now=late_utc) == datetime.date(
+        2026, 6, 15
+    )
+
+    # Closed survey anchors at closed_at in America/Santarem regardless of current day.
+    closed_survey = SimpleNamespace(
+        started_at=datetime.datetime(2026, 6, 10, 12, 0, tzinfo=datetime.UTC),
+        closed_at=datetime.datetime(2026, 6, 16, 1, 30, tzinfo=datetime.UTC),
+    )
+    later_now = datetime.datetime(2027, 2, 1, 12, 0, tzinfo=datetime.UTC)
+    assert resolve_price_age_reference_date(closed_survey, now=later_now) == datetime.date(
+        2026, 6, 15
+    )
+
+    # Anchor argument switches cleanly to started_at.
+    assert resolve_price_age_reference_date(
+        closed_survey, anchor=PriceAgeAnchor.STARTED_AT, now=later_now
+    ) == datetime.date(2026, 6, 10)
+
+
+@pytest.mark.django_db
+def test_extract_result_date_uses_select_valid_result_and_ignores_impossible_or_missing():
+    from pricing.price_age import extract_result_date_from_raw_records
+
+    cnpj = "00000000000099"
+    endpoint = f"/api/pncp/v1/orgaos/{cnpj}/compras/2026/10/itens/1/resultados"
+    wrong_endpoint = f"/api/pncp/v1/orgaos/{cnpj}/compras/2026/10/itens"
+
+    # Skips cancelled result (old date) and picks valid Informado result (newer date).
+    rec = RawRecord.objects.create(
+        endpoint=endpoint,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": "2025-02-01",
+                "valorUnitarioHomologado": 15.0,
+                "dataResultado": "2022-01-10",
+            },
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 20.0,
+                "dataResultado": "2025-08-12",
+            },
+        ],
+        status_code=200,
+    )
+    non_res = RawRecord.objects.create(
+        endpoint=wrong_endpoint,
+        payload=[{"numeroItem": 1, "dataResultado": "2021-05-01"}],
+        status_code=200,
+    )
+    assert extract_result_date_from_raw_records(
+        cnpj=cnpj,
+        year=2026,
+        purchase_sequence=10,
+        item_number=1,
+        raw_records=[non_res, rec],
+    ) == datetime.date(2025, 8, 12)
+
+    # Impossible MJD zero date (1858-11-17) and pre-law date (2021-03-31) yield None.
+    for bad_date in (None, "", "1858-11-17", "2021-03-31", "not-a-date"):
+        bad_rec = RawRecord.objects.create(
+            endpoint=endpoint,
+            payload=[
+                {
+                    "numeroItem": 1,
+                    "situacaoCompraItemResultadoNome": "Informado",
+                    "dataCancelamento": None,
+                    "valorUnitarioHomologado": 20.0,
+                    "dataResultado": bad_date,
+                }
+            ],
+            status_code=200,
+        )
+        assert (
+            extract_result_date_from_raw_records(
+                cnpj=cnpj,
+                year=2026,
+                purchase_sequence=10,
+                item_number=1,
+                raw_records=[bad_rec],
+            )
+            is None
+        )
+
+    # Law 14.133/2021 effective date (2021-04-01) is accepted.
+    law_day_rec = RawRecord.objects.create(
+        endpoint=endpoint,
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+                "valorUnitarioHomologado": 20.0,
+                "dataResultado": "2021-04-01",
+            }
+        ],
+        status_code=200,
+    )
+    assert extract_result_date_from_raw_records(
+        cnpj=cnpj,
+        year=2026,
+        purchase_sequence=10,
+        item_number=1,
+        raw_records=[law_day_rec],
+    ) == datetime.date(2021, 4, 1)
+
+
+@pytest.mark.django_db
+def test_screening_shows_old_contract_warning_in_cand_meta_without_network_calls(
+    client, monkeypatch
+):
+    now_utc = datetime.datetime(2026, 6, 16, 1, 30, tzinfo=datetime.UTC)  # 2026-06-15 Santarem
+    monkeypatch.setattr(timezone, "now", lambda: now_utc)
+
+    proc = Procurement.objects.create(title="Processo triagem C46")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Papel A4",
+        description="Papel sulfite A4",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+
+    pi_old = _make_item_with_result(
+        purchase_sequence=101,
+        data_resultado="2025-06-14",
+        agency_name="Prefeitura Antiga",
+    )
+    pi_boundary = _make_item_with_result(
+        purchase_sequence=102,
+        data_resultado="2025-06-15",
+        agency_name="Prefeitura Limite",
+    )
+    pi_impossible = _make_item_with_result(
+        purchase_sequence=103,
+        data_resultado="1858-11-17",
+        agency_name="Prefeitura Sem Data",
+    )
+    pi_missing = _make_item_with_result(
+        purchase_sequence=104,
+        data_resultado=None,
+        agency_name="Prefeitura Nula",
+    )
+    _stub_screening(monkeypatch, [pi_old, pi_boundary, pi_impossible, pi_missing])
+
+    def _forbid_network(*args, **kwargs):
+        raise AssertionError("No new network lookup allowed for stored results")
+
+    monkeypatch.setattr("pricing.candidates.fetch_item_results_network", _forbid_network)
+
+    html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
+
+    row_old = re.search(rf'<tr id="candidate-{pi_old.id}">(.*?)</tr>', html, re.S).group(1)
+    assert "Contratação concluída em 14/06/2025, há mais de um ano" in row_old
+    meta_old = re.search(r'<div class="cand-meta">(.*?)</div>', row_old, re.S).group(1)
+    assert "Prefeitura Antiga" in meta_old
+    assert "Contratação concluída em 14/06/2025, há mais de um ano" in meta_old
+
+    for pi in (pi_boundary, pi_impossible, pi_missing):
+        row = re.search(rf'<tr id="candidate-{pi.id}">(.*?)</tr>', html, re.S).group(1)
+        assert "Contratação concluída em" not in row
+
+
+@pytest.mark.django_db
+def test_procurement_detail_warns_only_for_prices_in_calculation_open_and_closed_without_blocking(
+    client, django_user_model, monkeypatch
+):
+    now_utc = datetime.datetime(2026, 6, 15, 15, 0, tzinfo=datetime.UTC)
+    monkeypatch.setattr(timezone, "now", lambda: now_utc)
+
+    proc = Procurement.objects.create(title="Processo detalhado C46")
+    item1 = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item Um",
+        description="Item Um completo",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+    item2 = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item Dois",
+        description="Item Dois completo",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+    item3 = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item Três",
+        description="Item Três completo",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média dos preços aceitos.",
+    )
+
+    # Item 1: 1 old price in calculation, plus 1 rejected, 1 manually disregarded,
+    # 1 unit-mismatch old price, 1 impossible-date price, and 1 recent price.
+    p1_old_used = _make_item_with_result(
+        purchase_sequence=201, awarded_price=Decimal("20.00"), data_resultado="2025-05-01"
+    )
+    p1_recent = _make_item_with_result(
+        purchase_sequence=202, awarded_price=Decimal("22.00"), data_resultado="2026-01-10"
+    )
+    p1_recent2 = _make_item_with_result(
+        purchase_sequence=203, awarded_price=Decimal("21.00"), data_resultado="2026-02-10"
+    )
+    p1_old_rejected = _make_item_with_result(
+        purchase_sequence=204, awarded_price=Decimal("23.00"), data_resultado="2024-01-01"
+    )
+    p1_old_disregarded = _make_item_with_result(
+        purchase_sequence=205, awarded_price=Decimal("200.00"), data_resultado="2024-01-01"
+    )
+    p1_old_unit_mismatch = _make_item_with_result(
+        purchase_sequence=206,
+        unit="CAIXA",
+        awarded_price=Decimal("24.00"),
+        data_resultado="2024-01-01",
+    )
+    p1_impossible_date = _make_item_with_result(
+        purchase_sequence=207, awarded_price=Decimal("21.50"), data_resultado="1858-11-17"
+    )
+    for pi in (
+        p1_old_used,
+        p1_recent,
+        p1_recent2,
+        p1_old_disregarded,
+        p1_old_unit_mismatch,
+        p1_impossible_date,
+    ):
+        ScreeningDecision.record(item=item1, candidate_id=pi.id, decision="accept")
+    ScreeningDecision.disregard(
+        item=item1, candidate_id=p1_old_disregarded.id, justification="Discrepante."
+    )
+    ScreeningDecision.record(item=item1, candidate_id=p1_old_rejected.id, decision="reject")
+
+    # Item 2: 2 old prices in calculation (one USED, one FLAGGED outlier with n=3).
+    p2_old_1 = _make_item_with_result(
+        purchase_sequence=301, awarded_price=Decimal("10.00"), data_resultado="2025-01-10"
+    )
+    p2_recent = _make_item_with_result(
+        purchase_sequence=302, awarded_price=Decimal("11.00"), data_resultado="2026-03-01"
+    )
+    p2_old_flagged = _make_item_with_result(
+        purchase_sequence=303, awarded_price=Decimal("90.00"), data_resultado="2024-12-01"
+    )
+    for pi in (p2_old_1, p2_recent, p2_old_flagged):
+        ScreeningDecision.record(item=item2, candidate_id=pi.id, decision="accept")
+
+    # Item 3: 5 accepted prices where the only old price is an auto-discarded MAD outlier.
+    p3_normals = [
+        _make_item_with_result(
+            purchase_sequence=400 + i, awarded_price=Decimal("10.00"), data_resultado="2026-04-01"
+        )
+        for i in range(4)
+    ]
+    p3_old_auto_discarded = _make_item_with_result(
+        purchase_sequence=410, awarded_price=Decimal("100.00"), data_resultado="2024-01-01"
+    )
+    for pi in [*p3_normals, p3_old_auto_discarded]:
+        ScreeningDecision.record(item=item3, candidate_id=pi.id, decision="accept")
+
+    detail_url = reverse("procurement:detail", args=[proc.id])
+    html_open = client.get(detail_url).content.decode()
+    survey_section = re.search(
+        r'<section id="price-survey"[^>]*>(.*?)</section>', html_open, re.S
+    ).group(1)
+    assert (
+        "Item 1: 1 preço de contratação concluída há mais de um ano. "
+        "Confira se o contrato ainda está em execução."
+    ) in survey_section
+    assert (
+        "Item 2: 2 preços de contratações concluídas há mais de um ano. "
+        "Confira se os contratos ainda estão em execução."
+    ) in survey_section
+    assert "Item 3:" not in survey_section
+    assert "Encerrar pesquisa</button>" in survey_section
+
+    close_resp = client.post(reverse("pricing:close_survey", args=[proc.id]))
+    assert close_resp.status_code == 302
+    proc.price_survey.refresh_from_db()
+    assert proc.price_survey.closed_at is not None
+
+    html_closed = client.get(detail_url).content.decode()
+    survey_closed = re.search(
+        r'<section id="price-survey"[^>]*>(.*?)</section>', html_closed, re.S
+    ).group(1)
+    assert (
+        "Item 1: 1 preço de contratação concluída há mais de um ano. "
+        "Confira se o contrato ainda está em execução."
+    ) in survey_closed
+    assert (
+        "Item 2: 2 preços de contratações concluídas há mais de um ano. "
+        "Confira se os contratos ainda estão em execução."
+    ) in survey_closed
+
+    # Advancing today into the future must NOT trigger a new warning on closed survey,
+    # because closed surveys compare against closed_at.
+    monkeypatch.setattr(
+        timezone, "now", lambda: datetime.datetime(2028, 1, 1, 12, 0, tzinfo=datetime.UTC)
+    )
+    html_future_closed = client.get(detail_url).content.decode()
+    survey_future_closed = re.search(
+        r'<section id="price-survey"[^>]*>(.*?)</section>', html_future_closed, re.S
+    ).group(1)
+    assert "Item 3:" not in survey_future_closed
+    assert (
+        "Item 1: 1 preço de contratação concluída há mais de um ano. "
+        "Confira se o contrato ainda está em execução."
+    ) in survey_future_closed
+
+    user = django_user_model.objects.create(username="emissor-c46")
+    issued = issuance.issue_quotation_map(
+        proc.id,
+        user=user,
+        research_responsible="Servidora Teste",
+        render_pdf=lambda doc: b"%PDF-1.7 " + doc.canonical_sha256.encode("ascii"),
+        now=datetime.datetime(2026, 6, 15, 16, 0, tzinfo=datetime.UTC),
+    )
+    assert IssuedQuotationMap.objects.filter(pk=issued.pk).exists()
+
+
+@pytest.mark.django_db
+def test_price_age_query_counts_stay_constant_as_candidates_grow(admin_client, monkeypatch):
+    now_utc = datetime.datetime(2026, 6, 15, 15, 0, tzinfo=datetime.UTC)
+    monkeypatch.setattr(timezone, "now", lambda: now_utc)
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(
+            10, datetime.date(2025, 1, 1), datetime.date(2026, 12, 1), is_partial=False
+        ),
+    )
+
+    counts: dict[str, tuple[int, int]] = {}
+    for label, n_cands, seq_base in (("small", 1, 500), ("large", 10, 600)):
+        proc = Procurement.objects.create(title=f"Proc {label}")
+        item = RequestedItem.objects.create(
+            procurement=proc,
+            short_description="Papel",
+            description="Papel sulfite A4",
+            quantity=Decimal("10"),
+            unit="CAT:UN",
+        )
+        pis = [
+            _make_item_with_result(
+                purchase_sequence=seq_base + i,
+                data_resultado="2025-05-01",
+            )
+            for i in range(n_cands)
+        ]
+        monkeypatch.setattr(
+            views,
+            "search_function",
+            lambda pis=pis, **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in pis],
+        )
+        with CaptureQueriesContext(connection) as q_screen:
+            screen_resp = admin_client.get(reverse("pricing:screening", args=[item.id]))
+            assert screen_resp.status_code == 200
+        assert (
+            "Contratação concluída em 01/05/2025, há mais de um ano" in screen_resp.content.decode()
+        )
+
+        PriceSurvey.record(
+            proc,
+            estimation_method=EstimationMethod.MEAN.value,
+            methodology_justification="Média.",
+        )
+        for pi in pis:
+            ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+        with CaptureQueriesContext(connection) as q_detail:
+            detail_resp = admin_client.get(reverse("procurement:detail", args=[proc.id]))
+            assert detail_resp.status_code == 200
+        assert "Item 1:" in detail_resp.content.decode()
+
+        counts[label] = (len(q_screen), len(q_detail))
+
+    assert counts["large"][0] == counts["small"][0]
+    assert counts["large"][1] == counts["small"][1]
+
+
+@pytest.mark.django_db
+def test_price_age_anchor_is_controlled_in_one_place(client, monkeypatch):
+    from pricing import price_age
+
+    # Open survey started 2026-06-10, today is 2026-06-15.
+    # Contract concluded 2025-06-12:
+    # - against today (CLOSING_OR_TODAY): 2025-06-12 < 2025-06-15 -> OLD (True)
+    # - against started_at (STARTED_AT):  2025-06-12 >= 2025-06-10 -> NOT OLD (False)
+    monkeypatch.setattr(
+        timezone, "now", lambda: datetime.datetime(2026, 6, 15, 15, 0, tzinfo=datetime.UTC)
+    )
+    proc = Procurement.objects.create(title="Processo âncora única")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Item Âncora",
+        description="Item Âncora completo",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+    PriceSurvey.objects.create(
+        procurement=proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+        started_at=datetime.datetime(2026, 6, 10, 15, 0, tzinfo=datetime.UTC),
+    )
+    pi = _make_item_with_result(purchase_sequence=701, data_resultado="2025-06-12")
+    ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+    _stub_screening(monkeypatch, [pi])
+
+    assert "Contratação concluída em 12/06/2025, há mais de um ano" in client.get(
+        reverse("pricing:screening", args=[item.id])
+    ).content.decode()
+    assert "Item 1: 1 preço de contratação concluída há mais de um ano." in client.get(
+        reverse("procurement:detail", args=[proc.id])
+    ).content.decode()
+
+    monkeypatch.setattr(price_age, "DEFAULT_PRICE_AGE_ANCHOR", price_age.PriceAgeAnchor.STARTED_AT)
+    assert "Contratação concluída em 12/06/2025, há mais de um ano" not in client.get(
+        reverse("pricing:screening", args=[item.id])
+    ).content.decode()
+    assert "Item 1: 1 preço de contratação concluída há mais de um ano." not in client.get(
+        reverse("procurement:detail", args=[proc.id])
+    ).content.decode()

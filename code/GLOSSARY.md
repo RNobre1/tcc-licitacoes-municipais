@@ -81,6 +81,11 @@ the code, not about interface text.
 | fuso horário do órgão | `ORGANIZATION_TIMEZONE` | IANA timezone (`America/Santarem`, labeled `ORGANIZATION_TIMEZONE_LABEL`) used to display survey instants without altering stored UTC timestamps or `PNCP_TIMEZONE` |
 | rótulo do fuso horário do órgão | `ORGANIZATION_TIMEZONE_LABEL` | Portuguese timezone label (`"hora legal do Pará"`) paired with `ORGANIZATION_TIMEZONE` when formatting survey instants |
 | formatar instante da pesquisa | `format_survey_instant` | Helper that converts a UTC survey timestamp to `ORGANIZATION_TIMEZONE` with its dynamic `UTC` offset and Portuguese wording |
+| data da conclusão do resultado | `result_date` | Award/result date (`dataResultado`) extracted from the valid `/resultados` `RawRecord` chosen by `select_valid_result`, or `None` when absent or earlier than `PROCUREMENT_LAW_EFFECTIVE_ON` |
+| âncora da validade do preço | `PriceAgeAnchor` | Enum selecting which survey date anchors the one-year contract age check (`closing_or_today` vs `started_at`), configured in one place via `DEFAULT_PRICE_AGE_ANCHOR` |
+| data-limite de um ano | `one_year_cutoff_date` | Pure helper returning the same day and month of the prior year for a reference date (mapping Feb 29 to Mar 1) |
+| contratação concluída há mais de um ano | `is_older_than_one_year` | Pure predicate returning `True` when `result_date` is strictly before `one_year_cutoff_date` in `ORGANIZATION_TIMEZONE` (C46) |
+| avisos de contratação antiga | `old_contract_warnings` | Per-item non-blocking warning lines on `procurement_detail` counting prices in calculation (`remaining_entries`) from contracts concluded more than one year ago |
 | pode encerrar pesquisa | `can_close_price_survey` | Single predicate checking that a `PriceSurvey` is started, has at least one item, and has zero survey or item pending requirements |
 | preço elegível para cálculo | `eligible_calculation_price` | Pure helper returning a candidate's usable awarded price when its unit matches the requested item's unit, or `None` |
 | preço que entra no cálculo | `candidate_calculation_price` | Single pure predicate returning the price a candidate brings to an item's calculation (accepted, not `manually_disregarded`, matching unit, usable awarded price), or `None` |
@@ -122,13 +127,13 @@ the code, not about interface text.
 | justificativa do conjunto | `sample_justification` | Free-text justification written by the operator on `ItemEstimation` when fewer than three prices remain in the item's calculation (IN 65/2021, art. 6, § 5; RN06) |
 | memória de cálculo | `calculation_memo` | The record of how the estimated value was reached (`CalculationMemo` and `CalculationMemoEntry`), including `estimation_method`, `method_source`, and exact `estimated_value` |
 | preço discrepante | `outlier` | An accepted usable price whose log-distance from the median exceeds `threshold + distance_tolerance` |
-| desvio absoluto mediano (MAD) | `mad` | Median absolute deviation scaled by `1.4826` (`1.4826 * median(\|x - median(x)\|)`) over `x = ln(price)`, following Leys et al. (2013) |
+| desvio absoluto mediano (MAD) | `mad` | Median absolute deviation scaled by `1.4826` (`1.4826 * median(|x - median(x)|)`) over `x = ln(price)`, following Leys et al. (2013) |
 | limiar | `threshold` | Cutoff distance in scale units above which an accepted price is treated as an outlier (`3`) |
 | tolerância de distância | `distance_tolerance` | Float-comparison tolerance (`MAD_DISTANCE_TOLERANCE = 1e-9`) added to `threshold` so exact boundary ratios (80%–125% of median) are never discarded or flagged |
 | piso do MAD | `mad_floor` | Minimum dispersion scale `ln(1.25) / 3` (`MAD_FLOOR`, ~0.0744) applied via `max(mad, MAD_FLOOR)` so prices within 80%–125% of the median are never discarded or flagged |
 | origem da escala | `scale_source` | Per-item record in `CalculationMemo` showing whether the distance denominator used `mad` or `floor` (`MadScaleSource`) |
 | faixa do critério | `criterion_range` | Acceptable price interval `[median * exp(-3 * scale), median * exp(3 * scale)]` computed when `n >= 3` (`CriterionRange` with exact `lower`/`upper` floats and inward centavo `display_lower`/`display_upper` `Decimal` bounds via `ROUND_CEILING`/`ROUND_FLOOR` on `CalculationMemo`) |
-| distância (ao limiar) | `distance` | Distance of each evaluated price (`n >= 3`) from the median in scale units: `\|ln(price) - median(ln(prices))\| / max(mad, MAD_FLOOR)` |
+| distância (ao limiar) | `distance` | Distance of each evaluated price (`n >= 3`) from the median in scale units: `|ln(price) - median(ln(prices))| / max(mad, MAD_FLOOR)` |
 | usado | `used` | Status of an accepted usable price included in `mean`, `median`, and `min` (`CalculationPriceStatus.USED`) |
 | desconsiderado | `discarded` | Status of an outlier price automatically excluded from `mean`, `median`, and `min` when `n >= 5` (`CalculationPriceStatus.DISCARDED`) |
 | sinalizado | `flagged` | Status of a possible outlier price marked when `n` is 3 or 4, remaining in the calculation (`CalculationPriceStatus.FLAGGED`) |
