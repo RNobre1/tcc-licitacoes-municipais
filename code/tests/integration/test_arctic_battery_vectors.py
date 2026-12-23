@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from huggingface_hub import constants as hf_constants
 
 from semantic_index.embedding import SentenceTransformerEmbeddingModel
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -52,7 +53,7 @@ def _assert_manifests_match_spec(
 
 
 @pytest.mark.integration
-def test_arctic_system_model_matches_recorded_battery_query_vectors():
+def test_arctic_system_model_matches_recorded_battery_query_vectors(monkeypatch):
     """Verify SentenceTransformerEmbeddingModel matches the 231 stored Arctic query vectors."""
     chunk_path = ARCTIC_VECTORS_DIR / "chunk-00000.npy"
     manifest_path = ARCTIC_VECTORS_DIR / "manifest.json"
@@ -69,6 +70,8 @@ def test_arctic_system_model_matches_recorded_battery_query_vectors():
 
     _assert_manifests_match_spec(manifest_path, passage_manifest_path)
 
+    # The model comes from the local Hugging Face cache; the test never reaches the hub.
+    monkeypatch.setattr(hf_constants, "HF_HUB_OFFLINE", True)
     model = SentenceTransformerEmbeddingModel(
         **SYSTEM_EMBEDDING_MODEL.sentence_transformer_kwargs()
     )

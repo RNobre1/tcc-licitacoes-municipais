@@ -4,10 +4,28 @@ import pytest
 from django.core.management import call_command
 from django.test import Client
 
+from tests import network_guard
+
 LOGIN_MIDDLEWARES = (
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
     "config.middleware.HtmxLoginRequiredMiddleware",
 )
+
+network_guard.install()
+
+
+@pytest.fixture(autouse=True)
+def _refuse_external_network():
+    """Fail the test that reached an external host, even when the code under test swallowed it."""
+    network_guard.take_blocked_attempts()
+    yield
+    attempts = network_guard.take_blocked_attempts()
+    if attempts:
+        pytest.fail(
+            "Teste tentou rede externa e a exceção foi capturada pelo código: "
+            f"{', '.join(attempts)}. Use um dublê (mock) no lugar da rede.",
+            pytrace=False,
+        )
 
 
 @pytest.fixture(autouse=True)
