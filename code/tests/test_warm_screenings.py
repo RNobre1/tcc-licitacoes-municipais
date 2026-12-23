@@ -9,6 +9,7 @@ from django.core.management import call_command
 from ingestion.client import PncpResponseError
 from ingestion.models import PublicItem, RawRecord
 from pricing import candidates, screening_warmup, views
+from pricing.models import PriceSurvey, ScreeningDecision, ScreeningQuery
 from procurement.models import Procurement, RequestedItem
 from semantic_index.search import ScoredPublicItem
 
@@ -298,3 +299,44 @@ def test_warm_does_not_look_up_candidates_without_a_pending_result(monkeypatch):
     # The autouse fixture fails the test on any lookup, so reaching this line is the assertion.
     already_priced.refresh_from_db()
     assert already_priced.awarded_unit_price == Decimal("12.00")
+
+
+def test_warm_records_no_survey_start_no_screening_query_and_no_decision(monkeypatch):
+    """The session measures the PNCP use and records the search; the warm-up must not show there."""
+    procurement = _make_procurement("Processo sem pesquisa")
+    surveyed = _make_procurement("Processo com pesquisa aberta")
+    PriceSurvey.objects.create(procurement=surveyed)
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    surveyed_item = _make_item(surveyed, short_description="Caneta", description="Caneta azul")
+    pending = _make_public_item(9111, pending=True)
+    decided = _make_public_item(9112, pending=True)
+    ScreeningDecision.objects.create(
+        item=surveyed_item,
+        recorded_item_id=surveyed_item.id,
+        item_short_description=surveyed_item.short_description,
+        item_description=surveyed_item.description,
+        candidate_id=decided.pk,
+        decision=ScreeningDecision.Decision.REJECT,
+    )
+    _search_returns(monkeypatch, pending, decided)
+    monkeypatch.setattr(
+        candidates,
+        "fetch_item_results_network",
+        lambda public_item, timeout=None, fetch_fn=None: _awarded_result(10.0),
+    )
+    decisions_before = list(ScreeningDecision.objects.values_list("pk", "decision", "updated_at"))
+
+    call_command(
+        "warm_screenings",
+        str(procurement.id),
+        str(surveyed.id),
+        stdout=StringIO(),
+    )
+
+    assert not PriceSurvey.objects.filter(procurement=procurement).exists()
+    assert PriceSurvey.objects.get(procurement=surveyed).started_at is None
+    assert not ScreeningQuery.objects.exists()
+    assert (
+        list(ScreeningDecision.objects.values_list("pk", "decision", "updated_at"))
+        == decisions_before
+    )
