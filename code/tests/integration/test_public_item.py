@@ -1571,7 +1571,7 @@ def test_build_public_items_isolates_negative_item_number_as_invalid_purchase(tm
 
 @pytest.mark.integration
 @pytest.mark.django_db
-@pytest.mark.parametrize("bad_number", [0, -3, "3a"])
+@pytest.mark.parametrize("bad_number", [0, -3, "3a", 1.5, 2.9, True])
 def test_build_public_items_treats_zero_and_non_integer_item_numbers_as_invalid(
     tmp_path, bad_number
 ):
@@ -1603,6 +1603,43 @@ def test_build_public_items_keeps_skipping_an_item_without_numero_item(tmp_path)
     assert result.built_count == 1
     assert result.failed_count == 0
     assert failed_file.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+def test_build_public_items_fraction_does_not_overwrite_item_one(tmp_path):
+    """D30(5): 1.5 must not be read as item 1 and overwrite it; its whole purchase is isolated."""
+    _seed_items_by_purchase(
+        {
+            1: [_raw_item(1)],
+            2: [_raw_item(1, desc="FIRST-ITEM"), _raw_item(1.5, desc="SECOND-ITEM")],
+        }
+    )
+
+    failed_file = tmp_path / "build_failed.jsonl"
+    result = build_public_items(failed_purchases_file=failed_file)
+
+    assert result.built_count == 1
+    assert result.failed_count == 1
+    assert PublicItem.objects.filter(cnpj="00000000000002").count() == 0
+    raw = failed_file.read_text(encoding="utf-8")
+    assert json.loads(raw.strip())["exception_class"] == "InvalidItemNumberError"
+    assert "SECOND-ITEM" not in raw
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+@pytest.mark.parametrize("whole_number", [1.0, "1"])
+def test_build_public_items_keeps_whole_number_float_and_text_item_numbers(tmp_path, whole_number):
+    """Pinned: 1.0 and "1" are still item 1, as before."""
+    _seed_items_by_purchase({1: [_raw_item(whole_number)]})
+
+    failed_file = tmp_path / "build_failed.jsonl"
+    result = build_public_items(failed_purchases_file=failed_file)
+
+    assert result.built_count == 1
+    assert result.failed_count == 0
+    assert PublicItem.objects.get(cnpj="00000000000001").item_number == 1
 
 
 def test_build_public_items_default_failed_purchases_file_is_outside_repository():
