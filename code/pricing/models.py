@@ -578,6 +578,15 @@ class ScreeningQuery(models.Model):
         return f"ScreeningQuery item={ref}: {self.query_text[:50]}"
 
 
+SCREENING_AUDIT_IMMUTABLE_MESSAGE = (
+    "Registro da triagem é somente de inclusão: alteração e exclusão são recusadas."
+)
+
+
+class ImmutableScreeningAuditError(RuntimeError):
+    """Raised when code tries to change or remove a screening presentation or decision event."""
+
+
 class ScreeningPresentation(models.Model):
     """Append-only record of one list the screening page showed to one user.
 
@@ -626,6 +635,15 @@ class ScreeningPresentation(models.Model):
     def __str__(self) -> str:
         ref = self.item_id if self.item_id is not None else self.recorded_item_id
         return f"ScreeningPresentation item={ref} by={self.presented_to_id}: {self.outcome}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        # Django clears _state.adding after the first insert, so any later save is an update.
+        if not self._state.adding:
+            raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
 
 
 class _ScreeningDecisionChoice(models.TextChoices):

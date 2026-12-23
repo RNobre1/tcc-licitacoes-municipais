@@ -166,3 +166,25 @@ def test_deleting_items_by_queryset_keeps_their_presentations(item, viewer):
     stored = ScreeningPresentation.objects.get(pk=presentation.pk)
     assert stored.item_id is None
     assert stored.recorded_item_id == item.id
+
+
+@pytest.mark.django_db(transaction=True)
+def test_nulling_a_live_item_reference_fails_at_commit_in_autocommit(viewer):
+    proc = Procurement.objects.create(title="Processo sintético de commit")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Caneta",
+        description="Caneta esferográfica azul",
+        quantity=Decimal("5"),
+        unit="CAT:UN",
+    )
+    presentation = _presentation(item, viewer)
+
+    # Autocommit: the statement is its own transaction, so the deferred check runs at its commit.
+    with pytest.raises(DatabaseError, match="quando o item é apagado"), connection.cursor() as cur:
+        cur.execute(
+            f"UPDATE {PRESENTATION_TABLE} SET item_id = NULL WHERE id = %s",
+            [presentation.pk],
+        )
+
+    assert ScreeningPresentation.objects.get(pk=presentation.pk).item_id == item.id
