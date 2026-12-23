@@ -326,14 +326,6 @@ def build_calculation_memo(
             and abs(math.log(float(display_upper)) - median_log) / scale > tolerance_threshold
         ):
             display_upper -= _CENTAVO
-        if display_lower > display_upper:
-            # A range narrower than one centavo has no centavo inside it: show it rounded outwards.
-            display_lower = Decimal(
-                str(math.exp(median_log - tolerance_threshold * scale))
-            ).quantize(_CENTAVO, rounding=ROUND_FLOOR)
-            display_upper = Decimal(
-                str(math.exp(median_log + tolerance_threshold * scale))
-            ).quantize(_CENTAVO, rounding=ROUND_CEILING)
 
         criterion_range = CriterionRange(
             lower=median_price * math.exp(-MAD_OUTLIER_THRESHOLD * scale),

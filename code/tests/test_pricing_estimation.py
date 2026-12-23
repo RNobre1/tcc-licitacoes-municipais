@@ -1020,18 +1020,14 @@ class TestCalculationMemoAndMadScreening:
         "median_price",
         [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
     )
-    def test_criterion_range_with_sub_centavo_median_displays_outward_rounded_interval(
-        self, median_price
-    ):
-        # No centavo lies inside a range narrower than one centavo, so the display shows the
-        # range rounded outwards instead of an inverted pair. The calculation does not change.
+    def test_criterion_range_with_sub_centavo_median_has_empty_display_interval(self, median_price):
         memo = build_calculation_memo(
             self._candidates_from_prices([median_price, median_price, median_price])
         )
         assert memo.criterion_range is not None
-        assert memo.criterion_range.display_lower == Decimal("0.00")
-        assert memo.criterion_range.display_upper == Decimal("0.01")
-        assert memo.criterion_range.display_lower <= memo.criterion_range.display_upper
+        assert memo.criterion_range.display_lower == Decimal("0.01")
+        assert memo.criterion_range.display_upper == Decimal("0.00")
+        assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
 
 
 class TestEstimationMethodAndManualDisregard:
