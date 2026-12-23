@@ -299,6 +299,20 @@ class RetryingTransport:
                 attempt += 1
 
 
+REQUEST_TIMEOUT_ERROR = "--request-timeout must be a positive, finite number of seconds"
+
+
+def validate_request_timeout(value: float | str) -> float:
+    """Return the per-request timeout in seconds; refuse a value that is not positive and finite."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError) as exc:
+        raise CommandError(REQUEST_TIMEOUT_ERROR) from exc
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise CommandError(REQUEST_TIMEOUT_ERROR)
+    return seconds
+
+
 def create_retrying_transport(
     base_transport: TransportCallable | None = None,
     max_attempts: int = 10,
@@ -586,9 +600,9 @@ class Command(BaseCommand):
         rate_limit_opt = options.get("rate_limit")
         rate_limit = float(rate_limit_opt) if rate_limit_opt is not None else 2.0
         request_timeout_opt = options.get("request_timeout")
-        request_timeout = float(request_timeout_opt) if request_timeout_opt is not None else 30.0
-        if not math.isfinite(request_timeout) or request_timeout <= 0:
-            raise CommandError("--request-timeout must be a positive, finite number of seconds")
+        request_timeout = validate_request_timeout(
+            request_timeout_opt if request_timeout_opt is not None else 30.0
+        )
         transport = options.get("transport")
         if transport is None:
             transport = create_retrying_transport(
