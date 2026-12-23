@@ -736,3 +736,31 @@ def test_decisions_and_estimate_survive_logout_and_new_session(django_user_model
     assert "R$ 25,00" in html
     assert "Aceito" in html
     assert "Descartado" in html
+
+
+def test_decide_stops_waiting_for_pncp_at_the_page_budget_and_still_records_the_decision(
+    client, monkeypatch
+):
+    import time
+
+    item = _make_item()
+    pi = _make_public_item(pk=8102)
+    monkeypatch.setattr(views, "PAGE_FETCH_BUDGET_SECONDS", 0.05)
+
+    def slow_pncp_fetch(public_item, timeout=None):
+        time.sleep(0.5)
+
+    monkeypatch.setattr(views, "fetch_awarded_price_on_demand", slow_pncp_fetch)
+
+    started = time.monotonic()
+    response = client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": "accept", "item_id": item.id},
+    )
+    elapsed = time.monotonic() - started
+
+    assert response.status_code == 200
+    assert elapsed < 0.4, "the decision must not wait past the page fetch budget"
+    assert ScreeningDecision.objects.filter(
+        item=item, candidate_id=pi.id, decision="accept"
+    ).exists()

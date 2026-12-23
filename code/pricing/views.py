@@ -1111,6 +1111,24 @@ def build_item_estimate_panel(
     return estimate, out_of_list_accepted_count
 
 
+def _fetch_awarded_price_within_page_budget(public_item: Any) -> None:
+    """Ask PNCP for the awarded price, never waiting past the screen's page budget.
+
+    A late answer is still applied by its own thread. The caller records the decision either way.
+    """
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    def _run() -> None:
+        try:
+            fetch_awarded_price_on_demand(public_item, timeout=ON_DEMAND_FETCH_TIMEOUT_SECONDS)
+        finally:
+            connections.close_all()
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    wait([executor.submit(_run)], timeout=PAGE_FETCH_BUDGET_SECONDS)
+    executor.shutdown(wait=False)
+
+
 @require_POST
 def decide(request, candidate_id):
     from ingestion.models import PublicItem
@@ -1149,7 +1167,7 @@ def decide(request, candidate_id):
     item_unit = item.unit
 
     if pi is not None:
-        fetch_awarded_price_on_demand(pi)
+        _fetch_awarded_price_within_page_budget(pi)
         candidate = candidate_from_public_item(pi, item_id=item_id)
 
     ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=decision)
