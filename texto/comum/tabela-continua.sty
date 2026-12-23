@@ -1,0 +1,112 @@
+% Tabela que continua na página seguinte. Fonte única dos três layouts.
+%
+% Tabela em [H] não quebra: quando cresce além da folha, as últimas linhas somem
+% do PDF sem erro nenhum. Para tabela maior que uma página, use:
+%
+%   \begin{tabelacontinua}{Título}{tab:rotulo}{Fonte.}{colunas}{cabeçalho}
+%     ... linhas, cada uma terminada em \\ ...
+%   \end{tabelacontinua}
+%
+% A forma segue o guia da UFOPA, 2.11 d, e o IBGE, Normas de apresentação
+% tabular, 3. ed., 8.3: título e cabeçalho em cada página; "continua" na
+% primeira, "continuação" nas do meio e "conclusão" na última; traço de baixo e
+% fonte só na última.
+%
+% Linha que abre um grupo de linhas: \grupodatabela{Nome} no primeiro e
+% \novogrupo{Nome}, que traz o traço de separação, nos demais. Não use \midrule:
+% a quebra de página poderia cair logo abaixo do traço, e a página interrompida
+% sairia com cara de tabela encerrada.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{tabela-continua}
+
+\RequirePackage{longtable}
+\RequirePackage{booktabs}
+\RequirePackage{calc}     % \widthof, para a coluna que ocupa o resto da linha
+\RequirePackage{refcount} % \getpagerefnumber
+
+% Saber se a página seguinte é a última só é possível pela compilação anterior:
+% os rótulos da primeira e da última parte guardam as páginas, e o latexmk
+% recompila até elas pararem de mudar. A escolha do cabeçalho é feita a cada
+% folha que sai, antes de o longtable pôr o cabeçalho na seguinte.
+\newif\ifufopa@emtabelacontinua
+\newsavebox\ufopa@cabecalhofinal
+\def\ufopa@paginafinal{0}
+
+\AddToHook{shipout/before}{%
+  \ifufopa@emtabelacontinua
+    \ifnum\numexpr\c@page+1\relax<\ufopa@paginafinal\relax
+    \else
+      \global\setbox\LT@head\copy\ufopa@cabecalhofinal
+    \fi
+  \fi
+}
+
+% O longtable monta a legenda por caminho próprio, que o estilo de cada layout
+% não alcança. Aqui ela volta a passar por \@makecaption, como a das demais
+% tabelas, no corpo delas e não no da tabela.
+\def\ufopa@legenda#1#2#3{%
+  \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\textwidth{%
+    \normalfont\normalsize
+    \@makecaption{#2}{#3}}\hss}}}
+
+% #1 título  #2 rótulo  #3 linha de cabeçalho  #4 indicação
+\newcommand{\ufopa@cabecalho}[4]{%
+  #1#2\\
+  % A linha da indicação existe mesmo vazia: a altura não pode depender do
+  % número de páginas, senão a quebra oscila entre uma compilação e outra.
+  \multicolumn{\LT@cols}{@{}r@{}}{\vphantom{(}#4}\\
+  \toprule
+  #3 \\
+  \midrule
+}
+
+\newcommand{\grupodatabela}[1]{%
+  \multicolumn{\LT@cols}{@{}l}{\textit{#1}}\\*}
+
+% A folha não quebra na divisa entre grupos, só entre linhas de um mesmo grupo.
+% Quebrando na divisa, o traço sobraria no pé da página interrompida ou dobraria
+% o do cabeçalho na seguinte. Por isso é o \midrule reescrito, com a quebra
+% proibida acima e abaixo: no original o espaço sob o traço não se protege de fora.
+\newcommand{\novogrupo}[1]{%
+  \noalign{\nobreak\vskip\aboverulesep\hrule height\lightrulewidth
+    \nobreak\vskip\belowrulesep\nobreak}%
+  \grupodatabela{#1}}
+
+\newenvironment{tabelacontinua}[5]{%
+  \def\ufopa@fonte{#3}%
+  \xdef\ufopa@paginafinal{\getpagerefnumber{#2:fim}}%
+  \ifnum\getpagerefnumber{#2}<\ufopa@paginafinal\relax
+    \def\ufopa@primeira{(continua)}%
+  \else
+    \def\ufopa@primeira{}%
+  \fi
+  \par
+  \begin{ufopaespacosimples}%
+  \footnotesize
+  \setlength{\LTpre}{\intextsep}%
+  \setlength{\LTpost}{\intextsep}%
+  \let\LT@makecaption\ufopa@legenda
+  \global\ufopa@emtabelacontinuatrue
+  \longtable{#4}%
+  \ufopa@cabecalho{\caption{#1}}{\label{#2}}{#5}{\ufopa@primeira}%
+  \endfirsthead
+  % O cabeçalho da conclusão é montado primeiro e guardado; o da continuação
+  % o substitui como cabeçalho corrente. \caption[] não repete a entrada na
+  % lista de tabelas.
+  \ufopa@cabecalho{\caption[]{#1}}{}{#5}{(conclusão)}%
+  \endhead
+  \noalign{\global\setbox\ufopa@cabecalhofinal\copy\LT@head}%
+  \ufopa@cabecalho{\caption[]{#1}}{}{#5}{(continuação)}%
+  \endhead
+  \endfoot
+  \bottomrule
+  \multicolumn{\LT@cols}{@{}c@{}}{%
+    \parbox{\linewidth}{\centering\label{#2:fim}\fonte{\ufopa@fonte}}}\\
+  \endlastfoot
+}{%
+  \endlongtable
+  \global\ufopa@emtabelacontinuafalse
+  \end{ufopaespacosimples}%
+}
+
+\endinput

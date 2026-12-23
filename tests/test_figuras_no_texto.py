@@ -49,7 +49,7 @@ def _limpar_comentarios(conteudo: str) -> str:
 def _tem_texto_corrido(trecho: str) -> bool:
     """Há prosa depois da figura? Figuras, tabelas e macros de layout não contam."""
     sem = re.sub(
-        r"\\begin\{(figure\*?|table\*?|tabular[x*]?|longtable)\}.*?\\end\{\1\}",
+        r"\\begin\{(figure\*?|table\*?|tabular[x*]?|longtable|tabelacontinua)\}.*?\\end\{\1\}",
         "",
         trecho,
         flags=re.DOTALL,
