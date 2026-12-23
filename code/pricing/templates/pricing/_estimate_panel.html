@@ -43,7 +43,7 @@
     {% endif %}
     {% if estimate.method_justification_missing %}
         <p class="notice notice-warning"><small>Troca de método neste item exige justificativa.</small></p>
-    {% endif %}{% if estimate.estimate_below_centavo %}<p class="notice notice-warning"><small>Valor estimado abaixo de um centavo: revise a unidade de fornecimento.</small></p>{% endif %}
+    {% endif %}{% if estimate.estimate_below_centavo %}<p class="notice notice-warning"><small>{% pending_requirement_label "estimate_below_centavo" %}</small></p>{% endif %}
     {% if estimate.calculation_memo %}
         {% if estimate.calculation_memo.discarded_entries or estimate.calculation_memo.flagged_entries or estimate.calculation_memo.manually_disregarded_entries %}
             <div class="estimate-outliers">
