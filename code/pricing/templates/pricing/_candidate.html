@@ -17,9 +17,9 @@
     </td>
     <td class="col-unit">
         <span>{{ candidate.unit }}</span>
-        <span class="meta-sub num">{{ candidate.quantity|format_decimal }}</span>
+        <span class="meta-sub num">{{ candidate.quantity|grouped_decimal }}</span>
     </td>
-    <td class="col-price num">{% if candidate.secret_budget or candidate.price is None %}—{% elif candidate.is_estimated %}<span>{{ candidate.price|format_decimal }}</span><span class="estimated-marker">estimado</span>{% else %}{{ candidate.price|format_decimal }}{% endif %}</td>
+    <td class="col-price num">{% if candidate.secret_budget or candidate.price is None %}—{% elif candidate.is_estimated %}<span>{{ candidate.price|grouped_decimal }}</span><span class="estimated-marker">estimado</span>{% else %}{{ candidate.price|grouped_decimal }}{% endif %}</td>
     <td class="col-similarity num">{{ candidate.similarity|format_similarity }}</td>
     <td>{% if proximity %}{{ proximity }}{% else %}—{% endif %}</td>
     {% include "pricing/_candidate_decision.html" with oob_estimate=None %}

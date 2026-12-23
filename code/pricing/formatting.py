@@ -1,6 +1,7 @@
 import datetime
 import html
 import math
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -75,6 +76,23 @@ def format_decimal(value: Any) -> str:
         target_places = frac_digits
 
     return f"{norm:.{target_places}f}".replace(".", ",")
+
+
+_PLAIN_DECIMAL_RE = re.compile(r"(-?)([0-9]+)(,[0-9]+)?")
+
+
+def format_grouped_decimal(value: Any) -> str:
+    """Format like format_decimal, with dot thousands in the integer part: 1267.5 -> "1.267,50".
+
+    For read-only display. Form fields and hidden inputs keep format_decimal, because the
+    parser reads them back.
+    """
+    text = format_decimal(value)
+    match = _PLAIN_DECIMAL_RE.fullmatch(text)
+    if match is None:
+        return text
+    sign, whole, fraction = match.groups(default="")
+    return f"{sign}{_format_br_integer(int(whole))}{fraction}"
 
 
 def format_similarity(value: Any) -> str:

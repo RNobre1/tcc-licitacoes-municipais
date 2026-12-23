@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from django.template import Context, Template
 
-from pricing.formatting import format_decimal, format_similarity
+from pricing.formatting import format_decimal, format_grouped_decimal, format_similarity
 
 
 @pytest.mark.parametrize(
@@ -53,6 +53,37 @@ def test_format_decimal_template_filter():
     assert tpl.render(Context({"val": Decimal("41.1400")})) == "41,14"
     assert tpl.render(Context({"val": Decimal("50.0000")})) == "50"
     assert tpl.render(Context({"val": None})) == "—"
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (Decimal("1267"), "1.267"),
+        (1267, "1.267"),
+        (Decimal("1267.5"), "1.267,50"),
+        (Decimal("1267.50"), "1.267,50"),
+        (Decimal("12345678.9"), "12.345.678,90"),
+        (Decimal("1000.0000"), "1.000"),
+        (Decimal("999.5"), "999,50"),
+        (Decimal("-24800"), "-24.800"),
+        (Decimal("1267.12345"), "1.267,12345"),
+        (Decimal("0.0450"), "0,0450"),
+        (Decimal("0"), "0"),
+        (None, "—"),
+        ("invalid", "invalid"),
+        (Decimal("NaN"), "NaN"),
+    ],
+)
+def test_format_grouped_decimal_groups_only_the_integer_part(value, expected):
+    assert format_grouped_decimal(value) == expected
+
+
+def test_grouped_decimal_template_filter_and_plain_form_value_stay_apart():
+    tpl = Template("{% load pricing_extras %}{{ val|grouped_decimal }}")
+    assert tpl.render(Context({"val": Decimal("1267.5")})) == "1.267,50"
+    assert tpl.render(Context({"val": None})) == "—"
+    # Form fields and hidden inputs keep the plain value, which the parser reads back.
+    assert format_decimal(Decimal("1267.5")) == "1267,50"
 
 
 @pytest.mark.parametrize(

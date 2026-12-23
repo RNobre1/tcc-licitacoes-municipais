@@ -26,7 +26,7 @@
                 <p class="item-short-description"><strong>{{ item.short_description }}</strong></p>
             {% endif %}
             <p class="item-description">{{ item.description }}</p>
-            <p class="item-meta"><strong>Quantidade:</strong> {{ item.quantity|format_decimal }}</p>
+            <p class="item-meta"><strong>Quantidade:</strong> {{ item.quantity|grouped_decimal }}</p>
             <p class="item-meta"><strong>Unidade:</strong> {{ item.unit|unit_display }}</p>
             <p class="item-meta"><strong>Secretaria demandante:</strong> {{ item.requesting_department }}</p>
         </section>

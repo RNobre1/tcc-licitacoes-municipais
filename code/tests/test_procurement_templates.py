@@ -225,6 +225,20 @@ def test_procurement_detail_formats_item_quantity_with_format_decimal():
     assert '<td class="col-quantity">0,0450</td>' in rendered
 
 
+def test_procurement_detail_groups_thousands_in_item_quantity():
+    item = ItemStub(
+        id=103,
+        description="Papel sulfite A4",
+        quantity=Decimal("1267.5000"),
+        unit="pacote",
+        requesting_department="Secretaria Municipal de Administração",
+    )
+    procurement = ProcurementStub(id=2, title="Material de expediente", items=(item,))
+    rendered = _render_procurement_detail(procurement)
+
+    assert '<td class="col-quantity">1.267,50</td>' in rendered
+
+
 def test_d2_procurement_detail_renders_item_ordinal_number_column():
     item1 = ItemStub(
         id=101,

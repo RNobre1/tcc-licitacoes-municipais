@@ -8,6 +8,7 @@ from pricing.formatting import (
     format_candidate_description as _format_candidate_description,
 )
 from pricing.formatting import format_decimal as _format_decimal
+from pricing.formatting import format_grouped_decimal as _format_grouped_decimal
 from pricing.formatting import (
     format_partial_corpus_note as _format_partial_corpus_note,
 )
@@ -44,6 +45,12 @@ def unit_display(value: Any) -> str:
 @register.filter
 def format_decimal(value: Any) -> str:
     return _format_decimal(value)
+
+
+@register.filter
+def grouped_decimal(value: Any) -> str:
+    """Read-only quantity or price with dot thousands; form fields keep format_decimal."""
+    return _format_grouped_decimal(value)
 
 
 @register.filter

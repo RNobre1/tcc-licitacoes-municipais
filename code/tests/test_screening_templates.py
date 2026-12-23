@@ -542,6 +542,27 @@ def test_estimate_panel_renders_values_in_brazilian_currency_and_justification_n
     )
 
 
+def test_estimate_panel_groups_thousands_in_value_range_and_discarded_prices():
+    estimate = {
+        "estimated_value": Decimal("1267.5"),
+        "count": 3,
+        "requires_justification": False,
+        "calculation_memo": {
+            "criterion_range": {
+                "display_lower": Decimal("1000.00"),
+                "display_upper": Decimal("1500.00"),
+            },
+            "discarded_entries": [{"agency": "Órgão Fictício", "price": Decimal("1267.5")}],
+            "flagged_entries": [],
+            "manually_disregarded_entries": [],
+        },
+    }
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+    assert "R$ 1.267,50</span>" in rendered
+    assert "Faixa do critério: de R$ 1.000,00 a R$ 1.500,00" in rendered
+    assert "R$ 1.267,50<br>Desconsiderado" in rendered
+
+
 def test_estimate_panel_renders_hx_swap_oob_attribute_when_flagged():
     rendered = render_to_string(
         "pricing/_estimate_panel.html", {"estimate": NO_PRICES, "hx_swap_oob": True}
@@ -874,7 +895,7 @@ def test_candidate_fragment_formats_price_quantity_and_similarity():
         is_estimated=True,
     )
     flat_int = _flat(_render_candidate_fragment(candidate_int_price))
-    assert ">1000<" in flat_int
+    assert ">1.000<" in flat_int
     assert ">28<" in flat_int
     assert '<span class="estimated-marker">estimado</span>' in flat_int
     assert '<td class="col-similarity num">0,89</td>' in flat_int
@@ -894,6 +915,18 @@ def test_screening_formats_requested_item_quantity_without_trailing_zeros():
     item_micro = _make_item(quantity=Decimal("0.0450"))
     rendered_micro = _render_screening(item_micro, candidates=[])
     assert "<strong>Quantidade:</strong> 0,0450</p>" in rendered_micro
+
+
+def test_screening_groups_thousands_in_requested_item_quantity():
+    rendered = _render_screening(_make_item(quantity=Decimal("1267.5000")), candidates=[])
+    assert "<strong>Quantidade:</strong> 1.267,50</p>" in rendered
+
+
+def test_candidate_fragment_groups_thousands_in_quantity_and_price():
+    candidate = _make_candidate(quantity=Decimal("1267"), price=Decimal("1267.5"))
+    rendered = _render_candidate_fragment(candidate)
+    assert '<span class="meta-sub num">1.267</span>' in rendered
+    assert '<td class="col-price num">1.267,50</td>' in rendered
 
 
 def test_candidate_fragment_renders_edital_link_for_http_provenance():
