@@ -50,20 +50,30 @@ class InvalidItemNumberError(ValueError):
     def __init__(self, pncp_key: str, item_number: object) -> None:
         self.pncp_key = pncp_key
         self.item_number = item_number
-        shown = (
-            repr(item_number)
-            if isinstance(item_number, int)
-            else f"of type {type(item_number).__name__}"
-        )
+        is_number = isinstance(item_number, int | float) and not isinstance(item_number, bool)
+        shown = repr(item_number) if is_number else f"of type {type(item_number).__name__}"
         super().__init__(f"numeroItem {shown} is not an integer of 1 or more")
 
 
 def _item_number(pncp_key: str, raw: object) -> int:
-    """Return numeroItem as an integer of 1 or more, or raise InvalidItemNumberError."""
-    try:
+    """Return numeroItem as an integer of 1 or more, or raise InvalidItemNumberError.
+
+    Accepted: an int, a float with no fraction (1.0), and text of digits ("1"). A boolean, a
+    fraction (1.5, 2.9) or any other type is refused, so it never becomes another item's number.
+    """
+    if isinstance(raw, bool):
+        raise InvalidItemNumberError(pncp_key, raw)
+    if isinstance(raw, float):
+        if not raw.is_integer():
+            raise InvalidItemNumberError(pncp_key, raw)
         number = int(raw)
-    except TypeError, ValueError, OverflowError:
-        raise InvalidItemNumberError(pncp_key, raw) from None
+    elif isinstance(raw, int | str):
+        try:
+            number = int(raw)
+        except ValueError:
+            raise InvalidItemNumberError(pncp_key, raw) from None
+    else:
+        raise InvalidItemNumberError(pncp_key, raw)
     if number < 1:
         raise InvalidItemNumberError(pncp_key, raw)
     return number
