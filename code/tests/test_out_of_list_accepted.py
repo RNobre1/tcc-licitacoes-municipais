@@ -206,8 +206,8 @@ def test_out_of_list_accepted_renders_all_required_fields_and_multiple_items(cli
     assert "Aceitos em outra busca" in section
 
     for pi, formatted_price, formatted_date in (
-        (pi_out_a, "24,50", "15/10/2026"),
-        (pi_out_b, "28", "02/09/2026"),
+        (pi_out_a, "R$ 24,50", "15/10/2026"),
+        (pi_out_b, "R$ 28,00", "02/09/2026"),
     ):
         assert pi.agency_name in section
         assert pi.description in section

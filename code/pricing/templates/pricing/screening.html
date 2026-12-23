@@ -78,7 +78,7 @@
                         {% endif %}
                     </div>
                     <div class="out-of-list-values">
-                        <span class="num">{% if candidate.secret_budget or candidate.price is None %}—{% elif candidate.is_estimated %}R$ {{ candidate.price|grouped_decimal }} <span class="estimated-marker">estimado</span>{% else %}R$ {{ candidate.price|grouped_decimal }}{% endif %}</span>
+                        <span class="num">{% if candidate.secret_budget or candidate.price is None %}—{% elif candidate.is_estimated %}R$ {{ candidate.price|grouped_price }} <span class="estimated-marker">estimado</span>{% else %}R$ {{ candidate.price|grouped_price }}{% endif %}</span>
                         <span>{{ candidate.unit }} (<span class="num">{{ candidate.quantity|grouped_decimal }}</span>)</span>
                     </div>
                     {% include "pricing/_candidate_decision.html" with candidate=candidate decision=decisions|lookup:candidate.id expected_price=expected_price current_query=current_query is_item_text=is_item_text item_unit=item.unit estimate=estimate item_id=item.id oob_estimate=None oob_candidates=None out_of_list=True %}
