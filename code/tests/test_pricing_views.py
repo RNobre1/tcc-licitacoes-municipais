@@ -217,7 +217,7 @@ def test_pricing_screening_provides_procurement_in_context_and_links_back(client
     assert response.context.get("procurement") == procurement
     detail_url = reverse("procurement:detail", args=[procurement.id])
     assert re.search(
-        rf'<a\s+[^>]*href="{re.escape(detail_url)}"[^>]*>\s*Voltar para o processo\s*</a>',
+        rf'<a\s+[^>]*href="{re.escape(detail_url)}#item-1"[^>]*>\s*Voltar para o processo\s*</a>',
         response.content.decode(),
     )
 
@@ -229,7 +229,8 @@ def test_screening_links_back_to_the_procurement_of_every_item(client):
             detail_url = reverse("procurement:detail", args=[procurement.id])
             assert response.context["procurement"] == procurement
             assert re.search(
-                rf'<a\s+[^>]*href="{re.escape(detail_url)}"[^>]*>\s*Voltar para o processo\s*</a>',
+                rf'<a\s+[^>]*href="{re.escape(detail_url)}#item-{item.id}"[^>]*>'
+                r"\s*Voltar para o processo\s*</a>",
                 response.content.decode(),
             ), f"item {item.id}"
 

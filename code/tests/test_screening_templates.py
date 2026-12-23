@@ -636,7 +636,8 @@ def test_screening_renders_back_link_to_procurement():
     rendered = _render_screening(item, candidates=[], procurement=procurement)
     detail_url = reverse("procurement:detail", args=[procurement.id])
     assert re.search(
-        rf'<a\s+[^>]*href="{re.escape(detail_url)}"[^>]*>\s*Voltar para o processo\s*</a>',
+        rf'<a\s+[^>]*href="{re.escape(detail_url)}#item-{item.id}"[^>]*>'
+        r"\s*Voltar para o processo\s*</a>",
         rendered,
     )
 

@@ -12,6 +12,7 @@ from pricing.views import can_close_price_survey, summarize_procurement_estimati
 
 from . import repository
 from .forms import ProcurementForm, RequestedItemForm
+from .links import procurement_detail_url
 
 _DEMO_READ_ONLY_MESSAGE = (
     "Processos de demonstração são somente leitura: "
@@ -60,7 +61,8 @@ def procurement_detail(request, procurement_id: int):
                 item = item_form.save(commit=False)
                 item.procurement = procurement
                 item.save()
-            return redirect("procurement:detail", procurement_id=procurement.id)
+            return redirect(procurement_detail_url(procurement.id, f"item-{item.id}"))
+        item_form.focus_first_error()
     else:
         item_form = RequestedItemForm()
 
@@ -103,7 +105,8 @@ def item_edit(request, item_id: int):
             with transaction.atomic():
                 lock_price_survey_for_item_writes(item.procurement_id)
                 form.save()
-            return redirect("procurement:detail", procurement_id=item.procurement_id)
+            return redirect(procurement_detail_url(item.procurement_id, f"item-{item.id}"))
+        form.focus_first_error()
     else:
         form = RequestedItemForm(instance=item)
 
@@ -127,7 +130,7 @@ def item_delete(request, item_id: int):
         with transaction.atomic():
             lock_price_survey_for_item_writes(procurement.pk)
             item.delete()
-        return redirect("procurement:detail", procurement_id=procurement.id)
+        return redirect(procurement_detail_url(procurement.id, "items"))
 
     return render(
         request,

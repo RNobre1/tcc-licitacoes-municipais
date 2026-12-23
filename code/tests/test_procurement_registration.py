@@ -139,7 +139,9 @@ def test_add_item_accepts_optional_blanks_and_comma_decimal_and_preserves_screen
         },
     )
     assert response.status_code == 302
-    assert response["Location"] == detail_url
+    assert response["Location"] == (
+        f"{detail_url}#item-{RequestedItem.objects.get(procurement=proc).id}"
+    )
 
     item = RequestedItem.objects.get(procurement=proc)
     assert item.short_description == ""
@@ -283,7 +285,9 @@ def test_edit_item_prefills_and_updates_via_post_redirect_get(client):
         },
     )
     assert post_resp.status_code == 302
-    assert post_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+    assert post_resp["Location"] == (
+        f"{reverse('procurement:detail', args=[proc.id])}#item-{item.id}"
+    )
 
     item.refresh_from_db()
     assert item.short_description == "Detergente neutro"
@@ -319,7 +323,7 @@ def test_delete_item_uses_confirmation_page_and_leaves_other_items_intact(client
 
     post_resp = client.post(delete_url)
     assert post_resp.status_code == 302
-    assert post_resp["Location"] == reverse("procurement:detail", args=[proc.id])
+    assert post_resp["Location"] == f"{reverse('procurement:detail', args=[proc.id])}#items"
 
     assert not RequestedItem.objects.filter(id=item_drop.id).exists()
     assert RequestedItem.objects.filter(id=item_keep.id).exists()

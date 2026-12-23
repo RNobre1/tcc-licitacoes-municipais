@@ -124,7 +124,7 @@ def test_survey_post_saves_method_without_requiring_justification_and_survives_d
             },
         )
         assert resp.status_code == 302
-        assert resp["Location"] == reverse("procurement:detail", args=[proc.id])
+        assert resp["Location"] == f"{reverse('procurement:detail', args=[proc.id])}#price-survey"
 
         survey = PriceSurvey.objects.get(procurement=proc)
         assert survey.estimation_method == EstimationMethod.MEDIAN.value
