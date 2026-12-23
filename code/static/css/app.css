@@ -726,14 +726,20 @@ a.btn-outline:hover {
     border: 0;
 }
 
-.screening-sheet > table td[id$="-decision"] form {
+.screening-sheet > table td[id$="-decision"] form,
+.out-of-list-decision form {
     display: flex;
     gap: 0.35rem;
     align-items: center;
     margin: 0;
 }
 
-.screening-sheet > table td[id$="-decision"] button {
+.out-of-list-decision form {
+    flex-wrap: wrap;
+}
+
+.screening-sheet > table td[id$="-decision"] button,
+.out-of-list-decision button {
     width: auto;
     margin: 0;
     font-size: 0.8125rem;
@@ -743,7 +749,8 @@ a.btn-outline:hover {
     box-shadow: none;
 }
 
-.screening-sheet > table td[id$="-decision"] button[value="accept"] {
+.screening-sheet > table td[id$="-decision"] button[value="accept"],
+.out-of-list-decision button[value="accept"] {
     background-color: var(--sheet);
     color: var(--pen);
     border: 1px solid var(--pen);
@@ -751,13 +758,15 @@ a.btn-outline:hover {
     font-weight: 400;
 }
 
-.screening-sheet > table td[id$="-decision"] button[value="accept"]:hover {
+.screening-sheet > table td[id$="-decision"] button[value="accept"]:hover,
+.out-of-list-decision button[value="accept"]:hover {
     background-color: var(--pen-wash);
     border-color: var(--pen-hover);
     color: var(--pen-hover);
 }
 
-.screening-sheet > table td[id$="-decision"] button[value="reject"] {
+.screening-sheet > table td[id$="-decision"] button[value="reject"],
+.out-of-list-decision button[value="reject"] {
     background-color: transparent;
     color: var(--graphite);
     border: 1px solid transparent;
@@ -765,9 +774,61 @@ a.btn-outline:hover {
     font-weight: 400;
 }
 
-.screening-sheet > table td[id$="-decision"] button[value="reject"]:hover {
+.screening-sheet > table td[id$="-decision"] button[value="reject"]:hover,
+.out-of-list-decision button[value="reject"]:hover {
     background-color: var(--wash);
     color: var(--ink);
+}
+
+/* Out-of-list accepted candidates block */
+.out-of-list-accepted h2 {
+    margin-bottom: 0.65rem;
+}
+
+.out-of-list-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.out-of-list-item {
+    padding: 0.65rem 0;
+    border-top: 1px solid var(--rule);
+    overflow-wrap: anywhere;
+}
+
+.out-of-list-item:first-child {
+    padding-top: 0;
+    border-top: none;
+}
+
+.out-of-list-item:last-child {
+    padding-bottom: 0;
+}
+
+.out-of-list-values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.65rem;
+    align-items: baseline;
+    font-size: 0.875rem;
+    color: var(--ink);
+    margin: 0.3rem 0 0.45rem;
+}
+
+.out-of-list-values > span:first-child {
+    font-weight: 700;
+}
+
+.out-of-list-values .estimated-marker {
+    display: inline;
+    font-weight: 400;
+    margin-top: 0;
+    margin-left: 0.25rem;
+}
+
+.out-of-list-decision {
+    white-space: normal;
 }
 
 .empty-state {
@@ -783,6 +844,7 @@ a.btn-outline:hover {
     }
 
     .screening-sheet > table td[id$="-decision"] form,
+    .out-of-list-decision form,
     .expected-price-card button[type="submit"],
     .back-link,
     .site-header nav ul:last-child {
