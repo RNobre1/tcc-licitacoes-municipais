@@ -268,9 +268,9 @@ ALVOS_ABNT = [
     if (RAIZ / "texto" / documento / fonte).is_file()
 ]
 
-# Sonda: não depende do que o texto cita hoje. Os quatro trabalhos saem na mesma
-# página, e a ordem é a dos autores. No último, o organizador é o próprio autor,
-# e ali o traço é o certo.
+# Sonda: não depende do que o texto cita hoje. Os trabalhos saem na mesma página, e
+# a ordem é a dos autores. No quarto, o organizador é o próprio autor, e ali o traço
+# é o certo. Os dois últimos são de evento com nome, com e sem número.
 SONDA_BIB = """
 @inproceedings{a, author = {Alfa, Ana}, title = {Um}, booktitle = {Anais},
   editor = {Organizador, Bruno}, year = {2020}}
@@ -281,6 +281,13 @@ SONDA_BIB = """
   editor = {Editora, Elis and Feitor, Fabio and Gestor, Gina and Hora, Hugo}, year = {2020}}
 @inproceedings{d, author = {Nunes, Noel}, title = {Quatro}, booktitle = {Anais},
   editor = {Nunes, Noel}, year = {2020}}
+@inproceedings{e, author = {Omega, Olga}, title = {Cinco},
+  booktitle = {Proceedings of the 3rd Synthetic Conference}, eventtitle = {Synthetic Conference},
+  conference-number = {3}, conference-year = {2019}, venue = {Belterra},
+  location = {New York}, publisher = {ACM}, year = {2020}}
+@inproceedings{f, author = {Pi, Pia}, title = {Seis}, booktitle = {Anais do Encontro Sintético},
+  eventtitle = {Encontro Sintético}, conference-year = {2018}, venue = {Alenquer},
+  location = {Belém}, publisher = {Editora}, year = {2018}}
 """
 
 # O que cada estilo pede do arquivo principal além de si mesmo.
@@ -295,7 +302,7 @@ def _texto_corrido(pdf: Path) -> str:
 
 
 @pytest.mark.parametrize("estilo", sorted(SONDA_DO_ESTILO))
-def test_o_organizador_sai_depois_de_in(estilo: str, tmp_path: Path):
+def test_trabalho_em_anais_sai_com_organizador_ou_evento(estilo: str, tmp_path: Path):
     for pacote in (RAIZ / "texto" / "comum").glob("*.sty"):
         shutil.copy(pacote, tmp_path)
     preambulo, fim = SONDA_DO_ESTILO[estilo]
@@ -308,6 +315,12 @@ def test_o_organizador_sai_depois_de_in(estilo: str, tmp_path: Path):
     )
     texto = _texto_corrido(leitura_pdf.compilar(tmp_path, "sonda.tex"))
     for esperado in ("In: ORGANIZADOR, Bruno", "In: CURADOR, Davi", "In: EDITORA, Elis"):
+        assert esperado in texto, f"{estilo}: falta '{esperado}' em:\n{texto}"
+    # O modelo é o do guia: "In: EVENTO, 13., 2010, Salvador. Anais [...]. Local: Editora, ano."
+    for esperado in (
+        "In: SYNTHETIC CONFERENCE, 3., 2019, Belterra. Proceedings [...]. New York: ACM, 2020.",
+        "In: ENCONTRO SINTÉTICO, 2018, Alenquer. Anais [...]. Belém: Editora, 2018.",
+    ):
         assert esperado in texto, f"{estilo}: falta '{esperado}' em:\n{texto}"
     tracos = len(TRACO_DEPOIS_DE_IN.findall(texto))
     assert tracos == 1, (

@@ -33,4 +33,24 @@
   }%
 }
 
+% Trabalho apresentado em evento.
+%
+% O modelo do guia é "In: EVENTO, 13., 2010, Salvador. Anais [...]. Local: Editora,
+% ano". O refs.bib guarda o título completo dos anais, porque o alvo da SBC o
+% imprime. Aqui o nome do evento já saiu antes do título, então o título encolhe
+% para "Anais [...]", e o organizador, que o modelo não traz, não é impresso. O
+% \mbox existe pelo ponto final: sem ele, o biblatex toma as reticências por fim de
+% frase e não põe o ponto depois do colchete.
+\DeclareSourcemap{%
+  \maps[datatype=bibtex]{%
+    \map{%
+      \pertype{inproceedings}%
+      \step[fieldsource=eventtitle, final]%
+      \step[fieldset=editor, null]%
+      \step[fieldsource=booktitle, match=\regexp{\AProceedings\b.*}, replace=\regexp{Proceedings~[\\mbox{...}]}]%
+      \step[fieldsource=booktitle, match=\regexp{\AAnais\b.*}, replace=\regexp{Anais~[\\mbox{...}]}]%
+    }%
+  }%
+}
+
 \endinput
