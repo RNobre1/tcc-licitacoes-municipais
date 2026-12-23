@@ -40,6 +40,7 @@ from pricing.formatting import (
 )
 from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
+from pricing.money import format_estimated_money
 
 ATTACHMENT_NAME = "dados-da-pesquisa.json"
 PDF_VARIANT = "pdf/a-3u"
@@ -119,6 +120,12 @@ def _parse_utc(value: str | None) -> datetime.datetime | None:
 
 def _money(value: str | None) -> str:
     return NOT_INFORMED if value is None else f"R$ {format_brazilian_decimal(value, min_places=2)}"
+
+
+def _estimated_money(value: str | None) -> str:
+    if value is None:
+        return NOT_INFORMED
+    return f"R$ {format_estimated_money(Decimal(value))}"
 
 
 def _money_at(value: str | None, places: int) -> str:
@@ -225,8 +232,8 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "description": item[k.DESCRICAO_COMPLETA],
         "quantity": _number(item[k.QUANTIDADE]),
         "unit": item[k.UNIDADE],
-        "estimated_unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
-        "total_value": _money(item[k.VALOR_TOTAL]),
+        "estimated_unit_value": _estimated_money(item[k.VALOR_UNITARIO_ESTIMADO]),
+        "total_value": _estimated_money(item[k.VALOR_TOTAL]),
         "prices": [_price_row(entry) for entry in item[k.PRECOS]],
         "count_screening": item[k.CONTAGEM_INICIAL],
         "count_calculation": item[k.CONTAGEM_RESTANTE],
@@ -284,12 +291,12 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
                 "quantity": _number(item[k.QUANTIDADE]),
                 "unit": item[k.UNIDADE],
                 "prices_in_calculation": item[k.CONTAGEM_RESTANTE],
-                "unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
-                "total_value": _money(item[k.VALOR_TOTAL]),
+                "unit_value": _estimated_money(item[k.VALOR_UNITARIO_ESTIMADO]),
+                "total_value": _estimated_money(item[k.VALOR_TOTAL]),
             }
             for item in payload[k.ITENS]
         ],
-        "map_total": _money(payload[k.VALOR_TOTAL_MAPA]),
+        "map_total": _estimated_money(payload[k.VALOR_TOTAL_MAPA]),
         "items": [_item_view(item) for item in payload[k.ITENS]],
         "sha256": document.canonical_sha256,
         "form": payload[k.FORMA],

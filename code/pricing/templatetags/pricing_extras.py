@@ -18,6 +18,7 @@ from pricing.formatting import format_survey_instant as _format_survey_instant
 from pricing.formatting import (
     item_description_beyond_name as _item_description_beyond_name,
 )
+from pricing.money import format_estimated_money as _format_estimated_money
 from pricing.search_outcome import (
     SearchOutcome,
     format_outcome_message,
@@ -66,6 +67,12 @@ def grouped_decimal(value: Any) -> str:
 def grouped_price(value: Any) -> str:
     """Estimate prices and criterion range: dot thousands, two decimals at least, no rounding."""
     return _format_grouped_price(value)
+
+
+@register.filter
+def estimated_money(value: Any) -> str:
+    """Estimated value and summary stats rounded under ESTIMATE_ROUNDING."""
+    return _format_estimated_money(value)
 
 
 @register.filter

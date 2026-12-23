@@ -24,6 +24,7 @@ from pricing.estimation import (
     EstimationMethodSource,
     MadScaleSource,
 )
+from pricing.money import round_centavo
 
 if TYPE_CHECKING:
     from pricing.provenance import PriceProvenance
@@ -34,7 +35,6 @@ PNCP_SOURCE_TEXT = (
     "contratações públicas similares registradas no Portal Nacional de "
     "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
 )
-_CENTAVO = Decimal("0.01")
 _SIX_PLACES = Decimal("0.000001")
 
 
@@ -190,11 +190,6 @@ class CanonicalDocument:
     item_rounded_units: dict[int, Decimal]
     salt: str
     issued_at: datetime.datetime
-
-
-def round_centavo(value: Decimal) -> Decimal:
-    """Round a Decimal to 2 decimal places using ROUND_HALF_UP (commercial rounding)."""
-    return value.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
 
 
 def _format_utc_z(dt: datetime.datetime) -> str:

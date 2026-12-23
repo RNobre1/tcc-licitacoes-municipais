@@ -15,11 +15,11 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 from django.urls import reverse
 
-from pricing import issuance, quotation_map_pdf
+from pricing import issuance, quotation_map_pdf, views
 from pricing.candidates import Candidate
 from pricing.canonical_form import build_canonical_document, compute_calculation_fingerprint
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, EstimationMethod, PendingRequirement
-from pricing.models import PriceSurvey, ScreeningDecision
+from pricing.models import ItemEstimation, PriceSurvey, ScreeningDecision
 from pricing.provenance import PriceProvenance
 from pricing.quotation_map_pdf import render_quotation_map_pdf
 from pricing.views import (
@@ -28,46 +28,72 @@ from pricing.views import (
     summarize_procurement_estimation,
 )
 from procurement.models import Procurement, RequestedItem
+from semantic_index.search import ScoredPublicItem
 
 CODE_ROOT = Path(__file__).resolve().parents[1]
+_CSRF_INPUT_RE = re.compile(r'name="csrfmiddlewaretoken" value="[^"]+"')
 
-# Baseline SHA-256 hashes and totals captured on unmodified master (0bee89d) before D14.
+
+def _normalize_csrf(html: str) -> str:
+    return _CSRF_INPUT_RE.sub('name="csrfmiddlewaretoken" value="CSRF"', html)
+
+
+def _stub_screening_search(monkeypatch, public_items: list) -> None:
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in public_items],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(
+            len(public_items),
+            datetime.date.today(),
+            datetime.date.today(),
+            is_partial=False,
+        ),
+    )
+
+
+# Baseline SHA-256 hashes (with CSRF token normalized) and totals captured on unmodified
+# master (0bee89d) before D14.
 BASELINE_0BEE89D = {
     "cases": {
         "half_centavo": {
             "estimated_value": "10.005",
             "panel_html_sha256": (
-                "ef7c77e69c1ca21adc8c4e044c50b0a3f5ccde257127055c0c82ffc505b027db"
+                "40c438bfdb0fe5fa23b23f4d5f8e48cd867a4b59d352f8105f3fad30f540e385"
             ),
         },
         "half_centavo_even": {
             "estimated_value": "27.825",
             "panel_html_sha256": (
-                "a49ce941f2b319137f9af1cd2e0c2f9ac1df5507fb6a74089986122ab3a5403b"
+                "6b61cd129c3c0a6ce7cb2bf4a4f39e97311df96f3042ae9a65cfcb3538549361"
             ),
         },
         "repeating_decimal": {
             "estimated_value": "10.33333333333333333333333333",
             "panel_html_sha256": (
-                "a5b83705bb9a82d2e7d90f7a1fa8d35b7b4f037c49c4e661884e5a0c17b44f59"
+                "c5057e42dfb33da7db3c36c09f4277f012323b82672aae97020ddb39c9ef854e"
             ),
         },
         "repeating_decimal_up": {
             "estimated_value": "10.00666666666666666666666667",
             "panel_html_sha256": (
-                "98ac584744f701ae7a79f6f5d354f99b6d8b612998fe3ab6da7ca6a1f507618f"
+                "8b5d64b244a7d244add29db62e0fde965437a8a7e198545f52e14ee5abf0e501"
             ),
         },
         "large_quantity": {
             "estimated_value": "10.005",
             "panel_html_sha256": (
-                "f064c227f94f42a89065851de8e95796e426850ea61b76e145d8eaf29a8d084d"
+                "d4ccd6f98df615cd419e9ef7e1575b69311563e734bd546280b1ba061ccc650b"
             ),
         },
         "large_quantity_thousands": {
             "estimated_value": "1234.565",
             "panel_html_sha256": (
-                "ddc0418b222e50ec437825906c3645f86a3d2db5c5fb06d1365755f6cdac2ae3"
+                "e280d3ba99f61cfd380be75279db7ae480dfa0702945b3b1d84ba419f1a9cb54"
             ),
         },
     },
@@ -90,7 +116,7 @@ BASELINE_0BEE89D = {
         5: Decimal("10.01"),
         6: Decimal("1234.57"),
     },
-    "detail_html_sha256": "d35593d11c1b5022467917873c4573f99690e552f7f7d4e90fdf08afb3646d83",
+    "detail_html_sha256": "72fb0074b0beeb58c360ea47b85956cd5556c5475a8f447c49b92b360fd5472c",
 }
 
 
@@ -195,10 +221,12 @@ def test_equivalence_with_prior_code_for_synthetic_maps():
         for cid, p in pairs:
             provenance_by_key[(int(cid), Decimal(p))] = _make_provenance(int(cid), p)
 
-        panel_html = render_to_string(
-            "pricing/_estimate_panel.html",
-            {"estimate": panel, "item_id": idx},
-            request=RequestFactory().get("/"),
+        panel_html = _normalize_csrf(
+            render_to_string(
+                "pricing/_estimate_panel.html",
+                {"estimate": panel, "item_id": idx},
+                request=RequestFactory().get("/"),
+            )
         )
         assert str(panel["estimated_value"]) == BASELINE_0BEE89D["cases"][name]["estimated_value"]
         assert (
@@ -227,19 +255,21 @@ def test_equivalence_with_prior_code_for_synthetic_maps():
     fp = compute_calculation_fingerprint(
         procurement=proc, price_survey=survey, items=items, item_summaries=item_summaries
     )
-    detail_html = render_to_string(
-        "procurement/procurement_detail.html",
-        {
-            "procurement": proc,
-            "item_form": None,
-            "price_survey": survey,
-            "estimation_method_choices": (),
-            "survey_pending_labels": (),
-            "item_summaries": item_summaries,
-            "can_close_survey": False,
-            "quotation_map": {},
-        },
-        request=RequestFactory().get("/procurements/42/"),
+    detail_html = _normalize_csrf(
+        render_to_string(
+            "procurement/procurement_detail.html",
+            {
+                "procurement": proc,
+                "item_form": None,
+                "price_survey": survey,
+                "estimation_method_choices": (),
+                "survey_pending_labels": (),
+                "item_summaries": item_summaries,
+                "can_close_survey": False,
+                "quotation_map": {},
+            },
+            request=RequestFactory().get("/procurements/42/"),
+        )
     )
 
     assert doc.canonical_sha256 == BASELINE_0BEE89D["canonical_sha256"]
@@ -278,6 +308,7 @@ def test_estimate_below_centavo_creates_blocking_pending_requirement(
         estimation_method=EstimationMethod.MEAN.value,
         methodology_justification="Média da série.",
     )
+    created_items = []
     for idx in range(1, 4):
         cnpj = f"2000000000000{idx}"
         pi = create_public_item_with_records(
@@ -286,7 +317,10 @@ def test_estimate_below_centavo_creates_blocking_pending_requirement(
             awarded_price=Decimal("0.0040"),
             results_payload=results_payload(cnpj, idx, "0.0040"),
         )
+        created_items.append(pi)
         ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    _stub_screening_search(monkeypatch, created_items)
 
     summary = summarize_procurement_estimation(proc, price_survey=proc.price_survey)
     item_summary = summary.item_summaries[item.id]
@@ -505,6 +539,11 @@ def test_switching_estimate_rounding_updates_screen_canonical_form_and_pdf_toget
         estimation_method=EstimationMethod.MEAN.value,
         methodology_justification="Média da série.",
     )
+    ItemEstimation.record_sample_justification(
+        item=item,
+        sample_justification="Dois preços válidos disponíveis.",
+    )
+    created_items = []
     for idx, price in enumerate(("10.00", "10.01"), start=1):
         cnpj = f"4000000000000{idx}"
         pi = create_public_item_with_records(
@@ -513,8 +552,10 @@ def test_switching_estimate_rounding_updates_screen_canonical_form_and_pdf_toget
             awarded_price=Decimal(price),
             results_payload=results_payload(cnpj, 20 + idx, price),
         )
+        created_items.append(pi)
         ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
     PriceSurvey.close(proc)
+    _stub_screening_search(monkeypatch, created_items)
 
     user = django_user_model.objects.create(username="emissor-troca-regra")
     captured_html: list[str] = []
@@ -544,8 +585,8 @@ def test_switching_estimate_rounding_updates_screen_canonical_form_and_pdf_toget
     assert payload_half_up["itens"][0]["valor_unitario_estimado"] == "10.01"
     assert payload_half_up["itens"][0]["valor_total"] == "100.10"
     assert payload_half_up["valor_total_mapa"] == "100.10"
-    assert "R$ 10,01" in pdf_html_half_up
-    assert "R$ 100,10" in pdf_html_half_up
+    assert "Valor unitário estimado R$ 10,01; valor total R$ 100,10." in pdf_html_half_up
+    assert "Valor total do mapa</th><th class=\"num\">R$ 100,10</th>" in pdf_html_half_up
 
     # Switch single constant to ROUND_FLOOR: mean = 10.005 -> R$ 10,00; total = R$ 100,00.
     monkeypatch.setattr(money, "ESTIMATE_ROUNDING", ROUND_FLOOR)
@@ -568,7 +609,7 @@ def test_switching_estimate_rounding_updates_screen_canonical_form_and_pdf_toget
     assert payload_floor["itens"][0]["valor_unitario_estimado"] == "10.00"
     assert payload_floor["itens"][0]["valor_total"] == "100.00"
     assert payload_floor["valor_total_mapa"] == "100.00"
-    assert "R$ 10,00" in pdf_html_floor
-    assert "R$ 100,00" in pdf_html_floor
-    assert "R$ 10,01" not in pdf_html_floor
+    assert "Valor unitário estimado R$ 10,00; valor total R$ 100,00." in pdf_html_floor
+    assert "Valor total do mapa</th><th class=\"num\">R$ 100,00</th>" in pdf_html_floor
+    assert "Valor unitário estimado R$ 10,01" not in pdf_html_floor
     assert "R$ 100,10" not in pdf_html_floor

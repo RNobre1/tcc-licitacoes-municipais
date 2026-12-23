@@ -4,22 +4,22 @@
     {% if estimate.estimated_value is not None %}
         <p class="estimate-chosen">
             <strong>Valor estimado:</strong>
-            <span class="num">R$ {{ estimate.estimated_value|floatformat:"2g" }}</span>
+            <span class="num">R$ {{ estimate.estimated_value|estimated_money }}</span>
             <small>({{ estimate.estimation_method_label }} — {% if estimate.method_source == "item" %}método deste item{% else %}método da pesquisa{% endif %})</small>
         </p>
     {% endif %}
     <div class="estimate-grid grid">
         <p>
             <strong>Média:</strong>
-            <span class="num">{% if estimate.mean is not None %}R$ {{ estimate.mean|floatformat:"2g" }}{% else %}—{% endif %}</span>
+            <span class="num">{% if estimate.mean is not None %}R$ {{ estimate.mean|estimated_money }}{% else %}—{% endif %}</span>
         </p>
         <p>
             <strong>Mediana:</strong>
-            <span class="num">{% if estimate.median is not None %}R$ {{ estimate.median|floatformat:"2g" }}{% else %}—{% endif %}</span>
+            <span class="num">{% if estimate.median is not None %}R$ {{ estimate.median|estimated_money }}{% else %}—{% endif %}</span>
         </p>
         <p>
             <strong>Menor valor:</strong>
-            <span class="num">{% if estimate.min is not None %}R$ {{ estimate.min|floatformat:"2g" }}{% else %}—{% endif %}</span>
+            <span class="num">{% if estimate.min is not None %}R$ {{ estimate.min|estimated_money }}{% else %}—{% endif %}</span>
         </p>
     </div>
     <p class="estimate-count"><strong>Preços no cálculo:</strong> {{ estimate.count }}</p>
@@ -43,7 +43,7 @@
     {% endif %}
     {% if estimate.method_justification_missing %}
         <p class="notice notice-warning"><small>Troca de método neste item exige justificativa.</small></p>
-    {% endif %}
+    {% endif %}{% if estimate.estimate_below_centavo %}<p class="notice notice-warning"><small>Valor estimado abaixo de um centavo: revise a unidade de fornecimento.</small></p>{% endif %}
     {% if estimate.calculation_memo %}
         {% if estimate.calculation_memo.discarded_entries or estimate.calculation_memo.flagged_entries or estimate.calculation_memo.manually_disregarded_entries %}
             <div class="estimate-outliers">
