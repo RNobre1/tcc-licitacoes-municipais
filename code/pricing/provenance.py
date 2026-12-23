@@ -16,6 +16,9 @@ from ingestion.results import select_valid_result
 from pricing.candidates import build_provenance_url
 
 PNCP_PORTAL_BASE_URL = "https://pncp.gov.br"
+# Law 14.133/2021, which created the PNCP, took effect on this day. PNCP sometimes publishes an
+# empty result date as 1858-11-17, day zero of the Modified Julian Date.
+PROCUREMENT_LAW_EFFECTIVE_ON = datetime.date(2021, 4, 1)
 PUB_LISTING_ENDPOINT = "/api/consulta/v1/contratacoes/publicacao"
 SINGLE_PURCHASE_RE = re.compile(
     r"^/api/consulta/v1/orgaos/(?P<cnpj>\d+)/compras/(?P<ano>\d+)/(?P<seq>\d+)$"
@@ -131,6 +134,14 @@ def _parse_iso_date(value: Any) -> datetime.date | None:
         return datetime.date.fromisoformat(raw[:10])
     except ValueError:
         return None
+
+
+def _parse_result_date(value: Any) -> datetime.date | None:
+    """Result date, or None when absent or earlier than any purchase the PNCP can hold."""
+    parsed = _parse_iso_date(value)
+    if parsed is None or parsed < PROCUREMENT_LAW_EFFECTIVE_ON:
+        return None
+    return parsed
 
 
 def _parse_decimal(value: Any) -> Decimal | None:
@@ -429,7 +440,7 @@ def _resolve_single_item(
     state = str(unit_info.get("ufSigla") or pi.state or "").strip()
 
     published_on = _parse_iso_date(pub_obj.get("dataPublicacaoPncp")) or pi.published_on
-    result_date = _parse_iso_date(matched_result.get("dataResultado"))
+    result_date = _parse_result_date(matched_result.get("dataResultado"))
     modality_name = _resolve_modality_name(pub_obj, int(pi.modality))
 
     source_description = str(source_item_obj.get("descricao") or "").strip()
