@@ -1269,7 +1269,7 @@ def decide(request, candidate_id):
             "estimate": estimate,
             "oob_estimate": estimate,
             "oob_candidates": oob_candidates,
-            "old_contract_date": old_contract_date,
+            "oob_old_contract_date": old_contract_date,
         },
     )
 

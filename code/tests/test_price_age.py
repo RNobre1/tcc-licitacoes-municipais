@@ -455,6 +455,8 @@ def test_screening_shows_old_contract_warning_in_cand_meta_without_network_calls
     html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
 
     row_old = re.search(rf'<tr id="candidate-{pi_old.id}">(.*?)</tr>', html, re.S).group(1)
+    assert row_old.count("<td") == 6
+    assert "hx-swap-oob" not in row_old
     assert f'<td id="candidate-{pi_old.id}-description" class="col-description">' in row_old
     assert "Contratação concluída em 14/06/2025, há mais de um ano" in row_old
     meta_old = re.search(r'<div class="cand-meta">(.*?)</div>', row_old, re.S).group(1)
