@@ -703,6 +703,15 @@ class ScreeningDecisionEvent(models.Model):
         ref = self.item_id if self.item_id is not None else self.recorded_item_id
         return f"ScreeningDecisionEvent item={ref} candidate={self.candidate_id}: {self.action}"
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        # Django clears _state.adding after the first insert, so any later save is an update.
+        if not self._state.adding:
+            raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
+
 
 class _ScreeningDecisionChoice(models.TextChoices):
     ACCEPT = "accept", "Aceitar"

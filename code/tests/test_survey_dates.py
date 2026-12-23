@@ -1265,10 +1265,11 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
     }
     # Insert-only save of the issued quotation map: it never touches closed_at or the
     # survey inputs, and any later save is refused before reaching the database.
-    # ScreeningPresentation is insert-only too: it never touches closed_at or the survey inputs.
+    # The screening records are insert-only too: they never touch closed_at or the survey inputs.
     append_only_model_writers = {
         ("IssuedQuotationMap", "save"),
         ("ScreeningPresentation", "save"),
+        ("ScreeningDecisionEvent", "save"),
     }
     declared_awarded_unit_price_writers = {
         (
