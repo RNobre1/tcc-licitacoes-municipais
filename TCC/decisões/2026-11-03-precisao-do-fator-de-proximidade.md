@@ -89,6 +89,39 @@ mesmo item, e o escore de cosseno não é isso.
 O critério de revisão 1 vale também aqui: dois candidatos com 0,89 na tela
 podem estar em ordem diferente.
 
+## Adendo de 22/12: a razão 3 perdeu o apoio, e a sessão do critério 1 mudou
+
+**A razão 3.** Ela ligava a precisão do fator ao que o protocolo mede, pela
+emenda P3, que estima quanto o preço puxa o julgamento de comparabilidade. Desde
+a precisão julgada (C23, 05/12), o julgamento que decide o R1 é cego a preço em
+todos os pares, e a P3 foi retirada do texto (C39, decidida pelo autor em 22/12;
+ver [[2026-12-22-emenda-p3-fora-do-texto]]). A premissa de que mais casas
+decimais dão mais peso ao atributo em que menor é melhor vem de Pena-Marin et
+al. (2026), lida só no resumo, e esta nota veda o uso dessa fonte antes da
+leitura integral. A razão 3 fica como hipótese sobre o operador, sem apoio da
+avaliação e sem fonte lida, e deixa de contar como razão.
+
+**A escolha das duas casas segue de pé pelas outras razões:**
+
+- a ordem não depende da exibição, então R1 e R2 não mudam (razão 1);
+- o ganho de três casas é pequeno, porque só reduz a frequência do empate
+  aparente (razão 2);
+- a opção é a conservadora, sem custo e com critério de revisão (razão 4).
+
+**O critério de revisão 1** cita a sessão C5. Pela C33 (15/12), a observação de
+uso que a C5 previa passou à sessão do R3
+([[2026-12-15-desenho-da-observacao-do-banco-de-precos]]). A C33 não diz se o
+preço esperado é digitado nessa sessão. O texto do TCC enuncia o critério sem
+nomear a sessão: se a servidora, com o preço visível, questionar ou ler errado a
+ordem de linhas com o mesmo fator.
+
+**O critério de revisão 3 perde o objeto.** A P3 foi retirada do texto pela C39,
+decidida pelo autor em 22/12, e não há medição planejada de quanto a coluna de
+proximidade desloca o julgamento de comparabilidade. A tela continua mostrando a
+proximidade ([[2026-12-22-emenda-p3-fora-do-texto]]).
+
 ## Backlinks
 
 - [[2026-10-28-ordenacao-rf23]]
+- [[2026-12-15-desenho-da-observacao-do-banco-de-precos]]
+- [[2026-12-22-emenda-p3-fora-do-texto]]

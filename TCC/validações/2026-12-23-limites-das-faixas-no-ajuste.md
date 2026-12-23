@@ -49,8 +49,9 @@ mede.
 - Na reamostragem dos itens, o par vencedor muda: 0,85/0,75 ganha em 38% das
   vezes, 0,75/0,50 em 22%, 0,80/0,75 em 18% e o par em uso em 12%, junto com os
   que dão a mesma ordem. Os 92 itens não estabilizam os limites.
-- **O teto é baixo.** Só 4 dos 92 itens têm um preço relevante entre a 11ª e a
-  20ª posição, que é onde a reordenação poderia agir a favor.
+- **O teto é baixo.** Em média sobre os sorteios dos empates, só cerca de 5 dos 92
+  itens têm um preço relevante entre a 11ª e a 20ª posição, que é onde a reordenação
+  poderia agir a favor. Na ordem gravada, são 4.
 
 **A hipótese das faixas não se sustenta no ajuste.** Em 05/12, supôs-se que o
 efeito era pequeno porque o preço só reordena dentro da faixa. Sem faixa nenhuma,

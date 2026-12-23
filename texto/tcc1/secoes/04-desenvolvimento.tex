@@ -506,10 +506,11 @@ precisa carregar essa qualificação.
 \label{subsec:arquitetura}
 
 A arquitetura é apresentada em dois níveis de ampliação, no estilo do modelo
-C4, cujos quatro níveis são contexto, contêineres, componentes e código\pendente{: conferir a referência primária de Brown antes de citar}. O primeiro
-mostra o sistema como caixa única e quem conversa com ele; o segundo abre essa
-caixa. Há níveis mais profundos, e eles ficam de fora por
-enquanto: descer antes de ter certeza do que cada parte faz produz desenho que
+C4, cujos quatro níveis são contexto, contêineres, componentes e código
+\cite{brown2026c4}. O primeiro mostra o sistema como caixa única e quem conversa
+com ele; o segundo abre essa caixa. O autor do modelo considera esses dois
+suficientes para a maioria das equipes de desenvolvimento. Os níveis mais
+profundos ficam de fora por enquanto: descer antes de ter certeza do que cada parte faz produz desenho que
 não sobrevive ao primeiro incremento de implementação.
 
 \begin{figure}[H]
@@ -597,6 +598,128 @@ não uma: semelhança do item e proximidade do preço esperado. Elas são exibid
 separadas, e não fundidas em escore único, para que o operador saiba qual das
 duas puxou cada candidato para cima.
 
+O requisito RF23 (Tabela~\ref{tab:rf-essenciais}) manda ordenar pelas duas
+dimensões sem dizer como, e a regra foi decidida pelo autor em 28/10/2026: a
+ordem é lexicográfica sobre faixas de comparabilidade. A faixa vem da
+semelhança entre a descrição do candidato e a do item, o cosseno entre os
+vetores dos dois textos. É alta de 0,80 em diante, média de 0,60 até menos de
+0,80 e baixa abaixo de 0,60. Os candidatos se ordenam, nesta sequência, pela
+faixa, da mais alta para a mais baixa, e dentro dela pela proximidade de valor,
+da menor para a maior distância, quando há preço esperado. Em seguida vêm a
+semelhança, da maior para a menor, e o identificador, para que a ordem seja
+estável. A estimativa de preço só reordena dentro de uma faixa e nunca põe um candidato
+de faixa inferior à frente de um de faixa superior. Sem preço esperado, a ordem
+é a da semelhança. Disso decorre a propriedade de que a avaliação do resultado
+esperado R2 (Tabela~\ref{tab:resultados-esperados}) se serve: a lista com a
+estimativa é a lista sem ela, reordenada dentro das faixas, e o ganho que se
+pode atribuir ao preço fica limitado.
+
+Os limites de 0,80 e 0,60 nasceram no protótipo e foram mantidos como escolha de
+projeto, antes da medição. No subconjunto de ajuste, 25 pares de limites foram
+comparados, e os dados não distinguem um par do outro
+(subseção~\ref{subsec:res-r2}). Adotar o de maior número seria escolher pelo
+acaso. A faixa é uma partição fixa, com cortes.
+Uma tolerância entre pares de candidatos deixaria a ordenação mal definida,
+porque ela não é transitiva: com tolerância $\delta$, os valores $0$, $\delta$
+e $2\delta$ empatam o primeiro com o segundo e o segundo com o terceiro, mas
+não o primeiro com o terceiro. O custo da regra está nesse parâmetro. Com faixa larga, a proximidade de valor manda demais; com
+faixa estreita, não conta. Um item de teste mostrou o primeiro caso. Os vinte
+primeiros candidatos do modelo de representação então em uso tiveram semelhança
+entre 0,89 e 0,90, todos na faixa alta, e, com um preço esperado informado,
+dois candidatos que não eram o item pedido subiram para o oitavo e o nono
+lugar. Contribuiu também a grafia da unidade, que deixou sem proximidade os
+candidatos comparáveis, e que o vocabulário fechado da regra RN16
+(Tabela~\ref{tab:regras-de-negocio}) resolveu depois.
+
+A fusão das duas dimensões num escore único foi descartada por três razões. A
+primeira é de projeto: com dois números separados, o operador vê qual das
+dimensões puxou cada candidato, e o escore único esconderia isso. A segunda é
+de avaliação. Num escore que compensa uma dimensão com a outra, um candidato
+pouco comparável e muito próximo do preço pode passar à frente de outro mais
+comparável. O ganho atribuível ao preço deixa de ter limite, e R2 perde a
+interpretação que a ordenação por faixa lhe dá. A terceira é que o escore
+exigiria um peso entre as dimensões, uma taxa de troca entre semelhança e
+distância de preço para a qual não há fonte nem medição, e que teria de ser
+fixada antes de medir. Essas razões são raciocínio de projeto, e não achado de
+fonte. A crítica ao escore composto vem de outro domínio. Uma revisão sobre
+rankings de universidades aponta que pesos fixos e agregação compensatória
+autorizam trocas entre dimensões raramente justificadas como universalmente
+válidas \cite[p.~26]{latifis2026rankings}.
+
+Outras três regras foram consideradas. Deixar a coluna de ordenação à escolha
+do operador faria R1 depender de quem opera, e entregaria a escolha a quem pode
+estar ancorado no preço. A fronteira de Pareto em camadas dispensa pesos, mas a
+camada pode ser grande, e então os primeiros resultados deixam de ser um número
+fixo de posições, o que tiraria de R1 a comparabilidade com a linha de base
+lexical. A grade de faixas nas duas dimensões lembra o gesto da servidora, de
+descartar pelo valor e só depois ler, mas exigiria dois conjuntos de limites a
+fixar antes de medir. Há ainda o veto por valor, que é o comportamento
+observado: ele remove o candidato, o que afeta o que R1 mede, e o requisito
+pede ordenação. Nenhuma fonte consultada mede qual formato o operador entende
+melhor. A escolha se apoia em propriedades formais e no encaixe com a
+avaliação, sem evidência de uso, e por tratar só da ordem de exibição é
+reversível. Seria reaberta se as faixas se mostrassem instáveis entre
+conjuntos, ou se o candidato aceito costumasse estar numa faixa inferior, mas
+perto do preço.
+
+A proximidade de valor de um candidato ao preço esperado é a distância
+logarítmica
+\begin{equation}
+  d = \left| \ln \frac{p}{e} \right|,
+  \label{eq:proximidade}
+\end{equation}
+em que $p$ é o preço unitário do candidato e $e$ o preço esperado informado
+pelo operador, ambos positivos e na mesma unidade de fornecimento. A tela exibe
+o fator $\exp(d)$ e o sentido, como em ``1,35$\times$ acima'' ou
+``1,35$\times$ abaixo''. A diferença absoluta $|p - e|$ foi descartada porque
+depende da escala do preço, e não serve para comparar um item de poucos reais
+com um de milhares. A diferença relativa $|p - e|/e$ é assimétrica: pagar o
+dobro do esperado conta 100\%, e pagar a metade conta 50\%. O logaritmo da
+razão é simétrico, porque trocar $p$ e $e$ só muda o sinal de $\ln(p/e)$, e
+adimensional, e o sinal, que $d$ descarta, fica na exibição como ``acima'' ou
+``abaixo''. A escala logarítmica é a mesma do ruído que R2 aplica à âncora de
+preço (subseção~\ref{subsec:avaliacao}), o que mantém a avaliação coerente com
+a ordenação. As propriedades da razão logarítmica estão demonstradas na
+literatura de acurácia de previsão
+\cite{tofallis2015relative,morley2018logratio}, e aqui são transferidas para
+preço de compra pública por inferência: nenhum dos trabalhos lidos de acurácia
+de previsão trata de preço de mercado. Que a dispersão do preço cresça com o
+nível dele, caso em que a medida é recomendada para comparar modelos de previsão
+\cite{tofallis2015relative}, é hipótese ainda não verificada nos dados
+públicos.
+
+Três situações não têm proximidade. Sem preço esperado, a coluna mostra um
+traço, e a ordem é a da faixa e da semelhança. Nada é imputado no lugar da
+estimativa, nem a mediana dos candidatos. Imputá-la a partir dos candidatos
+premiaria o consenso entre os preços e mostraria ao operador um número que ele
+não informou, e o sinal de preço discrepante já é outro recurso do sistema. É
+inferência de projeto. Quando a unidade do candidato
+difere da do item, ou o preço do candidato é igual a zero ou negativo, a proximidade é
+indefinida, a tela diz ``unidade diferente'' ou ``preço inválido'', e o
+candidato vai para o fim da sua faixa. O valor indefinido nunca é tratado como
+zero, que daria ao candidato sem comparação a melhor posição da faixa, nem como
+infinito, que lhe daria a pior sem que o preço a justificasse. A unidade não é
+convertida: a embalagem é unidade própria, e caixa só se compara com caixa
+(regra RN16).
+
+O fator de proximidade aparece com duas casas decimais, e a semelhança, também,
+com vírgula decimal, como 0,89. O percentual foi descartado, porque 89\%
+sugeriria uma probabilidade de ser o mesmo item, e o cosseno não mede isso. A
+ordem usa a distância e a semelhança sem o arredondamento da tela. Por isso dois
+candidatos com o mesmo fator na tela, ou com a mesma semelhança, podem aparecer
+numa ordem que parece contrariar a regra de desempate. Se as distâncias diferem
+só a partir da terceira casa, o de menor distância vem primeiro, e
+``1,07$\times$ acima'' pode preceder ``1,07$\times$ abaixo'' com o candidato
+menos parecido em cima.
+
+Três casas reduziriam esses empates aparentes, sem eliminá-los. Duas foram
+mantidas porque a escolha não altera a ordem, e portanto não altera R1 nem R2,
+e porque o ganho de três casas é pequeno: o efeito apareceu uma vez nos dados de
+demonstração, e três casas só reduzem a frequência dele. Se a servidora, com o
+preço visível, questionar ou ler errado a ordem de linhas com o mesmo fator, a
+escolha é reaberta. A alternativa seria ordenar pelo valor arredondado, o que
+mudaria a chave de ordenação e, com ela, o que R1 e R2 medem.
+
 \begin{figure}[H]
   \centering
   \includegraphics[width=\textwidth]{figuras/sequencia-ingestao-indexacao.pdf}
@@ -651,6 +774,102 @@ o vetor e os atributos de filtro, sem replicar textos ou valores. A ponte entre
 os dois bancos dispensa chave estrangeira e se resume ao identificador: o ponto
 vetorial grava a chave de \code{PublicItem} (\code{point.id = PublicItem.id}),
 permitindo hidratar diretamente no banco relacional os candidatos recuperados.
+
+\subsubsection{Valor estimado e mapa de cotação}
+\label{subsec:fechamento}
+
+A triagem termina quando o operador aceita os preços que servem a cada item. O
+que falta depois disso, do cálculo ao documento, é o que a norma cobra. O
+documento da pesquisa traz as fontes, os preços coletados, o método estatístico,
+as justificativas e a memória de cálculo \cite[art.~3º]{brasil2021in65}. Essa
+parte foi implementada em dezembro de 2026 e cobre os requisitos de RF25 a RF28
+(Tabela~\ref{tab:rf-essenciais}): o cálculo, o mapa de cotação, a conferência de
+autenticidade e as datas da pesquisa.
+
+O valor estimado de um item é a média, a mediana ou o menor dos preços aceitos,
+os três métodos que a instrução normativa nomeia \cite[art.~6º]{brasil2021in65}.
+O operador escolhe um método para a pesquisa inteira e pode trocá-lo num item,
+com justificativa própria. Nenhum vem marcado, porque um método marcado de
+antemão seria escolha do sistema, e não de quem responde pelo processo. As
+justificativas também são texto do operador. O sistema registra os fatos:
+quantos preços entraram, quais saíram e por qual critério.
+
+A mesma norma manda desconsiderar os valores inexequíveis, inconsistentes e
+excessivamente elevados, por critério fundamentado e descrito no processo, e não
+diz qual \cite[art.~6º, § 3º]{brasil2021in65}. O critério adotado mede a
+distância entre cada preço e a mediana em múltiplos do desvio absoluto mediano
+(MAD), que resiste ao próprio valor discrepante, enquanto a média e o
+desvio-padrão se deslocam com ele \cite{leys2013detecting}. A conta usa o
+logaritmo do preço, para que o dobro e a metade fiquem à mesma distância. Com
+cinco preços ou mais, sai do cálculo o que estiver a mais de três MAD da
+mediana. Leys et al. sugerem 2,5 como padrão e pedem que o limiar seja
+justificado e relatado \cite[p.~766]{leys2013detecting}. Aqui ele é 3, o mais
+conservador dos valores que eles discutem: o valor estimado serve de teto para
+as propostas, e descartar um preço legítimo custa mais do que manter um
+discrepante moderado. Essa razão é do autor, e não das fontes.
+
+Com três ou quatro preços, nenhum descarte é automático. O sistema sinaliza o
+preço, e o operador decide, com justificativa escrita. Numa simulação do autor
+com três preços sintéticos, sem erro nenhum entre eles, o critério deixaria menos
+de três em 15\% a 28\% das amostras, conforme a dispersão, e a norma pede três ou
+mais. Outro cuidado trata dos preços repetidos. Quando metade ou mais deles são iguais, como
+acontece se o mesmo preço de ata aparece em vários órgãos, o MAD é zero, e a
+regra descartaria qualquer valor diferente da mediana. A escala tem por isso um
+piso, $\ln(1{,}25)/3$, com o qual um preço entre 80\% e 125\% da mediana nunca é
+descartado. O valor do piso é escolha de calibração do autor. A ideia de uma
+constante para o caso em que os valores se concentram na mediana vem de um
+método usado em estatística oficial, o de Hidiroglou e Berthelot, aqui conhecido
+pela descrição de \citaautor{dorazio2025outlier}, feita para painéis de dados
+maiores que uma pesquisa de preços \cite[p.~3]{dorazio2025outlier}.
+
+Encerrada a pesquisa, o operador emite o mapa de cotação num arquivo
+\textit{Portable Document Format} (PDF). Cada preço traz
+a procedência até o registro de origem: o órgão e a unidade compradora, o número
+de controle da contratação no PNCP, o item e o resultado, a descrição original,
+o endereço do registro e o momento da consulta. Se um único preço não tiver a
+procedência completa, o mapa inteiro é recusado. O documento traz ainda as duas
+datas da pesquisa. O início é a primeira busca e não muda; alterar um preço ou o
+método depois do encerramento move o encerramento.
+
+O mapa emitido não muda. A emissão congela uma cópia dos dados do cálculo, e uma
+alteração posterior só aparece numa versão nova, com data própria, enquanto a
+anterior continua guardada. É aqui que o mapa encontra o recorte de banco de
+dados deste trabalho. A coleta diária pode corrigir ou apagar um registro
+público no dia seguinte, e a pesquisa precisa continuar reproduzível como era na
+data em que foi feita (RN08). No PostgreSQL, um gatilho recusa alteração e
+exclusão dos mapas emitidos. Ele protege contra erro da aplicação, e não contra
+quem administra o banco, e por isso a conferência não pode depender dele.
+
+Quem recebe o mapa precisa conferi-lo sem o sistema, que não ficará no ar depois
+da pesquisa. Um endereço de consulta, como o do banco de preços comercial,
+deixaria de funcionar junto com ele. A conferência se apoia em três peças, e
+nenhuma depende do computador do autor:
+
+\begin{itemize}
+  \item \textbf{o conteúdo}: os dados do cálculo vão anexados ao PDF, e o
+    documento imprime o resumo criptográfico SHA-256 do anexo. Quem recalcula o
+    resumo do arquivo extraído sabe se os dados são os que foram emitidos;
+  \item \textbf{a autoria}: a servidora assina o PDF com o seu certificado
+    digital, da Infraestrutura de Chaves Públicas Brasileira (ICP-Brasil), que a
+    lei admite no processo licitatório
+    \cite[art.~12, § 2º]{brasil2021lei14133};
+  \item \textbf{a data}: o resumo é registrado na cadeia de blocos do Bitcoin
+    pelo OpenTimestamps, serviço público e
+    gratuito\footnote{\url{https://opentimestamps.org/}}, o que prova que ele já
+    existia quando o bloco foi gerado.
+\end{itemize}
+
+Só o resumo sai da máquina. Um resumo publicado poderia ser atacado por
+tentativa, testando valores estimados até um deles coincidir, e por isso os
+dados levam um número aleatório que acompanha apenas o documento. Num ensaio com
+dados fictícios, a emissão completa, com o carimbo de data, levou 4,3\,s. Um
+carimbo de teste entrou num bloco gerado menos de uma hora depois do envio, e a
+raiz desse bloco conferiu com a de um explorador público.
+
+\pendente{Antes do teste de campo: provar que a assinatura com o certificado da
+servidora preserva o arquivo anexado (D28) e fixar a regra de arredondamento do
+valor estimado, que a instrução normativa não traz (D14). Hoje o mapa mostra a
+média e a mediana arredondadas, e o valor exato fica no arquivo anexado.}
 
 \subsubsection{Pilha tecnológica}
 \label{subsec:pilha}

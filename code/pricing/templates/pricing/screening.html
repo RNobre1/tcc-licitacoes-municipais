@@ -59,8 +59,33 @@
 
         {% include "pricing/_estimate_panel.html" with estimate=estimate item_id=item.id %}
 
-        {% if out_of_list_accepted_count %}
-            <p class="notice"><small>{% if out_of_list_accepted_count == 1 %}1 aceito fora da lista atual{% else %}{{ out_of_list_accepted_count }} aceitos fora da lista atual{% endif %}</small></p>
+        {% if out_of_list_candidates %}
+        <section id="out-of-list-accepted" class="paper-card out-of-list-accepted" aria-labelledby="out-of-list-accepted-heading">
+            <h2 id="out-of-list-accepted-heading">Aceitos em outra busca</h2>
+            <ul class="out-of-list-list" hx-sync="this:queue all">
+                {% for candidate in out_of_list_candidates %}
+                <li id="out-of-list-candidate-{{ candidate.id }}" class="out-of-list-item">
+                    <div class="cand-desc">{{ candidate.description|format_candidate_description }}</div>
+                    <div class="cand-meta">
+                        <span>{{ candidate.agency }}</span>
+                        <span>{{ candidate.date|date:"d/m/Y" }}</span>
+                        {% if candidate.provenance|slice:":4" == "http" %}
+                            {% if candidate.source and candidate.source != "PNCP" %}<span>{{ candidate.source }}</span>{% endif %}
+                            <a href="{{ candidate.provenance }}" target="_blank" rel="noopener noreferrer">Edital no PNCP</a>
+                        {% else %}
+                            {% if candidate.source %}<span>{{ candidate.source }}</span>{% endif %}
+                            {% if candidate.provenance %}<span>{{ candidate.provenance }}</span>{% endif %}
+                        {% endif %}
+                    </div>
+                    <div class="out-of-list-values">
+                        <span class="num">{% if candidate.secret_budget or candidate.price is None %}—{% elif candidate.is_estimated %}R$ {{ candidate.price|grouped_price }} <span class="estimated-marker">estimado</span>{% else %}R$ {{ candidate.price|grouped_price }}{% endif %}</span>
+                        <span>{{ candidate.unit }} (<span class="num">{{ candidate.quantity|grouped_decimal }}</span>)</span>
+                    </div>
+                    {% include "pricing/_candidate_decision.html" with candidate=candidate decision=decisions|lookup:candidate.id expected_price=expected_price current_query=current_query is_item_text=is_item_text item_unit=item.unit estimate=estimate item_id=item.id oob_estimate=None oob_candidates=None out_of_list=True %}
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
         {% endif %}
     </aside>
 

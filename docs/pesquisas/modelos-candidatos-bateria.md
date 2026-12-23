@@ -31,6 +31,19 @@ tags: [pesquisa, modelo-de-representação, busca-semântica, bateria, c3, a2, c
 > ganha só se sabe medindo nos itens do Portal Nacional de Contratações
 > Públicas (PNCP).
 
+> **Correção de 23/12/2026.** A nota dizia que o EmbeddingGemma tinha a melhor
+> recuperação em português entre os modelos pequenos. Não tem. O voyage-4-nano
+> (pesos abertos, licença Apache-2.0, 346 milhões de parâmetros, vetor denso de
+> 2.048 dimensões) marca 0,6540 na média das seis tarefas de recuperação do
+> MTEB-BR, e o EmbeddingGemma, 0,6535 \[Dado 1]. Ele não foi considerado na
+> seleção, embora o número já estivesse na revisão `84c8fc47`, de 01/12, que a
+> própria nota usou. A diferença de 0,0005 é um empate na prática \[Inf.]. A
+> escolha do EmbeddingGemma continua defensável como um dos melhores, e não
+> como o melhor. As cinco passagens que diziam "o melhor" foram ajustadas.
+>
+> **O que isto não muda.** A bateria já rodou com os quatro modelos, o que ela
+> mediu não depende dessa frase, e o finalista foi o Arctic.
+
 ## Resumo
 
 **Lista curta.** O multilingual-E5 base é a linha de base. Os outros cinco
@@ -44,7 +57,7 @@ medido, como explica a seção 6.3.
 |---|---|---|---|---|---|---|---|
 | 0 | `intfloat/multilingual-e5-base` (Microsoft) | 278 M | 768 | 512 | 0,550 (80º) | 1× (medido: 200 itens/s) | Linha de base, já fixada |
 | 1 | `Snowflake/snowflake-arctic-embed-m-v2.0` (Snowflake) | 305 M | 768 (MRL até 256) | 8.192 | 0,626 (46º) | ≈ 0,75 a 1,1× da vazão | Mesmo porte e mesmo tokenizador, com outra receita de treino. O português é língua-alvo dele |
-| 2 | `google/embeddinggemma-300m` (Google) | 308 M | 768 (MRL até 128) | 2.048 | **0,654 (24º)** | ≈ 0,65 a 0,85× | O melhor resultado em português nessa faixa de tamanho |
+| 2 | `google/embeddinggemma-300m` (Google) | 308 M | 768 (MRL até 128) | 2.048 | **0,654 (24º)** | ≈ 0,65 a 0,85× | Um dos melhores resultados em português nessa faixa de tamanho (ver a correção de 23/12) |
 | 3 | `ibm-granite/granite-embedding-311m-multilingual-r2` (IBM) | 311 M | 768 (MRL até 128) | 32.768 | 0,608 (55º) | ≈ 0,75 a 1,4×, conforme a versão da biblioteca | Arquitetura nova, licença Apache e treino sem MS MARCO. Substitui o 2 se a licença dele for recusada |
 | 4 | `PORTULAN/serafim-100m-portuguese-pt-sentence-encoder-ir` (Univ. de Lisboa) | 109 M | 768 | 128 | 0,519 (86º) | ≈ 1× | O modelo de português: testa se a língua ajuda com o jargão do domínio |
 | 5 | `ibm-granite/granite-embedding-97m-multilingual-r2` (IBM) | 97 M | 384 | 32.768 | 0,557 (79º) | ≈ 1,25 a 3× (mais rápido) | Opção de custo, se o espaço de 16 milhões apertar |
@@ -53,7 +66,7 @@ medido, como explica a seção 6.3.
 cada um responde a uma pergunta diferente:
 
 - o **1**, Arctic-M v2.0: a receita de treino muda o resultado, com o mesmo custo?
-- o **2**, EmbeddingGemma: o melhor modelo pequeno em português nativo ganha também em descrição de item?
+- o **2**, EmbeddingGemma: um dos melhores modelos pequenos em português nativo ganha também em descrição de item?
 - o **4**, Serafim-100m-IR: um modelo de português ajustado para recuperação ajuda neste domínio?
 
 Há duas trocas previstas. Se a licença do Gemma for inaceitável, o **3** entra
@@ -272,7 +285,7 @@ Sobre a licença \[Dado 3]:
 Na página do modelo há ainda uma ressalva técnica: as ativações não suportam
 `float16`, e é preciso usar `float32` ou `bfloat16` \[Dado 2].
 
-- **Por que entra.** É a melhor recuperação em português entre os modelos pequenos com evidência nativa \[Fonte 1]\[Dado 1]. É também o "pequeno perto do topo" que a nota anterior já tinha proposto como classe.
+- **Por que entra.** Tem uma das melhores recuperações em português entre os modelos pequenos com evidência nativa \[Fonte 1]\[Dado 1] (ver a correção de 23/12). É também o "pequeno perto do topo" que a nota anterior já tinha proposto como classe.
 - **Riscos.**
   - A licença é uma decisão do autor: ela pesa mais na adoção pelo sistema do que na bateria \[Inf.]. A reconstituição da pesquisa (RN08) depende de o modelo continuar utilizável, e os termos admitem rescisão.
   - O custo deve ser o mais alto da lista. São 24 camadas, e no processador gráfico de referência a vazão é 0,67× a do E5-base \[Fonte 6]. Sem `float16`, a máquina de trabalho perde um atalho de velocidade \[Inf.].
@@ -482,7 +495,7 @@ montada assim.
 | Classificação geral ou multilíngue prevê mal a ordem num domínio ou língua específica | \[1], \[2], \[8], \[10], \[9] | Triangulada | A |
 | Em busca de produto e em domínio novo, o BM25 é linha de base forte | \[8], \[9] | Triangulada | B |
 | Gabarito por busca de palavra penaliza modelo de vetor | \[8], \[12] | Triangulada | B |
-| EmbeddingGemma é o melhor em português nativo entre os pequenos da lista | \[1], \[Dado 1]; \[5] e \[6] no multilíngue | Parcial: as duas de português saem do mesmo autor | B |
+| EmbeddingGemma é o melhor em português nativo entre os pequenos da lista, mas não entre todos os avaliados (correção de 23/12) | \[1], \[Dado 1]; \[5] e \[6] no multilíngue | Parcial: as duas de português saem do mesmo autor | B |
 | Arctic-M supera o E5-base com o mesmo porte | \[Dado 1], \[4] (CLEF), \[5] e \[6] (multilíngue) | Triangulada em benchmarks; nenhum de item | B |
 | Serafim-IR não supera multilíngues em recuperação geral em português | \[1], \[Dado 1] | Fonte única (mesmo autor) | C |
 | Custo relativo da tabela 6.3 | \[4], \[6], \[Inf.] | Estimativa; **não medida na máquina** | D até medir |
@@ -517,7 +530,7 @@ Serafim-100m-IR.** Cada um isola uma pergunta:
 | Candidato | Pergunta que isola |
 |---|---|
 | Arctic-M v2.0 | A receita de treino, com o mesmo porte e tokenizador |
-| EmbeddingGemma | O melhor modelo pequeno em português nativo |
+| EmbeddingGemma | Um dos melhores modelos pequenos em português nativo |
 | Serafim-100m-IR | A língua, com o objetivo de treino certo |
 
 O resultado, qualquer que seja, vira afirmação defensável no artigo.
@@ -618,3 +631,4 @@ Metadados como a base devolveu, sem conferência.
 | Data | Versão | Mudança | Autor |
 |---|---|---|---|
 | 2026-12-01 | 0.1 | Versão inicial | Rafael Nobre de Souza |
+| 2026-12-23 | 0.2 | Correção: o EmbeddingGemma é um dos melhores, e não o melhor, entre os modelos pequenos em português (voyage-4-nano) | Rafael Nobre de Souza |

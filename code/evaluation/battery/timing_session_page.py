@@ -19,8 +19,10 @@ VALID_CONDITIONS: tuple[str, str] = ("system", "current_tool")
 MAX_BLOCK_ITEMS = 3
 # Optional report fields shown with the description once the item starts.
 OPTIONAL_ITEM_FIELDS: tuple[str, str] = ("unit", "quantity")
-# "per-pair": one coin per pair, as before. "per-session": one coin for the whole session.
+# "per-session" (C43): one coin for the whole session, so blocks always alternate.
+# "per-pair": one coin per pair, the rule of the first protocol.
 PAIR_ORDERS: tuple[str, str] = ("per-pair", "per-session")
+DEFAULT_PAIR_ORDER = "per-session"
 
 
 def _find_git_repo_root(path: Path) -> Path | None:
@@ -170,7 +172,7 @@ def create_timing_session_plan(
     *,
     seed: int = 42,
     rehearsal: bool = False,
-    pair_order: str = "per-pair",
+    pair_order: str = DEFAULT_PAIR_ORDER,
 ) -> dict[str, Any]:
     """Build the seeded R3 timing session plan according to the pre-registered rules."""
     if pair_order not in PAIR_ORDERS:
@@ -2028,7 +2030,7 @@ def build_timing_session_page(
     output_path: Path | str | None = None,
     seed: int = 42,
     rehearsal: bool = False,
-    pair_order: str = "per-pair",
+    pair_order: str = DEFAULT_PAIR_ORDER,
 ) -> dict[str, Any]:
     """Generate and write the seeded timing session plan JSON, then build the offline HTML page."""
     in_path = Path(input_path)
