@@ -64,12 +64,30 @@ def test_header_nav_links_to_procurement_list():
     )
 
 
+def _css_rule(css: str, selector: str) -> str:
+    match = re.search(rf"^{re.escape(selector)} \{{(.*?)^\}}", css, re.DOTALL | re.MULTILINE)
+    assert match, f"{selector} has no rule in app.css"
+    return match.group(1)
+
+
+def test_candidate_price_never_breaks_between_its_digits():
+    """A price of a thousand or more must stay on one line: "1." over "234,56" reads as 1."""
+    css = Path(finders.find("css/app.css")).read_text(encoding="utf-8")
+    price_rule = _css_rule(css, ".col-price")
+    assert "white-space: nowrap;" in price_rule
+    assert "overflow-wrap" not in price_rule
+
+
+def test_candidate_description_absorbs_a_long_unbroken_word():
+    css = Path(finders.find("css/app.css")).read_text(encoding="utf-8")
+    assert "overflow-wrap: anywhere;" in _css_rule(css, ".cand-desc")
+
+
 def test_app_css_includes_s8_1_layout_contrast_and_print_rules():
     css_path = Path(finders.find("css/app.css"))
     css = css_path.read_text(encoding="utf-8")
     assert '"Atkinson Hyperlegible Next"' in css
     assert "--input-border: #858EA0;" in css
     assert "min-width: 170px;" in css
-    assert "overflow-wrap: anywhere;" in css
     assert "@media print" in css
     assert "attr(href)" in css

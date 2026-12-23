@@ -532,8 +532,7 @@ a.btn-outline:hover {
 
 .col-price {
     min-width: 4.5rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
 }
 
 .col-similarity {
@@ -548,6 +547,7 @@ a.btn-outline:hover {
 
 .cand-desc {
     color: var(--ink);
+    overflow-wrap: anywhere;
     line-height: 1.4;
     margin-bottom: 0.3rem;
 }
