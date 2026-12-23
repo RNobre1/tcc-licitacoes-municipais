@@ -100,10 +100,8 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
       <td class="num">{{ linha.valor_unitario }}</td><td class="num">{{ linha.valor_total }}</td>
     </tr>
   {% endfor %}
-  </tbody>
-  <tfoot>
     <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ valor_total_mapa }}</th></tr>
-  </tfoot>
+  </tbody>
 </table>
 
 {% for item in itens %}

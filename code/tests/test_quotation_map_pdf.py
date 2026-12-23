@@ -212,6 +212,19 @@ def test_pdf_html_carries_the_canonical_digest_and_the_total_row(issuer, monkeyp
     assert record.canonical_sha256 in captured[-1]
 
 
+def test_map_total_is_written_once_as_the_last_row_of_the_summary(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(prices=("27.80", "27.90", "28.00")), issuer)
+
+    html = captured[-1]
+    summary = html.split("<h2>2. Quadro-resumo</h2>", 1)[1].split("</table>", 1)[0]
+    rows = re.findall(r"<tr>.*?</tr>", summary, re.DOTALL)
+    assert html.count("Valor total do mapa") == 1
+    assert "<tfoot" not in summary
+    assert "Valor total do mapa" in rows[-1]
+
+
 def _unreadable_font_fetcher(url, *args, **kwargs):
     from weasyprint.urls import URLFetcherResponse
 
