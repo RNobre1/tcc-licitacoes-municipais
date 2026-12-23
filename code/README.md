@@ -261,14 +261,34 @@ for plist in br.dev.rnobre.tcc-daily-index-update br.dev.rnobre.tcc-quotation-ma
 done
 ```
 
-Check each file, then load them, then confirm they are running:
+Check each file first:
 
 ```bash
 for plist in "$HOME"/Library/LaunchAgents/br.dev.rnobre.tcc-*.plist; do plutil -lint "$plist"; done
+```
+
+Before the server loads, close any `make serve` or `runserver` you started by hand, and check that port 8000 is free: the next command must print nothing. If a manual server still holds the port, it keeps answering with the code of the development checkout, and the service exits and restarts every 30 seconds (`ThrottleInterval`), because it cannot bind the port.
+
+```bash
+lsof -nP -iTCP:8000 -sTCP:LISTEN
+```
+
+Then load the three. Each `bootout` removes a copy that is already loaded, and the `|| true` lets it pass when none is. If the nightly routine is still disabled from a timed session, enable it first (see below): a disabled service cannot be loaded. Then confirm they are running.
+
+```bash
 for name in br.dev.rnobre.tcc-daily-index-update br.dev.rnobre.tcc-quotation-map-timestamps br.dev.rnobre.tcc-server; do
+  launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/$name.plist" 2>/dev/null || true
   launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$name.plist"
   launchctl print "gui/$(id -u)/$name" | head -n 20
 done
+```
+
+Once the server is loaded, check which process answers on port 8000 and from which folder. The folder must be the `code` directory of the pinned checkout:
+
+```bash
+PID=$(lsof -nP -t -iTCP:8000 -sTCP:LISTEN | head -n 1)
+: "${PID:?nothing is listening on port 8000}"
+lsof -a -p "$PID" -d cwd
 ```
 
 To remove them, unload and delete each one:
@@ -282,7 +302,21 @@ done
 
 ### During a timed session
 
-The nightly routine stays unloaded for the whole timed session, because the base must stay still from the first item to the last. Unload it before the session starts (`launchctl bootout` as above, for `br.dev.rnobre.tcc-daily-index-update` only) and load it again after the last item. The other two stay loaded.
+The nightly routine stays off for the whole timed session, because the base must stay still from the first item to the last. Stopping it takes two commands, and both are needed. `bootout` unloads it now, but its plist stays in `~/Library/LaunchAgents`, so launchd would load it again at the next login. `disable` is what holds across logins: the state persists across boots of the device.
+
+Before the session starts, stop the routine:
+
+```bash
+launchctl disable "gui/$(id -u)/br.dev.rnobre.tcc-daily-index-update"
+launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist"
+```
+
+After the last item, start it again: `enable` clears the mark, and `bootstrap` loads the service. The other two stay loaded.
+
+```bash
+launchctl enable "gui/$(id -u)/br.dev.rnobre.tcc-daily-index-update"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist"
+```
 
 ### After a restart
 
