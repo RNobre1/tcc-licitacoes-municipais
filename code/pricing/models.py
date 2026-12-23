@@ -389,6 +389,35 @@ class IssuedQuotationMap(models.Model):
         raise ImmutableIssuedQuotationMapError(IMMUTABLE_ISSUED_MAP_MESSAGE)
 
 
+class QuotationMapTimestamp(models.Model):
+    """OpenTimestamps proof of one issued quotation map.
+
+    Not append-only: the proof gains its Bitcoin attestation after issuance, so the row is updated.
+    A row exists only once a calendar has accepted the digest; no row means the stamp is pending.
+    """
+
+    issued_map = models.OneToOneField(
+        IssuedQuotationMap,
+        on_delete=models.PROTECT,
+        related_name="timestamp",
+    )
+    proof = models.BinaryField()
+    sent_at = models.DateTimeField()
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    block_height = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(confirmed_at__isnull=True, block_height__isnull=True)
+                    | models.Q(confirmed_at__isnull=False, block_height__isnull=False)
+                ),
+                name="quotation_map_timestamp_confirmed_together",
+            ),
+        ]
+
+
 class ItemEstimation(models.Model):
     item = models.OneToOneField(
         RequestedItem,
