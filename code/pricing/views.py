@@ -1112,21 +1112,40 @@ def build_item_estimate_panel(
 
 
 def _fetch_awarded_price_within_page_budget(public_item: Any) -> None:
-    """Ask PNCP for the awarded price, never waiting past the screen's page budget.
+    """Apply the PNCP awarded price only if the lookup ends within the page budget.
 
-    A late answer is still applied by its own thread. The caller records the decision either way.
+    Only the network lookup runs on the worker thread. The page thread applies an answer that
+    arrives in time; a late one is recorded as a failure, so nothing is written after the
+    response leaves and a second click does not open another lookup.
     """
     from concurrent.futures import ThreadPoolExecutor, wait
 
-    def _run() -> None:
+    if not has_pending_result(public_item) or is_fetch_failure_cached(public_item):
+        return
+
+    def _fetch_network_only() -> Any:
         try:
-            fetch_awarded_price_on_demand(public_item, timeout=ON_DEMAND_FETCH_TIMEOUT_SECONDS)
+            return fetch_item_results_network(public_item, timeout=ON_DEMAND_FETCH_TIMEOUT_SECONDS)
         finally:
             connections.close_all()
 
     executor = ThreadPoolExecutor(max_workers=1)
-    wait([executor.submit(_run)], timeout=PAGE_FETCH_BUDGET_SECONDS)
-    executor.shutdown(wait=False)
+    future = executor.submit(_fetch_network_only)
+    done, _ = wait([future], timeout=PAGE_FETCH_BUDGET_SECONDS)
+    executor.shutdown(wait=False, cancel_futures=True)
+    if not done:
+        record_fetch_failure(public_item)
+        return
+    try:
+        record = future.result()
+    except httpx.PoolTimeout:
+        # Local connection-pool contention is not a PNCP outage; retry on next open.
+        return
+    except Exception:
+        record_fetch_failure(public_item)
+        return
+    with contextlib.suppress(Exception):
+        apply_fetched_item_result_record(public_item, record)
 
 
 @require_POST
