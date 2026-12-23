@@ -91,15 +91,13 @@
 \RequirePackage[hidelinks]{hyperref}
 
 % --- Títulos de seção --------------------------------------------------------
-% O modelo numera com ponto — "1. Introdução" — e usa negrito sem caixa alta.
+% O modelo numera com ponto — "1. Introdução" — e usa negrito sem caixa alta. O
+% ponto é do título, e não do número: o modelo cita "a Seção 2", sem ele. Dentro
+% de \thesection, ele vazava para toda referência, e saía "subseção 5.3., e".
 \RequirePackage{titlesec}
-\renewcommand{\thesection}{\arabic{section}.}
-\renewcommand{\thesubsection}{\arabic{section}.\arabic{subsection}.}
-\renewcommand{\thesubsubsection}{%
-  \arabic{section}.\arabic{subsection}.\arabic{subsubsection}.}
-\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.5em}{}
-\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.5em}{}
-\titleformat{\subsubsection}{\normalfont\normalsize\itshape}{\thesubsubsection}{0.5em}{}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\titleformat{\subsubsection}{\normalfont\normalsize\itshape}{\thesubsubsection.}{0.5em}{}
 
 % --- Cabeçalho e rodapé ------------------------------------------------------
 % No modelo, "página de total" sai no topo à esquerda, e o rodapé traz o curso e

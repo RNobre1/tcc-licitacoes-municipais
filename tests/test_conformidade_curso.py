@@ -187,3 +187,33 @@ def test_toda_pagina_traz_o_numero_o_total_e_o_rodape(sonda: Path):
             "www.ufopa.edu.br",
         ):
             assert esperado in pagina, f"página {n} sem '{esperado}': {pagina}"
+
+
+# --- Numeração de seção -------------------------------------------------------
+
+
+@pytest.mark.lento
+def test_o_ponto_da_numeracao_fica_no_titulo_e_nao_na_referencia(
+    tmp_path_factory: pytest.TempPathFactory,
+):
+    """O modelo escreve "2. Título", mas cita "a Seção 2", sem o ponto.
+
+    Com o ponto dentro do número, o texto saía "na subseção 5.3., e" e "4.2.4..".
+    """
+    destino = tmp_path_factory.mktemp("numeracao")
+    for pacote in (RAIZ / "texto" / "comum").glob("*.sty"):
+        shutil.copy(pacote, destino)
+    (destino / "numeracao.tex").write_text(
+        "\\documentclass[12pt,a4paper]{article}\n\\usepackage{curso-tcc}\n"
+        "\\begin{document}\n"
+        "\\section{Alfa}\\label{a}\n\\subsection{Beta}\\label{b}\n"
+        "\\subsubsection{Gama}\\label{c}\n"
+        "Citadas: \\ref{a}, \\ref{b}, \\ref{c}, fim.\n"
+        "\\cursofim\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    pdf = leitura_pdf.compilar(destino, "numeracao.tex")
+    pagina = " ".join(leitura_pdf.texto_da_pagina(pdf, 1).split())
+    for titulo in ("1. Alfa", "1.1. Beta", "1.1.1. Gama"):
+        assert titulo in pagina, f"título sem o ponto do modelo: {pagina}"
+    assert "Citadas: 1, 1.1, 1.1.1, fim." in pagina, f"referência com ponto: {pagina}"
