@@ -39,6 +39,7 @@ from ingestion.client import (
 from ingestion.management.commands.fetch_pncp import (
     PNCP_TIMEZONE,
     create_retrying_transport,
+    validate_request_timeout,
 )
 from ingestion.models import PublicItem, RawRecord
 from ingestion.raw_records import latest_copies
@@ -55,7 +56,7 @@ DEFAULT_CONCURRENCY = 3
 MIN_CONCURRENCY = 1
 MAX_CONCURRENCY = 8
 DEFAULT_RATE_LIMIT = 2.0
-DEFAULT_REQUEST_TIMEOUT = 30.0
+DEFAULT_REQUEST_TIMEOUT = 90.0
 DEFAULT_BATCH_SIZE = 256
 PURCHASE_BATCH_SIZE = 200
 _STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
@@ -170,8 +171,16 @@ def concurrency_arg(raw: str) -> int:
         ) from exc
 
 
+def request_timeout_arg(raw: str) -> float:
+    """argparse type for --request-timeout: same rule as validate_request_timeout."""
+    try:
+        return validate_request_timeout(raw)
+    except CommandError as exc:
+        raise argparse.ArgumentTypeError("must be a positive, finite number of seconds") from exc
+
+
 def add_pacing_arguments(parser: argparse.ArgumentParser) -> None:
-    """Add --rate-limit and --concurrency with their defaults, shared by every daily command."""
+    """Add --rate-limit, --concurrency and --request-timeout, shared by every daily command."""
     parser.add_argument(
         "--rate-limit",
         type=rate_limit_arg,
@@ -188,6 +197,15 @@ def add_pacing_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "Purchases fetched in parallel "
             f"(default: {DEFAULT_CONCURRENCY}; from {MIN_CONCURRENCY} to {MAX_CONCURRENCY})."
+        ),
+    )
+    parser.add_argument(
+        "--request-timeout",
+        type=request_timeout_arg,
+        default=DEFAULT_REQUEST_TIMEOUT,
+        help=(
+            "Seconds to wait for each PNCP response before it counts as failed "
+            f"(default: {DEFAULT_REQUEST_TIMEOUT:g}; must be a positive number)."
         ),
     )
 
@@ -598,6 +616,7 @@ def run_daily_index_update(
     concurrency: int = DEFAULT_CONCURRENCY,
     model_loader: Callable[[], EmbeddingModel] | None = None,
     listing_deadline_seconds: float | None = None,
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> dict[str, Any]:
     """Execute one daily PNCP fetch, PublicItem build, and Qdrant index update for a date slice."""
     out = stdout_write or (lambda _msg: None)
@@ -607,13 +626,14 @@ def run_daily_index_update(
     target_dt = parse_target_date(target_date_raw)
     rate = validate_rate_limit(rate_limit)
     workers = validate_concurrency(concurrency)
+    timeout_seconds = validate_request_timeout(request_timeout)
     modalities = list(DEFAULT_MODALITIES)
     resolved_log_path = resolve_daily_log_path(log_file)
 
     active_transport = transport
     listing_factory: Callable[[], TransportCallable] | None = None
     if active_transport is None:
-        base_transport = functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT)
+        base_transport = functools.partial(urllib_transport, timeout=timeout_seconds)
         active_transport = create_retrying_transport(
             base_transport=base_transport,
             rate_limit=rate,
@@ -1086,12 +1106,14 @@ def run_catch_up(
     qdrant_client: Any = None,
     rate_limit: float = DEFAULT_RATE_LIMIT,
     concurrency: int = DEFAULT_CONCURRENCY,
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> CatchUpResult:
     """Run each pending day up to `until` in date order, one daily run per day.
 
     Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
     A day that ends with partial failures does not stop the pass; it is reported at the end.
     """
+    request_timeout = validate_request_timeout(request_timeout)
     pending = [day for day, _status in pending_daily_days(log_path, until=until, warn=stderr_write)]
     if max_days is not None:
         pending = pending[:max_days]
@@ -1117,6 +1139,7 @@ def run_catch_up(
                 concurrency=concurrency,
                 model_loader=model_loader,
                 listing_deadline_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+                request_timeout=request_timeout,
             )
         except Exception as exc:
             stage = getattr(exc, "stage", "unexpected")

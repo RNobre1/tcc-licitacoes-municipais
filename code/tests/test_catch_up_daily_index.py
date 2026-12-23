@@ -628,3 +628,67 @@ def test_next_record_starts_on_a_new_line_after_a_cut_short_one(tmp_path):
 
     entries = read_daily_index_log(log, last=0, warn=lambda _message: None)
     assert [entry["target_date"] for entry in entries] == ["2026-12-18"]
+
+
+@pytest.mark.parametrize("bad_timeout", ["0", "-5", "nan", "inf", "soon"])
+def test_catch_up_refuses_a_request_timeout_that_is_not_positive_and_finite(bad_timeout):
+    with pytest.raises(CommandError, match="must be a positive, finite number of seconds"):
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-19",
+            "--request-timeout",
+            bad_timeout,
+            stdout=io.StringIO(),
+        )
+
+
+def test_run_catch_up_refuses_a_bad_request_timeout_before_any_day_runs(tmp_path):
+    from semantic_index.daily_update import run_catch_up
+
+    with pytest.raises(CommandError, match="must be a positive, finite number of seconds"):
+        run_catch_up(
+            until=date(2026, 12, 19),
+            log_path=tmp_path / "runs.jsonl",
+            stop=StopFlag(),
+            stdout_write=lambda _message: None,
+            stderr_write=lambda _message: None,
+            request_timeout=0.0,
+        )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("cli_args", "expected"),
+    [(["--request-timeout", "45"], 45.0), ([], 90.0)],
+)
+def test_catch_up_sends_the_request_timeout_to_every_pncp_request(
+    clock_on_21_dec, monkeypatch, cli_args: list[str], expected: float
+):
+    _registry(("2026-12-16", "success"))
+    timeouts: list[float | None] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        timeouts.append(timeout)
+        return 204, None
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+    monkeypatch.setattr(
+        "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
+        lambda **_kwargs: FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+    )
+    monkeypatch.setattr("semantic_index.get_qdrant_client", lambda **_kwargs: _make_memory_qdrant())
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-17",
+        "--rate-limit",
+        "1000",
+        *cli_args,
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert timeouts
+    assert set(timeouts) == {expected}

@@ -111,7 +111,6 @@ def test_update_daily_index_invalid_date_raises_command_error():
     [
         "--uf",
         "--modality",
-        "--request-timeout",
         "--base-url",
         "--refetch-listings",
         "--batch-size",
@@ -1544,6 +1543,56 @@ def test_update_daily_index_rate_limit_and_concurrency_defaults_are_unchanged():
     parser = Command().create_parser("manage.py", "update_daily_index")
     assert parser.get_default("rate_limit") == 2.0
     assert parser.get_default("concurrency") == 3
+
+
+def test_update_daily_index_request_timeout_defaults_to_ninety_seconds():
+    from semantic_index.management.commands.update_daily_index import Command
+
+    parser = Command().create_parser("manage.py", "update_daily_index")
+    assert parser.get_default("request_timeout") == 90.0
+
+
+@pytest.mark.parametrize("bad_timeout", ["0", "-5", "nan", "inf", "soon"])
+def test_update_daily_index_refuses_a_request_timeout_that_is_not_positive_and_finite(
+    bad_timeout: str,
+):
+    with pytest.raises(CommandError, match="must be a positive, finite number of seconds"):
+        call_command(
+            "update_daily_index",
+            "--request-timeout",
+            bad_timeout,
+            date="2026-12-20",
+            stdout=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "expected"),
+    [(["--request-timeout", "45"], 45.0), ([], 90.0)],
+)
+def test_update_daily_index_sends_the_request_timeout_to_every_pncp_request(
+    monkeypatch, cli_args: list[str], expected: float
+):
+    timeouts: list[float | None] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        timeouts.append(timeout)
+        return 204, None
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+    call_command(
+        "update_daily_index",
+        *cli_args,
+        "--rate-limit",
+        "1000",
+        date="2026-12-20",
+        dry_run=True,
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert timeouts
+    assert set(timeouts) == {expected}
 
 
 @pytest.mark.parametrize(

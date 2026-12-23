@@ -6,6 +6,7 @@ from semantic_index.daily_update import (
     CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS,
     DEFAULT_CONCURRENCY,
     DEFAULT_RATE_LIMIT,
+    DEFAULT_REQUEST_TIMEOUT,
     CatchUpResult,
     StopFlag,
     add_pacing_arguments,
@@ -81,6 +82,7 @@ class Command(BaseCommand):
                 qdrant_client=options.get("qdrant_client"),
                 rate_limit=options.get("rate_limit", DEFAULT_RATE_LIMIT),
                 concurrency=options.get("concurrency", DEFAULT_CONCURRENCY),
+                request_timeout=options.get("request_timeout", DEFAULT_REQUEST_TIMEOUT),
             )
         self._finish(result, stop)
 

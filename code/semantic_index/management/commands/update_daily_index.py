@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand, CommandError
 from semantic_index.daily_update import (
     DEFAULT_CONCURRENCY,
     DEFAULT_RATE_LIMIT,
+    DEFAULT_REQUEST_TIMEOUT,
     StopFlag,
     add_pacing_arguments,
     daily_index_lock,
@@ -64,6 +65,7 @@ class Command(BaseCommand):
                 stop=stop,
                 rate_limit=options.get("rate_limit", DEFAULT_RATE_LIMIT),
                 concurrency=options.get("concurrency", DEFAULT_CONCURRENCY),
+                request_timeout=options.get("request_timeout", DEFAULT_REQUEST_TIMEOUT),
             )
         if entry["status"] == "interrupted":
             raise SystemExit(interrupt_exit_code(stop))
