@@ -633,6 +633,19 @@ class _BudgetedRequest:
                 self._deadline.charge(self._deadline.clock() - started)
 
 
+def _stop_checked(
+    transport: Callable[..., tuple[int, Any]], stop_flag: StopFlag
+) -> Callable[..., tuple[int, Any]]:
+    """Refuse to send a request once a stop was requested: the check runs before every request,
+    retries included, so a stop is seen even when PNCP answers slowly and no wait happens."""
+
+    def checked(url: str, params: dict[str, Any] | None = None, **kwargs: Any) -> tuple[int, Any]:
+        stop_flag.raise_if_requested()
+        return transport(url, params, **kwargs)
+
+    return checked
+
+
 def _listing_transport_factory(
     *,
     base_transport: TransportCallable,
@@ -711,7 +724,9 @@ def run_daily_index_update(
     active_transport = transport
     listing_factory: Callable[[], TransportCallable] | None = None
     if active_transport is None:
-        base_transport = functools.partial(urllib_transport, timeout=timeout_seconds)
+        base_transport = _stop_checked(
+            functools.partial(urllib_transport, timeout=timeout_seconds), stop_flag
+        )
         active_transport = create_retrying_transport(
             base_transport=base_transport,
             rate_limit=rate,
@@ -722,7 +737,7 @@ def run_daily_index_update(
             # Same rate limiter, so listing and item requests share one pace; only the time spent
             # failing is bounded, and each listing call gets its own budget.
             listing_factory = _listing_transport_factory(
-                base_transport=urllib_transport,
+                base_transport=_stop_checked(urllib_transport, stop_flag),
                 rate_limiter=active_transport.rate_limiter,
                 log_func=out,
                 sleep_func=stop_flag.sleep,

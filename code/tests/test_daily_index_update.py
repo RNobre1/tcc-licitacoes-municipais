@@ -1336,6 +1336,8 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "Another daily index run is already active" in readme
     # Stop: a purchase still waiting for another request is abandoned, not waited for.
     assert "is abandoned, not waited for" in readme
+    assert "before each PNCP request" in readme
+    assert "A request already sent" in readme
     assert "fetched again on resume" in readme
     # PNCP outage: the budget belongs to each listing call, one per modality.
     assert "each publications listing call" in readme
@@ -1776,3 +1778,90 @@ def test_indexing_embeds_again_only_points_whose_stored_payload_differs(tmp_path
     assert entry["counts"]["points_indexed"] == 1
     assert entry["counts"]["points_skipped"] == 4
     assert qdrant._stored_points[changed_id].payload["state"] == "PA"
+
+
+def test_a_stop_is_seen_before_the_next_listing_page_is_requested(monkeypatch):
+    import time
+
+    from semantic_index.daily_update import StopFlag, run_daily_index_update
+
+    stop = StopFlag()
+    listing_pages: list[int] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        params = params or {}
+        if "/contratacoes/publicacao" not in url:
+            return 404, {}
+        if params.get("codigoModalidadeContratacao") != 6:
+            return 204, None
+        page = params["pagina"]
+        listing_pages.append(page)
+        # A slow PNCP: each answer comes after the rate limiter's interval, so the limiter never
+        # sleeps and only the stop check before each request can see the signal.
+        time.sleep(0.01)
+        if page == 2:
+            stop.request()
+        return 200, {
+            "data": [],
+            "totalRegistros": 0,
+            "totalPaginas": 15,
+            "numeroPagina": page,
+            "paginasRestantes": 15 - page,
+        }
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+
+    run_daily_index_update(
+        target_date_raw="2026-12-20",
+        dry_run=True,
+        stop=stop,
+        rate_limit=1000,
+        stdout_write=lambda _message: None,
+        stderr_write=lambda _message: None,
+    )
+
+    assert listing_pages == [1, 2]
+
+
+@pytest.mark.django_db
+def test_a_stop_during_a_purchase_stops_its_next_item_page(monkeypatch):
+    import time
+
+    from semantic_index.daily_update import StopFlag, run_daily_index_update
+
+    stop = StopFlag()
+    item_pages: list[int] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        params = params or {}
+        if "/contratacoes/publicacao" in url:
+            if params.get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [_pub(1, published_at="2026-12-20T09:00:00")],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 3
+        if url.endswith("/itens"):
+            page = params["pagina"]
+            item_pages.append(page)
+            time.sleep(0.01)  # slow PNCP, as in the listing test above
+            if page == 1:
+                stop.request()
+            return 200, [_item_payload(page)]
+        return 404, {}
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+
+    run_daily_index_update(
+        target_date_raw="2026-12-20",
+        dry_run=True,
+        stop=stop,
+        rate_limit=1000,
+        stdout_write=lambda _message: None,
+        stderr_write=lambda _message: None,
+    )
+
+    assert item_pages == [1]
