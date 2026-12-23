@@ -104,12 +104,24 @@ O sistema já recusa encerrar uma pesquisa com pendência. Medir o R6 com o pró
 | Requisito | Regra | Verificação |
 |---|---|---|
 | Três preços ou justificativa | RN06, RN10 | contar os preços usados; com menos de três, exigir a justificativa |
-| Validade da coleta | RN07 | data do resultado dentro dos doze meses anteriores à pesquisa |
+| Validade do preço | RN07 | data do resultado dentro do ano anterior à data da pesquisa (ver abaixo) |
 | Procedência resolvível | RN08, RN20 | consultar o endereço gravado no PNCP e comparar o valor |
 | Método declarado | RN09, RN20 | refazer a conta a partir dos preços e comparar com o valor impresso |
 | Unidade compatível | RN13, RN16 | comparar a unidade do preço com a do item |
 
-O R6 seria aceito se todos os itens de todas as pesquisas emitidas no campo passassem nas cinco verificações, com a tabela por requisito relatada em qualquer caso. A data que vale para a RN07 (do resultado, da publicação ou da coleta) precisa ser conferida na instrução normativa antes de escrever a verificação.
+O R6 seria aceito se todos os itens de todas as pesquisas emitidas no campo passassem nas cinco verificações, com a tabela por requisito relatada em qualquer caso.
+
+**Que data vale para o ano da RN07.** [Fonte] A IN SEGES 65/2021, art. 5º, II, aceita contratações similares "em execução ou concluídas no período de 1 (um) ano anterior à data da pesquisa de preços". O Caderno de pesquisa de preços entende essa data como a do encerramento e da assinatura (ver `fuso-da-data-da-pesquisa.md`). A norma fala, portanto, da conclusão da contratação, e não da publicação no portal nem do dia em que o preço foi consultado.
+
+O sistema hoje filtra outra coisa: compras **publicadas** no PNCP nos doze meses anteriores ao dia da busca. As duas regras quase coincidem, e a diferença foi medida em 23/12 sobre os resultados guardados no banco do Mac, que são os candidatos das buscas já feitas, e não uma amostra do portal:
+
+| Situação | Resultados | Parte |
+|---|---|---|
+| Publicados no último ano, com o item no banco | 692 | 100% |
+| Desses, com resultado há mais de um ano | 25 | 3,6% |
+| Desses, que completariam um ano nos 21 dias seguintes | 7 | 1,0% |
+
+O primeiro caso vem de órgão que publica no portal meses depois de contratar. O segundo é o da pesquisa que fica aberta por semanas, porque o sistema não confere a data de novo no encerramento. Um preço nessas condições ainda pode valer, se o contrato estiver em execução, e isso o PNCP não informa junto do resultado. É a decisão C46 do backlog.
 
 ## 8. Recomendação
 
