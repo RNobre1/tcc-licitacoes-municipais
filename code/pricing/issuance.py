@@ -1,4 +1,4 @@
-"""Emissão do mapa de cotação: congela a pesquisa numa versão nova, sem tocar nas anteriores."""
+"""Quotation map issuance: freezes the survey into a new version, leaving old versions untouched."""
 
 from __future__ import annotations
 
@@ -235,7 +235,7 @@ def issue_quotation_map(
             pdf_bytes = render_pdf(document)
         except PdfRendererUnavailable as exc:
             # The cause names only the library or the font file: never the research data.
-            logger.warning("Mapa de cotação não emitido, PDF indisponível: %s", exc)
+            logger.warning("Quotation map not issued, PDF unavailable: %s", exc)
             raise QuotationMapIssuanceRefused([PDF_UNAVAILABLE]) from exc
 
         return IssuedQuotationMap.objects.create(

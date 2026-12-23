@@ -1,7 +1,7 @@
-"""Emissão e downloads do mapa de cotação. Só com login (middleware global) e só POST para emitir.
+"""Issuance and downloads of the quotation map. Login only (global middleware); POST only to issue.
 
-Nenhuma destas views registra em log a descrição, o preço ou o responsável: a resposta de erro
-diz o motivo ao usuário, e o log fica de fora.
+None of these views logs the description, the price, or the responsible person: the error response
+gives the reason to the user, and the log is left out.
 """
 
 import logging
@@ -60,7 +60,7 @@ def issue_quotation_map(request, procurement_id: int):
     try:
         quotation_map_stamp.submit_proof(record)
     except Exception as exc:
-        logger.warning("Carimbo do mapa de cotação não enviado: %s", type(exc).__name__)
+        logger.warning("Quotation map stamp not sent: %s", type(exc).__name__)
     return redirect(reverse("procurement:detail", args=[procurement.id]) + "#quotation-map")
 
 

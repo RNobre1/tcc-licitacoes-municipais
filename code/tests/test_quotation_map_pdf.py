@@ -191,12 +191,12 @@ def _provenance() -> dict:
     }
 
 
-def _price_entry(situacao: str) -> dict:
+def _price_entry(situation: str) -> dict:
     k = CANONICAL_KEYS
     return {
         k.ID_CANDIDATO: 1,
         k.PRECO_CALCULO: "27.8",
-        k.SITUACAO: situacao,
+        k.SITUACAO: situation,
         k.PROCEDENCIA: _provenance(),
     }
 
@@ -204,8 +204,8 @@ def _price_entry(situacao: str) -> dict:
 def test_missing_source_quantity_renders_not_informed_in_the_price_row():
     row = quotation_map_pdf._price_row(_price_entry("usado"))
 
-    assert row["quantidade_origem"] == quotation_map_pdf.NOT_INFORMED
-    assert row["preco"] == "R$ 27,80"
+    assert row["source_quantity"] == quotation_map_pdf.NOT_INFORMED
+    assert row["price"] == "R$ 27,80"
 
 
 def test_pdf_html_carries_the_canonical_digest_and_the_total_row(issuer, monkeypatch):
@@ -343,9 +343,9 @@ def test_log_names_each_cause_and_never_the_research_data(issuer, monkeypatch, t
         _issue_real(closed_procurement(), issuer)
     font_log = caplog.text
 
-    assert "biblioteca" in library_log
+    assert "WeasyPrint library unavailable" in library_log
     assert "AtkinsonHyperlegibleNext" not in library_log
-    assert "fonte ausente: AtkinsonHyperlegibleNext-Regular.woff2" in font_log
+    assert "font missing: AtkinsonHyperlegibleNext-Regular.woff2" in font_log
     assert str(tmp_path) not in font_log
     for research_data in (RESPONSIBLE, "Processo fictício de emissão", "Item fictício"):
         assert research_data not in library_log + font_log
@@ -365,7 +365,7 @@ def test_unreadable_font_is_logged_as_unreadable_by_name(issuer, monkeypatch, ca
             ),
         )
 
-    assert "fonte ilegível: AtkinsonHyperlegibleNext-Regular.woff2" in caplog.text
+    assert "font unreadable: AtkinsonHyperlegibleNext-Regular.woff2" in caplog.text
     assert RESPONSIBLE not in caplog.text
 
 
@@ -388,9 +388,9 @@ def test_criterion_numbers_are_brazilian_and_keep_their_value(issuer, monkeypatc
     _issue_real(closed_procurement(), issuer)
 
     context = contexts[-1]
-    assert context["criterio_constante"] == "1,4826"
-    assert context["criterio_piso"] == "0,074381"
-    assert context["criterio_tolerancia"] == "0,000000001"
+    assert context["criterion_constant"] == "1,4826"
+    assert context["criterion_floor"] == "0,074381"
+    assert context["criterion_tolerance"] == "0,000000001"
     sentence = quotation_map_pdf._criterion_sentence(
         {
             CANONICAL_KEYS.LIMIAR_DESVIO: "3",
@@ -407,9 +407,9 @@ def test_range_ends_use_the_displayed_centavo_value_with_reais(issuer, monkeypat
 
     _issue_real(closed_procurement(prices=("27.80", "27.90", "28.00", "28.10", "28.20")), issuer)
 
-    item = contexts[-1]["itens"][0]
-    assert re.fullmatch(r"R\$ \d+,\d{2}", item["faixa_inferior"]), item["faixa_inferior"]
-    assert re.fullmatch(r"R\$ \d+,\d{2}", item["faixa_superior"]), item["faixa_superior"]
+    item = contexts[-1]["items"][0]
+    assert re.fullmatch(r"R\$ \d+,\d{2}", item["band_lower"]), item["band_lower"]
+    assert re.fullmatch(r"R\$ \d+,\d{2}", item["band_upper"]), item["band_upper"]
 
 
 def test_price_count_is_the_number_that_entered_the_calculation(issuer, monkeypatch):
@@ -417,12 +417,12 @@ def test_price_count_is_the_number_that_entered_the_calculation(issuer, monkeypa
 
     _issue_real(closed_procurement(prices=("27.80", "27.90", "28.00", "27.85", "900.00")), issuer)
 
-    item = contexts[-1]["resumo"][0]
-    assert item["precos_no_calculo"] == 4
+    item = contexts[-1]["summary"][0]
+    assert item["prices_in_calculation"] == 4
 
 
 @pytest.mark.parametrize(
-    ("situacao", "wording"),
+    ("situation", "wording"),
     [
         ("usado", "Usado no cálculo"),
         ("descartado-pelo-criterio", "Descartado: fora da faixa do critério"),
@@ -430,10 +430,10 @@ def test_price_count_is_the_number_that_entered_the_calculation(issuer, monkeypa
         ("desconsiderado", "Desconsiderado pela servidora"),
     ],
 )
-def test_price_situation_is_written_with_the_wording_of_the_screen(situacao, wording):
-    row = quotation_map_pdf._price_row(_price_entry(situacao))
+def test_price_situation_is_written_with_the_wording_of_the_screen(situation, wording):
+    row = quotation_map_pdf._price_row(_price_entry(situation))
 
-    assert row["situacao"] == wording
+    assert row["situation"] == wording
 
 
 def test_method_and_its_source_are_written_in_portuguese_labels(issuer, monkeypatch):
@@ -442,9 +442,9 @@ def test_method_and_its_source_are_written_in_portuguese_labels(issuer, monkeypa
     _issue_real(closed_procurement(), issuer)
 
     context = contexts[-1]
-    assert context["metodo"] == "Média"
-    assert context["itens"][0]["metodo"] == "Média"
-    assert context["itens"][0]["origem_metodo"] == "método da pesquisa"
+    assert context["method"] == "Média"
+    assert context["items"][0]["method"] == "Média"
+    assert context["items"][0]["method_source"] == "método da pesquisa"
 
 
 def test_timezone_is_stated_once_in_the_header_and_not_after_each_date(issuer, monkeypatch):

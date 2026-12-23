@@ -2,24 +2,24 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>{{ titulo }}</title>
+<title>{{ title }}</title>
 <style>
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
-  src: url("{{ fonte_regular }}") format("woff2");
+  src: url("{{ font_regular }}") format("woff2");
   font-weight: 400;
 }
 @font-face {
   font-family: "Atkinson Hyperlegible Next";
-  src: url("{{ fonte_negrito }}") format("woff2");
+  src: url("{{ font_bold }}") format("woff2");
   font-weight: 700;
 }
 @page {
   size: A4 landscape;
   margin: 14mm 12mm 16mm 12mm;
-  @bottom-left { content: "{{ rodape }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 8pt; color: #000; }
+  @bottom-left { content: "{{ footer }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 8pt; color: #000; }
   @bottom-right { content: "página " counter(page) " de " counter(pages); font-family: "Atkinson Hyperlegible Next"; font-size: 8pt; color: #000; }
-  {% if demonstracao %}@top-center { content: "{{ banner }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 9pt; font-weight: 700; color: #000; }{% endif %}
+  {% if demonstration %}@top-center { content: "{{ banner }}"; font-family: "Atkinson Hyperlegible Next"; font-size: 9pt; font-weight: 700; color: #000; }{% endif %}
 }
 body {
   font-family: "Atkinson Hyperlegible Next", sans-serif;
@@ -65,27 +65,27 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 </head>
 <body>
 
-<h1>{{ titulo }}</h1>
-<p><strong>Processo:</strong> {{ objeto }}</p>
+<h1>{{ title }}</h1>
+<p><strong>Processo:</strong> {{ procurement_object }}</p>
 
 <dl>
-  <dt>Versão</dt><dd>{{ versao }}</dd>
-  <dt>Emitido em</dt><dd>{{ emitido_em }}</dd>
-  <dt>Pesquisa iniciada</dt><dd>{{ iniciada_em }}</dd>
-  <dt>Pesquisa encerrada</dt><dd>{{ encerrada_em }}</dd>
-  <dt>Responsável</dt><dd>{{ responsavel }}</dd>
+  <dt>Versão</dt><dd>{{ version }}</dd>
+  <dt>Emitido em</dt><dd>{{ issued_at }}</dd>
+  <dt>Pesquisa iniciada</dt><dd>{{ survey_started_at }}</dd>
+  <dt>Pesquisa encerrada</dt><dd>{{ survey_closed_at }}</dd>
+  <dt>Responsável</dt><dd>{{ responsible }}</dd>
 </dl>
-<p class="muted">{{ nota_fuso }}</p>
+<p class="muted">{{ timezone_note }}</p>
 
 <h2>1. Metodologia</h2>
 <dl>
-  <dt>Método</dt><dd>{{ metodo }}</dd>
-  <dt>Justificativa</dt><dd>{{ justificativa }}</dd>
-  <dt>Fonte consultada</dt><dd>{{ fonte }}</dd>
-  <dt>Critério de preço discrepante</dt><dd>{{ criterio_nome }}</dd>
+  <dt>Método</dt><dd>{{ method }}</dd>
+  <dt>Justificativa</dt><dd>{{ justification }}</dd>
+  <dt>Fonte consultada</dt><dd>{{ source }}</dd>
+  <dt>Critério de preço discrepante</dt><dd>{{ criterion_name }}</dd>
 </dl>
-<p>{{ criterio_explicacao }}</p>
-<p class="muted">Parâmetros: limiar de desvio {{ criterio_limiar }}; constante de escala {{ criterio_constante }}; piso de escala {{ criterio_piso }}; tolerância de distância {{ criterio_tolerancia }}; mínimo para descarte automático {{ criterio_minimo_descarte }}; mínimo para triagem {{ criterio_minimo_triagem }}.</p>
+<p>{{ criterion_explanation }}</p>
+<p class="muted">Parâmetros: limiar de desvio {{ criterion_threshold }}; constante de escala {{ criterion_constant }}; piso de escala {{ criterion_floor }}; tolerância de distância {{ criterion_tolerance }}; mínimo para descarte automático {{ criterion_min_auto_discard }}; mínimo para triagem {{ criterion_min_screening }}.</p>
 
 <h2>2. Quadro-resumo</h2>
 <table>
@@ -97,24 +97,24 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     </tr>
   </thead>
   <tbody>
-  {% for linha in resumo %}
+  {% for row in summary %}
     <tr>
-      <td>{{ linha.numero }}</td><td>{{ linha.item }}</td>
-      <td class="num">{{ linha.quantidade }}</td><td>{{ linha.unidade }}</td>
-      <td class="num">{{ linha.precos_no_calculo }}</td>
-      <td class="num">{{ linha.valor_unitario }}</td><td class="num">{{ linha.valor_total }}</td>
+      <td>{{ row.number }}</td><td>{{ row.item_name }}</td>
+      <td class="num">{{ row.quantity }}</td><td>{{ row.unit }}</td>
+      <td class="num">{{ row.prices_in_calculation }}</td>
+      <td class="num">{{ row.unit_value }}</td><td class="num">{{ row.total_value }}</td>
     </tr>
   {% endfor %}
-    <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ valor_total_mapa }}</th></tr>
+    <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ map_total }}</th></tr>
   </tbody>
 </table>
 
 <h2>3. Itens</h2>
-{% for item in itens %}
+{% for item in items %}
 <div class="item">
-  <h2>3.{{ item.numero }} Item {{ item.numero }}: {{ item.nome }}</h2>
-  <p>{{ item.descricao }}</p>
-  <p class="muted">Quantidade {{ item.quantidade }} {{ item.unidade }}. Valor unitário estimado {{ item.valor_unitario_estimado }}; valor total {{ item.valor_total }}.</p>
+  <h2>3.{{ item.number }} Item {{ item.number }}: {{ item.name }}</h2>
+  <p>{{ item.description }}</p>
+  <p class="muted">Quantidade {{ item.quantity }} {{ item.unit }}. Valor unitário estimado {{ item.estimated_unit_value }}; valor total {{ item.total_value }}.</p>
 
   <h3>Preços do cálculo</h3>
   <table class="prices">
@@ -128,26 +128,26 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
       </tr>
     </thead>
     <tbody>
-    {% for p in item.precos %}
+    {% for p in item.prices %}
       <tr>
         <td>
-          <strong>{{ p.orgao }}</strong><br>
-          CNPJ <span class="nowrap">{{ p.cnpj_orgao }}</span><br>
-          {{ p.unidade_compradora }}<br>
-          {{ p.municipio }}/{{ p.uf }} · {{ p.modalidade }}
+          <strong>{{ p.agency }}</strong><br>
+          CNPJ <span class="nowrap">{{ p.agency_cnpj }}</span><br>
+          {{ p.buying_unit }}<br>
+          {{ p.municipality }}/{{ p.state }} · {{ p.modality }}
         </td>
         <td>
-          Número de controle <span class="nowrap">{{ p.controle }}</span><br>
-          Item {{ p.numero_item }}, resultado {{ p.sequencial }}<br>
-          <a class="tok" href="{{ p.endereco_portal }}">{{ p.endereco_portal }}</a>
+          Número de controle <span class="nowrap">{{ p.control_number }}</span><br>
+          Item {{ p.item_number }}, resultado {{ p.result_sequence }}<br>
+          <a class="tok" href="{{ p.portal_address }}">{{ p.portal_address }}</a>
         </td>
-        <td>{{ p.descricao_origem }}</td>
-        <td>{{ p.quantidade_origem }} {{ p.unidade_origem }}</td>
-        <td class="num">{{ p.preco }}</td>
-        <td class="nowrap">{{ p.data_resultado }}</td>
+        <td>{{ p.source_description }}</td>
+        <td>{{ p.source_quantity }} {{ p.source_unit }}</td>
+        <td class="num">{{ p.price }}</td>
+        <td class="nowrap">{{ p.result_date }}</td>
         <td>
-          {{ p.situacao }}<br>
-          <span class="muted">Consultado em {{ p.consultado_em }}</span>
+          {{ p.situation }}<br>
+          <span class="muted">Consultado em {{ p.consulted_at }}</span>
         </td>
       </tr>
     {% endfor %}
@@ -156,28 +156,28 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 
   <h3>Memória do cálculo</h3>
   <dl class="memo">
-    <dt>Média</dt><dd>{{ item.media }}</dd>
-    <dt>Mediana</dt><dd>{{ item.mediana }}</dd>
-    <dt>Menor valor</dt><dd>{{ item.menor_valor }}</dd>
-    <dt>Método</dt><dd>{{ item.metodo }} ({{ item.origem_metodo }})</dd>
-    <dt>Faixa do critério</dt><dd>de {{ item.faixa_inferior }} a {{ item.faixa_superior }}</dd>
-    <dt>Preços contados</dt><dd>{{ item.contagem_inicial }} na triagem; {{ item.contagem_restante }} no cálculo</dd>
-    <dt>Justificativa do método</dt><dd>{{ item.justificativa_troca_metodo }}</dd>
-    <dt>Justificativa do conjunto</dt><dd>{{ item.justificativa_conjunto }}</dd>
+    <dt>Média</dt><dd>{{ item.mean }}</dd>
+    <dt>Mediana</dt><dd>{{ item.median }}</dd>
+    <dt>Menor valor</dt><dd>{{ item.min_value }}</dd>
+    <dt>Método</dt><dd>{{ item.method }} ({{ item.method_source }})</dd>
+    <dt>Faixa do critério</dt><dd>de {{ item.band_lower }} a {{ item.band_upper }}</dd>
+    <dt>Preços contados</dt><dd>{{ item.count_screening }} na triagem; {{ item.count_calculation }} no cálculo</dd>
+    <dt>Justificativa do método</dt><dd>{{ item.method_change_justification }}</dd>
+    <dt>Justificativa do conjunto</dt><dd>{{ item.set_justification }}</dd>
   </dl>
 </div>
 {% endfor %}
 
 <h2>4. Como conferir este documento</h2>
-<p><strong>Forma:</strong> {{ forma }}, versão {{ versao_forma }}.</p>
-<p class="keep"><strong>Resumo SHA-256 (inteiro) do arquivo {{ nome_anexo }}:</strong></p>
+<p><strong>Forma:</strong> {{ form }}, versão {{ form_version }}.</p>
+<p class="keep"><strong>Resumo SHA-256 (inteiro) do arquivo {{ attachment_name }}:</strong></p>
 <p class="keep">{{ sha256 }}</p>
 <ol>
-  <li>Extraia o anexo <strong>{{ nome_anexo }}</strong> deste PDF.</li>
+  <li>Extraia o anexo <strong>{{ attachment_name }}</strong> deste PDF.</li>
   <li>Calcule o SHA-256 do arquivo extraído.</li>
   <li>Compare o resultado com o resumo impresso acima. Os dois precisam ser idênticos.</li>
   <li>Confira a assinatura digital do documento, feita fora deste sistema com o certificado do responsável.</li>
-  <li>Confira o carimbo de tempo com o arquivo <strong>.ots</strong> que acompanha o documento, por exemplo com <code>ots verify {{ nome_anexo }}.ots</code>. O carimbo se confirma algumas horas depois da emissão.</li>
+  <li>Confira o carimbo de tempo com o arquivo <strong>.ots</strong> que acompanha o documento, por exemplo com <code>ots verify {{ attachment_name }}.ots</code>. O carimbo se confirma algumas horas depois da emissão.</li>
 </ol>
 
 </body>

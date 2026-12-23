@@ -1,4 +1,4 @@
-"""Carimbo de tempo do mapa de cotação (OpenTimestamps). Sem rede: o calendário é um fake."""
+"""Quotation map timestamps (OpenTimestamps). No network: the calendar is a fake."""
 
 import hashlib
 import threading
@@ -280,7 +280,7 @@ def test_disabled_setting_means_no_network_at_all(issued, calendars, settings):
     call_command("update_quotation_map_timestamps", stdout=out)
 
     assert calendars["calls"] == []
-    assert "desligado" in out.getvalue()
+    assert "is off" in out.getvalue()
 
 
 def test_command_prints_counts_only_and_one_failure_does_not_stop_the_others(
@@ -309,8 +309,8 @@ def test_command_prints_counts_only_and_one_failure_does_not_stop_the_others(
     assert second.canonical_sha256 not in text
     assert "Responsável" not in text
     assert "falha interna" not in text
-    assert "enviados: 1" in text
-    assert "erros: 1" in text
+    assert "sent: 1" in text
+    assert "errors: 1" in text
 
 
 def _post_issue(client, proc):
@@ -357,7 +357,7 @@ def test_failed_stamp_keeps_the_version_and_the_page_says_pending(
     assert "Baixar carimbo" not in page.content.decode()
 
 
-def test_carimbo_download_is_the_stored_proof_and_is_not_found_while_pending(
+def test_stamp_download_is_the_stored_proof_and_is_not_found_while_pending(
     logged_in_client, calendars, stamping_on
 ):
     proc = closed_procurement()

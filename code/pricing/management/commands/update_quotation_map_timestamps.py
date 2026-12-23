@@ -1,4 +1,4 @@
-"""Envia os carimbos que faltam e completa os que aguardam confirmação. Imprime só contagens."""
+"""Sends the missing stamps and completes those waiting for confirmation. Prints counts only."""
 
 from collections import Counter
 
@@ -10,11 +10,11 @@ from pricing.models import IssuedQuotationMap
 
 
 class Command(BaseCommand):
-    help = "Envia os carimbos de tempo pendentes e consulta os que aguardam confirmação."
+    help = "Send the pending timestamps and check the ones waiting for confirmation."
 
     def handle(self, *args, **options):
         if not settings.QUOTATION_MAP_STAMPING_ENABLED:
-            self.stdout.write("Envio de carimbos desligado (QUOTATION_MAP_STAMPING_ENABLED).")
+            self.stdout.write("Stamp sending is off (QUOTATION_MAP_STAMPING_ENABLED).")
             return
 
         counts: Counter[str] = Counter()
@@ -25,20 +25,18 @@ class Command(BaseCommand):
             row = getattr(record, "timestamp", None)
             try:
                 if row is None:
-                    counts[
-                        "enviados" if quotation_map_stamp.submit_proof(record) else "sem_resposta"
-                    ] += 1
+                    counts["sent" if quotation_map_stamp.submit_proof(record) else "no_answer"] += 1
                 elif row.confirmed_at is None:
                     counts[
-                        "confirmados" if quotation_map_stamp.upgrade_proof(row) else "aguardando"
+                        "confirmed" if quotation_map_stamp.upgrade_proof(row) else "waiting"
                     ] += 1
                 else:
-                    counts["ja_confirmados"] += 1
+                    counts["already_confirmed"] += 1
             except Exception:  # one document failing must not stop the others; only the count shows
-                counts["erros"] += 1
+                counts["errors"] += 1
 
         self.stdout.write(
-            f"enviados: {counts['enviados']}, sem resposta: {counts['sem_resposta']}, "
-            f"confirmados: {counts['confirmados']}, aguardando: {counts['aguardando']}, "
-            f"já confirmados: {counts['ja_confirmados']}, erros: {counts['erros']}"
+            f"sent: {counts['sent']}, no answer: {counts['no_answer']}, "
+            f"confirmed: {counts['confirmed']}, waiting: {counts['waiting']}, "
+            f"already confirmed: {counts['already_confirmed']}, errors: {counts['errors']}"
         )

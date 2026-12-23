@@ -240,8 +240,8 @@ def _extract_listing_purchases_from_postgres(
         for elem in data:
             if not isinstance(elem, dict):
                 continue
-            orgao = elem.get("orgaoEntidade") or {}
-            cnpj = str(orgao.get("cnpj") or "") if isinstance(orgao, dict) else ""
+            agency_info = elem.get("orgaoEntidade") or {}
+            cnpj = str(agency_info.get("cnpj") or "") if isinstance(agency_info, dict) else ""
             ano = _parse_int(elem.get("anoCompra"))
             seq = _parse_int(elem.get("sequencialCompra"))
             if ano is not None and seq is not None and (cnpj, ano, seq) in wanted:
@@ -415,18 +415,18 @@ def _resolve_single_item(
         )
 
     # Extract provenance fields (strictly excluding supplier fields).
-    orgao = pub_obj.get("orgaoEntidade") or {}
-    if not isinstance(orgao, dict):
-        orgao = {}
-    unidade = pub_obj.get("unidadeOrgao") or {}
-    if not isinstance(unidade, dict):
-        unidade = {}
+    agency_info = pub_obj.get("orgaoEntidade") or {}
+    if not isinstance(agency_info, dict):
+        agency_info = {}
+    unit_info = pub_obj.get("unidadeOrgao") or {}
+    if not isinstance(unit_info, dict):
+        unit_info = {}
 
-    agency_name = str(orgao.get("razaoSocial") or pi.agency_name or "").strip()
-    agency_cnpj = str(orgao.get("cnpj") or pi.agency_cnpj or pi.cnpj).strip()
-    purchasing_unit = str(unidade.get("nomeUnidade") or "").strip()
-    municipality = str(unidade.get("municipioNome") or "").strip()
-    state = str(unidade.get("ufSigla") or pi.state or "").strip()
+    agency_name = str(agency_info.get("razaoSocial") or pi.agency_name or "").strip()
+    agency_cnpj = str(agency_info.get("cnpj") or pi.agency_cnpj or pi.cnpj).strip()
+    purchasing_unit = str(unit_info.get("nomeUnidade") or "").strip()
+    municipality = str(unit_info.get("municipioNome") or "").strip()
+    state = str(unit_info.get("ufSigla") or pi.state or "").strip()
 
     published_on = _parse_iso_date(pub_obj.get("dataPublicacaoPncp")) or pi.published_on
     result_date = _parse_iso_date(matched_result.get("dataResultado"))

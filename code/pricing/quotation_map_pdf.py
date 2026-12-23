@@ -159,49 +159,49 @@ def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
     k = CANONICAL_KEYS
     prov = entry[k.PROCEDENCIA]
     return {
-        "orgao": prov[k.ORGAO],
-        "cnpj_orgao": _cnpj(prov[k.CNPJ_ORGAO]),
-        "unidade_compradora": prov[k.UNIDADE_COMPRADORA],
-        "municipio": prov[k.MUNICIPIO],
-        "uf": prov[k.UF],
-        "controle": prov[k.NUMERO_CONTROLE_PNCP],
-        "numero_item": prov[k.NUMERO_ITEM],
-        "sequencial": prov[k.SEQUENCIAL_RESULTADO],
-        "data_resultado": _date_br(prov[k.DATA_RESULTADO]),
-        "modalidade": prov[k.MODALIDADE],
-        "descricao_origem": prov[k.DESCRICAO_ORIGEM],
-        "unidade_origem": prov[k.UNIDADE_ORIGEM],
-        "quantidade_origem": _number(prov[k.QUANTIDADE_ORIGEM]),
-        "preco": _money(entry[k.PRECO_CALCULO]),
-        "situacao": _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
-        "endereco_portal": prov[k.ENDERECO_PORTAL],
-        "consultado_em": _instant_br(_parse_utc(prov[k.CONSULTADO_EM])),
+        "agency": prov[k.ORGAO],
+        "agency_cnpj": _cnpj(prov[k.CNPJ_ORGAO]),
+        "buying_unit": prov[k.UNIDADE_COMPRADORA],
+        "municipality": prov[k.MUNICIPIO],
+        "state": prov[k.UF],
+        "control_number": prov[k.NUMERO_CONTROLE_PNCP],
+        "item_number": prov[k.NUMERO_ITEM],
+        "result_sequence": prov[k.SEQUENCIAL_RESULTADO],
+        "result_date": _date_br(prov[k.DATA_RESULTADO]),
+        "modality": prov[k.MODALIDADE],
+        "source_description": prov[k.DESCRICAO_ORIGEM],
+        "source_unit": prov[k.UNIDADE_ORIGEM],
+        "source_quantity": _number(prov[k.QUANTIDADE_ORIGEM]),
+        "price": _money(entry[k.PRECO_CALCULO]),
+        "situation": _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
+        "portal_address": prov[k.ENDERECO_PORTAL],
+        "consulted_at": _instant_br(_parse_utc(prov[k.CONSULTADO_EM])),
     }
 
 
 def _item_view(item: dict[str, Any]) -> dict[str, Any]:
     k = CANONICAL_KEYS
-    faixa = item[k.FAIXA_CRITERIO]
+    band = item[k.FAIXA_CRITERIO]
     return {
-        "numero": item[k.NUMERO],
-        "nome": item[k.NOME],
-        "descricao": item[k.DESCRICAO_COMPLETA],
-        "quantidade": _number(item[k.QUANTIDADE]),
-        "unidade": item[k.UNIDADE],
-        "valor_unitario_estimado": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
-        "valor_total": _money(item[k.VALOR_TOTAL]),
-        "precos": [_price_row(entry) for entry in item[k.PRECOS]],
-        "contagem_inicial": item[k.CONTAGEM_INICIAL],
-        "contagem_restante": item[k.CONTAGEM_RESTANTE],
-        "media": _money(item[k.MEDIA]),
-        "mediana": _money(item[k.MEDIANA]),
-        "menor_valor": _money(item[k.MENOR_VALOR]),
-        "metodo": _wording(item[k.METODO_EFETIVO], _METHOD_BY_SLUG),
-        "origem_metodo": _wording(item[k.ORIGEM_METODO], _METHOD_SOURCE_BY_SLUG),
-        "justificativa_troca_metodo": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
-        "justificativa_conjunto": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
-        "faixa_inferior": _money(faixa[k.INFERIOR_EXIBICAO]) if faixa else NOT_INFORMED,
-        "faixa_superior": _money(faixa[k.SUPERIOR_EXIBICAO]) if faixa else NOT_INFORMED,
+        "number": item[k.NUMERO],
+        "name": item[k.NOME],
+        "description": item[k.DESCRICAO_COMPLETA],
+        "quantity": _number(item[k.QUANTIDADE]),
+        "unit": item[k.UNIDADE],
+        "estimated_unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
+        "total_value": _money(item[k.VALOR_TOTAL]),
+        "prices": [_price_row(entry) for entry in item[k.PRECOS]],
+        "count_screening": item[k.CONTAGEM_INICIAL],
+        "count_calculation": item[k.CONTAGEM_RESTANTE],
+        "mean": _money(item[k.MEDIA]),
+        "median": _money(item[k.MEDIANA]),
+        "min_value": _money(item[k.MENOR_VALOR]),
+        "method": _wording(item[k.METODO_EFETIVO], _METHOD_BY_SLUG),
+        "method_source": _wording(item[k.ORIGEM_METODO], _METHOD_SOURCE_BY_SLUG),
+        "method_change_justification": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
+        "set_justification": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
+        "band_lower": _money(band[k.INFERIOR_EXIBICAO]) if band else NOT_INFORMED,
+        "band_upper": _money(band[k.SUPERIOR_EXIBICAO]) if band else NOT_INFORMED,
     }
 
 
@@ -216,46 +216,46 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
     short_digest = document.canonical_sha256[:12]
     return {
         **font_urls,
-        "titulo": TITLE,
-        "objeto": procurement[k.OBJETO],
-        "demonstracao": procurement[k.DEMONSTRACAO],
+        "title": TITLE,
+        "procurement_object": procurement[k.OBJETO],
+        "demonstration": procurement[k.DEMONSTRACAO],
         "banner": DEMONSTRATION_BANNER,
-        "rodape": f"Versão {version} · resumo {short_digest}",
-        "versao": version,
-        "nota_fuso": _timezone_note(document.issued_at),
-        "emitido_em": _instant_br(document.issued_at),
-        "iniciada_em": _instant_br(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
-        "encerrada_em": _instant_br(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
-        "responsavel": payload[k.RESPONSAVEL],
-        "metodo": _wording(methodology[k.METODO], _METHOD_BY_SLUG),
-        "justificativa": _text(methodology[k.JUSTIFICATIVA]),
-        "fonte": _capitalized(methodology[k.FONTE]),
-        "criterio_nome": criterion[k.NOME],
-        "criterio_explicacao": _criterion_sentence(criterion),
-        "criterio_limiar": _criterion_number(criterion[k.LIMIAR_DESVIO]),
-        "criterio_constante": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
-        "criterio_tolerancia": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
-        "criterio_piso": _criterion_number(criterion[k.PISO_ESCALA]),
-        "criterio_minimo_descarte": _criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO]),
-        "criterio_minimo_triagem": _criterion_number(criterion[k.MINIMO_TRIAGEM_DISCREPANCIA]),
-        "resumo": [
+        "footer": f"Versão {version} · resumo {short_digest}",
+        "version": version,
+        "timezone_note": _timezone_note(document.issued_at),
+        "issued_at": _instant_br(document.issued_at),
+        "survey_started_at": _instant_br(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
+        "survey_closed_at": _instant_br(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
+        "responsible": payload[k.RESPONSAVEL],
+        "method": _wording(methodology[k.METODO], _METHOD_BY_SLUG),
+        "justification": _text(methodology[k.JUSTIFICATIVA]),
+        "source": _capitalized(methodology[k.FONTE]),
+        "criterion_name": criterion[k.NOME],
+        "criterion_explanation": _criterion_sentence(criterion),
+        "criterion_threshold": _criterion_number(criterion[k.LIMIAR_DESVIO]),
+        "criterion_constant": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
+        "criterion_tolerance": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
+        "criterion_floor": _criterion_number(criterion[k.PISO_ESCALA]),
+        "criterion_min_auto_discard": _criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO]),
+        "criterion_min_screening": _criterion_number(criterion[k.MINIMO_TRIAGEM_DISCREPANCIA]),
+        "summary": [
             {
-                "numero": item[k.NUMERO],
-                "item": item[k.NOME] or item[k.DESCRICAO_COMPLETA],
-                "quantidade": _number(item[k.QUANTIDADE]),
-                "unidade": item[k.UNIDADE],
-                "precos_no_calculo": item[k.CONTAGEM_RESTANTE],
-                "valor_unitario": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
-                "valor_total": _money(item[k.VALOR_TOTAL]),
+                "number": item[k.NUMERO],
+                "item_name": item[k.NOME] or item[k.DESCRICAO_COMPLETA],
+                "quantity": _number(item[k.QUANTIDADE]),
+                "unit": item[k.UNIDADE],
+                "prices_in_calculation": item[k.CONTAGEM_RESTANTE],
+                "unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
+                "total_value": _money(item[k.VALOR_TOTAL]),
             }
             for item in payload[k.ITENS]
         ],
-        "valor_total_mapa": _money(payload[k.VALOR_TOTAL_MAPA]),
-        "itens": [_item_view(item) for item in payload[k.ITENS]],
+        "map_total": _money(payload[k.VALOR_TOTAL_MAPA]),
+        "items": [_item_view(item) for item in payload[k.ITENS]],
         "sha256": document.canonical_sha256,
-        "forma": payload[k.FORMA],
-        "versao_forma": payload[k.VERSAO_FORMA],
-        "nome_anexo": ATTACHMENT_NAME,
+        "form": payload[k.FORMA],
+        "form_version": payload[k.VERSAO_FORMA],
+        "attachment_name": ATTACHMENT_NAME,
     }
 
 
@@ -271,7 +271,7 @@ def render_quotation_map_pdf(
         from weasyprint import HTML, Attachment
     except (ImportError, OSError) as exc:
         raise PdfRendererUnavailable(
-            f"biblioteca WeasyPrint indisponível: {type(exc).__name__}"
+            f"WeasyPrint library unavailable: {type(exc).__name__}"
         ) from exc
 
     from pricing.quotation_map_fetcher import BundledFontFetcher
@@ -279,8 +279,8 @@ def render_quotation_map_pdf(
     if fetcher is None:
         fetcher = BundledFontFetcher(FONT_DIR)
     font_urls = {
-        "fonte_regular": (FONT_DIR / "AtkinsonHyperlegibleNext-Regular.woff2").as_uri(),
-        "fonte_negrito": (FONT_DIR / "AtkinsonHyperlegibleNext-Bold.woff2").as_uri(),
+        "font_regular": (FONT_DIR / "AtkinsonHyperlegibleNext-Regular.woff2").as_uri(),
+        "font_bold": (FONT_DIR / "AtkinsonHyperlegibleNext-Bold.woff2").as_uri(),
     }
     context = build_pdf_context(document, font_urls=font_urls)
     html = render_to_string(TEMPLATE_NAME, context)
@@ -308,7 +308,7 @@ def render_quotation_map_pdf(
     # A font that does not load would be replaced by a system face without any error: refuse.
     if watch.names:
         details = ", ".join(
-            f"fonte {'ausente' if not (FONT_DIR / name).is_file() else 'ilegível'}: {name}"
+            f"font {'missing' if not (FONT_DIR / name).is_file() else 'unreadable'}: {name}"
             for name in sorted(set(watch.names))
         )
         raise PdfRendererUnavailable(details)
