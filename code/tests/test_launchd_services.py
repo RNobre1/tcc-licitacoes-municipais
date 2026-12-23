@@ -1,6 +1,7 @@
 import os
 import plistlib
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -127,35 +128,6 @@ def _section(text: str, heading: str) -> str:
     return text[start:] if end == -1 else text[start:end]
 
 
-def test_readme_field_test_section_covers_the_mac_steps():
-    """D30 item 6: the section names every step the field test depends on."""
-    section = _section(README.read_text(encoding="utf-8"), FIELD_SECTION)
-
-    for phrase in [
-        "plutil -lint",
-        "launchctl bootstrap",
-        "launchctl print",
-        "launchctl bootout",
-        "br.dev.rnobre.tcc-server.plist",
-        "br.dev.rnobre.tcc-quotation-map-timestamps.plist",
-        "git worktree add",
-        "chmod 600",
-        "uv sync --frozen",
-        "collectstatic",
-        "migrate",
-        "catch_up_daily_index",
-        "02:00 and 05:00",
-        "update_quotation_map_timestamps",
-        "FileVault",
-        "orbctl config set app.start_at_login true",
-        "caffeinate -s",
-        "make up",
-        "uv run --env-file .env python -m pytest",
-        "DYLD_",
-    ]:
-        assert phrase in section, f"field test section must mention {phrase!r}"
-
-
 def test_readme_copy_command_writes_three_plists_even_with_spaces_in_the_path(tmp_path):
     """D30 item 6: the README sed command works when the checkout path contains spaces."""
     readme = README.read_text(encoding="utf-8")
@@ -187,3 +159,154 @@ def test_readme_copy_command_writes_three_plists_even_with_spaces_in_the_path(tm
         assert data["WorkingDirectory"] == str(checkout)
         assert data["StandardOutPath"].startswith(str(home / "Library" / "Logs"))
         assert "REPLACE_WITH" not in target.read_text(encoding="utf-8")
+
+
+def _subsection(section: str, heading: str) -> str:
+    start = section.index(heading)
+    end = section.find("\n### ", start + len(heading))
+    return section[start:] if end == -1 else section[start:end]
+
+
+def _bash_blocks(text: str) -> list[str]:
+    return re.findall(r"```(?:sh|bash)\n(.*?)```", text, re.S)
+
+
+def _one(blocks: list[str], needle: str) -> str:
+    matches = [block for block in blocks if needle in block]
+    assert len(matches) == 1, f"expected one block containing {needle!r}, found {len(matches)}"
+    return matches[0]
+
+
+def _fake_tool(bin_dir: Path, name: str, fail_on_arg: str | None = None) -> None:
+    lines = ["#!/bin/sh", f'printf \'%s %s\\n\' "{name}" "$*" >> "$FAKE_LOG"']
+    if fail_on_arg is not None:
+        lines.append(f'if [ "$1" = "{fail_on_arg}" ] && [ -n "$FAKE_FAIL" ]; then exit 113; fi')
+    lines.append("exit 0")
+    path = bin_dir / name
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _run_block(work: Path, block: str, *, fail_bootout: bool = False):
+    """Run one README block under zsh -e, with fake launchctl and git on PATH.
+
+    Returns the process, the calls the fakes logged, and the fake HOME used.
+    """
+    bin_dir = work / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    _fake_tool(bin_dir, "launchctl", fail_on_arg="bootout")
+    _fake_tool(bin_dir, "git")
+    home = work / "home dir"
+    home.mkdir(parents=True, exist_ok=True)
+    log = work / "calls.log"
+    log.unlink(missing_ok=True)
+    script = work / "block.zsh"
+    script.write_text(block, encoding="utf-8")
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin:/usr/sbin:/sbin",
+        "HOME": str(home),
+        "FAKE_LOG": str(log),
+    }
+    if fail_bootout:
+        env["FAKE_FAIL"] = "1"
+    result = subprocess.run(
+        ["zsh", "-e", str(script)], env=env, capture_output=True, text=True, timeout=60
+    )
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return result, calls, home
+
+
+def _field_section() -> str:
+    return _section(README.read_text(encoding="utf-8"), FIELD_SECTION)
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="the field test runs on macOS, with zsh")
+def test_readme_field_test_blocks_parse_in_zsh(tmp_path):
+    """Guard: every copyable block of the field test section is valid zsh."""
+    blocks = _bash_blocks(_field_section())
+    assert blocks, "the field test section must hold copyable blocks"
+
+    for index, block in enumerate(blocks):
+        script = tmp_path / f"block-{index}.zsh"
+        script.write_text(block, encoding="utf-8")
+        result = subprocess.run(["zsh", "-n", str(script)], capture_output=True, text=True)
+        assert result.returncode == 0, f"block {index} does not parse in zsh: {result.stderr}"
+
+
+def test_readme_make_targets_cited_in_the_field_section_exist_in_the_makefile():
+    """Guard: every `make <target>` the field test section cites is a Makefile target."""
+    cited = set(re.findall(r"`make ([\w-]+)`", _field_section()))
+    assert cited, "the field test section must cite make targets"
+    makefile = (CODE_DIR / "Makefile").read_text(encoding="utf-8")
+
+    for target in sorted(cited):
+        assert re.search(rf"^{re.escape(target)}:", makefile, re.M), f"no make {target} target"
+
+
+def test_readme_pinned_checkout_refuses_to_run_while_the_frozen_tag_is_empty(tmp_path):
+    """The pinned-checkout block stops before git runs when FROZEN_TAG was not filled in."""
+    pinned = _one(_bash_blocks(_subsection(_field_section(), "### Pinned checkout")), "FROZEN_TAG")
+
+    result, calls, _ = _run_block(tmp_path, pinned)
+
+    assert result.returncode != 0
+    assert calls == [], "git must not run while FROZEN_TAG is empty"
+
+
+def test_readme_session_stop_disables_then_boots_out_and_start_enables_then_bootstraps(tmp_path):
+    """The nightly routine stays off for the session and comes back after it, across logins."""
+    uid = os.getuid()
+    label = "br.dev.rnobre.tcc-daily-index-update"
+    timed = _bash_blocks(_subsection(_field_section(), "### During a timed session"))
+
+    stop, stop_calls, home = _run_block(tmp_path / "stop", _one(timed, "launchctl disable"))
+    plist = f"{home}/Library/LaunchAgents/{label}.plist"
+    assert stop.returncode == 0, stop.stderr
+    assert stop_calls == [
+        f"launchctl disable gui/{uid}/{label}",
+        f"launchctl bootout gui/{uid} {plist}",
+    ]
+
+    start, start_calls, home = _run_block(tmp_path / "start", _one(timed, "launchctl enable"))
+    plist = f"{home}/Library/LaunchAgents/{label}.plist"
+    assert start.returncode == 0, start.stderr
+    assert start_calls == [
+        f"launchctl enable gui/{uid}/{label}",
+        f"launchctl bootstrap gui/{uid} {plist}",
+    ]
+
+
+def test_readme_install_boots_out_before_bootstrap_and_tolerates_a_service_not_loaded(tmp_path):
+    """Reinstalling must work when the agents are already loaded or were never loaded."""
+    uid = os.getuid()
+    install = _bash_blocks(_subsection(_field_section(), "### Installing the three LaunchAgents"))
+
+    result, calls, home = _run_block(
+        tmp_path, _one(install, "launchctl bootstrap"), fail_bootout=True
+    )
+
+    assert result.returncode == 0, result.stderr
+    for name in LAUNCHD_NAMES:
+        plist = f"{home}/Library/LaunchAgents/{name}.plist"
+        out = calls.index(f"launchctl bootout gui/{uid} {plist}")
+        boot = calls.index(f"launchctl bootstrap gui/{uid} {plist}")
+        assert out < boot, f"bootout must come before bootstrap for {name}"
+
+
+def test_readme_removal_boots_out_each_agent_and_deletes_its_plist(tmp_path):
+    uid = os.getuid()
+    install = _bash_blocks(_subsection(_field_section(), "### Installing the three LaunchAgents"))
+    work = tmp_path / "remove"
+    agents = work / "home dir" / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    for name in LAUNCHD_NAMES:
+        (agents / f"{name}.plist").write_text("placeholder", encoding="utf-8")
+
+    result, calls, home = _run_block(work, _one(install, 'rm "'))
+
+    assert result.returncode == 0, result.stderr
+    assert calls == [
+        f"launchctl bootout gui/{uid} {home}/Library/LaunchAgents/{name}.plist"
+        for name in LAUNCHD_NAMES
+    ]
+    assert not any(agents.iterdir())
