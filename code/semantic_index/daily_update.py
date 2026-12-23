@@ -57,6 +57,10 @@ MIN_CONCURRENCY = 1
 MAX_CONCURRENCY = 8
 DEFAULT_RATE_LIMIT = 2.0
 DEFAULT_REQUEST_TIMEOUT = 90.0
+# The catch-up runs in the daytime and gets more pace than the nightly update, which stays on
+# DEFAULT_RATE_LIMIT and DEFAULT_CONCURRENCY.
+CATCH_UP_RATE_LIMIT = 6.0
+CATCH_UP_CONCURRENCY = 8
 DEFAULT_BATCH_SIZE = 256
 PURCHASE_BATCH_SIZE = 200
 _STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
@@ -179,24 +183,28 @@ def request_timeout_arg(raw: str) -> float:
         raise argparse.ArgumentTypeError("must be a positive, finite number of seconds") from exc
 
 
-def add_pacing_arguments(parser: argparse.ArgumentParser) -> None:
+def add_pacing_arguments(
+    parser: argparse.ArgumentParser,
+    *,
+    rate_limit: float = DEFAULT_RATE_LIMIT,
+    concurrency: int = DEFAULT_CONCURRENCY,
+) -> None:
     """Add --rate-limit, --concurrency and --request-timeout, shared by every daily command."""
     parser.add_argument(
         "--rate-limit",
         type=rate_limit_arg,
-        default=DEFAULT_RATE_LIMIT,
+        default=rate_limit,
         help=(
-            "Maximum PNCP requests per second "
-            f"(default: {DEFAULT_RATE_LIMIT}; must be a positive number)."
+            f"Maximum PNCP requests per second (default: {rate_limit}; must be a positive number)."
         ),
     )
     parser.add_argument(
         "--concurrency",
         type=concurrency_arg,
-        default=DEFAULT_CONCURRENCY,
+        default=concurrency,
         help=(
             "Purchases fetched in parallel "
-            f"(default: {DEFAULT_CONCURRENCY}; from {MIN_CONCURRENCY} to {MAX_CONCURRENCY})."
+            f"(default: {concurrency}; from {MIN_CONCURRENCY} to {MAX_CONCURRENCY})."
         ),
     )
     parser.add_argument(
@@ -1104,8 +1112,8 @@ def run_catch_up(
     transport: TransportCallable | None = None,
     embedding_model: EmbeddingModel | None = None,
     qdrant_client: Any = None,
-    rate_limit: float = DEFAULT_RATE_LIMIT,
-    concurrency: int = DEFAULT_CONCURRENCY,
+    rate_limit: float = CATCH_UP_RATE_LIMIT,
+    concurrency: int = CATCH_UP_CONCURRENCY,
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> CatchUpResult:
     """Run each pending day up to `until` in date order, one daily run per day.

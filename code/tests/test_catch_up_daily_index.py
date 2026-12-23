@@ -692,3 +692,11 @@ def test_catch_up_sends_the_request_timeout_to_every_pncp_request(
 
     assert timeouts
     assert set(timeouts) == {expected}
+
+
+def test_catch_up_defaults_to_six_requests_per_second_and_eight_purchases_in_parallel():
+    from semantic_index.management.commands.catch_up_daily_index import Command
+
+    parser = Command().create_parser("manage.py", "catch_up_daily_index")
+    assert parser.get_default("rate_limit") == 6.0
+    assert parser.get_default("concurrency") == 8
