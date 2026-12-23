@@ -38,7 +38,7 @@ calcula.
 
 | Condição | Resultado | Vale? |
 |---|---|---|
-| R1 aceito | inconclusivo, julgado às cegas em 14/12 | não |
+| R1 aceito | não aceito no Recall\@10, a métrica das três condições; na precisão julgada às cegas em 14/12, inconclusivo | não |
 | Sistema acima do só-preço com σ = 0,25 | +0,0701, intervalo de 95% de 0,035 a 0,110 | sim |
 | Ganho sobre o BM25 nos itens difíceis | +0,0274, intervalo de 95% de −0,008 a 0,065 | não |
 
@@ -46,6 +46,11 @@ Como no ajuste, o só-preço praticamente não acha preço relevante entre os de
 primeiros, e nenhum item é fácil. Por isso a terceira condição é o próprio
 contraste do R1 diagnóstico. O critério não tem cláusula de refutação, então o R2
 não se declara refutado.
+
+O critério do R2 é de 24/11, quando o R1 se decidia pelo Recall\@10. Em 05/12 o R1
+passou a ser decidido pela precisão julgada (C23), e o pré-registro do R2 não foi
+refeito. "O R2 se reduz ao R1" vale, então, para o R1 no Recall\@10, e não para o
+julgado. O veredito é o mesmo nas duas leituras, porque o R1 não é aceito em nenhuma.
 
 **O ganho da âncora, G(σ), não se distingue de zero:**
 
@@ -60,8 +65,9 @@ não se declara refutado.
 - 0,0060 equivale a menos de um item em 139.
 - Na medição o ganho não cai com o ruído, o que se esperaria se ele viesse da
   precisão do preço informado.
-- O teto é baixo: só 6 dos 139 itens têm um preço escolhido entre a 11ª e a 20ª
-  posição, que é onde a reordenação poderia ajudar.
+- O teto é baixo: em média sobre os sorteios dos empates, cerca de 7 dos 139 itens
+  têm um preço escolhido entre a 11ª e a 20ª posição, que é onde a reordenação
+  poderia ajudar. No ajuste, são cerca de 5 dos 92.
 - 66,4% dos vinte primeiros candidatos têm a proximidade de preço definida, contra
   61,4% no ajuste.
 
@@ -76,7 +82,8 @@ ordenar esses candidatos pela proximidade do preço.
 | Só a unidade | 0,0199 (0,004 a 0,042) | 0,0081 (−0,014 a 0,031) |
 | O que o preço soma à unidade, σ = 0,25 | −0,0162 (−0,039 a −0,001) | −0,0020 (−0,010 a 0,006) |
 
-Nos dois subconjuntos, o pouco que a âncora traz vem da unidade, e não do preço.
+Nos dois subconjuntos, a estimativa do ganho está na unidade, e o preço não
+acrescenta nada a ela. Na medição, nenhuma das duas parcelas se distingue de zero.
 Os números do ajuste foram refeitos sobre os vinte candidatos gravados, sem sortear
 de novo os empates da vigésima posição, e reproduzem os cinco valores de G(σ).
 
@@ -85,6 +92,14 @@ a servidora escolheu, e o preço esperado pode ajudá-la de um jeito que essa me
 não enxerga, como descartar um candidato pelo preço. A pergunta fica aberta no
 backlog (D36). O teste de campo pode respondê-la, porque o sistema passou a guardar
 a lista mostrada, a ordem e o preço esperado (D33).
+
+## Conferência independente
+
+No mesmo dia, uma revisão separada, feita com ferramenta de IA e sem usar os scripts
+de análise da medição, refez as contas a partir dos candidatos gravados, com a
+ordenação do RF23 reescrita e sementes próprias. Todos os valores bateram, menos a contagem do teto, que estava na ordem gravada (6 de 139 e 4
+de 92) e ignorava o sorteio dos empates. A contagem acima já é a corrigida. A busca
+vetorial não foi refeita: os candidatos e as semelhanças vêm dos arquivos da rodada.
 
 ## O que muda por causa disto
 

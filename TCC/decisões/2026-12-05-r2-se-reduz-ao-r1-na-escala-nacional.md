@@ -68,6 +68,14 @@ autor.
 - Afeta a avaliação, então vai à orientação na reunião seguinte, como
   informação. O autor decidiu sem esperar por ela, para não travar o trabalho.
 
+## Precisão acrescentada em 23/12
+
+"R1 aceito", aqui, é o R1 no Recall\@10, a métrica das três condições do R2, fixada
+em 24/11. No mesmo dia desta decisão, o R1 passou a ser decidido pela precisão
+julgada às cegas ([[2026-12-05-r1-por-precisao-julgada]]), e o critério do R2 não foi
+refeito. A escolha não muda, e o resultado medido também não: o R1 não é aceito em
+nenhuma das duas medidas. Ver [[../validações/2026-12-23-r2-na-particao-de-medicao]].
+
 ## Critério de revisão
 
 - Se a C15 mudar os limites de faixa e o G(σ) do ajuste passar a ser grande, a
