@@ -111,7 +111,6 @@ def test_update_daily_index_invalid_date_raises_command_error():
     [
         "--uf",
         "--modality",
-        "--request-timeout",
         "--base-url",
         "--refetch-listings",
         "--batch-size",
@@ -1320,6 +1319,14 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "--max-days" in readme
     assert "--rate-limit" in readme
     assert "--concurrency" in readme
+    # Order and success rule, as the command help states them.
+    assert "partial failures come last" in readme
+    assert "only when it started after its day ended" in readme
+    # New pacing defaults and the reason for them, in one sentence.
+    assert "`2.0` and `3`" in readme
+    assert "`6.0` and `8`" in readme
+    assert "`--request-timeout`" in readme
+    assert "rate limit, not PNCP, was the bottleneck" in readme
     assert "SIGINT" in readme
     assert "130" in readme
     assert "143" in readme
@@ -1329,9 +1336,15 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "Another daily index run is already active" in readme
     # Stop: a purchase still waiting for another request is abandoned, not waited for.
     assert "is abandoned, not waited for" in readme
+    assert "before each PNCP request" in readme
+    assert "A request already sent" in readme
     assert "fetched again on resume" in readme
     # PNCP outage: the budget belongs to each listing call, one per modality.
     assert "each publications listing call" in readme
+    # The budget counts only time spent failing; a request that answers, however slowly, is free.
+    assert "gives the whole budget back" in readme
+    assert "since its last answer" in readme
+    assert "wait 45 seconds before retrying" in readme
     # Known limit: restoring PostgreSQL alone can leave old vectors under other items.
     assert "restoring a PostgreSQL copy" in readme
     assert "which skips nothing" in readme
@@ -1546,6 +1559,56 @@ def test_update_daily_index_rate_limit_and_concurrency_defaults_are_unchanged():
     assert parser.get_default("concurrency") == 3
 
 
+def test_update_daily_index_request_timeout_defaults_to_ninety_seconds():
+    from semantic_index.management.commands.update_daily_index import Command
+
+    parser = Command().create_parser("manage.py", "update_daily_index")
+    assert parser.get_default("request_timeout") == 90.0
+
+
+@pytest.mark.parametrize("bad_timeout", ["0", "-5", "nan", "inf", "soon"])
+def test_update_daily_index_refuses_a_request_timeout_that_is_not_positive_and_finite(
+    bad_timeout: str,
+):
+    with pytest.raises(CommandError, match="must be a positive, finite number of seconds"):
+        call_command(
+            "update_daily_index",
+            "--request-timeout",
+            bad_timeout,
+            date="2026-12-20",
+            stdout=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "expected"),
+    [(["--request-timeout", "45"], 45.0), ([], 90.0)],
+)
+def test_update_daily_index_sends_the_request_timeout_to_every_pncp_request(
+    monkeypatch, cli_args: list[str], expected: float
+):
+    timeouts: list[float | None] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        timeouts.append(timeout)
+        return 204, None
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+    call_command(
+        "update_daily_index",
+        *cli_args,
+        "--rate-limit",
+        "1000",
+        date="2026-12-20",
+        dry_run=True,
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert timeouts
+    assert set(timeouts) == {expected}
+
+
 @pytest.mark.parametrize(
     "args",
     [
@@ -1715,3 +1778,142 @@ def test_indexing_embeds_again_only_points_whose_stored_payload_differs(tmp_path
     assert entry["counts"]["points_indexed"] == 1
     assert entry["counts"]["points_skipped"] == 4
     assert qdrant._stored_points[changed_id].payload["state"] == "PA"
+
+
+def test_a_stop_is_seen_before_the_next_listing_page_is_requested(monkeypatch):
+    import time
+
+    from semantic_index.daily_update import StopFlag, run_daily_index_update
+
+    stop = StopFlag()
+    listing_pages: list[int] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        params = params or {}
+        if "/contratacoes/publicacao" not in url:
+            return 404, {}
+        if params.get("codigoModalidadeContratacao") != 6:
+            return 204, None
+        page = params["pagina"]
+        listing_pages.append(page)
+        # A slow PNCP: each answer comes after the rate limiter's interval, so the limiter never
+        # sleeps and only the stop check before each request can see the signal.
+        time.sleep(0.01)
+        if page == 2:
+            stop.request()
+        return 200, {
+            "data": [],
+            "totalRegistros": 0,
+            "totalPaginas": 15,
+            "numeroPagina": page,
+            "paginasRestantes": 15 - page,
+        }
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+
+    run_daily_index_update(
+        target_date_raw="2026-12-20",
+        dry_run=True,
+        stop=stop,
+        rate_limit=1000,
+        stdout_write=lambda _message: None,
+        stderr_write=lambda _message: None,
+    )
+
+    assert listing_pages == [1, 2]
+
+
+def test_a_stop_on_the_catch_up_listing_is_seen_before_the_next_page(monkeypatch):
+    import time
+
+    from semantic_index.daily_update import (
+        CATCH_UP_LISTING_DEADLINE_SECONDS,
+        StopFlag,
+        run_daily_index_update,
+    )
+
+    stop = StopFlag()
+    listing_pages: list[int] = []
+    calls_after_stop: list[int] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        params = params or {}
+        if "/contratacoes/publicacao" not in url:
+            return 404, {}
+        if params.get("codigoModalidadeContratacao") != 6:
+            return 204, None
+        page = params["pagina"]
+        if stop.requested:
+            calls_after_stop.append(page)
+        listing_pages.append(page)
+        # Same slow PNCP as above, on the catch-up path: the 600 s listing transport, not the
+        # plain one, must check the stop before each page.
+        time.sleep(0.01)
+        if page == 2:
+            stop.request()
+        return 200, {
+            "data": [],
+            "totalRegistros": 0,
+            "totalPaginas": 15,
+            "numeroPagina": page,
+            "paginasRestantes": 15 - page,
+        }
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+
+    run_daily_index_update(
+        target_date_raw="2026-12-20",
+        dry_run=True,
+        stop=stop,
+        rate_limit=1000,
+        listing_deadline_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+        stdout_write=lambda _message: None,
+        stderr_write=lambda _message: None,
+    )
+
+    assert listing_pages == [1, 2]
+    assert calls_after_stop == []
+
+
+@pytest.mark.django_db
+def test_a_stop_during_a_purchase_stops_its_next_item_page(monkeypatch):
+    import time
+
+    from semantic_index.daily_update import StopFlag, run_daily_index_update
+
+    stop = StopFlag()
+    item_pages: list[int] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        params = params or {}
+        if "/contratacoes/publicacao" in url:
+            if params.get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [_pub(1, published_at="2026-12-20T09:00:00")],
+                    "totalRegistros": 1,
+                    **ENVELOPE,
+                }
+            return 204, None
+        if url.endswith("/quantidade"):
+            return 200, 3
+        if url.endswith("/itens"):
+            page = params["pagina"]
+            item_pages.append(page)
+            time.sleep(0.01)  # slow PNCP, as in the listing test above
+            if page == 1:
+                stop.request()
+            return 200, [_item_payload(page)]
+        return 404, {}
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+
+    run_daily_index_update(
+        target_date_raw="2026-12-20",
+        dry_run=True,
+        stop=stop,
+        rate_limit=1000,
+        stdout_write=lambda _message: None,
+        stderr_write=lambda _message: None,
+    )
+
+    assert item_pages == [1]

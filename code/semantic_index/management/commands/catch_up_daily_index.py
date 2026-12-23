@@ -3,9 +3,10 @@ import argparse
 from django.core.management.base import BaseCommand, CommandError
 
 from semantic_index.daily_update import (
+    CATCH_UP_CONCURRENCY,
     CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS,
-    DEFAULT_CONCURRENCY,
-    DEFAULT_RATE_LIMIT,
+    CATCH_UP_RATE_LIMIT,
+    DEFAULT_REQUEST_TIMEOUT,
     CatchUpResult,
     StopFlag,
     add_pacing_arguments,
@@ -32,8 +33,10 @@ def _max_days_arg(raw: str) -> int:
 
 class Command(BaseCommand):
     help = (
-        "Index, in date order, every day from the first logged day up to yesterday that has "
-        "no successful run. Use --list to show the pending days without running anything."
+        "Index every day from the first logged day up to yesterday that has no successful run, "
+        "one daily run per day. Days that never ran or failed come first, in date order; days "
+        "with partial failures come last. A run counts as successful only when it started after "
+        "its day ended. Use --list to show the pending days without running anything."
     )
     stealth_options = ("transport", "embedding_model", "qdrant_client")
 
@@ -58,7 +61,9 @@ class Command(BaseCommand):
             default=None,
             help="Run at most this many pending days in this pass (default: all of them).",
         )
-        add_pacing_arguments(parser)
+        add_pacing_arguments(
+            parser, rate_limit=CATCH_UP_RATE_LIMIT, concurrency=CATCH_UP_CONCURRENCY
+        )
 
     def handle(self, *args, **options):
         until = catch_up_until(options.get("until"))
@@ -79,8 +84,9 @@ class Command(BaseCommand):
                 transport=options.get("transport"),
                 embedding_model=options.get("embedding_model"),
                 qdrant_client=options.get("qdrant_client"),
-                rate_limit=options.get("rate_limit", DEFAULT_RATE_LIMIT),
-                concurrency=options.get("concurrency", DEFAULT_CONCURRENCY),
+                rate_limit=options.get("rate_limit", CATCH_UP_RATE_LIMIT),
+                concurrency=options.get("concurrency", CATCH_UP_CONCURRENCY),
+                request_timeout=options.get("request_timeout", DEFAULT_REQUEST_TIMEOUT),
             )
         self._finish(result, stop)
 

@@ -39,6 +39,7 @@ from ingestion.client import (
 from ingestion.management.commands.fetch_pncp import (
     PNCP_TIMEZONE,
     create_retrying_transport,
+    validate_request_timeout,
 )
 from ingestion.models import PublicItem, RawRecord
 from ingestion.raw_records import latest_copies
@@ -55,7 +56,11 @@ DEFAULT_CONCURRENCY = 3
 MIN_CONCURRENCY = 1
 MAX_CONCURRENCY = 8
 DEFAULT_RATE_LIMIT = 2.0
-DEFAULT_REQUEST_TIMEOUT = 30.0
+DEFAULT_REQUEST_TIMEOUT = 90.0
+# The catch-up runs in the daytime and gets more pace than the nightly update, which stays on
+# DEFAULT_RATE_LIMIT and DEFAULT_CONCURRENCY.
+CATCH_UP_RATE_LIMIT = 6.0
+CATCH_UP_CONCURRENCY = 8
 DEFAULT_BATCH_SIZE = 256
 PURCHASE_BATCH_SIZE = 200
 _STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
@@ -170,24 +175,45 @@ def concurrency_arg(raw: str) -> int:
         ) from exc
 
 
-def add_pacing_arguments(parser: argparse.ArgumentParser) -> None:
-    """Add --rate-limit and --concurrency with their defaults, shared by every daily command."""
+def request_timeout_arg(raw: str) -> float:
+    """argparse type for --request-timeout: same rule as validate_request_timeout."""
+    try:
+        return validate_request_timeout(raw)
+    except CommandError as exc:
+        raise argparse.ArgumentTypeError("must be a positive, finite number of seconds") from exc
+
+
+def add_pacing_arguments(
+    parser: argparse.ArgumentParser,
+    *,
+    rate_limit: float = DEFAULT_RATE_LIMIT,
+    concurrency: int = DEFAULT_CONCURRENCY,
+) -> None:
+    """Add --rate-limit, --concurrency and --request-timeout, shared by every daily command."""
     parser.add_argument(
         "--rate-limit",
         type=rate_limit_arg,
-        default=DEFAULT_RATE_LIMIT,
+        default=rate_limit,
         help=(
-            "Maximum PNCP requests per second "
-            f"(default: {DEFAULT_RATE_LIMIT}; must be a positive number)."
+            f"Maximum PNCP requests per second (default: {rate_limit}; must be a positive number)."
         ),
     )
     parser.add_argument(
         "--concurrency",
         type=concurrency_arg,
-        default=DEFAULT_CONCURRENCY,
+        default=concurrency,
         help=(
             "Purchases fetched in parallel "
-            f"(default: {DEFAULT_CONCURRENCY}; from {MIN_CONCURRENCY} to {MAX_CONCURRENCY})."
+            f"(default: {concurrency}; from {MIN_CONCURRENCY} to {MAX_CONCURRENCY})."
+        ),
+    )
+    parser.add_argument(
+        "--request-timeout",
+        type=request_timeout_arg,
+        default=DEFAULT_REQUEST_TIMEOUT,
+        help=(
+            "Seconds to wait for each PNCP response before it counts as failed "
+            f"(default: {DEFAULT_REQUEST_TIMEOUT:g}; must be a positive number)."
         ),
     )
 
@@ -521,10 +547,14 @@ class ListingDeadlineExceeded(Exception):
 
 
 class ListingDeadline:
-    """Total time budget for one day's publications list.
+    """Time budget for one publications list call: failure time since the last answer.
 
-    Retry waits are cut to the time left; once the budget is spent, the next wait raises
-    ListingDeadlineExceeded, so a PNCP outage fails the day instead of retrying for an hour.
+    Retry waits and failed requests are charged to it. Every answered request (2xx) gives the
+    whole budget back, so a long list that keeps answering, with rate-limit blocks along the
+    way, never runs out, while a PNCP that stops answering fails the day once the budget is
+    spent, counted from its last answer. A wait is cut to the budget left, and once the budget
+    is spent the next wait raises ListingDeadlineExceeded, so an outage fails the day instead of
+    retrying for an hour.
     """
 
     def __init__(
@@ -534,15 +564,86 @@ class ListingDeadline:
         sleep_func: Callable[[float], None],
         clock: Callable[[], float] | None = None,
     ) -> None:
+        self._seconds = seconds
         self._sleep_func = sleep_func
-        self._clock = clock if clock is not None else time.monotonic
-        self._expires_at = self._clock() + seconds
+        self.clock: Callable[[], float] = clock if clock is not None else time.monotonic
+        self._spent = 0.0
+
+    @property
+    def remaining(self) -> float:
+        return max(0.0, self._seconds - self._spent)
+
+    def charge(self, seconds: float) -> None:
+        self._spent += seconds
+
+    def reset(self) -> None:
+        """An answered request gives the whole budget back."""
+        self._spent = 0.0
+
+    def ensure_budget(self) -> None:
+        if self.remaining <= 0:
+            raise ListingDeadlineExceeded("publications list still failing after its time budget")
 
     def sleep(self, seconds: float) -> None:
-        remaining = self._expires_at - self._clock()
-        if remaining <= 0:
-            raise ListingDeadlineExceeded("publications list still failing after its time budget")
-        self._sleep_func(min(seconds, remaining))
+        self.ensure_budget()
+        wait = min(seconds, self.remaining)
+        self._sleep_func(wait)
+        self.charge(wait)
+
+
+MIN_LISTING_REQUEST_TIMEOUT = 1.0
+# PNCP keeps refusing for 31 to 41 s after a 429 (measured with a probe every 10 s), so a 30 s
+# first wait lands inside the block and costs a second wait; 45 s clears it in one.
+LISTING_RATE_LIMIT_INITIAL_WAIT = 45.0
+LISTING_SERVER_ERROR_BACKOFF = 30.0
+
+
+class _BudgetedRequest:
+    """One listing call's requests: each timeout is capped by the budget left, a failed request
+    charges its duration to the budget, and an answered one gives the budget back."""
+
+    def __init__(
+        self,
+        *,
+        base_transport: TransportCallable,
+        request_timeout: float,
+        deadline: ListingDeadline,
+    ) -> None:
+        self._base_transport = base_transport
+        self._request_timeout = request_timeout
+        self._deadline = deadline
+
+    def __call__(self, url: str, params: dict[str, Any] | None = None) -> tuple[int, Any]:
+        # The retry after a wait cut to the budget still gets one short request, so a PNCP that
+        # came back during that wait is asked; the floor keeps that request's timeout above zero.
+        timeout = max(
+            min(self._request_timeout, self._deadline.remaining),
+            MIN_LISTING_REQUEST_TIMEOUT,
+        )
+        started = self._deadline.clock()
+        answered = False
+        try:
+            status, data = self._base_transport(url, params, timeout=timeout)
+            answered = 200 <= status < 300
+            return status, data
+        finally:
+            if answered:
+                self._deadline.reset()
+            else:
+                self._deadline.charge(self._deadline.clock() - started)
+
+
+def _stop_checked(
+    transport: Callable[..., tuple[int, Any]], stop_flag: StopFlag
+) -> Callable[..., tuple[int, Any]]:
+    """Refuse to send a request once a stop was requested: the check runs before every request,
+    retries included, so a stop is seen even when PNCP answers slowly and no wait happens."""
+
+    def checked(url: str, params: dict[str, Any] | None = None, **kwargs: Any) -> tuple[int, Any]:
+        stop_flag.raise_if_requested()
+        return transport(url, params, **kwargs)
+
+    return checked
 
 
 def _listing_transport_factory(
@@ -552,16 +653,24 @@ def _listing_transport_factory(
     log_func: Callable[[str], None],
     sleep_func: Callable[[float], None],
     budget_seconds: float,
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> Callable[[], TransportCallable]:
     """Return a factory whose transports each start a fresh budget: one budget per listing call."""
 
     def make_listing_transport() -> TransportCallable:
         deadline = ListingDeadline(budget_seconds, sleep_func=sleep_func)
-        return create_retrying_transport(
+        budgeted = _BudgetedRequest(
             base_transport=base_transport,
+            request_timeout=request_timeout,
+            deadline=deadline,
+        )
+        return create_retrying_transport(
+            base_transport=budgeted,
             rate_limiter=rate_limiter,
             log_func=log_func,
             sleep_func=deadline.sleep,
+            rate_limit_initial_wait=LISTING_RATE_LIMIT_INITIAL_WAIT,
+            backoff_factor=LISTING_SERVER_ERROR_BACKOFF,
         )
 
     return make_listing_transport
@@ -598,6 +707,7 @@ def run_daily_index_update(
     concurrency: int = DEFAULT_CONCURRENCY,
     model_loader: Callable[[], EmbeddingModel] | None = None,
     listing_deadline_seconds: float | None = None,
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> dict[str, Any]:
     """Execute one daily PNCP fetch, PublicItem build, and Qdrant index update for a date slice."""
     out = stdout_write or (lambda _msg: None)
@@ -607,13 +717,16 @@ def run_daily_index_update(
     target_dt = parse_target_date(target_date_raw)
     rate = validate_rate_limit(rate_limit)
     workers = validate_concurrency(concurrency)
+    timeout_seconds = validate_request_timeout(request_timeout)
     modalities = list(DEFAULT_MODALITIES)
     resolved_log_path = resolve_daily_log_path(log_file)
 
     active_transport = transport
     listing_factory: Callable[[], TransportCallable] | None = None
     if active_transport is None:
-        base_transport = functools.partial(urllib_transport, timeout=DEFAULT_REQUEST_TIMEOUT)
+        base_transport = _stop_checked(
+            functools.partial(urllib_transport, timeout=timeout_seconds), stop_flag
+        )
         active_transport = create_retrying_transport(
             base_transport=base_transport,
             rate_limit=rate,
@@ -621,14 +734,15 @@ def run_daily_index_update(
             sleep_func=stop_flag.sleep,
         )
         if listing_deadline_seconds is not None:
-            # Same rate limiter, so listing and item requests share one pace; only the list's
-            # retry waits are bounded, and each listing call gets its own budget.
+            # Same rate limiter, so listing and item requests share one pace; only the time spent
+            # failing is bounded, and each listing call gets its own budget.
             listing_factory = _listing_transport_factory(
-                base_transport=base_transport,
+                base_transport=_stop_checked(urllib_transport, stop_flag),
                 rate_limiter=active_transport.rate_limiter,
                 log_func=out,
                 sleep_func=stop_flag.sleep,
                 budget_seconds=listing_deadline_seconds,
+                request_timeout=timeout_seconds,
             )
     elif hasattr(active_transport, "log_func") and active_transport.log_func is None:
         active_transport.log_func = out
@@ -1084,14 +1198,17 @@ def run_catch_up(
     transport: TransportCallable | None = None,
     embedding_model: EmbeddingModel | None = None,
     qdrant_client: Any = None,
-    rate_limit: float = DEFAULT_RATE_LIMIT,
-    concurrency: int = DEFAULT_CONCURRENCY,
+    rate_limit: float = CATCH_UP_RATE_LIMIT,
+    concurrency: int = CATCH_UP_CONCURRENCY,
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> CatchUpResult:
-    """Run each pending day up to `until` in date order, one daily run per day.
+    """Run each pending day up to `until`, one daily run per day.
 
+    Days that never ran or failed come first, in date order; days with partial failures last.
     Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
     A day that ends with partial failures does not stop the pass; it is reported at the end.
     """
+    request_timeout = validate_request_timeout(request_timeout)
     pending = [day for day, _status in pending_daily_days(log_path, until=until, warn=stderr_write)]
     if max_days is not None:
         pending = pending[:max_days]
@@ -1117,6 +1234,7 @@ def run_catch_up(
                 concurrency=concurrency,
                 model_loader=model_loader,
                 listing_deadline_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+                request_timeout=request_timeout,
             )
         except Exception as exc:
             stage = getattr(exc, "stage", "unexpected")

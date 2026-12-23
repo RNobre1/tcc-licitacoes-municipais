@@ -628,3 +628,471 @@ def test_next_record_starts_on_a_new_line_after_a_cut_short_one(tmp_path):
 
     entries = read_daily_index_log(log, last=0, warn=lambda _message: None)
     assert [entry["target_date"] for entry in entries] == ["2026-12-18"]
+
+
+@pytest.mark.parametrize("bad_timeout", ["0", "-5", "nan", "inf", "soon"])
+def test_catch_up_refuses_a_request_timeout_that_is_not_positive_and_finite(bad_timeout):
+    with pytest.raises(CommandError, match="must be a positive, finite number of seconds"):
+        call_command(
+            "catch_up_daily_index",
+            "--until",
+            "2026-12-19",
+            "--request-timeout",
+            bad_timeout,
+            stdout=io.StringIO(),
+        )
+
+
+def test_run_catch_up_refuses_a_bad_request_timeout_before_any_day_runs(tmp_path):
+    from semantic_index.daily_update import run_catch_up
+
+    with pytest.raises(CommandError, match="must be a positive, finite number of seconds"):
+        run_catch_up(
+            until=date(2026, 12, 19),
+            log_path=tmp_path / "runs.jsonl",
+            stop=StopFlag(),
+            stdout_write=lambda _message: None,
+            stderr_write=lambda _message: None,
+            request_timeout=0.0,
+        )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("cli_args", "expected"),
+    [(["--request-timeout", "45"], 45.0), ([], 90.0)],
+)
+def test_catch_up_sends_the_request_timeout_to_every_pncp_request(
+    clock_on_21_dec, monkeypatch, cli_args: list[str], expected: float
+):
+    _registry(("2026-12-16", "success"))
+    timeouts: list[float | None] = []
+
+    def pncp(url, params=None, *, timeout=None):
+        timeouts.append(timeout)
+        return 204, None
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+    monkeypatch.setattr(
+        "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
+        lambda **_kwargs: FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+    )
+    monkeypatch.setattr("semantic_index.get_qdrant_client", lambda **_kwargs: _make_memory_qdrant())
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-17",
+        "--rate-limit",
+        "1000",
+        *cli_args,
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert timeouts
+    assert set(timeouts) == {expected}
+
+
+def test_catch_up_defaults_to_six_requests_per_second_and_eight_purchases_in_parallel():
+    from semantic_index.management.commands.catch_up_daily_index import Command
+
+    parser = Command().create_parser("manage.py", "catch_up_daily_index")
+    assert parser.get_default("rate_limit") == 6.0
+    assert parser.get_default("concurrency") == 8
+
+
+def _no_pace():
+    return SimpleNamespace(wait=lambda: None, pause=lambda _seconds: None)
+
+
+def test_slow_successful_pages_do_not_spend_the_listing_budget(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        calls.append(url)
+        if len(calls) <= 20:
+            now[0] += 40  # 20 pages of 40 s each: 800 s, all answered
+            return 200, {"ok": True}
+        if len(calls) == 21:
+            return 503, {}
+        return 200, {"ok": True}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    for _ in range(20):
+        assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert slept == [30.0]
+
+
+def test_failed_attempts_that_take_long_still_spend_the_listing_budget(monkeypatch):
+    from semantic_index.daily_update import ListingDeadlineExceeded, _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    attempts: list[str] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pncp_slow_down(url, params=None, *, timeout=None):
+        attempts.append(url)
+        now[0] += 200  # every failed attempt takes 200 s
+        return 503, {}
+
+    listing = _listing_transport_factory(
+        base_transport=pncp_slow_down,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    with pytest.raises(ListingDeadlineExceeded):
+        listing("https://pncp.invalid/listing", {})
+
+    assert slept == [30.0, 60.0]
+    assert len(attempts) == 3
+
+
+@pytest.mark.django_db
+def test_a_listing_request_never_waits_longer_than_the_budget_left(clock_on_21_dec, monkeypatch):
+    _registry(("2026-12-16", "success"))
+    now = [0.0]
+    timeouts: list[float | None] = []
+
+    def sleep(_stop_flag, seconds: float) -> None:
+        now[0] += seconds
+
+    def pncp(url, params=None, *, timeout=None):
+        timeouts.append(timeout)
+        if len(timeouts) == 1:
+            now[0] += 500  # the first list attempt fails after 500 s
+            return 503, {}
+        return 204, None
+
+    monkeypatch.setattr("semantic_index.daily_update.urllib_transport", pncp)
+    monkeypatch.setattr(StopFlag, "sleep", sleep)
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-17",
+        "--rate-limit",
+        "1000",
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    # The retry after the failed 500 s attempt waits 30 s; 70 s of the budget is left for it.
+    assert timeouts[:2] == [90.0, 70.0]
+
+
+def test_catch_up_help_says_partial_days_come_last_and_when_a_success_counts():
+    from semantic_index.management.commands.catch_up_daily_index import Command
+
+    help_text = " ".join(Command.help.split())
+
+    assert "Index, in date order, every day" not in help_text
+    assert "partial failures come last" in help_text
+    assert "only when it started after its day ended" in help_text
+
+
+def test_run_catch_up_docstring_says_partial_days_come_last():
+    from semantic_index.daily_update import run_catch_up
+
+    doc = " ".join(run_catch_up.__doc__.split())
+
+    assert "partial failures last" in doc
+
+
+def test_a_long_listing_with_a_429_block_every_ten_pages_still_succeeds(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    answered = [0]
+    blocked_at: list[int] = []
+    block_until = [0.0]
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    too_many = (429, {"error": "Too Many Requests", "retry_after": None, "headers": {}})
+
+    def pages(url, params=None, *, timeout=None):
+        if now[0] < block_until[0]:
+            return too_many
+        if answered[0] > 0 and answered[0] % 10 == 0 and answered[0] not in blocked_at:
+            blocked_at.append(answered[0])
+            block_until[0] = now[0] + 40  # PNCP keeps refusing for about 40 s after a 429
+            return too_many
+        answered[0] += 1
+        return 200, {"ok": True}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    statuses = [listing("https://pncp.invalid/listing", {})[0] for _ in range(210)]
+
+    assert statuses == [200] * 210
+    assert len(blocked_at) == 20  # 20 blocks x 45 s = 900 s, more than the 600 s budget
+
+
+def test_a_listing_that_stops_answering_fails_600_seconds_after_its_last_answer(monkeypatch):
+    from semantic_index.daily_update import ListingDeadlineExceeded, _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    calls = [0]
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        calls[0] += 1
+        if calls[0] <= 20:
+            now[0] += 40  # 20 slow pages that answer: 800 s in all
+            return 200, {"ok": True}
+        return 503, {}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    for _ in range(20):
+        assert listing("https://pncp.invalid/listing", {})[0] == 200
+    with pytest.raises(ListingDeadlineExceeded):
+        listing("https://pncp.invalid/listing", {})
+
+    assert sum(slept) == CATCH_UP_LISTING_DEADLINE_SECONDS
+
+
+def test_listing_deadline_docstring_says_only_the_next_wait_raises():
+    doc = " ".join(ListingDeadline.__doc__.split())
+
+    assert "the next wait raises ListingDeadlineExceeded" in doc
+    assert "request raises" not in doc
+
+
+def test_the_first_429_wait_of_a_listing_is_45_seconds_then_follows_the_backoff(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        if now[0] < 100:  # PNCP refuses with 429 until the block ends at 100 s
+            return 429, {"error": "Too Many Requests", "retry_after": None, "headers": {}}
+        return 200, {"ok": True}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert slept == [45.0, 90.0]
+
+
+def test_a_5xx_wait_of_a_listing_stays_at_30_seconds(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    calls = [0]
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        calls[0] += 1
+        return (503, {}) if calls[0] == 1 else (200, {"ok": True})
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert slept == [30.0]
+
+
+def test_the_last_request_after_a_wait_cut_to_zero_asks_for_one_second(monkeypatch):
+    from semantic_index.daily_update import _listing_transport_factory
+
+    now = [0.0]
+    timeouts: list[float | None] = []
+    slept: list[float] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        timeouts.append(timeout)
+        if len(timeouts) == 1:
+            now[0] += 599.5  # the first attempt fails after 599.5 s: half a second is left
+            return 503, {}
+        return 200, {"ok": True}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 200
+    assert slept == [0.5]
+    assert timeouts == [90.0, 1.0]
+
+
+def test_a_4xx_answer_spends_the_listing_budget(monkeypatch):
+    from semantic_index.daily_update import ListingDeadlineExceeded, _listing_transport_factory
+
+    now = [0.0]
+    slept: list[float] = []
+    calls: list[int] = []
+    monkeypatch.setattr(
+        "semantic_index.daily_update.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def pages(url, params=None, *, timeout=None):
+        calls.append(1)
+        if len(calls) == 1:
+            now[0] += 599  # a slow 404 that takes 599 s; PNCP does not retry a 4xx
+            return 404, {}
+        return 503, {}
+
+    listing = _listing_transport_factory(
+        base_transport=pages,
+        rate_limiter=_no_pace(),
+        log_func=lambda _message: None,
+        sleep_func=sleep,
+        budget_seconds=CATCH_UP_LISTING_DEADLINE_SECONDS,
+    )()
+
+    assert listing("https://pncp.invalid/listing", {})[0] == 404
+    with pytest.raises(ListingDeadlineExceeded):
+        listing("https://pncp.invalid/listing", {})
+
+    assert slept == [1.0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("cli_args", "expected"), [([], 8), (["--concurrency", "2"], 2)])
+def test_catch_up_concurrency_reaches_the_purchase_pool(
+    clock_on_21_dec, monkeypatch, cli_args: list[str], expected: int
+):
+    import concurrent.futures
+
+    import semantic_index.daily_update as daily_update
+    from tests.test_daily_index_update import _bulk_transport
+
+    _registry(("2026-12-19", "success"))
+    bulk = _bulk_transport(1)
+    real_run = daily_update.run_daily_index_update
+    real_pool = concurrent.futures.ThreadPoolExecutor
+    seen_runs: list[int] = []
+    seen_pools: list[int | None] = []
+
+    class SpyPool(real_pool):
+        def __init__(self, max_workers=None, *args, **kwargs):
+            seen_pools.append(max_workers)
+            super().__init__(max_workers, *args, **kwargs)
+
+    def spy_run(**kwargs):
+        seen_runs.append(kwargs["concurrency"])
+        return real_run(**kwargs)
+
+    monkeypatch.setattr(
+        "semantic_index.daily_update.urllib_transport",
+        lambda url, params=None, *, timeout=None: bulk(url, params),
+    )
+    monkeypatch.setattr("semantic_index.daily_update.run_daily_index_update", spy_run)
+    monkeypatch.setattr(concurrent.futures, "ThreadPoolExecutor", SpyPool)
+    monkeypatch.setattr(
+        "semantic_index.daily_update.SentenceTransformerEmbeddingModel",
+        lambda **_kwargs: FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16),
+    )
+    monkeypatch.setattr("semantic_index.get_qdrant_client", lambda **_kwargs: _make_memory_qdrant())
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-20",
+        "--rate-limit",
+        "1000",
+        *cli_args,
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+    )
+
+    assert seen_runs == [expected]
+    assert seen_pools == [expected]
