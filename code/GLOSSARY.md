@@ -108,6 +108,10 @@ the code, not about interface text.
 | preço esperado gravado | `ScreeningPresentation.expected_price` | Exact decimal the operator typed, as text in canonical form (no trailing zeros); null when none was given. Stored only in that table, never in any other table, session or log: it can be a sealed budget |
 | ordenação | `ranking` | Ordering candidates by the two dimensions above, **never merged into one score** |
 | valor estimado | `estimated_value` | Exact `Decimal` value the price survey produces for an item under its effective `estimation_method` when at least one price remains |
+| regra de arredondamento do valor estimado | `ESTIMATE_ROUNDING` | Single rounding rule constant in `pricing/money.py` (`ROUND_HALF_UP` initially) applied wherever `estimated_value` (or screening panel `mean`, `median`, `min`) is closed to centavos |
+| fechar valor em centavos | `round_centavo` | Single function in `pricing/money.py` rounding a `Decimal` value to two decimal places under `ESTIMATE_ROUNDING` |
+| formatar valor estimado | `format_estimated_money` | Formatter (and `estimated_money` template filter) rounding a value via `round_centavo` and formatting it with Brazilian separators |
+| valor estimado abaixo de um centavo | `is_estimate_below_centavo` | Predicate returning `True` when exact `estimated_value > 0` rounds to zero centavos under `ESTIMATE_ROUNDING` (RN05) |
 | critério de cálculo | `estimation_method` | The statistical criterion used to reach the estimated value, among those the regulation allows |
 | média | `mean` | The arithmetic mean of the prices. One of the three methods of art. 6 of IN 65/2021 |
 | mediana | `median` | The middle price; with an even count, the mean of the two middle prices. One of the three methods of art. 6 |
@@ -130,7 +134,7 @@ the code, not about interface text.
 | sinalizado | `flagged` | Status of a possible outlier price marked when `n` is 3 or 4, remaining in the calculation (`CalculationPriceStatus.FLAGGED`) |
 | desconsiderado pela servidora | `manually_disregarded` | Recorded operator decision on `ScreeningDecision` (`manually_disregarded = True`) excluding a price from the calculation after single-pass screening (`CalculationPriceStatus.MANUALLY_DISREGARDED`), persisting even if the candidate set changes |
 | justificativa da desconsideração | `disregard_justification` | Mandatory non-blank free-text justification on `ScreeningDecision` explaining why the operator manually disregarded an accepted price |
-| pendência da pesquisa | `PendingRequirement` | Missing item-level or survey-level prerequisite surfaced on the procurement detail page before closing the survey (`method_not_chosen`, `methodology_justification_missing`, `method_justification_missing`, `sample_justification_missing`, `no_prices_in_calculation`) |
+| pendência da pesquisa | `PendingRequirement` | Missing item-level or survey-level prerequisite surfaced on the procurement detail page before closing the survey (`method_not_chosen`, `methodology_justification_missing`, `method_justification_missing`, `sample_justification_missing`, `no_prices_in_calculation`, `estimate_below_centavo`) |
 | resumo da estimação do item | `ItemEstimationSummary` | Per-item summary displayed on the procurement detail page, holding its `estimated_value` and pending requirements (`pending`, `pending_labels`) |
 | resumo da estimação da contratação | `ProcurementEstimationSummary` | Survey-level and item-level estimation summaries (`survey_pending`, `survey_pending_labels`, `item_summaries`) for one `Procurement` |
 | resumir estimação da contratação | `summarize_procurement_estimation` | Function that batch-computes `ProcurementEstimationSummary` for a `Procurement` |
