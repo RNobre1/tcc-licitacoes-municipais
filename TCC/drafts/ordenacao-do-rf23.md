@@ -101,10 +101,11 @@ siglas; está no recibo.
 
 ## Pendências marcadas no texto
 
-As três pendências de fonte foram resolvidas em 23/12. Latifis et al. (2026),
-Chomicki (2003) e Morley et al. (2018) foram lidos na versão publicada e
-citados. Tofallis (2015) foi citado pela versão do autor, porque a da editora é
-paga. A frase apoiada em Pena-Marin et al. (2026) saiu. Resta:
+As três pendências de fonte foram resolvidas em 23/12. Latifis et al. (2026) e
+Morley et al. (2018) foram lidos na versão publicada e citados. Chomicki (2003)
+também foi lido na versão publicada, mas a frase dele saiu do texto (linha A13).
+Tofallis (2015) foi citado pela versão do autor, porque a da editora é paga. A
+frase apoiada em Pena-Marin et al. (2026) saiu. Resta:
 
 - Ligar por referência cruzada à subseção do R2 em `04a-resultados-medidos`,
   quando os dois ramos entrarem; o G(σ) da medição depende da C15.
