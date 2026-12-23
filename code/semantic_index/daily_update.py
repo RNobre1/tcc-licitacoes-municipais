@@ -63,6 +63,9 @@ CATCH_UP_RATE_LIMIT = 6.0
 CATCH_UP_CONCURRENCY = 8
 DEFAULT_BATCH_SIZE = 256
 PURCHASE_BATCH_SIZE = 200
+# Statuses of a day that ran to its end without a success; it waits behind the days never tried.
+RETRY_STATUSES = frozenset({"failed", "partial_failure"})
+NEVER_TRIED = datetime.min.replace(tzinfo=UTC)
 _STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 _STOP_POLL_SECONDS = 0.05
 _BUILD_FAIL_RE = re.compile(r"^Failed building purchase (?P<key>[^\s]+)\s+\((?P<exc>[^)]+)\):")
@@ -436,20 +439,26 @@ def read_daily_index_log(
     return entries
 
 
+def _run_started_at(entry: dict[str, Any]) -> datetime | None:
+    """Return when a logged run started, or None if the record has no usable time."""
+    started = entry.get("started_at")
+    if not isinstance(started, str):
+        return None
+    try:
+        started_at = datetime.fromisoformat(started)
+    except ValueError:
+        return None
+    return None if started_at.tzinfo is None else started_at
+
+
 def _success_is_final(entry: dict[str, Any]) -> bool:
     """A success counts only if its run started after the day it covers ended in America/Sao_Paulo.
 
     The start is compared as a local date, not by cutting the stored string: a run stored in
     UTC can carry the next day's date while still being the same day in Brasilia.
     """
-    started = entry.get("started_at")
-    if not isinstance(started, str):
-        return False
-    try:
-        started_at = datetime.fromisoformat(started)
-    except ValueError:
-        return False
-    if started_at.tzinfo is None:
+    started_at = _run_started_at(entry)
+    if started_at is None:
         return False
     covered_day = date.fromisoformat(entry["target_date"])
     return started_at.astimezone(PNCP_TIMEZONE).date() > covered_day
@@ -483,10 +492,18 @@ def pending_daily_days(
         elif not _success_is_final(entry):
             pending.append((day, "success before the day ended"))
         day += timedelta(days=1)
-    # Days that never ran, were interrupted or failed come first, in date order; days that
-    # finished with partial failures come last, so one that keeps failing cannot hold back
-    # the days after it when --max-days limits a pass.
-    pending.sort(key=lambda item: (item[1] == "partial_failure", item[0]))
+
+    # A pass stops after two fatal days in a row, so two days PNCP never answers would keep out
+    # every day behind them. Days that never ran or were interrupted therefore come first, in
+    # date order, and the retries come after, the one tried longest ago first: a day that has
+    # just failed goes to the end of the queue.
+    def order(item: tuple[date, str | None]) -> tuple[bool, datetime, date]:
+        day, status = item
+        if status not in RETRY_STATUSES:
+            return False, NEVER_TRIED, day
+        return True, _run_started_at(last_entry[day]) or NEVER_TRIED, day
+
+    pending.sort(key=order)
     return pending
 
 
@@ -1225,7 +1242,8 @@ def run_catch_up(
 ) -> CatchUpResult:
     """Run each pending day up to `until`, one daily run per day.
 
-    Days that never ran or failed come first, in date order; days with partial failures last.
+    Days that never ran come first, in date order; then the days to retry (failed or with
+    partial failures), the one tried longest ago first.
     Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
     A day that ends with partial failures does not stop the pass; it is reported at the end.
     """
