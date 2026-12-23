@@ -204,7 +204,8 @@ def format_partial_corpus_note(corpus_info: Any) -> str:
     return f"{base}."
 
 
-_NAME_SEPARATORS = " \t-–—:;,."
+# A sign attached to a digit is part of the number: the "-" of "-20 °C" is kept.
+_NAME_SEPARATORS = re.compile(r"^\s*(?:[-–—:;,.]+(?!\d)\s*)*")
 
 
 def item_description_beyond_name(description: str | None, name: str | None) -> str:
@@ -222,4 +223,4 @@ def item_description_beyond_name(description: str | None, name: str | None) -> s
     rest = text[len(name_text) :]
     if rest and rest[0].isalnum():
         return text
-    return rest.lstrip(_NAME_SEPARATORS)
+    return _NAME_SEPARATORS.sub("", rest)

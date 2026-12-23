@@ -1,7 +1,12 @@
 """Procurement detail page: section order and the survey status line under the title."""
 
 import re
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
+import pytest
+from django.template.loader import render_to_string
+from django.utils.html import strip_tags
 from procurement_page_render import (
     TEMPLATES,
     ProcurementStub,
@@ -51,3 +56,16 @@ def test_survey_state_rule_is_one_include_used_by_status_line_and_survey_section
     detail_source = (TEMPLATES / "procurement_detail.html").read_text(encoding="utf-8")
     assert "Pesquisa ainda não iniciada" not in detail_source
     assert detail_source.count('{% include "procurement/_survey_state.html" %}') == 2
+
+
+@pytest.mark.parametrize(
+    ("closed_at", "second_sentence"),
+    [(None, "Em andamento"), (datetime(2027, 1, 4, 13, 0, tzinfo=UTC), "Encerrada em")],
+)
+def test_survey_state_sentences_are_separated_by_a_space(closed_at, second_sentence):
+    price_survey = SimpleNamespace(
+        started_at=datetime(2027, 1, 3, 13, 0, tzinfo=UTC), closed_at=closed_at
+    )
+    rendered = render_to_string("procurement/_survey_state.html", {"price_survey": price_survey})
+
+    assert f"). {second_sentence}" in strip_tags(rendered)
