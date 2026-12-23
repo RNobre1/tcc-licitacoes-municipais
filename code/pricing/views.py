@@ -18,6 +18,7 @@ from pricing.models import (
     ItemEstimation,
     PriceSurvey,
     ScreeningDecision,
+    ScreeningDecisionEvent,
     ScreeningQuery,
 )
 from procurement.forms import (
@@ -53,7 +54,7 @@ from .estimation import (
     resolve_estimation_method,
 )
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
-from .screening_audit import record_screening_presentation
+from .screening_audit import change_screening_decision, record_screening_presentation
 from .search_outcome import (
     ModelUnavailableError,
     SearchOutcome,
@@ -1214,7 +1215,9 @@ def decide(request, candidate_id):
         _fetch_awarded_price_within_page_budget(pi)
         candidate = candidate_from_public_item(pi, item_id=item_id)
 
-    ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=decision)
+    change_screening_decision(
+        item=item, candidate_id=candidate_id, action=decision, decided_by=request.user
+    )
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
     item_query = compose_item_query(item)
@@ -1523,7 +1526,12 @@ def disregard(request, item_id: int, candidate_id: int):
 
     if request.POST.get("action") == "restore":
         try:
-            ScreeningDecision.restore_disregarded(item=item, candidate_id=candidate_id)
+            change_screening_decision(
+                item=item,
+                candidate_id=candidate_id,
+                action=ScreeningDecisionEvent.Action.RESTORE,
+                decided_by=request.user,
+            )
         except ValueError as exc:
             return HttpResponseBadRequest(str(exc).encode())
         item_decisions, accepted_candidates, _ = _load_accepted_candidates(
@@ -1542,9 +1550,11 @@ def disregard(request, item_id: int, candidate_id: int):
         if candidate_id not in current_estimate["flagged_candidate_ids"]:
             return HttpResponseBadRequest(b"Only flagged prices can be manually disregarded.")
         try:
-            ScreeningDecision.disregard(
+            change_screening_decision(
                 item=item,
                 candidate_id=candidate_id,
+                action=ScreeningDecisionEvent.Action.DISREGARD,
+                decided_by=request.user,
                 justification=justification,
             )
         except ValueError as exc:

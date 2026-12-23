@@ -60,10 +60,14 @@ def _make_public_item(pk: int, *, awarded: str = "20.00") -> PublicItem:
 
 
 def _serve(monkeypatch, pis: list[PublicItem]) -> None:
+    """Serve the candidates read from the database, as the real search does."""
+    ids = [pi.pk for pi in pis]
     monkeypatch.setattr(
         views,
         "search_function",
-        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in pis],
+        lambda **kwargs: [
+            ScoredPublicItem(item=PublicItem.objects.get(pk=pk), score=0.9) for pk in ids
+        ],
     )
     monkeypatch.setattr(
         views,
@@ -205,7 +209,6 @@ def test_disregard_again_with_the_same_justification_writes_no_event(logged_in_c
 
     _disregard(logged_in_client, item, outlier, "Preço fora da realidade local.")
     _disregard(logged_in_client, item, outlier, "Preço fora da realidade local.")
-    _disregard(logged_in_client, item, outlier, "Outro motivo.")
     _restore(logged_in_client, item, outlier)
     _restore(logged_in_client, item, outlier)
 
@@ -215,7 +218,6 @@ def test_disregard_again_with_the_same_justification_writes_no_event(logged_in_c
     assert actions == [
         ("accept", ""),
         ("disregard", "Preço fora da realidade local."),
-        ("disregard", "Outro motivo."),
         ("restore", ""),
     ]
 

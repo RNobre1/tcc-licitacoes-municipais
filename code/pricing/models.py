@@ -646,6 +646,64 @@ class ScreeningPresentation(models.Model):
         raise ImmutableScreeningAuditError(SCREENING_AUDIT_IMMUTABLE_MESSAGE)
 
 
+class _ScreeningDecisionAction(models.TextChoices):
+    ACCEPT = "accept", "Aceitar"
+    REJECT = "reject", "Descartar"
+    DISREGARD = "disregard", "Desconsiderar"
+    RESTORE = "restore", "Voltar a considerar"
+
+
+class ScreeningDecisionEvent(models.Model):
+    """Append-only record of one change of a candidate's screening decision.
+
+    Written in the same transaction as the `ScreeningDecision` change, by
+    `pricing.screening_audit.change_screening_decision` only. `presentation` is the latest
+    presentation of the item, by the same user, that listed the candidate, or None.
+    """
+
+    Action = _ScreeningDecisionAction
+
+    item = models.ForeignKey(
+        RequestedItem,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="screening_decision_events",
+    )
+    recorded_item_id = models.PositiveBigIntegerField()
+    item_short_description = models.CharField(max_length=255, blank=True, default="")
+    item_description = models.TextField(blank=True, default="")
+    candidate_id = models.PositiveBigIntegerField()
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="screening_decision_events",
+    )
+    decided_at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=16, choices=Action.choices)
+    justification = models.TextField(blank=True, default="")
+    presentation = models.ForeignKey(
+        ScreeningPresentation,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="decision_events",
+    )
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(action__in=_ScreeningDecisionAction.values),
+                name="valid_screening_decision_event_action",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        ref = self.item_id if self.item_id is not None else self.recorded_item_id
+        return f"ScreeningDecisionEvent item={ref} candidate={self.candidate_id}: {self.action}"
+
+
 class _ScreeningDecisionChoice(models.TextChoices):
     ACCEPT = "accept", "Aceitar"
     REJECT = "reject", "Descartar"

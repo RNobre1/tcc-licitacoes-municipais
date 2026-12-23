@@ -10,7 +10,15 @@ import datetime
 from decimal import Decimal
 from typing import Any
 
-from pricing.models import ScreeningPresentation
+from django.db import transaction
+
+from pricing.candidates import as_candidate
+from pricing.models import (
+    PriceSurvey,
+    ScreeningDecision,
+    ScreeningDecisionEvent,
+    ScreeningPresentation,
+)
 from pricing.ranking import comparability_band
 
 
@@ -75,7 +83,7 @@ def build_presentation_content(
         "outcome": str(outcome),
         "pncp_failure_count": pncp_failure_count,
         "candidates": [
-            _candidate_entry(position, candidate)
+            _candidate_entry(position, as_candidate(candidate))
             for position, candidate in enumerate(candidates, start=1)
         ],
     }
@@ -102,3 +110,78 @@ def record_screening_presentation(
     if last == content:
         return None
     return ScreeningPresentation.objects.create(item=item, presented_to=user, **content)
+
+
+def _decision_state(item: Any, candidate_id: int) -> tuple[str, bool, str] | None:
+    """Read the decision fields that an event describes; None when the candidate has no row."""
+    return (
+        ScreeningDecision.objects.select_for_update()
+        .filter(item=item, candidate_id=candidate_id)
+        .values_list("decision", "manually_disregarded", "disregard_justification")
+        .first()
+    )
+
+
+def _latest_presentation_id(item: Any, user: Any, candidate_id: int) -> int | None:
+    """Return the latest presentation of the item, shown to this user, that listed the candidate."""
+    return (
+        ScreeningPresentation.objects.filter(
+            item=item,
+            presented_to=user,
+            candidates__contains=[{"candidate_id": candidate_id}],
+        )
+        .order_by("-id")
+        .values_list("id", flat=True)
+        .first()
+    )
+
+
+def change_screening_decision(
+    *,
+    item: Any,
+    candidate_id: int,
+    action: str,
+    decided_by: Any,
+    justification: str = "",
+) -> ScreeningDecisionEvent | None:
+    """The only write path for a screening decision: change it and record the event together.
+
+    The decision and its event share one transaction, so a failed event write keeps the old
+    decision. An action that leaves the decision as it was writes no event, which makes a double
+    click harmless. Without an authenticated user the decision changes as before and no event is
+    written: the login middleware keeps requests without a session out of the screen, so only
+    tests that bypass it reach this branch.
+    """
+    action = ScreeningDecisionEvent.Action(action)
+    cleaned = (
+        (justification or "").strip() if action == ScreeningDecisionEvent.Action.DISREGARD else ""
+    )
+
+    with transaction.atomic():
+        PriceSurvey.objects.select_for_update().filter(
+            procurement_id=item.procurement_id
+        ).values_list("pk", flat=True).first()
+        before = _decision_state(item, candidate_id)
+
+        if action in (ScreeningDecisionEvent.Action.ACCEPT, ScreeningDecisionEvent.Action.REJECT):
+            ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=action)
+        elif action == ScreeningDecisionEvent.Action.DISREGARD:
+            ScreeningDecision.disregard(item=item, candidate_id=candidate_id, justification=cleaned)
+        else:
+            ScreeningDecision.restore_disregarded(item=item, candidate_id=candidate_id)
+
+        after = _decision_state(item, candidate_id)
+        if after == before or not decided_by.is_authenticated:
+            return None
+
+        return ScreeningDecisionEvent.objects.create(
+            item=item,
+            recorded_item_id=item.id,
+            item_short_description=item.short_description,
+            item_description=item.description,
+            candidate_id=candidate_id,
+            decided_by=decided_by,
+            action=action,
+            justification=cleaned,
+            presentation_id=_latest_presentation_id(item, decided_by, candidate_id),
+        )
