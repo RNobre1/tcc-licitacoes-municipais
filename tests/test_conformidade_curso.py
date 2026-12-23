@@ -81,7 +81,14 @@ def test_o_alvo_do_curso_usa_as_mesmas_secoes_dos_outros():
     )
 
 
+@pytest.mark.lento
 def test_o_alvo_do_curso_compila():
+    """Lento, porque compila na pasta do documento.
+
+    Fora desse grupo, ele rodava ao mesmo tempo que os outros testes de compilação,
+    e os dois escreviam no mesmo arquivo auxiliar. No CI, o grupo rápido não tem
+    LaTeX, e o teste só pulava.
+    """
     if not shutil.which("latexmk"):
         pytest.skip("latexmk não encontrado")
     resultado = executar(
