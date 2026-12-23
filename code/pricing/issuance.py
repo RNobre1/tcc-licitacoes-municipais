@@ -154,6 +154,9 @@ def issue_quotation_map(
         price_survey = (
             PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
         )
+        if price_survey is None:
+            # Without a survey row there is nothing to hold the lock order; refuse before the items.
+            raise QuotationMapIssuanceRefused([NOT_STARTED])
         rows = load_estimation_rows(procurement, lock=True)
         public_items = rows.public_items
         # Read the clock under the locks: a close committed before them is then never later.

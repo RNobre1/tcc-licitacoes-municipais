@@ -54,6 +54,32 @@ def test_issue_refuses_survey_that_is_not_closed(issuer):
     assert IssuedQuotationMap.objects.count() == 0
 
 
+def test_issue_without_survey_row_refuses_before_locking_the_items(issuer, monkeypatch):
+    proc = Procurement.objects.create(title="Processo sem pesquisa")
+    RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Papel sulfite",
+        description="A4 branco",
+        quantity=Decimal("10"),
+        unit="CAT:PCT",
+    )
+    lock_requests: list[bool] = []
+    load_rows = issuance.load_estimation_rows
+
+    def spy(*args, **kwargs):
+        lock_requests.append(kwargs.get("lock", False))
+        return load_rows(*args, **kwargs)
+
+    monkeypatch.setattr(issuance, "load_estimation_rows", spy)
+
+    with pytest.raises(QuotationMapIssuanceRefused) as refused:
+        _issue(proc, issuer)
+
+    assert refused.value.reasons == (issuance.NOT_STARTED,)
+    assert lock_requests == [], "without a survey row the items must not be locked"
+    assert IssuedQuotationMap.objects.count() == 0
+
+
 def test_issue_refuses_pending_survey_requirement_and_names_it_in_portuguese(issuer):
     proc = Procurement.objects.create(title="Processo sem justificativa")
     RequestedItem.objects.create(
