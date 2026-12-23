@@ -651,9 +651,7 @@ def _posicoes_ancoras(texto_com_refs: str) -> dict[str, int]:
                 pos = inicio_amb
         pos_definicao.setdefault(rotulo, pos)
     # A tabela que continua na página seguinte recebe o rótulo como segundo argumento.
-    for m in re.finditer(
-        r"\\begin\{tabelacontinua\}\s*\{[^{}]*\}\s*\{([^{}]+)\}", texto_com_refs
-    ):
+    for m in re.finditer(r"\\begin\{tabelacontinua\}\s*\{[^{}]*\}\s*\{([^{}]+)\}", texto_com_refs):
         pos_definicao.setdefault(m.group(1), m.start())
     return pos_definicao
 
