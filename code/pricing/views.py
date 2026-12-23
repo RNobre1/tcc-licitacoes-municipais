@@ -1087,7 +1087,16 @@ def _resolve_accepted_candidates(
     current_by_id = {c.id: c for c in (current_candidates or [])}
     if public_items is None:
         missing_ids = [aid for aid in accepted_ids if aid not in current_by_id]
-        public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
+        public_items = (
+            {
+                pi.pk: pi
+                for pi in PublicItem.objects.filter(pk__in=missing_ids).prefetch_related(
+                    "raw_records"
+                )
+            }
+            if missing_ids
+            else {}
+        )
 
     panel_candidates: list[Candidate] = []
     out_of_list_accepted_count = 0
@@ -1333,7 +1342,7 @@ def screening(request, item_id):
     age_reference_date = resolve_price_age_reference_date(price_survey)
     old_contract_dates = {
         candidate.id: candidate.result_date
-        for candidate in candidates
+        for candidate in (*candidates, *out_of_list_candidates)
         if getattr(candidate, "result_date", None) is not None
         and is_older_than_one_year(candidate.result_date, age_reference_date)
     }

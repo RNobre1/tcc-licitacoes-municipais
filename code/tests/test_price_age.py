@@ -1097,7 +1097,7 @@ def test_decide_from_out_of_list_returns_oob_div_description_when_pending_lookup
     assert f'<td id="candidate-{pi.id}-description"' not in html
     assert f'<div id="out-of-list-candidate-{pi.id}-description" hx-swap-oob="true">' in html
     desc_div = re.search(
-        rf'<div id="out-of-list-candidate-{pi.id}-description"[^>]*>(.*?)</div>',
+        rf'<div id="out-of-list-candidate-{pi.id}-description"[^>]*>(.*?)</div>\s*<template>',
         html,
         re.S,
     ).group(1)
