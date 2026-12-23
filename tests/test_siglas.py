@@ -650,6 +650,11 @@ def _posicoes_ancoras(texto_com_refs: str) -> dict[str, int]:
             if fim_amb == -1 or pos < fim_amb:
                 pos = inicio_amb
         pos_definicao.setdefault(rotulo, pos)
+    # A tabela que continua na página seguinte recebe o rótulo como segundo argumento.
+    for m in re.finditer(
+        r"\\begin\{tabelacontinua\}\s*\{[^{}]*\}\s*\{([^{}]+)\}", texto_com_refs
+    ):
+        pos_definicao.setdefault(m.group(1), m.start())
     return pos_definicao
 
 
@@ -1111,3 +1116,17 @@ def test_contraprova_codigos_detectam_mencao_precoce_sem_ref():
         r"\begin{table}\label{tab:resultados-esperados} R1 & desc \end{table}"
     )
     assert _verificar_codigos_antes_da_definicao(com_ref) == []
+
+
+def test_contraprova_tabela_que_continua_define_os_codigos():
+    """O rótulo da ``tabelacontinua`` é o segundo argumento, sem ``\\label`` no fonte."""
+    tabela = (
+        "\\begin{tabelacontinua}\n"
+        "  {Requisitos essenciais, por módulo}\n"
+        "  {tab:rf-essenciais}\n"
+        "  {Elaborado pelo autor.}{lp}{Código & Requisito}\n"
+        "  RF01 & Conduzir a elaboração\n"
+        "\\end{tabelacontinua}"
+    )
+    assert _verificar_codigos_antes_da_definicao(tabela) == []
+    assert _verificar_codigos_antes_da_definicao("O RF01 conduz a elaboração.\n" + tabela)
