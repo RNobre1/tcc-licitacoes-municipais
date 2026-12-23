@@ -33,7 +33,7 @@
     <key>RunAtLoad</key>
     <true/>
 
-    <!-- Restart whenever the server exits, including a crash or a database that is down at start. -->
+    <!-- Restart whenever the server exits, including a crash. A database that is down does not stop the server: only the pages that read the database fail. -->
     <key>KeepAlive</key>
     <true/>
 
