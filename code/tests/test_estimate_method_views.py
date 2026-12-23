@@ -75,7 +75,8 @@ def _setup_screening_candidates(monkeypatch, items_list):
 
 def _item_row(html: str, description: str) -> str:
     tbody = re.search(r"<tbody>(.*?)</tbody>", html, re.S).group(1)
-    return re.search(rf"<tr>(?:(?!<tr>).)*?{re.escape(description)}.*?</tr>", tbody, re.S).group(0)
+    pattern = rf"<tr[^>]*>(?:(?!<tr[ >]).)*?{re.escape(description)}.*?</tr>"
+    return re.search(pattern, tbody, re.S).group(0)
 
 
 def test_procurement_detail_renders_price_survey_section_with_nothing_preselected(client):
@@ -704,8 +705,8 @@ def test_procurement_detail_shows_estimated_value_and_all_five_pending_states_wi
 
     detail_url = reverse("procurement:detail", args=[proc.id])
     html_initial = client.get(detail_url).content.decode()
-    assert "<th>Valor estimado</th>" in html_initial
-    assert "<th>Pendências</th>" in html_initial
+    assert '<th scope="col">Valor estimado</th>' in html_initial
+    assert '<th scope="col">Pendências</th>' in html_initial
     assert "Justificativa da metodologia ausente" in html_initial
     assert "Encerrar" not in html_initial
 
