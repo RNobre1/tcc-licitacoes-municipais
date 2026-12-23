@@ -163,7 +163,7 @@ entrada do EmbeddingGemma-300m na bateria.
    custo.
 5. **O número do artigo do Serafim não se compara com o deste.** Lá a
    recuperação é medida em texto traduzido, a condição que o apêndice D mostra
-   favorecer quem treinou na tradução ([[gomes-2025-serafim]]).
+   favorecer quem treinou na tradução ([[gomes-2024-serafim]]).
 
 ### O que não muda
 
@@ -201,7 +201,7 @@ intervalo e teste pareado, e **declarar empate quando for empate**.
 
 ## Backlinks
 
-- [[gomes-2025-serafim]]
+- [[gomes-2024-serafim]]
 - [[schechter-vera-2025-embeddinggemma]]
 - [[lima-2026-helbert]]
 - [[justino-2025-recuperacao-precedentes]]

@@ -1,26 +1,30 @@
 ---
 tipo: paper
 autores: ["Luís Gomes", "António Branco", "João Silva", "João Rodrigues", "Rodrigo Santos"]
-ano: 2025
+ano: 2024
 titulo: "Open Sentence Embeddings for Portuguese with the Serafim PT* Encoders Family"
-venue: "Progress in Artificial Intelligence, EPIA 2024, Lecture Notes in Computer Science 14969, Springer, p. 267-279"
-tags: [modelo-de-embedding, serafim, portugues, representacao-de-texto, c3, decisao-a2]
-citacao_abnt: "GOMES, Luís; BRANCO, António; SILVA, João; RODRIGUES, João; SANTOS, Rodrigo. Open sentence embeddings for Portuguese with the Serafim PT* encoders family. In: SANTOS, Manuel Filipe et al. (ed.). Progress in Artificial Intelligence: EPIA 2024. Cham: Springer, 2025. (Lecture Notes in Computer Science, v. 14969). p. 267-279. DOI: 10.1007/978-3-031-73503-5_22."
-arquivo_local: "TCC/papers/gomes-2025-serafim.pdf"
+venue: "arXiv, preprint arXiv:2407.19527v1 [cs.CL]"
+tags: [modelo-de-embedding, serafim, portugues, representacao-de-texto, c3, decisao-a2, preprint]
+citacao_abnt: "GOMES, Luís; BRANCO, António; SILVA, João; RODRIGUES, João; SANTOS, Rodrigo. Open sentence embeddings for Portuguese with the Serafim PT* encoders family. arXiv, 28 jul. 2024. Preprint arXiv:2407.19527v1. Disponível em: https://arxiv.org/abs/2407.19527. Acesso em: 23 dez. 2026."
+arquivo_local: "TCC/papers/gomes-2024-serafim.pdf"
 verificado: true
 ---
 
 # Open Sentence Embeddings for Portuguese with the Serafim PT* Encoders Family
 
-> **`verificado: true` — metadados da editora, texto do preprint.** Em
-> 23/12/2026, título, autores, livro, volume, páginas, DOI, organizadores e ano
-> foram conferidos na página do capítulo na Springer (publicado na internet em
-> 16/11/2024, com direitos de 2025) e no Crossref.
+> **`verificado: true` vale para o preprint.** Em 23/12/2026 foram lidas as 12
+> páginas do arXiv:2407.19527v1 (28/07/2024), com a tabela 5, e conferidos
+> título, autores, identificador e data. Os números de página abaixo são os do
+> preprint. Ele é o texto citado no TCC. **Sem revisão por pares na versão
+> lida.**
 >
-> **O que foi lido é o preprint** arXiv:2407.19527v1 (28/07/2024), as 12 páginas,
-> com a tabela 5. O capítulo publicado tem acesso pago e **não foi lido**. O
-> resumo e as 30 referências da página da Springer são os do preprint; o corpo
-> não foi comparado. Os números de página abaixo são os do preprint.
+> **Lista da CAPES, para o autor.** Há versão publicada como capítulo: *Progress
+> in Artificial Intelligence* (EPIA 2024), *Lecture Notes in Computer Science*
+> 14969, Cham: Springer, 2025, p. 267-279, DOI 10.1007/978-3-031-73503-5_22.
+> Os dados foram conferidos na página da Springer e no Crossref. O acesso é pago
+> e o capítulo **não foi lido**; o resumo e as 30 referências que a página
+> mostra são os do preprint, e o corpo não foi comparado. Depois de lido, a
+> citação passa a ser a da versão publicada.
 
 ## Síntese
 
