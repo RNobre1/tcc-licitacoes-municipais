@@ -208,7 +208,7 @@ The command sends the stamps still missing and asks the whitelisted calendars fo
 
 ## Field Test Summary (C40)
 
-The January field test is described, never decided: R3 stays with the timing session. The condition of the first quotation is drawn once, before the field test starts, and the next ones alternate by whole procurement. The analysis reports the time per item of each quotation, the geometric mean per condition and the ratio system over current; it has no interval, no test and no threshold. The log format and a synthetic example are in the docstring of `evaluation/battery/field_test_analysis.py`.
+The January field test is described, never decided: R3 stays with the timing session. The condition of the first quotation is drawn once, before the field test starts, and the next ones alternate by whole procurement. The conditions are `system` and `current_tool`, the same vocabulary as the timing session. The analysis reports the time per item of each quotation, the geometric mean per condition and the ratio system over current; it has no interval, no test and no threshold. The log format and a synthetic example are in the docstring of `evaluation/battery/field_test_analysis.py`.
 
 ```
 uv run --env-file .env python manage.py draw_field_test_start --seed <N> --output <draw.json>

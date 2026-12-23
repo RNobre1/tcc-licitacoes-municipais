@@ -230,14 +230,14 @@ The January field test measures the real quotations as they arrive. It describes
 | --- | --- | --- |
 | teste de campo | `field_test` | Descriptive timing of the real price quotations in January, alternating the `system` and `current` conditions by whole procurement. It reports the numbers and never accepts or refutes anything |
 | sorteio do teste de campo | `field_test_draw` | Seeded draw (`draw_field_test_start`) of the condition of the first quotation only; the following quotations alternate. The draw file records the seed, the algorithm, the drawn condition and the date |
-| condição no campo: sistema ou como hoje | `condition` (`system` / `current`) | Which tool a quotation used: `system` or `current`, the commercial price database. The timing session spells the second one `current_tool`; both mean the same tool |
+| condição no campo | `condition` (`system` / `current_tool`) | Which tool a quotation used: `system` or `current_tool`, the commercial price database. It is the timing session's vocabulary, imported from `VALID_CONDITIONS`, not a second one |
 | cotação do campo | `survey` (entry of `surveys`) | One real quotation in the field-test log. Its dates come from its `PriceSurvey` when it is given by `procurement_id`, or from dates typed in the log |
 | ordem da cotação | `order` | Position of a quotation in the sequence of the field test; the alternation and the draw are checked against it |
 | número de itens da cotação | `item_count` | Number of requested items of the procurement (`RequestedItem` rows, or the count typed in the log) |
 | tempo corrido | `elapsed_hours` | Wall-clock hours from `started_at` to `closed_at`, with no discount for nights, weekends or pauses |
 | tempo por item | `hours_per_item` | `elapsed_hours` divided by `item_count` |
 | média geométrica do tempo por item | `geometric_mean_hours_per_item` | `exp` of the mean of `ln(hours_per_item)` over the closed quotations of one condition; computed only with at least two closed quotations |
-| razão do campo | `ratio_system_over_current` | Geometric mean of `system` divided by the geometric mean of `current`, shown next to the points |
+| razão do campo | `ratio_system_over_current_tool` | Geometric mean of `system` divided by the geometric mean of `current_tool`, shown next to the points |
 | fonte da data | `date_source` | Where the dates come from: `price_bank` (the price survey or the commercial price database, which records the time automatically) or `message` (the clerk's WhatsApp message) |
 | cotação aberta | `status` = `open` | A quotation without `closed_at`; it is listed with `null` hours and left out of the averages |
 | correção bloqueante | `fixes` | Blocking correction made during the field test (C38), recorded with its date, the affected quotation `order` and a reason. It is reported next to the numbers and does not change them |

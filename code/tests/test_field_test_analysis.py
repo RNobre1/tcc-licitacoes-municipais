@@ -123,7 +123,7 @@ def test_start_condition_is_read_from_the_draw_file():
     assert parse_start_condition({"first_condition": "current_tool", "seed": 1}) == "current_tool"
 
 
-@pytest.mark.parametrize("raw", [{"first_condition": "current_tool"}, {}, "current_tool"])
+@pytest.mark.parametrize("raw", [{"first_condition": "current"}, {}, "current_tool"])
 def test_start_condition_refuses_anything_but_a_known_condition(raw):
     with pytest.raises(ValueError, match="first_condition"):
         parse_start_condition(raw)
@@ -350,7 +350,7 @@ def _with_bad_second_entry(bad: dict, *, lookup=None) -> None:
         (_raw(2, "current_tool", hours=-1), "not after"),
         (_raw(2, "current_tool", hours=0), "not after"),
         (_raw(2, "current_tool", hours=1, items=0), "item_count"),
-        (_raw(2, "current_tool", hours=1), "condition"),
+        (_raw(2, "current", hours=1), "condition"),  # the old spelling is refused
         (_raw(1, "current_tool", hours=1), "repeated"),
         (_raw(2, "current_tool", hours=1, start="2026-01-05T08:00:00"), "offset"),
         (_raw(2, "current_tool", hours=1, source="whatsapp"), "date_source"),
@@ -358,7 +358,10 @@ def _with_bad_second_entry(bad: dict, *, lookup=None) -> None:
             {k: v for k, v in _raw(2, "current_tool", hours=1).items() if k != "material_type"},
             "material_type",
         ),
-        ({**_raw(2, "current_tool", hours=1), "closed": "2026-01-05T09:00:00-03:00"}, "unknown field"),
+        (
+            {**_raw(2, "current_tool", hours=1), "closed": "2026-01-05T09:00:00-03:00"},
+            "unknown field",
+        ),
         (
             {
                 "order": 2,

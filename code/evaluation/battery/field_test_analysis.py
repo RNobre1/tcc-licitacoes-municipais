@@ -5,19 +5,19 @@ anything; R3 stays with the timing session.
 
 Conditions alternate by whole procurement: the first quotation takes the condition drawn with
 ``draw_first_condition`` and the next ones alternate. The draw maps the generator value 0 to
-``system`` and 1 to ``current``.
+``system`` and 1 to ``current_tool``.
 
 Time per quotation is wall-clock hours from ``started_at`` to ``closed_at``, divided by the
 item count of that procurement. Nights, weekends and pauses are not discounted. Each condition
 is summarised by the geometric mean of the per-item hours of its closed quotations, and the
-ratio is system over current.
+ratio is system over current_tool.
 
 Example log (synthetic; the real log never goes into the repository)::
 
     {
       "surveys": [
         {"order": 1, "condition": "system", "procurement_id": 7},
-        {"order": 2, "condition": "current", "material_type": "Material",
+        {"order": 2, "condition": "current_tool", "material_type": "Material",
          "started_at": "2026-01-05T08:00:00-03:00",
          "closed_at": "2026-01-05T10:00:00-03:00",
          "item_count": 1, "date_source": "message"}
@@ -36,10 +36,13 @@ from typing import Any
 
 import numpy as np
 
-FIELD_TEST_CONDITIONS: tuple[str, str] = ("system", "current")
+from evaluation.battery.timing_session_analysis import VALID_CONDITIONS
+
 DATE_SOURCES: tuple[str, str] = ("price_bank", "message")
 MIN_CLOSED_PER_CONDITION = 2
-DRAW_ALGORITHM = "numpy.random.default_rng(seed).integers(2); 0 = system, 1 = current"
+DRAW_ALGORITHM = f"numpy.random.default_rng(seed).integers({len(VALID_CONDITIONS)}); " + ", ".join(
+    f"{index} = {condition}" for index, condition in enumerate(VALID_CONDITIONS)
+)
 
 _SURVEY_FIELDS = frozenset(
     {
@@ -89,12 +92,12 @@ def draw_first_condition(seed: int, *, drawn_on: date) -> dict[str, Any]:
     if not _is_int(seed) or seed < 0:
         raise ValueError(f"seed must be a non-negative integer, got {seed!r}")
     rng = np.random.default_rng(seed)
-    index = int(rng.integers(len(FIELD_TEST_CONDITIONS)))
+    index = int(rng.integers(len(VALID_CONDITIONS)))
     return {
         "seed": seed,
         "algorithm": DRAW_ALGORITHM,
         "numpy_version": np.__version__,
-        "first_condition": FIELD_TEST_CONDITIONS[index],
+        "first_condition": VALID_CONDITIONS[index],
         "drawn_on": drawn_on.isoformat(),
     }
 
@@ -104,8 +107,8 @@ def parse_start_condition(raw: object) -> str:
     if not isinstance(raw, Mapping):
         raise ValueError("draw file must be a JSON object with a first_condition")
     condition = raw.get("first_condition")
-    if condition not in FIELD_TEST_CONDITIONS:
-        raise ValueError(f"first_condition must be one of {FIELD_TEST_CONDITIONS}")
+    if condition not in VALID_CONDITIONS:
+        raise ValueError(f"first_condition must be one of {VALID_CONDITIONS}")
     return str(condition)
 
 
@@ -174,7 +177,7 @@ def parse_surveys(
         seen_orders.add(order)
 
         condition = entry.get("condition")
-        if condition not in FIELD_TEST_CONDITIONS:
+        if condition not in VALID_CONDITIONS:
             raise ValueError(f"{where}: unknown condition {condition!r}")
 
         material = entry.get("material_type")
@@ -330,7 +333,7 @@ def analyze_field_test(
         )
 
     summary: dict[str, Any] = {}
-    for condition in FIELD_TEST_CONDITIONS:
+    for condition in VALID_CONDITIONS:
         values = [
             point["hours_per_item"]
             for point in points
@@ -353,14 +356,14 @@ def analyze_field_test(
             }
 
     system_mean = summary["system"]["geometric_mean_hours_per_item"]
-    current_mean = summary["current"]["geometric_mean_hours_per_item"]
+    current_mean = summary["current_tool"]["geometric_mean_hours_per_item"]
     if system_mean is None or current_mean is None:
-        summary["ratio_system_over_current"] = None
+        summary["ratio_system_over_current_tool"] = None
         summary["ratio_reason"] = (
             f"needs at least {MIN_CLOSED_PER_CONDITION} closed quotations in each condition"
         )
     else:
-        summary["ratio_system_over_current"] = system_mean / current_mean
+        summary["ratio_system_over_current_tool"] = system_mean / current_mean
         summary["ratio_reason"] = None
 
     return {
@@ -391,7 +394,7 @@ def render_terminal_lines(result: Mapping[str, Any]) -> list[str]:
         )
 
     summary = result["summary"]
-    for condition in FIELD_TEST_CONDITIONS:
+    for condition in VALID_CONDITIONS:
         entry = summary[condition]
         mean = entry["geometric_mean_hours_per_item"]
         if mean is None:
@@ -400,11 +403,11 @@ def render_terminal_lines(result: Mapping[str, Any]) -> list[str]:
             lines.append(
                 f"{condition}: geometric mean {mean:.2f} h/item over {entry['closed_count']} closed"
             )
-    ratio = summary["ratio_system_over_current"]
+    ratio = summary["ratio_system_over_current_tool"]
     if ratio is None:
-        lines.append(f"ratio system/current: none ({summary['ratio_reason']})")
+        lines.append(f"ratio system/current_tool: none ({summary['ratio_reason']})")
     else:
-        lines.append(f"ratio system/current: {ratio:.4f}")
+        lines.append(f"ratio system/current_tool: {ratio:.4f}")
 
     for fix in result["fixes"]:
         lines.append(f"fix {fix['date']} order {fix['order']}: {fix['reason']}")
