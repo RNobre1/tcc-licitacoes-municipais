@@ -117,6 +117,7 @@ uv run --env-file .env python manage.py prune_index
 ```
 
 - `prune_index` derives the collection name from `--model` and `--revision` (matching `index_public_items` defaults) without loading the embedding model, scrolls point IDs in batches (`--batch-size`, default `1000`), and deletes points absent from PostgreSQL.
+- `warm_screenings <procurement_id> [<procurement_id> ...]` stores the awarded prices of the screening candidates of every item of the given procurements before the screen is opened, recording no survey start, no screening query and no decision; it exits with an error while a lookup still fails, and rerunning it fetches only what is missing.
 
 ## Daily Index Update (A3)
 
