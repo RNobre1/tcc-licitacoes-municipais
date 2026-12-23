@@ -1,20 +1,26 @@
 from __future__ import annotations
 
 import math
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import (
+    ROUND_HALF_UP,  # rounding-exempt: defines ESTIMATE_ROUNDING
+    Decimal,
+    InvalidOperation,
+)
 from typing import Any
 
 from pricing.formatting import format_brazilian_decimal
 
 # Single source of truth for rounding estimated values (and screening panel summary figures)
 # to centavos. Change here to switch every screen, canonical JSON, and PDF together.
-ESTIMATE_ROUNDING = ROUND_HALF_UP
+ESTIMATE_ROUNDING = ROUND_HALF_UP  # rounding-exempt: single source of truth rule
 _CENTAVO = Decimal("0.01")
 
 
 def round_centavo(value: Decimal) -> Decimal:
     """Close a Decimal value to centavos (2 decimal places) under ESTIMATE_ROUNDING."""
-    return value.quantize(_CENTAVO, rounding=ESTIMATE_ROUNDING)
+    return value.quantize(  # rounding-exempt: centralized centavo closing
+        _CENTAVO, rounding=ESTIMATE_ROUNDING
+    )
 
 
 def format_estimated_money(value: Any) -> str:

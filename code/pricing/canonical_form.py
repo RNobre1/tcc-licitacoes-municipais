@@ -7,7 +7,13 @@ import math
 import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from decimal import (
+    ROUND_HALF_EVEN,  # rounding-exempt: 6-decimal MAD scalars
+    ROUND_HALF_UP,  # rounding-exempt: criterion display bounds
+    Decimal,
+    InvalidOperation,
+    localcontext,
+)
 from typing import TYPE_CHECKING, Any
 
 from ingestion.unit_manifest import UNIT_MANIFEST
@@ -238,7 +244,13 @@ def _centavo_str(value: Decimal) -> str:
 
 def _grid_str(value: Decimal, places: int) -> str:
     """Money on the decimal grid of its item: exactly `places` digits, rounded commercially."""
-    return format(value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP), "f")
+    return format(
+        value.quantize(  # rounding-exempt: criterion range display bounds
+            Decimal(1).scaleb(-places),
+            rounding=ROUND_HALF_UP,  # rounding-exempt: criterion range display bounds
+        ),
+        "f",
+    )
 
 
 def fixed_six_text(value: float | Decimal | None) -> str | None:
@@ -255,7 +267,13 @@ def fixed_six_text(value: float | Decimal | None) -> str | None:
     d = value if isinstance(value, Decimal) else Decimal(str(value))
     if not d.is_finite():
         raise ValueError(f"Non-finite scalar in canonical form: {value!r}")
-    return format(d.quantize(_SIX_PLACES, rounding=ROUND_HALF_EVEN), "f")
+    return format(
+        d.quantize(  # rounding-exempt: non-monetary 6-decimal MAD scalar
+            _SIX_PLACES,
+            rounding=ROUND_HALF_EVEN,  # rounding-exempt: 6-decimal MAD scalar
+        ),
+        "f",
+    )
 
 
 def _assert_no_floats(value: Any) -> None:

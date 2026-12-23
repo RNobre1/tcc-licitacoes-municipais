@@ -12,11 +12,11 @@ import logging
 import re
 import threading
 from collections.abc import Mapping
-from decimal import (  # rounding-exempt: maps ESTIMATE_ROUNDING rule to Portuguese PDF wording
-    ROUND_CEILING,
-    ROUND_DOWN,
-    ROUND_FLOOR,
-    ROUND_UP,
+from decimal import (
+    ROUND_CEILING,  # rounding-exempt: PDF wording lookup key
+    ROUND_DOWN,  # rounding-exempt: PDF wording lookup key
+    ROUND_FLOOR,  # rounding-exempt: PDF wording lookup key
+    ROUND_UP,  # rounding-exempt: PDF wording lookup key
     Decimal,
 )
 from pathlib import Path

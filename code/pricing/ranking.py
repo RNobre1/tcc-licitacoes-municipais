@@ -50,7 +50,9 @@ def format_proximity(price, expected_price, proximity, candidate_unit, item_unit
 
     if proximity is not None:
         factor = math.exp(proximity)
-        formatted = f"{factor:.2f}".replace(".", ",")
+        formatted = f"{factor:.2f}".replace(  # rounding-exempt: proximity ratio
+            ".", ","
+        )
 
         if price > expected_price:
             return f"{formatted}× acima"
@@ -88,7 +90,9 @@ def rank_candidates(candidates, expected_price=None, item_unit=None) -> list[Pri
             # Undefined proximity (None) goes to the end of the band:
             # 0 comes before 1, so (0, prox) comes before (1, 0.0)
             has_no_prox = 1 if prox is None else 0
-            distance = round(prox, 9) if prox is not None else 0.0
+            distance = (
+                round(prox, 9) if prox is not None else 0.0  # rounding-exempt: tie-break scale
+            )
             return (band, has_no_prox, distance, -candidate.similarity, candidate.id)
         else:
             # When expected_price is None, order is strictly band, similarity desc, id asc
