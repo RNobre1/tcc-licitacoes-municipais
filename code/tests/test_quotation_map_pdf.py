@@ -621,3 +621,19 @@ def test_item_with_four_decimal_prices_shows_its_figures_with_four_decimals(issu
     assert re.fullmatch(r"R\$ \d+,\d{4}", item["band_lower"]), item["band_lower"]
     assert re.fullmatch(r"R\$ \d+,\d{4}", item["band_upper"]), item["band_upper"]
     assert item["estimated_unit_value"] == "R$ 27,92"
+
+
+def test_pdf_tells_how_to_verify_the_stamp_with_the_name_it_is_downloaded_under(
+    issuer, monkeypatch
+):
+    captured = _capture_html(monkeypatch)
+    proc = closed_procurement()
+
+    _issue_real(proc, issuer)
+
+    html = captured[-1]
+    assert (
+        f"<code>ots verify -f dados-da-pesquisa.json mapa-de-cotacao-{proc.id}-v1.json.ots</code>"
+        in html
+    )
+    assert f"<strong>mapa-de-cotacao-{proc.id}-v1.json.ots</strong>" in html

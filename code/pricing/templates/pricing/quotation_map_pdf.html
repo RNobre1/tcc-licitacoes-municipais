@@ -185,7 +185,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   <li>Calcule o SHA-256 do arquivo extraído.</li>
   <li>Compare o resultado com o resumo impresso acima. Os dois precisam ser idênticos.</li>
   <li>Confira a assinatura digital do documento, feita fora deste sistema com o certificado do responsável.</li>
-  <li>Confira o carimbo de tempo com o arquivo <strong>.ots</strong> que acompanha o documento, por exemplo com <code>ots verify {{ attachment_name }}.ots</code>. O carimbo se confirma algumas horas depois da emissão.</li>
+  <li>Confira o carimbo de tempo com o arquivo <strong>{{ stamp_name }}</strong>, baixado no sistema, por exemplo com <code>ots verify -f {{ attachment_name }} {{ stamp_name }}</code>. O carimbo se confirma algumas horas depois da emissão.</li>
 </ol>
 
 </body>

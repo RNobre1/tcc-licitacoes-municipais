@@ -86,6 +86,21 @@ class _FontLoadWatch(logging.Handler):
             self.names.append(Path(urlparse(match.group(1)).path).name)
 
 
+def download_stem(procurement_id: int, version: int) -> str:
+    """Neutral base name of a quotation map version; its files add their own extension."""
+    return f"mapa-de-cotacao-{procurement_id}-v{version}"
+
+
+def data_file_name(procurement_id: int, version: int) -> str:
+    """Name of the canonical data file as downloaded."""
+    return download_stem(procurement_id, version) + ".json"
+
+
+def stamp_file_name(procurement_id: int, version: int) -> str:
+    """Name of the stamp: the data file name plus .ots, which the official client looks for."""
+    return data_file_name(procurement_id, version) + ".ots"
+
+
 def _parse_utc(value: str | None) -> datetime.datetime | None:
     return None if value is None else datetime.datetime.fromisoformat(value)
 
@@ -232,6 +247,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
     criterion = methodology[k.CRITERIO_DISCREPANCIA]
     version = payload[k.VERSAO]
     short_digest = document.canonical_sha256[:12]
+    stamp_name = stamp_file_name(procurement[k.ID], version)
     return {
         **font_urls,
         "title": TITLE,
@@ -275,6 +291,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "form": payload[k.FORMA],
         "form_version": payload[k.VERSAO_FORMA],
         "attachment_name": ATTACHMENT_NAME,
+        "stamp_name": stamp_name,
     }
 
 

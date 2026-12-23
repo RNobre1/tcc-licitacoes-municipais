@@ -376,7 +376,7 @@ def test_stamp_download_is_the_stored_proof_and_is_not_found_while_pending(
 
     assert response.status_code == 200
     assert response["Content-Disposition"] == (
-        f'attachment; filename="mapa-de-cotacao-{proc.id}-v1.ots"'
+        f'attachment; filename="mapa-de-cotacao-{proc.id}-v1.json.ots"'
     )
     assert response.content == bytes(row.proof)
     assert _load(row).file_digest == digest
