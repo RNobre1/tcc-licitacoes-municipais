@@ -34,9 +34,10 @@ def _max_days_arg(raw: str) -> int:
 class Command(BaseCommand):
     help = (
         "Index every day from the first logged day up to yesterday that has no successful run, "
-        "one daily run per day. Days that never ran or failed come first, in date order; days "
-        "with partial failures come last. A run counts as successful only when it started after "
-        "its day ended. Use --list to show the pending days without running anything."
+        "one daily run per day. Days that never ran come first, in date order; then the days to "
+        "retry (failed or with partial failures), the one tried longest ago first. A run counts "
+        "as successful only when it started after its day ended. Use --list to show "
+        "the pending days without running anything."
     )
     stealth_options = ("transport", "embedding_model", "qdrant_client")
 
@@ -114,7 +115,7 @@ class Command(BaseCommand):
                 raise CommandError(
                     "PNCP is unreachable: the publications list failed on "
                     f"{CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS} days in a row ({days}). "
-                    "Run the same command later; it resumes from the first unfinished day."
+                    "Run the same command later; it resumes with the days still pending."
                 )
             raise CommandError(
                 f"Catch-up stopped after {CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS} days in a row "

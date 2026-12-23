@@ -40,6 +40,45 @@ DEFAULT_FAILED_PURCHASES_FILE = (
 logger = logging.getLogger(__name__)
 
 
+class InvalidItemNumberError(ValueError):
+    """A purchase item has a numeroItem that is not an integer of 1 or more.
+
+    The whole purchase is isolated. The message gives the number (or only its type), never the
+    item description, so it can be logged safely.
+    """
+
+    def __init__(self, pncp_key: str, item_number: object) -> None:
+        self.pncp_key = pncp_key
+        self.item_number = item_number
+        is_number = isinstance(item_number, int | float) and not isinstance(item_number, bool)
+        shown = repr(item_number) if is_number else f"of type {type(item_number).__name__}"
+        super().__init__(f"numeroItem {shown} is not an integer of 1 or more")
+
+
+def _item_number(pncp_key: str, raw: object) -> int:
+    """Return numeroItem as an integer of 1 or more, or raise InvalidItemNumberError.
+
+    Accepted: an int, a float with no fraction (1.0), and text of digits ("1"). A boolean, a
+    fraction (1.5, 2.9) or any other type is refused, so it never becomes another item's number.
+    """
+    if isinstance(raw, bool):
+        raise InvalidItemNumberError(pncp_key, raw)
+    if isinstance(raw, float):
+        if not raw.is_integer():
+            raise InvalidItemNumberError(pncp_key, raw)
+        number = int(raw)
+    elif isinstance(raw, int | str):
+        try:
+            number = int(raw)
+        except ValueError:
+            raise InvalidItemNumberError(pncp_key, raw) from None
+    else:
+        raise InvalidItemNumberError(pncp_key, raw)
+    if number < 1:
+        raise InvalidItemNumberError(pncp_key, raw)
+    return number
+
+
 class BuildResult(int):
     """Integer subclass carrying build metadata counts."""
 
@@ -187,11 +226,15 @@ def build_public_items(
     end: date | str | None = None,
     *,
     failed_purchases_file: str | Path | None = DEFAULT_FAILED_PURCHASES_FILE,
-    on_error: Callable[[str], None] | None = None,
+    on_error: Callable[[str, Exception], None] | None = None,
     pub_records: Sequence[RawRecord] | None = None,
     include_results: bool = True,
 ) -> BuildResult:
-    """Build or update PublicItem records from latest RawRecords idempotently in streaming mode."""
+    """Build or update PublicItem records from latest RawRecords idempotently in streaming mode.
+
+    `on_error` receives, for each purchase that failed, the message and the exception itself, so
+    callers can tell a purchase with an invalid numeroItem (InvalidItemNumberError) from others.
+    """
     failed_path = Path(failed_purchases_file) if failed_purchases_file else None
     failed_handle = None
     if failed_path is not None:
@@ -298,10 +341,7 @@ def build_public_items(
                     num_raw = item.get("numeroItem")
                     if num_raw is None:
                         continue
-                    try:
-                        num_item = int(num_raw)
-                    except Exception:
-                        continue
+                    num_item = _item_number(f"{cnpj}/{ano}/{seq}", num_raw)
 
                     description = str(item.get("descricao") or "")
                     unit = str(item.get("unidadeMedida") or "")[:50]
@@ -439,7 +479,7 @@ def build_public_items(
                 msg = f"Failed building purchase {pncp_key} ({exc_name}): {exc}"
                 logger.exception(msg)
                 if on_error is not None:
-                    on_error(msg)
+                    on_error(msg, exc)
                 if failed_handle is not None:
                     failed_rec = {
                         "timestamp": timezone.now().isoformat(),

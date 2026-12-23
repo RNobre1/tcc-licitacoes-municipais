@@ -16,6 +16,7 @@ E o resto com:
 from __future__ import annotations
 
 import re
+import shutil
 import statistics
 from pathlib import Path
 
@@ -250,3 +251,82 @@ def test_citacao_no_texto_nao_usa_caixa_alta(pdf: Path):
         f"citações em caixa alta encontradas: {sorted(set(caixa_alta))}. "
         "O guia da UFOPA exige caixa e baixa no texto."
     )
+
+
+# --- Referências: o "In:" dos trabalhos em anais ------------------------------
+
+# No estilo ABNT, o traço depois de "In:" diz que o autor do trabalho é também o
+# responsável pela obra inteira. Impresso no lugar de outro organizador, a
+# referência afirma uma coisa falsa. O traço é uma régua desenhada, que o
+# pdftotext devolve como vazio: sobra "In:" seguido direto do ponto.
+TRACO_DEPOIS_DE_IN = re.compile(r"\bIn: ?\.")
+
+ALVOS_ABNT = [
+    (documento, fonte)
+    for documento in DOCUMENTOS
+    for fonte in ("main.tex", "main-curso.tex")
+    if (RAIZ / "texto" / documento / fonte).is_file()
+]
+
+# Sonda: não depende do que o texto cita hoje. Os quatro trabalhos saem na mesma
+# página, e a ordem é a dos autores. No último, o organizador é o próprio autor,
+# e ali o traço é o certo.
+SONDA_BIB = """
+@inproceedings{a, author = {Alfa, Ana}, title = {Um}, booktitle = {Anais},
+  editor = {Organizador, Bruno}, year = {2020}}
+@inproceedings{b, author = {Gama, Gil}, title = {Dois}, booktitle = {Anais},
+  editor = {Curador, Davi}, year = {2020}}
+@inproceedings{c, author = {Iota, Ivo and Kapa, Kim and Lambda, Lia and Mu, Max},
+  title = {Tres}, booktitle = {Anais},
+  editor = {Editora, Elis and Feitor, Fabio and Gestor, Gina and Hora, Hugo}, year = {2020}}
+@inproceedings{d, author = {Nunes, Noel}, title = {Quatro}, booktitle = {Anais},
+  editor = {Nunes, Noel}, year = {2020}}
+"""
+
+# O que cada estilo pede do arquivo principal além de si mesmo.
+SONDA_DO_ESTILO = {
+    "ufopa-tcc": ("", ""),
+    "curso-tcc": ("\\addbibresource{refs.bib}", "\\cursofim"),
+}
+
+
+def _texto_corrido(pdf: Path) -> str:
+    return " ".join(_texto(pdf).split())
+
+
+@pytest.mark.parametrize("estilo", sorted(SONDA_DO_ESTILO))
+def test_o_organizador_sai_depois_de_in(estilo: str, tmp_path: Path):
+    for pacote in (RAIZ / "texto" / "comum").glob("*.sty"):
+        shutil.copy(pacote, tmp_path)
+    preambulo, fim = SONDA_DO_ESTILO[estilo]
+    (tmp_path / "refs.bib").write_text(SONDA_BIB, encoding="utf-8")
+    (tmp_path / "sonda.tex").write_text(
+        "\\documentclass[12pt,a4paper]{article}\n"
+        f"\\usepackage{{{estilo}}}\n{preambulo}\n"
+        f"\\begin{{document}}\n\\nocite{{*}}\\printbibliography\n{fim}\n\\end{{document}}\n",
+        encoding="utf-8",
+    )
+    texto = _texto_corrido(leitura_pdf.compilar(tmp_path, "sonda.tex"))
+    for esperado in ("In: ORGANIZADOR, Bruno", "In: CURADOR, Davi", "In: EDITORA, Elis"):
+        assert esperado in texto, f"{estilo}: falta '{esperado}' em:\n{texto}"
+    tracos = len(TRACO_DEPOIS_DE_IN.findall(texto))
+    assert tracos == 1, (
+        f"{estilo}: {tracos} traços depois de 'In:'; só o trabalho cujo organizador "
+        f"é o próprio autor leva traço:\n{texto}"
+    )
+
+
+@pytest.mark.parametrize(("documento", "fonte"), ALVOS_ABNT)
+def test_nenhuma_referencia_imprime_traco_de_autor_repetido_depois_de_in(
+    documento: str, fonte: str
+):
+    """A mesma regra sobre o que é entregue.
+
+    Se um dia houver trabalho cujo organizador é o próprio autor, o traço passa a
+    ser o certo nele, e este teste precisa passar a olhar o ``refs.bib``.
+    """
+    texto = _texto_corrido(leitura_pdf.compilar(RAIZ / "texto" / documento, fonte))
+    achados = [
+        texto[max(m.start() - 90, 0) : m.end() + 40] for m in TRACO_DEPOIS_DE_IN.finditer(texto)
+    ]
+    assert achados == [], f"{documento}/{fonte}: traço depois de 'In:' em {achados}"

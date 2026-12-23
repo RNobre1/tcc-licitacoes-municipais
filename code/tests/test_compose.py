@@ -96,6 +96,16 @@ def test_services_have_healthchecks(compose_config):
         )
 
 
+def test_services_restart_unless_stopped(compose_config):
+    """D30 item 5: the containers come back after a reboot or a crash, unless stopped by hand."""
+    services = compose_config.get("services", {})
+    for name in ["postgres", "qdrant"]:
+        restart = services.get(name, {}).get("restart")
+        assert restart == "unless-stopped", (
+            f"Service '{name}' must set restart: unless-stopped, got {restart!r}"
+        )
+
+
 def test_services_have_named_volumes(compose_config):
     """Ensure both services mount named volumes at expected target locations."""
     services = compose_config.get("services", {})

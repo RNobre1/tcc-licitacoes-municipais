@@ -215,8 +215,10 @@ def test_nenhum_texto_escreve_a_contagem_a_mao():
 
 def _codigos_da_tabela(rotulo: str, prefixo: str) -> list[str]:
     texto = _sem_comentarios(DESENVOLVIMENTO.read_text(encoding="utf-8"))
-    inicio = texto.index(rf"\label{{{rotulo}}}")
-    fim = texto.index(r"\end{tabularx}", inicio)
+    # O rótulo vem em \label ou abrindo a linha, como argumento da tabela contínua.
+    inicio = re.compile(rf"(?:\\label|^[ \t]*)\{{{rotulo}\}}", re.MULTILINE).search(texto).start()
+    # A tabela que quebra de página não tem tabularx: vale o fim do ambiente.
+    fim = re.compile(r"\\end\{(?:tabularx|tabelacontinua)\}").search(texto, inicio).start()
     return re.findall(rf"^\s*({prefixo}\d{{2}})\s*&", texto[inicio:fim], re.MULTILINE)
 
 

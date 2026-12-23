@@ -306,17 +306,14 @@ feita pelo operador, calcula o valor estimado com memória de cálculo e gera o
 mapa de cotação, o estudo técnico em versão final e o termo de referência, todos
 em formato editável.
 
-\begin{table}[H]
-  \centering
-  \caption{Requisitos funcionais essenciais, por módulo}
-  \label{tab:rf-essenciais}
-  \begin{ufopaespacosimples}
-  \footnotesize
-  \begin{tabularx}{\textwidth}{@{}lX@{}}
-    \toprule
-    \textbf{Código} & \textbf{Requisito} \\
-    \midrule
-    \multicolumn{2}{@{}l}{\textit{Entrada e consolidação da demanda}} \\
+% Passa de uma folha: continua na página seguinte (comum/tabela-continua.sty).
+\begin{tabelacontinua}
+  {Requisitos funcionais essenciais, por módulo}
+  {tab:rf-essenciais}
+  {Elaborado pelo autor.}
+  {@{}lp{\linewidth-\widthof{\textbf{Código}}-2\tabcolsep}@{}}
+  {\textbf{Código} & \textbf{Requisito}}
+    \grupodatabela{Entrada e consolidação da demanda}
     RF01 & Importar os documentos de formalização de demanda no formato em que
       chegam ao setor, extraindo objeto, justificativa, itens, quantidades,
       unidades e secretaria de origem \\
@@ -335,8 +332,7 @@ em formato editável.
       descrição de consenso e submetê-la à decisão do operador \\
     RF38 & Preservar a restrição de entrega mais estrita entre as secretarias
       participantes, ou sinalizar quando ela for descartada \\
-    \midrule
-    \multicolumn{2}{@{}l}{\textit{Pesquisa de preços}} \\
+    \novogrupo{Pesquisa de preços}
     RF15 & Importar a lista de itens por planilha, com descrição resumida,
       descrição completa, quantidade e unidade \\
     RF42 & Cadastrar pela tela um processo e seus itens, com a unidade de
@@ -364,8 +360,7 @@ em formato editável.
       base nacional de contratações \\
     RF40 & Preservar o estado de uma pesquisa em composição, para que ela seja
       retomada em outro dia sem perder as decisões já tomadas \\
-    \midrule
-    \multicolumn{2}{@{}l}{\textit{Geração das peças}} \\
+    \novogrupo{Geração das peças}
     RF04 & Gerar minuta de estudo técnico preliminar com as seções previstas, na
       ordem adotada pelo município, indicando o dispositivo legal que cada uma
       atende \\
@@ -384,8 +379,7 @@ em formato editável.
       levantamento que não houve, e registrar a lacuna de forma visível no
       arquivo exportado \\
     RF07 & Exportar os documentos em formato editável \\
-    \midrule
-    \multicolumn{2}{@{}l}{\textit{Trilha e reconstituição}} \\
+    \novogrupo{Trilha e reconstituição}
     RF32 & Registrar trilha de auditoria de cada decisão: quem decidiu, quando,
       quais candidatos havia, quais foram escolhidos e sob qual critério \\
     RF30 & Permitir reconstituir uma pesquisa anterior tal como ela se
@@ -396,11 +390,7 @@ em formato editável.
       inclusive o controle externo, conferir sua autenticidade \\
     RF33 & Permitir que o usuário edite qualquer conteúdo gerado antes da
       exportação \\
-    \bottomrule
-  \end{tabularx}
-  \end{ufopaespacosimples}
-  \fonte{Elaborado pelo autor.}
-\end{table}
+\end{tabelacontinua}
 
 Os requisitos classificados como importantes ou desejáveis, os critérios de
 aceitação de cada um e a matriz que liga requisito a evidência estão na

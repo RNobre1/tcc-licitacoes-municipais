@@ -27,7 +27,7 @@ from django.db import transaction
 from django.utils import timezone
 
 import semantic_index
-from ingestion.builder import build_public_items
+from ingestion.builder import InvalidItemNumberError, build_public_items
 from ingestion.client import (
     DEFAULT_PNCP_BASE_URL,
     PncpResponseError,
@@ -63,6 +63,9 @@ CATCH_UP_RATE_LIMIT = 6.0
 CATCH_UP_CONCURRENCY = 8
 DEFAULT_BATCH_SIZE = 256
 PURCHASE_BATCH_SIZE = 200
+# Statuses of a day that ran to its end without a success; it waits behind the days never tried.
+RETRY_STATUSES = frozenset({"failed", "partial_failure"})
+NEVER_TRIED = datetime.min.replace(tzinfo=UTC)
 _STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 _STOP_POLL_SECONDS = 0.05
 _BUILD_FAIL_RE = re.compile(r"^Failed building purchase (?P<key>[^\s]+)\s+\((?P<exc>[^)]+)\):")
@@ -436,20 +439,26 @@ def read_daily_index_log(
     return entries
 
 
+def _run_started_at(entry: dict[str, Any]) -> datetime | None:
+    """Return when a logged run started, or None if the record has no usable time."""
+    started = entry.get("started_at")
+    if not isinstance(started, str):
+        return None
+    try:
+        started_at = datetime.fromisoformat(started)
+    except ValueError:
+        return None
+    return None if started_at.tzinfo is None else started_at
+
+
 def _success_is_final(entry: dict[str, Any]) -> bool:
     """A success counts only if its run started after the day it covers ended in America/Sao_Paulo.
 
     The start is compared as a local date, not by cutting the stored string: a run stored in
     UTC can carry the next day's date while still being the same day in Brasilia.
     """
-    started = entry.get("started_at")
-    if not isinstance(started, str):
-        return False
-    try:
-        started_at = datetime.fromisoformat(started)
-    except ValueError:
-        return False
-    if started_at.tzinfo is None:
+    started_at = _run_started_at(entry)
+    if started_at is None:
         return False
     covered_day = date.fromisoformat(entry["target_date"])
     return started_at.astimezone(PNCP_TIMEZONE).date() > covered_day
@@ -483,10 +492,18 @@ def pending_daily_days(
         elif not _success_is_final(entry):
             pending.append((day, "success before the day ended"))
         day += timedelta(days=1)
-    # Days that never ran, were interrupted or failed come first, in date order; days that
-    # finished with partial failures come last, so one that keeps failing cannot hold back
-    # the days after it when --max-days limits a pass.
-    pending.sort(key=lambda item: (item[1] == "partial_failure", item[0]))
+
+    # A pass stops after two fatal days in a row, so two days PNCP never answers would keep out
+    # every day behind them. Days that never ran or were interrupted therefore come first, in
+    # date order, and the retries come after, the one tried longest ago first: a day that has
+    # just failed goes to the end of the queue.
+    def order(item: tuple[date, str | None]) -> tuple[bool, datetime, date]:
+        day, status = item
+        if status not in RETRY_STATUSES:
+            return False, NEVER_TRIED, day
+        return True, _run_started_at(last_entry[day]) or NEVER_TRIED, day
+
+    pending.sort(key=order)
     return pending
 
 
@@ -532,6 +549,13 @@ def format_daily_log_entry(entry: dict[str, Any]) -> str:
         f"Points indexed: {counts.get('points_indexed', 0)}",
         f"Points skipped (already indexed): {counts.get('points_skipped', 0)}",
     ]
+    invalid_purchases = entry.get("invalid_purchases") or []
+    if not invalid_purchases:
+        lines.append("Invalid purchases: none")
+    else:
+        lines.append(f"Invalid purchases ({len(invalid_purchases)}), not counted as failures:")
+        for idx, invalid in enumerate(invalid_purchases, start=1):
+            lines.append(f"  {idx}. {invalid.get('pncp_key')}: {invalid.get('reason')}")
     if not failures:
         lines.append("Failures: none")
     else:
@@ -766,6 +790,9 @@ def run_daily_index_update(
     points_indexed = 0
     points_skipped = 0
     failures: list[dict[str, Any]] = []
+    # Purchases with an invalid numeroItem: isolated like failures, but they do not make the day
+    # partial. Only the exception class decides which list a build error goes to.
+    invalid_purchases: list[dict[str, Any]] = []
     fatal_error: BaseException | None = None
     interrupted = False
 
@@ -979,7 +1006,11 @@ def run_daily_index_update(
             items_in_slice = items_fetched
         else:
             # Stage 2: Build PublicItem records strictly for target_dt
-            def _on_build_error(msg: str) -> None:
+            def _on_build_error(msg: str, exc: Exception) -> None:
+                if isinstance(exc, InvalidItemNumberError):
+                    err_out(f"Invalid purchase {exc.pncp_key}: {exc}")
+                    invalid_purchases.append({"pncp_key": exc.pncp_key, "reason": str(exc)})
+                    return
                 match = _BUILD_FAIL_RE.match(msg)
                 if match:
                     key = match.group("key")
@@ -1030,7 +1061,7 @@ def run_daily_index_update(
                 raise fatal_error from exc
 
             items_built = build_res.built_count
-            build_failed_purchases = build_res.failed_count
+            build_failed_purchases = build_res.failed_count - len(invalid_purchases)
 
             # Stage 3: Index ONLY target_dt's PublicItem slice in Qdrant
             items_qs = PublicItem.objects.filter(published_on=target_dt).order_by("pk")
@@ -1099,7 +1130,9 @@ def run_daily_index_update(
             status = "failed"
         elif interrupted:
             status = "interrupted"
-        elif failures:
+        elif failures or (invalid_purchases and items_built == 0):
+            # Invalid purchases that built nothing are most likely an upstream format change:
+            # the day stays open, so the next run retries it instead of closing it empty.
             status = "partial_failure"
         else:
             status = "success"
@@ -1121,12 +1154,14 @@ def run_daily_index_update(
                 "items_with_result": items_with_result,
                 "items_built": items_built,
                 "build_failed_purchases": build_failed_purchases,
+                "purchases_invalid": len(invalid_purchases),
                 "items_in_slice": items_in_slice,
                 "points_indexed": points_indexed,
                 "points_skipped": points_skipped,
                 "purchases_without_items_404": purchases_without_items_404,
             },
             "failures": failures,
+            "invalid_purchases": invalid_purchases,
         }
         if not dry_run:
             try:
@@ -1157,6 +1192,9 @@ def run_daily_index_update(
     out(f"Points skipped (already indexed): {points_skipped}")
     out(f"Purchases without items (PNCP 404): {purchases_without_items_404}")
     out(f"Failures: {len(failures)}")
+    out(f"Invalid purchases: {len(invalid_purchases)}")
+    for invalid in invalid_purchases:
+        out(f"  {invalid['pncp_key']}: {invalid['reason']}")
     out(f"Elapsed: {duration_seconds:.2f}s")
 
     if interrupted:
@@ -1204,7 +1242,8 @@ def run_catch_up(
 ) -> CatchUpResult:
     """Run each pending day up to `until`, one daily run per day.
 
-    Days that never ran or failed come first, in date order; days with partial failures last.
+    Days that never ran come first, in date order; then the days to retry (failed or with
+    partial failures), the one tried longest ago first.
     Stops at a signal, or after CATCH_UP_MAX_CONSECUTIVE_FATAL_DAYS failed days in a row.
     A day that ends with partial failures does not stop the pass; it is reported at the end.
     """

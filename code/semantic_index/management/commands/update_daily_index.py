@@ -69,7 +69,13 @@ class Command(BaseCommand):
             )
         if entry["status"] == "interrupted":
             raise SystemExit(interrupt_exit_code(stop))
-        if entry["status"] == "partial_failure":
+        if entry["status"] == "partial_failure" and entry["failures"]:
             raise CommandError(
                 f"update_daily_index completed with {len(entry['failures'])} failure(s)"
+            )
+        if entry["status"] == "partial_failure":
+            raise CommandError(
+                "update_daily_index built no item and "
+                f"{len(entry['invalid_purchases'])} purchase(s) had an invalid numeroItem; "
+                "the day stays open for the next run"
             )

@@ -69,10 +69,11 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Install WeasyPrint system libraries
+      # zsh runs the copyable blocks of the README field test section, which are written for macOS.
+      - name: Install WeasyPrint system libraries and zsh
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 zsh
 
       - name: Install dependencies from lockfile
         run: uv sync --locked

@@ -125,7 +125,7 @@ def test_build_public_items_uses_service_name_even_when_code_is_material():
         status_code=200,
     )
 
-    assert build_public_items() == 1
+    assert build_public_items(failed_purchases_file=None) == 1
     assert PublicItem.objects.get().item_kind == "service"
 
 
@@ -206,7 +206,7 @@ def test_build_public_items_builds_items_with_provenance_and_results():
         status_code=200,
     )
 
-    count = build_public_items()
+    count = build_public_items(failed_purchases_file=None)
     assert count == 2
     assert PublicItem.objects.count() == 2
 
@@ -277,11 +277,11 @@ def test_build_public_items_is_idempotent():
         status_code=200,
     )
 
-    first_run = build_public_items()
+    first_run = build_public_items(failed_purchases_file=None)
     assert first_run == 1
     assert PublicItem.objects.count() == 1
 
-    second_run = build_public_items()
+    second_run = build_public_items(failed_purchases_file=None)
     assert second_run == 1
     assert PublicItem.objects.count() == 1
 
@@ -310,7 +310,7 @@ def test_build_public_items_skips_items_without_publication_metadata():
         status_code=200,
     )
 
-    result = build_public_items()
+    result = build_public_items(failed_purchases_file=None)
     assert PublicItem.objects.count() == 0
     assert result == 0
     assert getattr(result, "skipped_without_publication", 0) == 1
@@ -356,7 +356,7 @@ def test_build_public_items_supports_single_purchase_raw_record():
         status_code=200,
     )
 
-    result = build_public_items()
+    result = build_public_items(failed_purchases_file=None)
     assert result == 1
     item = PublicItem.objects.get(cnpj="00000000000000", year=2026, purchase_sequence=5)
     assert item.state == "PA"
@@ -428,7 +428,7 @@ def test_build_public_items_picks_valid_informado_result_and_ignores_cancelled()
         status_code=200,
     )
 
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     item = PublicItem.objects.get()
     assert item.awarded_unit_price == Decimal("10.0000")
 
@@ -476,7 +476,7 @@ def test_build_public_items_survives_unit_longer_than_50_chars():
         status_code=200,
     )
 
-    count = build_public_items()
+    count = build_public_items(failed_purchases_file=None)
     assert count == 1
     item = PublicItem.objects.get()
     assert len(item.unit) == 50
@@ -537,7 +537,7 @@ def test_build_public_items_newest_copy_wins_when_older_copy_has_more_items():
         status_code=200,
     )
 
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     assert PublicItem.objects.count() == 2
 
     # Newer copy has only item 1
@@ -561,7 +561,7 @@ def test_build_public_items_newest_copy_wins_when_older_copy_has_more_items():
         status_code=200,
     )
 
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     # Newest copy wins: item 2 should not exist or be removed from active public items
     # for this purchase
     assert PublicItem.objects.filter(item_number=1).count() == 1
@@ -635,7 +635,7 @@ def test_build_public_items_newest_copy_wins_when_newer_has_lower_pk():
     )
     assert rec_newer.pk < rec_older.pk
 
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     item = PublicItem.objects.get()
     assert item.description == "Description from newer copy"
     assert item.estimated_unit_price == Decimal("60.0000")
@@ -715,14 +715,14 @@ def test_build_public_items_newest_result_wins():
         status_code=200,
     )
 
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     item = PublicItem.objects.get()
     assert item.awarded_unit_price == Decimal("85.0000")
 
 
 @pytest.mark.integration
 @pytest.mark.django_db
-def test_build_public_items_command():
+def test_build_public_items_command(tmp_path):
     t1 = timezone.now()
     RawRecord.objects.create(
         endpoint="/api/consulta/v1/contratacoes/publicacao",
@@ -760,7 +760,7 @@ def test_build_public_items_command():
         ],
         status_code=200,
     )
-    call_command("build_public_items")
+    call_command("build_public_items", failed_purchases_file=str(tmp_path / "failed.jsonl"))
     assert PublicItem.objects.count() == 1
 
 
@@ -822,7 +822,7 @@ def test_build_public_items_filters_by_start_and_end_date():
             status_code=200,
         )
 
-    res = build_public_items(start="2026-10-27", end="2026-10-27")
+    res = build_public_items(start="2026-10-27", end="2026-10-27", failed_purchases_file=None)
     assert res.built_count == 1
     assert PublicItem.objects.count() == 1
     item = PublicItem.objects.get()
@@ -832,7 +832,7 @@ def test_build_public_items_filters_by_start_and_end_date():
 
 @pytest.mark.integration
 @pytest.mark.django_db
-def test_build_public_items_command_accepts_start_and_end_options():
+def test_build_public_items_command_accepts_start_and_end_options(tmp_path):
     t1 = timezone.now()
     RawRecord.objects.create(
         endpoint="/api/consulta/v1/contratacoes/publicacao",
@@ -881,7 +881,13 @@ def test_build_public_items_command_accepts_start_and_end_options():
         )
 
     out = io.StringIO()
-    call_command("build_public_items", start="2026-10-26", end="2026-10-26", stdout=out)
+    call_command(
+        "build_public_items",
+        start="2026-10-26",
+        end="2026-10-26",
+        failed_purchases_file=str(tmp_path / "failed.jsonl"),
+        stdout=out,
+    )
     assert PublicItem.objects.count() == 1
     assert PublicItem.objects.get().agency_cnpj == "00000000000001"
 
@@ -931,7 +937,7 @@ def test_build_public_items_query_count_is_batched_per_purchase(django_assert_nu
 
     # 20 items previously did ~100 queries; batched streaming should take <= 10 queries total
     with django_assert_num_queries(9):
-        build_public_items()
+        build_public_items(failed_purchases_file=None)
     assert PublicItem.objects.count() == 20
 
 
@@ -993,7 +999,7 @@ def test_build_public_items_populates_has_result_from_item_payload():
         ],
         status_code=200,
     )
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     item1 = PublicItem.objects.get(item_number=1)
     item2 = PublicItem.objects.get(item_number=2)
     assert item1.has_result is True
@@ -1067,7 +1073,7 @@ def test_build_public_items_skips_items_without_state_or_modality():
             status_code=200,
         )
 
-    result = build_public_items()
+    result = build_public_items(failed_purchases_file=None)
     assert result == 0
     assert PublicItem.objects.count() == 0
     assert result.skipped_without_publication == 3
@@ -1137,7 +1143,7 @@ def test_build_public_items_newest_publication_wins_across_different_pages():
         status_code=200,
     )
 
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     item = PublicItem.objects.get()
     assert item.agency_name == "Prefeitura Nova"
     assert item.state == "SP"
@@ -1219,7 +1225,7 @@ def test_build_public_items_newest_result_wins_even_with_lower_pk():
     )
     assert rec_newer.pk < rec_older.pk
 
-    build_public_items()
+    build_public_items(failed_purchases_file=None)
     item = PublicItem.objects.get()
     assert item.awarded_unit_price == Decimal("82.0000")
 
@@ -1334,7 +1340,7 @@ def test_build_public_items_stores_large_decimal_prices_without_overflow():
         status_code=200,
     )
 
-    count = build_public_items()
+    count = build_public_items(failed_purchases_file=None)
     assert count == 1
     item = PublicItem.objects.get()
     assert item.quantity == Decimal("12345678901.2345")
@@ -1492,6 +1498,154 @@ def test_build_public_items_isolates_postgres_data_error_per_purchase(tmp_path):
     record = json.loads(failed_file.read_text(encoding="utf-8").strip())
     assert record["purchase_key"] == ["00000000000002", 2026, 2]
     assert record["exception_class"] == "DataError"
+
+
+def _seed_items_by_purchase(items_by_seq: dict[int, list[dict]]) -> None:
+    """Store one publication per purchase (CNPJ 0000000000000<seq>) and its raw item list."""
+    t1 = timezone.now()
+    RawRecord.objects.create(
+        endpoint="/api/consulta/v1/contratacoes/publicacao",
+        params={"pagina": 1},
+        fetched_at=t1,
+        payload={
+            "data": [
+                {
+                    "orgaoEntidade": {"cnpj": f"0000000000000{seq}", "razaoSocial": f"Pref {seq}"},
+                    "anoCompra": 2026,
+                    "sequencialCompra": seq,
+                    "dataPublicacaoPncp": "2026-10-26T08:00:00",
+                    "modalidadeId": 6,
+                    "unidadeOrgao": {"ufSigla": "PA"},
+                }
+                for seq in items_by_seq
+            ]
+        },
+        status_code=200,
+    )
+    for seq, items in items_by_seq.items():
+        RawRecord.objects.create(
+            endpoint=f"/api/pncp/v1/orgaos/0000000000000{seq}/compras/2026/{seq}/itens",
+            params={"pagina": 1},
+            fetched_at=t1,
+            payload=items,
+            status_code=200,
+        )
+
+
+def _raw_item(num, desc="DEMO-Item") -> dict:
+    item = {
+        "numeroItem": num,
+        "descricao": desc,
+        "quantidade": 1.0,
+        "unidadeMedida": "UNIDADE",
+        "valorUnitarioEstimado": 10.0,
+        "temResultado": False,
+        "orcamentoSigiloso": False,
+        "materialOuServico": "M",
+    }
+    return item
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+def test_build_public_items_isolates_negative_item_number_as_invalid_purchase(tmp_path):
+    """D30(5): a negative numeroItem isolates its purchase before the database, no description."""
+    _seed_items_by_purchase(
+        {
+            1: [_raw_item(1)],
+            2: [_raw_item(1), _raw_item(-3, desc="SECRET-DESCRIPTION-MARKER")],
+            3: [_raw_item(1)],
+        }
+    )
+
+    failed_file = tmp_path / "build_failed.jsonl"
+    result = build_public_items(failed_purchases_file=failed_file)
+
+    assert result.built_count == 2
+    assert result.failed_count == 1
+    assert list(PublicItem.objects.order_by("cnpj").values_list("cnpj", flat=True)) == [
+        "00000000000001",
+        "00000000000003",
+    ]
+    raw = failed_file.read_text(encoding="utf-8")
+    record = json.loads(raw.strip())
+    assert record["purchase_key"] == ["00000000000002", 2026, 2]
+    assert record["exception_class"] == "InvalidItemNumberError"
+    assert "-3" in record["error"]
+    assert "SECRET-DESCRIPTION-MARKER" not in raw
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad_number", [0, -3, "3a", 1.5, 2.9, True])
+def test_build_public_items_treats_zero_and_non_integer_item_numbers_as_invalid(
+    tmp_path, bad_number
+):
+    """D30(5): numeroItem that is not an integer of 1 or more isolates its purchase."""
+    _seed_items_by_purchase({1: [_raw_item(1)], 2: [_raw_item(bad_number)]})
+
+    failed_file = tmp_path / "build_failed.jsonl"
+    result = build_public_items(failed_purchases_file=failed_file)
+
+    assert result.built_count == 1
+    assert result.failed_count == 1
+    assert PublicItem.objects.filter(cnpj="00000000000002").count() == 0
+    record = json.loads(failed_file.read_text(encoding="utf-8").strip())
+    assert record["purchase_key"] == ["00000000000002", 2026, 2]
+    assert record["exception_class"] == "InvalidItemNumberError"
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+def test_build_public_items_keeps_skipping_an_item_without_numero_item(tmp_path):
+    """Pinned: an item with no numeroItem key is skipped alone, as before; the purchase is built."""
+    without_number = _raw_item(1)
+    del without_number["numeroItem"]
+    _seed_items_by_purchase({1: [_raw_item(1), without_number]})
+
+    failed_file = tmp_path / "build_failed.jsonl"
+    result = build_public_items(failed_purchases_file=failed_file)
+
+    assert result.built_count == 1
+    assert result.failed_count == 0
+    assert failed_file.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+def test_build_public_items_fraction_does_not_overwrite_item_one(tmp_path):
+    """D30(5): 1.5 must not be read as item 1 and overwrite it; its whole purchase is isolated."""
+    _seed_items_by_purchase(
+        {
+            1: [_raw_item(1)],
+            2: [_raw_item(1, desc="FIRST-ITEM"), _raw_item(1.5, desc="SECOND-ITEM")],
+        }
+    )
+
+    failed_file = tmp_path / "build_failed.jsonl"
+    result = build_public_items(failed_purchases_file=failed_file)
+
+    assert result.built_count == 1
+    assert result.failed_count == 1
+    assert PublicItem.objects.filter(cnpj="00000000000002").count() == 0
+    raw = failed_file.read_text(encoding="utf-8")
+    assert json.loads(raw.strip())["exception_class"] == "InvalidItemNumberError"
+    assert "SECOND-ITEM" not in raw
+
+
+@pytest.mark.integration
+@pytest.mark.django_db
+@pytest.mark.parametrize("whole_number", [1.0, "1"])
+def test_build_public_items_keeps_whole_number_float_and_text_item_numbers(tmp_path, whole_number):
+    """Pinned: 1.0 and "1" are still item 1, as before."""
+    _seed_items_by_purchase({1: [_raw_item(whole_number)]})
+
+    failed_file = tmp_path / "build_failed.jsonl"
+    result = build_public_items(failed_purchases_file=failed_file)
+
+    assert result.built_count == 1
+    assert result.failed_count == 0
+    assert PublicItem.objects.get(cnpj="00000000000001").item_number == 1
 
 
 def test_build_public_items_default_failed_purchases_file_is_outside_repository():

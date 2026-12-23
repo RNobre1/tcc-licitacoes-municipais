@@ -1,0 +1,36 @@
+% =============================================================================
+% Ajustes ao biblatex-abnt, comuns aos dois alvos que o usam: SIBI e curso.
+%
+% Carregar depois do biblatex. O alvo da SBC não usa este arquivo, porque roda
+% bibtex.
+% =============================================================================
+
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{referencias-abnt}[2026/12/23 Ajustes ao biblatex-abnt]
+
+% Organizador depois de "In:" nos trabalhos em anais.
+%
+% O estilo imprime esse organizador com o macro da autoria principal. O macro
+% compara a autoria da entrada com a última impressa, que ali é a da própria
+% entrada, e troca o organizador pelo traço de autor repetido. Só escapava o
+% primeiro trabalho de cada página.
+%
+% A troca é pelo macro que o mesmo estilo usa nos capítulos de livro, que compara
+% o organizador com o autor. O traço continua saindo quando os dois são a mesma
+% pessoa, que é quando a ABNT o usa.
+\renewbibmacro*{in:eventtitle/organization/editor}{%
+  \iffieldundef{eventtitle}{%
+    \ifnameundef{editor}{%
+      \usebibmacro{in:}%
+      \printlist[uppercase]{organization}%
+      \clearlist{organization}%
+    }{%
+      \usebibmacro{in:editor+others}%
+    }%
+  }{%
+    \usebibmacro{in:}%
+    \printfield[uppercase]{eventtitle}%
+  }%
+}
+
+\endinput
