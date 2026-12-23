@@ -2,6 +2,7 @@ import datetime
 import re
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from django.test import Client
@@ -1994,7 +1995,7 @@ def test_awarded_price_persistence_runtime_error_leaves_candidate_as_estimated_o
     client, monkeypatch
 ):
     from ingestion.models import RawRecord
-    from pricing.candidates import candidate_from_public_item, fetch_awarded_price_on_demand
+    from pricing.candidates import fetch_awarded_price_on_demand
 
     proc, [item] = _make_procurement_with_items(1)
     pi_pending = PublicItem.objects.create(
@@ -2054,25 +2055,29 @@ def test_awarded_price_persistence_runtime_error_leaves_candidate_as_estimated_o
     pi_pending.refresh_from_db()
     assert pi_pending.awarded_unit_price is None
 
-    # Screening view also renders HTTP 200 and keeps the candidate marked as estimado
+    # Screening view: the search returns the pending candidate, so the screen must ask PNCP for
+    # its price (the spy has to be called); the rolled-back write leaves it marked as estimado.
+    network_calls = []
+
+    def _network_spy(*args, **kwargs):
+        network_calls.append(kwargs)
+        return raw_result
+
     monkeypatch.setattr(
         views,
         "search_function",
-        lambda **kwargs: [candidate_from_public_item(pi_pending, similarity=0.9)],
+        lambda **kwargs: [SimpleNamespace(item=pi_pending, score=0.9)],
     )
     monkeypatch.setattr(
         views,
         "corpus_info_function",
         lambda: views.CorpusInfo(1, None, None, is_partial=False),
     )
-    monkeypatch.setattr(
-        views,
-        "fetch_item_results_network",
-        lambda *args, **kwargs: raw_result,
-    )
+    monkeypatch.setattr(views, "fetch_item_results_network", _network_spy)
 
     response = client.get(reverse("pricing:screening", args=[item.id]))
     assert response.status_code == 200
+    assert len(network_calls) == 1
     html = response.content.decode()
     assert "estimado" in html
 
@@ -2414,3 +2419,77 @@ def test_saving_the_survey_justification_locks_the_price_survey(client):
     assert response.status_code == 302
     sqls = [query["sql"] for query in context.captured_queries]
     assert any(_is_price_survey_lock(sql) for sql in sqls)
+
+
+def _make_pending_public_item(pk: int) -> PublicItem:
+    return PublicItem.objects.create(
+        id=pk,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=100 + pk,
+        item_number=1,
+        description=f"Candidato pendente {pk}",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("15.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name=f"Órgão {pk}",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+
+def test_record_candidate_awarded_price_locks_survey_then_decisions_then_public_item(
+    monkeypatch,
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    t_start = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+    t_close = datetime.datetime(2026, 12, 22, 13, 0, tzinfo=datetime.UTC)
+    now = [t_start]
+    monkeypatch.setattr(timezone, "now", lambda: now[0])
+
+    proc, [item] = _make_procurement_with_items(1)
+    PriceSurvey.record_started(proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média da série.",
+    )
+    for pk in (9471, 9472, 9473):
+        ScreeningDecision.record(
+            item=item, candidate_id=_make_public_item(pk).id, decision="accept"
+        )
+    pi_pending = _make_pending_public_item(9474)
+    ScreeningDecision.record(item=item, candidate_id=pi_pending.id, decision="accept")
+    now[0] = t_close
+    PriceSurvey.close(proc)
+
+    with CaptureQueriesContext(connection) as context:
+        PriceSurvey.record_candidate_awarded_price(pi_pending, awarded_unit_price=Decimal("17.50"))
+
+    sqls = [query["sql"] for query in context.captured_queries]
+
+    def first_lock(table: str) -> int | None:
+        # The locked table is the first FROM of a query; subqueries may name other tables.
+        def locks(sql: str) -> bool:
+            first_from = re.search(r'\bFROM "([^"]+)"', sql)
+            return bool(
+                first_from and first_from.group(1) == table and sql.rstrip().endswith("FOR UPDATE")
+            )
+
+        return next((i for i, sql in enumerate(sqls) if locks(sql)), None)
+
+    survey_at = first_lock("pricing_pricesurvey")
+    decision_at = first_lock("pricing_screeningdecision")
+    public_item_at = first_lock("ingestion_publicitem")
+    assert survey_at is not None, "closing-sensitive survey rows must be locked"
+    assert decision_at is not None, "accepted decisions must be locked"
+    assert public_item_at is not None, "the public item record must be locked"
+    assert survey_at < decision_at < public_item_at
