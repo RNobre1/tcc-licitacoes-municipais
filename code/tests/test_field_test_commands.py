@@ -75,7 +75,7 @@ def test_draw_writes_seed_algorithm_condition_and_date(tmp_path):
     today = timezone.now().astimezone(ORGANIZATION_TIMEZONE).date().isoformat()
     assert set(draw) == {"seed", "algorithm", "numpy_version", "first_condition", "drawn_on"}
     assert draw["seed"] == 12345
-    assert draw["first_condition"] in ("system", "current")
+    assert draw["first_condition"] in ("system", "current_tool")
     assert draw["drawn_on"] == today
 
 
@@ -150,7 +150,7 @@ def field_test_data(tmp_path):
             },
             {
                 "order": 2,
-                "condition": "current",
+                "condition": "current_tool",
                 "material_type": "Material A",
                 "started_at": START,
                 "closed_at": (start + timedelta(hours=2)).isoformat(),
@@ -165,7 +165,7 @@ def field_test_data(tmp_path):
             },
             {
                 "order": 4,
-                "condition": "current",
+                "condition": "current_tool",
                 "material_type": "Material B",
                 "started_at": START,
                 "closed_at": (start + timedelta(hours=6)).isoformat(),
@@ -207,12 +207,12 @@ def test_analyze_uses_price_bank_dates_for_system_and_the_log_for_current(field_
     assert points[0]["hours_per_item"] == pytest.approx(1.0)
     assert points[2]["hours_per_item"] == pytest.approx(9.0)
     assert result["summary"]["system"]["geometric_mean_hours_per_item"] == pytest.approx(3.0)
-    assert result["summary"]["current"]["geometric_mean_hours_per_item"] == pytest.approx(
+    assert result["summary"]["current_tool"]["geometric_mean_hours_per_item"] == pytest.approx(
         math.sqrt(12)
     )
-    assert result["summary"]["ratio_system_over_current"] == pytest.approx(math.sqrt(3) / 2)
+    assert result["summary"]["ratio_system_over_current_tool"] == pytest.approx(math.sqrt(3) / 2)
     assert result["warnings"] == []
-    assert "ratio system/current: 0.8660" in stdout
+    assert "ratio system/current_tool: 0.8660" in stdout
 
 
 def test_analyze_never_writes_titles_identifiers_or_descriptions(field_test_data):
@@ -258,7 +258,7 @@ def test_analyze_without_output_prints_the_table_and_writes_nothing(field_test_d
     )
 
     assert "geometric mean" in stdout
-    assert "ratio system/current" in stdout
+    assert "ratio system/current_tool" in stdout
     assert sorted(p.name for p in field_test_data["tmp"].iterdir()) == before
 
 
@@ -294,7 +294,7 @@ def test_analyze_reports_a_wrong_start_and_a_broken_alternation_without_failing(
             ]
         },
     )
-    start = _write_json(tmp_path / "sorteio.json", {"first_condition": "current"})
+    start = _write_json(tmp_path / "sorteio.json", {"first_condition": "current_tool"})
     output = tmp_path / "analise.json"
 
     stdout, _ = _run(

@@ -51,9 +51,9 @@ def _fixture_raw() -> list[dict]:
     # Ratio system/current = 3 / sqrt(12) = sqrt(3) / 2. Arithmetic means: 5 and 4, ratio 1.25.
     return [
         _raw(1, "system", hours=4, items=4),
-        _raw(2, "current", hours=2),
+        _raw(2, "current_tool", hours=2),
         _raw(3, "system", hours=9),
-        _raw(4, "current", hours=6),
+        _raw(4, "current_tool", hours=6),
     ]
 
 
@@ -78,7 +78,7 @@ def test_draw_records_seed_algorithm_condition_and_date():
 
     assert draw["seed"] == 12345
     assert draw["algorithm"] == fta.DRAW_ALGORITHM
-    assert draw["first_condition"] in ("system", "current")
+    assert draw["first_condition"] in ("system", "current_tool")
     assert draw["drawn_on"] == "2026-01-05"
     assert draw["numpy_version"]
 
@@ -88,7 +88,22 @@ def test_draw_maps_generator_value_zero_to_system_and_one_to_current(monkeypatch
     assert draw_first_condition(1, drawn_on=date(2026, 1, 5))["first_condition"] == "system"
 
     monkeypatch.setattr(fta.np.random, "default_rng", lambda seed: _FakeRng(1))
-    assert draw_first_condition(1, drawn_on=date(2026, 1, 5))["first_condition"] == "current"
+    assert draw_first_condition(1, drawn_on=date(2026, 1, 5))["first_condition"] == "current_tool"
+
+
+def test_the_condition_vocabulary_is_imported_from_the_session_not_declared_again():
+    from evaluation.battery.timing_session_analysis import VALID_CONDITIONS
+
+    assert fta.VALID_CONDITIONS is VALID_CONDITIONS
+    assert VALID_CONDITIONS == ("system", "current_tool")
+
+
+def test_the_draw_algorithm_text_lists_the_conditions_of_the_tuple():
+    from evaluation.battery.timing_session_analysis import VALID_CONDITIONS
+
+    draw = draw_first_condition(7, drawn_on=date(2026, 1, 5))
+
+    assert f"0 = {VALID_CONDITIONS[0]}, 1 = {VALID_CONDITIONS[1]}" in draw["algorithm"]
 
 
 def test_the_same_seed_draws_the_same_condition():
@@ -105,10 +120,10 @@ def test_draw_refuses_a_seed_that_is_not_a_non_negative_integer(seed):
 
 
 def test_start_condition_is_read_from_the_draw_file():
-    assert parse_start_condition({"first_condition": "current", "seed": 1}) == "current"
+    assert parse_start_condition({"first_condition": "current_tool", "seed": 1}) == "current_tool"
 
 
-@pytest.mark.parametrize("raw", [{"first_condition": "current_tool"}, {}, "current"])
+@pytest.mark.parametrize("raw", [{"first_condition": "current_tool"}, {}, "current_tool"])
 def test_start_condition_refuses_anything_but_a_known_condition(raw):
     with pytest.raises(ValueError, match="first_condition"):
         parse_start_condition(raw)
@@ -121,11 +136,11 @@ def test_geometric_mean_and_ratio_match_hand_computed_values():
     result = analyze_field_test(_fixture_surveys(), start_condition="system")
 
     system = result["summary"]["system"]
-    current = result["summary"]["current"]
+    current = result["summary"]["current_tool"]
     assert system["closed_count"] == 2
     assert system["geometric_mean_hours_per_item"] == pytest.approx(3.0)
     assert current["geometric_mean_hours_per_item"] == pytest.approx(math.sqrt(12))
-    assert result["summary"]["ratio_system_over_current"] == pytest.approx(math.sqrt(3) / 2)
+    assert result["summary"]["ratio_system_over_current_tool"] == pytest.approx(math.sqrt(3) / 2)
     assert result["summary"]["ratio_reason"] is None
 
 
@@ -136,7 +151,7 @@ def test_arithmetic_mean_would_reverse_the_comparison_of_the_conditions():
     arithmetic_system = (per_item[1] + per_item[3]) / 2
     arithmetic_current = (per_item[2] + per_item[4]) / 2
     assert arithmetic_system > arithmetic_current  # the arithmetic mean says system is slower
-    assert result["summary"]["ratio_system_over_current"] < 1  # the geometric mean says faster
+    assert result["summary"]["ratio_system_over_current_tool"] < 1  # the geometric mean says faster
 
 
 def test_geometric_mean_of_known_values():
@@ -190,8 +205,8 @@ def test_a_condition_with_fewer_than_two_closed_quotations_gets_no_summary_and_n
     surveys = parse_surveys(
         [
             _raw(1, "system", hours=4, items=4),
-            _raw(2, "current", hours=2),
-            _raw(3, "current", hours=6),
+            _raw(2, "current_tool", hours=2),
+            _raw(3, "current_tool", hours=6),
         ]
     )
 
@@ -202,10 +217,10 @@ def test_a_condition_with_fewer_than_two_closed_quotations_gets_no_summary_and_n
     assert system["closed_count"] == 1
     assert system["geometric_mean_hours_per_item"] is None
     assert "at least 2" in system["reason"]
-    assert result["summary"]["current"]["geometric_mean_hours_per_item"] == pytest.approx(
+    assert result["summary"]["current_tool"]["geometric_mean_hours_per_item"] == pytest.approx(
         math.sqrt(12)
     )
-    assert result["summary"]["ratio_system_over_current"] is None
+    assert result["summary"]["ratio_system_over_current_tool"] is None
     assert result["summary"]["ratio_reason"]
 
 
@@ -214,7 +229,7 @@ def test_an_open_quotation_is_listed_and_left_out_of_the_averages():
     raw.append(
         {
             "order": 5,
-            "condition": "current",
+            "condition": "current_tool",
             "material_type": "Material A",
             "started_at": START,
             "item_count": 2,
@@ -229,8 +244,8 @@ def test_an_open_quotation_is_listed_and_left_out_of_the_averages():
     assert open_point["status"] == "open"
     assert open_point["elapsed_hours"] is None
     assert open_point["hours_per_item"] is None
-    assert result["summary"]["current"]["closed_count"] == 2
-    assert result["summary"]["current"]["geometric_mean_hours_per_item"] == pytest.approx(
+    assert result["summary"]["current_tool"]["closed_count"] == 2
+    assert result["summary"]["current_tool"]["geometric_mean_hours_per_item"] == pytest.approx(
         math.sqrt(12)
     )
     assert any("order 5" in w and "open" in w for w in result["warnings"])
@@ -249,7 +264,7 @@ def test_system_dates_come_from_the_price_bank_and_current_dates_from_the_log():
 
     raw = [
         {"order": 1, "condition": "system", "material_type": "Material A", "procurement_id": 42},
-        _raw(2, "current", hours=2),
+        _raw(2, "current_tool", hours=2),
     ]
 
     result = analyze_field_test(parse_surveys(raw, lookup=lookup), start_condition="system")
@@ -271,8 +286,8 @@ def test_a_broken_alternation_is_pointed_at_and_the_count_goes_on():
         [
             _raw(1, "system", hours=4, items=4),
             _raw(2, "system", hours=5),
-            _raw(3, "current", hours=2),
-            _raw(4, "current", hours=6),
+            _raw(3, "current_tool", hours=2),
+            _raw(4, "current_tool", hours=6),
         ]
     )
 
@@ -281,15 +296,15 @@ def test_a_broken_alternation_is_pointed_at_and_the_count_goes_on():
     assert any("order 2" in w and "alternation" in w for w in result["warnings"])
     assert any("order 4" in w and "alternation" in w for w in result["warnings"])
     assert result["summary"]["system"]["closed_count"] == 2
-    assert result["summary"]["ratio_system_over_current"] is not None
+    assert result["summary"]["ratio_system_over_current_tool"] is not None
 
 
 def test_a_start_different_from_the_draw_is_pointed_at_and_the_count_goes_on():
-    result = analyze_field_test(_fixture_surveys(), start_condition="current")
+    result = analyze_field_test(_fixture_surveys(), start_condition="current_tool")
 
     assert any("order 1" in w and "draw" in w for w in result["warnings"])
-    assert result["start"] == {"first_condition": "current"}
-    assert result["summary"]["ratio_system_over_current"] == pytest.approx(math.sqrt(3) / 2)
+    assert result["start"] == {"first_condition": "current_tool"}
+    assert result["summary"]["ratio_system_over_current_tool"] == pytest.approx(math.sqrt(3) / 2)
 
 
 def test_a_missing_draw_is_reported_as_not_checked():
@@ -332,22 +347,22 @@ def _with_bad_second_entry(bad: dict, *, lookup=None) -> None:
 @pytest.mark.parametrize(
     ("bad", "fragment"),
     [
-        (_raw(2, "current", hours=-1), "not after"),
-        (_raw(2, "current", hours=0), "not after"),
-        (_raw(2, "current", hours=1, items=0), "item_count"),
+        (_raw(2, "current_tool", hours=-1), "not after"),
+        (_raw(2, "current_tool", hours=0), "not after"),
+        (_raw(2, "current_tool", hours=1, items=0), "item_count"),
         (_raw(2, "current_tool", hours=1), "condition"),
-        (_raw(1, "current", hours=1), "repeated"),
-        (_raw(2, "current", hours=1, start="2026-01-05T08:00:00"), "offset"),
-        (_raw(2, "current", hours=1, source="whatsapp"), "date_source"),
+        (_raw(1, "current_tool", hours=1), "repeated"),
+        (_raw(2, "current_tool", hours=1, start="2026-01-05T08:00:00"), "offset"),
+        (_raw(2, "current_tool", hours=1, source="whatsapp"), "date_source"),
         (
-            {k: v for k, v in _raw(2, "current", hours=1).items() if k != "material_type"},
+            {k: v for k, v in _raw(2, "current_tool", hours=1).items() if k != "material_type"},
             "material_type",
         ),
-        ({**_raw(2, "current", hours=1), "closed": "2026-01-05T09:00:00-03:00"}, "unknown field"),
+        ({**_raw(2, "current_tool", hours=1), "closed": "2026-01-05T09:00:00-03:00"}, "unknown field"),
         (
             {
                 "order": 2,
-                "condition": "current",
+                "condition": "current_tool",
                 "material_type": "M",
                 "item_count": 1,
                 "started_at": START,
@@ -358,7 +373,7 @@ def _with_bad_second_entry(bad: dict, *, lookup=None) -> None:
             "cannot be given together",
         ),
         (
-            {"order": 2, "condition": "current", "material_type": "M", "procurement_id": 42},
+            {"order": 2, "condition": "current_tool", "material_type": "M", "procurement_id": 42},
             "only valid for condition 'system'",
         ),
     ],
