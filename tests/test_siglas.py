@@ -578,7 +578,8 @@ def _validar_bloco_lista_siglas(bloco: str, titulo: str) -> None:
         r"singlespace"
         r"|\\(?:singlespacing|setstretch|linespread|doublespacing|baselinestretch|fontsize)(?![A-Za-z])"
         r"|\\begin\{(?:spacing|doublespace)\}"
-        r"|\\setlength\{?\\baselineskip",
+        r"|\\(?:setlength|addtolength|advance)\s*\{?\s*\\baselineskip"
+        r"|\\baselineskip\s*=?\s*-?[\d.]",
         bloco,
     )
     assert proibido is None, (
@@ -1086,6 +1087,11 @@ def test_contraprova_espacamento_bloco_lista_siglas():
         r"\begin{spacing}{1.0}",
         r"\begin{doublespace}",
         r"\setlength{\baselineskip}{12pt}",
+        r"\setlength {\baselineskip}{12pt}",
+        r"\addtolength{\baselineskip}{-3pt}",
+        r"\baselineskip=12pt",
+        r"\baselineskip 12pt",
+        r"\advance\baselineskip by -3pt",
         r"\fontsize{12}{12}\selectfont",
     ):
         with pytest.raises(AssertionError):
