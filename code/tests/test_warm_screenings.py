@@ -6,8 +6,9 @@ from io import StringIO
 import pytest
 from django.core.management import call_command
 
+from ingestion.client import PncpResponseError
 from ingestion.models import PublicItem, RawRecord
-from pricing import candidates, views
+from pricing import candidates, screening_warmup, views
 from procurement.models import Procurement, RequestedItem
 from semantic_index.search import ScoredPublicItem
 
@@ -202,6 +203,87 @@ def test_warm_looks_up_a_public_item_shared_by_two_items_only_once(monkeypatch):
     call_command("warm_screenings", str(procurement.id), stdout=StringIO())
 
     assert lookups == [9102]
+
+
+@pytest.fixture
+def pauses(monkeypatch) -> list[float]:
+    """Record the waits between passes instead of sleeping."""
+    recorded: list[float] = []
+    monkeypatch.setattr(screening_warmup, "_pause", recorded.append)
+    return recorded
+
+
+def _lookup_that_fails_then_succeeds(failures: int, calls: list[int]):
+    def fake_lookup(public_item, timeout=None, fetch_fn=None):
+        calls.append(public_item.pk)
+        if len(calls) <= failures:
+            raise PncpResponseError("PNCP item results request failed with status 503", status=503)
+        return _awarded_result(10.0)
+
+    return fake_lookup
+
+
+def test_warm_retries_a_failed_lookup_in_later_passes_up_to_three_attempts(monkeypatch, pauses):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    pending = _make_public_item(9105, pending=True)
+    _search_returns(monkeypatch, pending)
+    calls: list[int] = []
+    monkeypatch.setattr(
+        candidates,
+        "fetch_item_results_network",
+        _lookup_that_fails_then_succeeds(failures=2, calls=calls),
+    )
+
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+
+    assert calls == [9105, 9105, 9105]
+    assert pauses == [screening_warmup.WARM_RETRY_WAIT_SECONDS] * 2
+    pending.refresh_from_db()
+    assert pending.awarded_unit_price == Decimal("10.00")
+
+
+def test_warm_gives_up_after_three_attempts_and_caches_no_failure(monkeypatch, pauses):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    pending = _make_public_item(9106, pending=True)
+    _search_returns(monkeypatch, pending)
+    calls: list[int] = []
+    monkeypatch.setattr(
+        candidates,
+        "fetch_item_results_network",
+        _lookup_that_fails_then_succeeds(failures=99, calls=calls),
+    )
+
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+
+    assert calls == [9106, 9106, 9106]
+    assert pauses == [screening_warmup.WARM_RETRY_WAIT_SECONDS] * 2
+    pending.refresh_from_db()
+    assert pending.awarded_unit_price is None
+    assert candidates.is_fetch_failure_cached(pending) is False
+
+
+def test_warm_retries_only_the_lookups_that_failed(monkeypatch, pauses):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    flaky = _make_public_item(9107, pending=True)
+    steady = _make_public_item(9108, pending=True)
+    _search_returns(monkeypatch, flaky, steady)
+    calls: list[int] = []
+
+    def fake_lookup(public_item, timeout=None, fetch_fn=None):
+        calls.append(public_item.pk)
+        if public_item.pk == 9107 and calls.count(9107) == 1:
+            raise PncpResponseError("PNCP item results request failed", status=500)
+        return _awarded_result(10.0)
+
+    monkeypatch.setattr(candidates, "fetch_item_results_network", fake_lookup)
+
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+
+    assert calls == [9107, 9108, 9107]
+    assert pauses == [screening_warmup.WARM_RETRY_WAIT_SECONDS]
 
 
 def test_warm_does_not_look_up_candidates_without_a_pending_result(monkeypatch):
