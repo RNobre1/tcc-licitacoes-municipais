@@ -1,5 +1,6 @@
 import os
 import plistlib
+import re
 import socket
 import subprocess
 import sys
@@ -109,3 +110,80 @@ def test_first_page_answers_without_the_database_for_an_anonymous_visitor():
     assert home.status_code == 302
     assert home["Location"].startswith("/accounts/login/")
     assert login.status_code == 200
+
+
+README = CODE_DIR / "README.md"
+FIELD_SECTION = "## Running the field test from a Mac"
+LAUNCHD_NAMES = [
+    "br.dev.rnobre.tcc-daily-index-update",
+    "br.dev.rnobre.tcc-quotation-map-timestamps",
+    "br.dev.rnobre.tcc-server",
+]
+
+
+def _section(text: str, heading: str) -> str:
+    start = text.index(heading)
+    end = text.find("\n## ", start + len(heading))
+    return text[start:] if end == -1 else text[start:end]
+
+
+def test_readme_field_test_section_covers_the_mac_steps():
+    """D30 item 6: the section names every step the field test depends on."""
+    section = _section(README.read_text(encoding="utf-8"), FIELD_SECTION)
+
+    for phrase in [
+        "plutil -lint",
+        "launchctl bootstrap",
+        "launchctl print",
+        "launchctl bootout",
+        "br.dev.rnobre.tcc-server.plist",
+        "br.dev.rnobre.tcc-quotation-map-timestamps.plist",
+        "git worktree add",
+        "chmod 600",
+        "uv sync --frozen",
+        "collectstatic",
+        "migrate",
+        "catch_up_daily_index",
+        "02:00 and 05:00",
+        "update_quotation_map_timestamps",
+        "FileVault",
+        "orbctl config set app.start_at_login true",
+        "caffeinate -s",
+        "make up",
+        "uv run --env-file .env python -m pytest",
+        "DYLD_",
+    ]:
+        assert phrase in section, f"field test section must mention {phrase!r}"
+
+
+def test_readme_copy_command_writes_three_plists_even_with_spaces_in_the_path(tmp_path):
+    """D30 item 6: the README sed command works when the checkout path contains spaces."""
+    readme = README.read_text(encoding="utf-8")
+    blocks = re.findall(r"```(?:sh|bash)\n(.*?)```", _section(readme, FIELD_SECTION), re.S)
+    copy_blocks = [block for block in blocks if 'REPO_CODE="' in block]
+    assert len(copy_blocks) == 1, "one copy block with REPO_CODE=... must exist"
+    script = copy_blocks[0]
+    assert "launchctl" not in script, "the copy block must not load anything"
+    example = "/Users/you/Documents/My Projects/tcc-checkout/code"
+    assert example in script
+
+    checkout = tmp_path / "My Projects" / "tcc checkout" / "code"
+    home = tmp_path / "home dir"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home)}
+    subprocess.run(
+        ["bash", "-c", script.replace(example, str(checkout))],
+        cwd=CODE_DIR,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    for name in LAUNCHD_NAMES:
+        target = home / "Library" / "LaunchAgents" / f"{name}.plist"
+        data = plistlib.loads(target.read_bytes())
+        assert data["Label"] == name
+        assert data["WorkingDirectory"] == str(checkout)
+        assert data["StandardOutPath"].startswith(str(home / "Library" / "Logs"))
+        assert "REPLACE_WITH" not in target.read_text(encoding="utf-8")
