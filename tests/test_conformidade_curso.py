@@ -21,12 +21,14 @@ tipográfica, porque depende da letra que começa e termina a linha.
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
 import pytest
 
-from scripts.medir_geometria_pdf import PONTO_POR_CM, medir
+from scripts.medir_geometria_pdf import PONTO_POR_CM, caixas, medir
+from tests import leitura_pdf
 from tests.execucao import executar
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -124,3 +126,64 @@ def test_corpo_de_letra_proximo_do_modelo(medidas: tuple[dict[str, float], dict[
         f"altura de letra: modelo {modelo['altura_letra']:.2f} pt, "
         f"nosso {nosso['altura_letra']:.2f} pt"
     )
+
+
+# --- Cabeçalho e rodapé -------------------------------------------------------
+
+PAGINAS_DA_SONDA = 12  # número e total com dois algarismos, o caso mais largo
+
+
+def _rodape_declarado() -> str:
+    """O texto de rodapé que o documento real pede ao estilo."""
+    achado = re.search(r"\\cursorodape\{([^}]*)\}", FONTE.read_text(encoding="utf-8"))
+    assert achado, "main-curso.tex não declara o texto do rodapé"
+    return achado.group(1)
+
+
+@pytest.fixture(scope="module")
+def sonda(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Páginas quase vazias com o estilo e o rodapé de verdade.
+
+    Fora do documento real de propósito: o que se mede é o cabeçalho e o rodapé,
+    sem depender do que o texto põe na página.
+    """
+    destino = tmp_path_factory.mktemp("rodape")
+    for pacote in (RAIZ / "texto" / "comum").glob("*.sty"):
+        shutil.copy(pacote, destino)
+    paginas = "\\newpage ".join(["Corpo."] * PAGINAS_DA_SONDA)
+    (destino / "sonda.tex").write_text(
+        "\\documentclass[12pt,a4paper]{article}\n\\usepackage{curso-tcc}\n"
+        f"\\cursorodape{{{_rodape_declarado()}}}\n"
+        f"\\begin{{document}}\n{paginas}\n\\cursofim\n\\end{{document}}\n",
+        encoding="utf-8",
+    )
+    return leitura_pdf.compilar(destino, "sonda.tex")
+
+
+@pytest.mark.lento
+def test_nada_se_sobrepoe_no_cabecalho_e_no_rodape(sonda: Path):
+    """Texto impresso sobre texto não se lê, qualquer que seja o conteúdo."""
+    palavras = caixas(sonda, 1, PAGINAS_DA_SONDA)
+    sobrepostas = [
+        f"página {a.pagina}: x {a.x0:.0f}-{a.x1:.0f} sobre x {b.x0:.0f}-{b.x1:.0f}, y {a.y0:.0f}"
+        for i, a in enumerate(palavras)
+        for b in palavras[i + 1 :]
+        if a.pagina == b.pagina
+        and min(a.x1, b.x1) - max(a.x0, b.x0) > 0.5
+        and min(a.y1, b.y1) - max(a.y0, b.y0) > 0.5
+    ]
+    assert sobrepostas == [], f"{len(sobrepostas)} sobreposições: {sobrepostas[:4]}"
+
+
+@pytest.mark.lento
+def test_toda_pagina_traz_o_numero_o_total_e_o_rodape(sonda: Path):
+    """Guarda do que o conserto de uma sobreposição não pode apagar."""
+    assert leitura_pdf.paginas(sonda) == PAGINAS_DA_SONDA
+    for n in range(1, PAGINAS_DA_SONDA + 1):
+        pagina = " ".join(leitura_pdf.texto_da_pagina(sonda, n).split())
+        for esperado in (
+            f"{n} de {PAGINAS_DA_SONDA}",
+            _rodape_declarado(),
+            "www.ufopa.edu.br",
+        ):
+            assert esperado in pagina, f"página {n} sem '{esperado}': {pagina}"
