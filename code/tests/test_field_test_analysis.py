@@ -456,3 +456,23 @@ def test_the_system_record_source_is_assigned_only_by_the_code():
         parse_surveys([_raw(1, "current_tool", hours=1, source="system_record")])
     with pytest.raises(ValueError, match="date_source"):
         parse_surveys([_typed_system("system_record")])
+
+
+def test_a_procurement_listed_twice_is_refused_with_both_positions():
+    def lookup(_pid: int) -> PriceSurveyRecord:
+        return PriceSurveyRecord(
+            started_at=datetime(2026, 1, 5, 11, 0, tzinfo=UTC),
+            closed_at=datetime(2026, 1, 5, 15, 0, tzinfo=UTC),
+            item_count=2,
+        )
+
+    raw = [
+        {"order": 1, "condition": "system", "material_type": "M", "procurement_id": 987654},
+        {"order": 2, "condition": "system", "material_type": "M", "procurement_id": 987654},
+    ]
+
+    with pytest.raises(ValueError, match="position 2") as excinfo:
+        parse_surveys(raw, lookup=lookup)
+
+    assert "position 1" in str(excinfo.value)
+    assert "987654" not in str(excinfo.value)

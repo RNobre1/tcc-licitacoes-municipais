@@ -416,3 +416,15 @@ def test_analyze_refuses_an_unknown_top_level_field(field_test_data, tmp_path):
 
     with pytest.raises(CommandError, match="unknown top-level field"):
         _run("analyze_field_test", "--log", str(log))
+
+
+def test_analyze_refuses_a_procurement_listed_twice_with_both_positions(field_test_data, tmp_path):
+    data = json.loads(field_test_data["log"].read_text(encoding="utf-8"))
+    repeated = dict(data["surveys"][0], order=5)  # the same procurement as position 1
+    data["surveys"].append(repeated)
+    log = _write_json(tmp_path / "repetido.json", data)
+
+    with pytest.raises(CommandError, match="position 5") as excinfo:
+        _run("analyze_field_test", "--log", str(log))
+
+    assert "position 1" in str(excinfo.value)
