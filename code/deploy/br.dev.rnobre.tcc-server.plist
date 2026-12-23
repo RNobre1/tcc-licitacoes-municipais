@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>br.dev.rnobre.tcc-server</string>
+
+    <!-- caffeinate -i keeps the Mac from idle sleep while the server runs; -s only holds on power. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-is</string>
+        <string>/opt/homebrew/bin/uv</string>
+        <string>run</string>
+        <string>--env-file</string>
+        <string>.env</string>
+        <string>python</string>
+        <string>-m</string>
+        <string>config.server</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/REPLACE_WITH_PATH_TO_REPO/code</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart whenever the server exits, including a crash or a database that is down at start. -->
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>/REPLACE_WITH_HOME/Library/Logs/tcc-server.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/REPLACE_WITH_HOME/Library/Logs/tcc-server.err.log</string>
+</dict>
+</plist>
