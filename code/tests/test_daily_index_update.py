@@ -13,12 +13,18 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import OperationalError
+from django.db import IntegrityError, OperationalError
 from django.utils import timezone
 from qdrant_client import models
 
 from ingestion.builder import build_public_items
 from ingestion.models import PublicItem, RawRecord
+from semantic_index.daily_update import (
+    StopFlag,
+    format_daily_log_entry,
+    pending_daily_days,
+    run_catch_up,
+)
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 from tests.fake_embedding_model import FakeEmbeddingModel
 
@@ -1917,3 +1923,195 @@ def test_a_stop_during_a_purchase_stops_its_next_item_page(monkeypatch):
     )
 
     assert item_pages == [1]
+
+
+def _purchases_transport(items_by_seq: dict[int, list[dict]]):
+    """Serve one 2026-12-20 publication per purchase (CNPJ 00000000000001) and its items."""
+
+    def transport(url: str, params: dict | None = None):
+        if "/contratacoes/publicacao" in url:
+            if (params or {}).get("codigoModalidadeContratacao") == 6:
+                return 200, {
+                    "data": [_pub(seq) for seq in items_by_seq],
+                    "totalRegistros": len(items_by_seq),
+                    **ENVELOPE,
+                }
+            return 204, None
+        for seq, items in items_by_seq.items():
+            if f"/compras/2026/{seq}/" in url:
+                if url.endswith("/quantidade"):
+                    return 200, len(items)
+                if url.endswith("/itens"):
+                    return 200, items
+        return 404, {}
+
+    return transport
+
+
+def _last_log_entry(log_file: Path) -> dict:
+    return json.loads(log_file.read_text(encoding="utf-8").strip().splitlines()[-1])
+
+
+@pytest.mark.django_db
+def test_update_daily_index_negative_item_number_closes_day_as_success(tmp_path: Path):
+    """D30(5): a purchase whose only problem is a negative numeroItem is kept apart; the day succeeds."""
+    transport = _purchases_transport(
+        {
+            1: [_item_payload(1), _item_payload(2)],
+            2: [_item_payload(1), _item_payload(-3, desc="SECRET_INVALID_ITEM_MARKER")],
+        }
+    )
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+    out = io.StringIO()
+    err = io.StringIO()
+
+    with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=out,
+            stderr=err,
+        )
+
+    entry = _last_log_entry(log_file)
+    assert entry["status"] == "success"
+    assert entry["failures"] == []
+    assert [p["pncp_key"] for p in entry["invalid_purchases"]] == ["00000000000001/2026/2"]
+    assert "-3" in entry["invalid_purchases"][0]["reason"]
+    assert entry["counts"]["purchases_invalid"] == 1
+    assert entry["counts"]["build_failed_purchases"] == 0
+    assert entry["counts"]["items_built"] == 2
+    assert PublicItem.objects.filter(published_on=date(2026, 12, 20)).count() == 2
+    assert "Invalid purchases: 1" in out.getvalue()
+    assert "00000000000001/2026/2" in out.getvalue()
+    assert "SECRET_INVALID_ITEM_MARKER" not in log_file.read_text(encoding="utf-8")
+    assert "SECRET_INVALID_ITEM_MARKER" not in out.getvalue() + err.getvalue()
+
+
+@pytest.mark.django_db
+def test_catch_up_closes_old_partial_failure_left_by_a_negative_item(tmp_path: Path):
+    """D30(5): an old partial_failure from the IntegrityError of a negative item closes on the retry."""
+    transport = _purchases_transport(
+        {
+            1: [_item_payload(1)],
+            2: [_item_payload(1), _item_payload(-3)],
+        }
+    )
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+    old_entry = {
+        "target_date": "2026-12-20",
+        "started_at": "2026-12-21T02:00:00-03:00",
+        "finished_at": "2026-12-21T02:05:00-03:00",
+        "duration_seconds": 300.0,
+        "status": "partial_failure",
+        "modalities": [6],
+        "collection_name": "old",
+        "counts": {},
+        "failures": [
+            {
+                "stage": "build_public_items",
+                "pncp_key": "00000000000001/2026/2",
+                "control": None,
+                "reason": "IntegrityError",
+            }
+        ],
+    }
+    log_file.write_text(json.dumps(old_entry) + "\n", encoding="utf-8")
+    until = date(2026, 12, 20)
+    assert pending_daily_days(log_file, until=until) == [(until, "partial_failure")]
+
+    with patch("semantic_index.get_qdrant_client", return_value=mock_qdrant):
+        result = run_catch_up(
+            until=until,
+            log_path=log_file,
+            stop=StopFlag(),
+            stdout_write=lambda _message: None,
+            stderr_write=lambda _message: None,
+            transport=transport,
+            embedding_model=fake_model,
+            qdrant_client=mock_qdrant,
+        )
+
+    assert result.partial_days == []
+    assert result.entries[-1]["status"] == "success"
+    assert pending_daily_days(log_file, until=until) == []
+
+
+@pytest.mark.django_db
+def test_update_daily_index_other_integrity_error_stays_partial_failure(
+    tmp_path: Path, monkeypatch
+):
+    """D30(5) guard: an IntegrityError with another cause keeps the day as partial_failure."""
+    transport = _purchases_transport({1: [_item_payload(1)], 2: [_item_payload(1)]})
+    through_manager = PublicItem.raw_records.through.objects
+    original_bulk_create = through_manager.bulk_create
+
+    def failing_for_purchase_2(objs, *args, **kwargs):
+        rows = list(objs)
+        if rows and PublicItem.objects.filter(pk=rows[0].publicitem_id, purchase_sequence=2):
+            raise IntegrityError('duplicate key value violates unique constraint "synthetic"')
+        return original_bulk_create(rows, *args, **kwargs)
+
+    monkeypatch.setattr(through_manager, "bulk_create", failing_for_purchase_2)
+    fake_model = FakeEmbeddingModel(name="test-a3-model", revision="rev1", dimension=16)
+    mock_qdrant = _make_memory_qdrant()
+    log_file = tmp_path / "daily_runs.jsonl"
+
+    with (
+        patch("semantic_index.get_qdrant_client", return_value=mock_qdrant),
+        pytest.raises(CommandError, match="1 failure"),
+    ):
+        call_command(
+            "update_daily_index",
+            date="2026-12-20",
+            transport=transport,
+            embedding_model=fake_model,
+            log_file=str(log_file),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+
+    entry = _last_log_entry(log_file)
+    assert entry["status"] == "partial_failure"
+    assert [failure["reason"] for failure in entry["failures"]] == ["IntegrityError"]
+    assert entry.get("invalid_purchases", []) == []
+    assert entry["counts"].get("purchases_invalid", 0) == 0
+
+
+def test_format_daily_log_entry_lists_invalid_purchases_and_reads_old_records():
+    new_entry = {
+        "target_date": "2026-12-20",
+        "status": "success",
+        "counts": {"purchases_invalid": 1},
+        "failures": [],
+        "invalid_purchases": [
+            {"pncp_key": "00000000000001/2026/2", "reason": "numeroItem -3 is not an integer"}
+        ],
+    }
+    text = format_daily_log_entry(new_entry)
+    assert "Invalid purchases (1)" in text
+    assert "00000000000001/2026/2: numeroItem -3 is not an integer" in text
+
+    old_entry = {
+        "target_date": "2026-12-19",
+        "status": "partial_failure",
+        "counts": {"purchases_fetched": 3},
+        "failures": [
+            {
+                "stage": "build_public_items",
+                "pncp_key": "00000000000001/2026/2",
+                "control": None,
+                "reason": "IntegrityError",
+            }
+        ],
+    }
+    old_text = format_daily_log_entry(old_entry)
+    assert "Invalid purchases: none" in old_text
+    assert "IntegrityError" in old_text
