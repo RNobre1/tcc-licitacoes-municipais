@@ -76,6 +76,21 @@ def caixas_de_palavra(pdf: Path, pagina: int) -> list[tuple[float, float, float,
     ]
 
 
+def saltos_de_linha(pdf: Path, pagina: int) -> list[float]:
+    """Distâncias verticais entre linhas de texto consecutivas, em pontos.
+
+    A linha é reconhecida pela base das caixas de palavra. Bases a menos de 3 pt
+    uma da outra são a mesma linha: a extração arredonda, e uma troca de fonte no
+    meio da linha desloca a base em décimos de ponto.
+    """
+    bases = sorted(y1 for _, _, _, y1 in caixas_de_palavra(pdf, pagina))
+    linhas: list[float] = []
+    for base in bases:
+        if not linhas or base - linhas[-1] > 3.0:
+            linhas.append(base)
+    return [abaixo - acima for acima, abaixo in zip(linhas, linhas[1:], strict=False)]
+
+
 def texto_da_pagina(pdf: Path, pagina: int) -> str:
     """Texto de uma única página, preservando a disposição."""
     exige("pdftotext")

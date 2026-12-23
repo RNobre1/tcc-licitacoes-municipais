@@ -16,6 +16,7 @@ E o resto com:
 from __future__ import annotations
 
 import re
+import statistics
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,71 @@ def test_margem_direita_respeita_o_manifesto(pdf: Path):
     maior_x = max(x1 for _, _, x1, _ in caixas)
     assert maior_x <= limite + FOLGA_PROTRUSAO_PT, (
         f"texto invade a margem direita: {maior_x:.1f}pt > {limite:.1f}pt"
+    )
+
+
+# --- Espaçamento vertical -----------------------------------------------------
+
+# O TeX mede em pontos de 1/72,27 de polegada, e o PDF, em pontos de 1/72.
+PT_DO_TEX_NO_PDF = 72 / 72.27
+
+# Entrelinha simples da classe `article` em corpo 12. É a do LaTeX, e não do
+# guia, que diz "espaço simples" sem dar medida.
+ENTRELINHA_SIMPLES = 14.5 * PT_DO_TEX_NO_PDF
+
+FOLGA_ENTRELINHA_PT = 0.6
+
+
+def _paginas_da_lista_de_referencias(pdf: Path) -> list[int]:
+    total = leitura_pdf.paginas(pdf)
+    for n in range(total, 0, -1):
+        if re.search(r"^\s*REFERÊNCIAS\s*$", leitura_pdf.texto_da_pagina(pdf, n), re.MULTILINE):
+            return list(range(n, total + 1))
+    return []
+
+
+def test_corpo_do_texto_sai_em_espaco_um_e_meio(pdf: Path):
+    """Guia, 2.4: o texto em 1,5 entre linhas.
+
+    A medida é a do pacote `setspace`, que conta 1,5 sobre o corpo da letra. Vale
+    a distância mais comum entre linhas, porque título, tabela e nota têm a sua.
+    """
+    esperado = 1.5 * float(normas_ufopa.valor("corpo_fonte_pt")) * PT_DO_TEX_NO_PDF
+    referencias = _paginas_da_lista_de_referencias(pdf)
+    ultima = referencias[0] if referencias else leitura_pdf.paginas(pdf) + 1
+    saltos = [
+        round(salto, 1)
+        for pagina in range(1, ultima)
+        for salto in leitura_pdf.saltos_de_linha(pdf, pagina)
+    ]
+    mais_comum = statistics.mode(saltos)
+    assert mais_comum == pytest.approx(esperado, abs=FOLGA_ENTRELINHA_PT), (
+        f"entrelinha do corpo: {mais_comum:.1f} pt, esperado {esperado:.1f} pt"
+    )
+
+
+def test_referencias_saem_em_espaco_simples_com_uma_linha_em_branco(pdf: Path):
+    """Guia, 2.4: referências em espaço simples, separadas por um espaço simples.
+
+    Dentro de uma entrada, a distância é a entrelinha simples; entre duas, é o
+    dobro, que é uma linha simples em branco.
+    """
+    paginas = _paginas_da_lista_de_referencias(pdf)
+    if not paginas:
+        pytest.skip("documento sem lista de referências")
+    # O primeiro salto da lista é o do título, que segue outra regra.
+    saltos = [salto for pagina in paginas for salto in leitura_pdf.saltos_de_linha(pdf, pagina)][1:]
+    dentro = [salto for salto in saltos if salto < 1.5 * ENTRELINHA_SIMPLES]
+    entre = [salto for salto in saltos if 1.5 * ENTRELINHA_SIMPLES <= salto < 40]
+    assert dentro and entre, "lista de referências curta demais para medir"
+    assert statistics.median(dentro) == pytest.approx(
+        ENTRELINHA_SIMPLES, abs=FOLGA_ENTRELINHA_PT
+    ), f"dentro da referência: {statistics.median(dentro):.1f} pt"
+    assert statistics.median(entre) == pytest.approx(
+        2 * ENTRELINHA_SIMPLES, abs=FOLGA_ENTRELINHA_PT
+    ), (
+        f"entre referências: {statistics.median(entre):.1f} pt, "
+        f"esperado {2 * ENTRELINHA_SIMPLES:.1f} pt (uma linha simples em branco)"
     )
 
 
