@@ -44,7 +44,7 @@ class Command(BaseCommand):
             start=start_date,
             end=end_date,
             failed_purchases_file=failed_purchases_file,
-            on_error=self.stderr.write,
+            on_error=lambda msg, _exc: self.stderr.write(msg),
         )
         elapsed = time.monotonic() - start_time
 

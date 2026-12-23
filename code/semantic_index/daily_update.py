@@ -27,7 +27,7 @@ from django.db import transaction
 from django.utils import timezone
 
 import semantic_index
-from ingestion.builder import build_public_items
+from ingestion.builder import InvalidItemNumberError, build_public_items
 from ingestion.client import (
     DEFAULT_PNCP_BASE_URL,
     PncpResponseError,
@@ -532,6 +532,13 @@ def format_daily_log_entry(entry: dict[str, Any]) -> str:
         f"Points indexed: {counts.get('points_indexed', 0)}",
         f"Points skipped (already indexed): {counts.get('points_skipped', 0)}",
     ]
+    invalid_purchases = entry.get("invalid_purchases") or []
+    if not invalid_purchases:
+        lines.append("Invalid purchases: none")
+    else:
+        lines.append(f"Invalid purchases ({len(invalid_purchases)}), not counted as failures:")
+        for idx, invalid in enumerate(invalid_purchases, start=1):
+            lines.append(f"  {idx}. {invalid.get('pncp_key')}: {invalid.get('reason')}")
     if not failures:
         lines.append("Failures: none")
     else:
@@ -766,6 +773,9 @@ def run_daily_index_update(
     points_indexed = 0
     points_skipped = 0
     failures: list[dict[str, Any]] = []
+    # Purchases with an invalid numeroItem: isolated like failures, but they do not make the day
+    # partial. Only the exception class decides which list a build error goes to.
+    invalid_purchases: list[dict[str, Any]] = []
     fatal_error: BaseException | None = None
     interrupted = False
 
@@ -979,7 +989,11 @@ def run_daily_index_update(
             items_in_slice = items_fetched
         else:
             # Stage 2: Build PublicItem records strictly for target_dt
-            def _on_build_error(msg: str) -> None:
+            def _on_build_error(msg: str, exc: Exception) -> None:
+                if isinstance(exc, InvalidItemNumberError):
+                    err_out(f"Invalid purchase {exc.pncp_key}: {exc}")
+                    invalid_purchases.append({"pncp_key": exc.pncp_key, "reason": str(exc)})
+                    return
                 match = _BUILD_FAIL_RE.match(msg)
                 if match:
                     key = match.group("key")
@@ -1030,7 +1044,7 @@ def run_daily_index_update(
                 raise fatal_error from exc
 
             items_built = build_res.built_count
-            build_failed_purchases = build_res.failed_count
+            build_failed_purchases = build_res.failed_count - len(invalid_purchases)
 
             # Stage 3: Index ONLY target_dt's PublicItem slice in Qdrant
             items_qs = PublicItem.objects.filter(published_on=target_dt).order_by("pk")
@@ -1121,12 +1135,14 @@ def run_daily_index_update(
                 "items_with_result": items_with_result,
                 "items_built": items_built,
                 "build_failed_purchases": build_failed_purchases,
+                "purchases_invalid": len(invalid_purchases),
                 "items_in_slice": items_in_slice,
                 "points_indexed": points_indexed,
                 "points_skipped": points_skipped,
                 "purchases_without_items_404": purchases_without_items_404,
             },
             "failures": failures,
+            "invalid_purchases": invalid_purchases,
         }
         if not dry_run:
             try:
@@ -1157,6 +1173,9 @@ def run_daily_index_update(
     out(f"Points skipped (already indexed): {points_skipped}")
     out(f"Purchases without items (PNCP 404): {purchases_without_items_404}")
     out(f"Failures: {len(failures)}")
+    out(f"Invalid purchases: {len(invalid_purchases)}")
+    for invalid in invalid_purchases:
+        out(f"  {invalid['pncp_key']}: {invalid['reason']}")
     out(f"Elapsed: {duration_seconds:.2f}s")
 
     if interrupted:

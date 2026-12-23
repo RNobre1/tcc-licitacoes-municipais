@@ -1543,7 +1543,7 @@ def _raw_item(num, desc="DEMO-Item") -> dict:
 @pytest.mark.integration
 @pytest.mark.django_db
 def test_build_public_items_isolates_negative_item_number_as_invalid_purchase(tmp_path):
-    """D30(5): a negative numeroItem isolates its purchase before the database, without the description."""
+    """D30(5): a negative numeroItem isolates its purchase before the database, no description."""
     _seed_items_by_purchase(
         {
             1: [_raw_item(1)],

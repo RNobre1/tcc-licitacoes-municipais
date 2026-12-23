@@ -1954,7 +1954,7 @@ def _last_log_entry(log_file: Path) -> dict:
 
 @pytest.mark.django_db
 def test_update_daily_index_negative_item_number_closes_day_as_success(tmp_path: Path):
-    """D30(5): a purchase whose only problem is a negative numeroItem is kept apart; the day succeeds."""
+    """D30(5): a purchase whose only problem is a negative numeroItem; the day succeeds."""
     transport = _purchases_transport(
         {
             1: [_item_payload(1), _item_payload(2)],
@@ -1995,7 +1995,7 @@ def test_update_daily_index_negative_item_number_closes_day_as_success(tmp_path:
 
 @pytest.mark.django_db
 def test_catch_up_closes_old_partial_failure_left_by_a_negative_item(tmp_path: Path):
-    """D30(5): an old partial_failure from the IntegrityError of a negative item closes on the retry."""
+    """D30(5): an old partial_failure from a negative item's IntegrityError closes on the retry."""
     transport = _purchases_transport(
         {
             1: [_item_payload(1)],
