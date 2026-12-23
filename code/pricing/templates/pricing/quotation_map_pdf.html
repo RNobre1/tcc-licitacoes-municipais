@@ -109,6 +109,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   </tbody>
 </table>
 
+<h2>3. Itens</h2>
 {% for item in itens %}
 <div class="item">
   <h2>3.{{ item.numero }} Item {{ item.numero }}: {{ item.nome }}</h2>
@@ -160,7 +161,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     <dt>Menor valor</dt><dd>{{ item.menor_valor }}</dd>
     <dt>Método</dt><dd>{{ item.metodo }} ({{ item.origem_metodo }})</dd>
     <dt>Faixa do critério</dt><dd>de {{ item.faixa_inferior }} a {{ item.faixa_superior }}</dd>
-    <dt>Preços contados</dt><dd>{{ item.contagem_inicial }} na triagem; {{ item.contagem_restante }} após a desconsideração</dd>
+    <dt>Preços contados</dt><dd>{{ item.contagem_inicial }} na triagem; {{ item.contagem_restante }} no cálculo</dd>
     <dt>Justificativa do método</dt><dd>{{ item.justificativa_troca_metodo }}</dd>
     <dt>Justificativa do conjunto</dt><dd>{{ item.justificativa_conjunto }}</dd>
   </dl>

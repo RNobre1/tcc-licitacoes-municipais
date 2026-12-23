@@ -489,3 +489,31 @@ def test_numeric_headers_are_right_aligned_like_their_values(issuer, monkeypatch
     html = captured[-1]
     assert re.search(r"th\.num\s*,\s*td\.num\s*\{[^}]*text-align:\s*right", html)
     assert '<th class="num">Preço</th>' in html
+
+
+def test_items_start_under_a_section_title_after_the_summary(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    html = captured[-1]
+    title = html.index("<h2>3. Itens</h2>")
+    assert html.index("<h2>2. Quadro-resumo</h2>") < title < html.index('<div class="item">')
+
+
+def test_price_counts_say_what_entered_the_calculation(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(prices=("27.80", "27.90", "28.00", "27.85", "900.00")), issuer)
+
+    html = captured[-1]
+    assert "5 na triagem; 4 no cálculo" in html
+    assert "após a desconsideração" not in html
+
+
+def test_source_text_starts_with_a_capital_letter(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    assert "<dd>Contratações públicas similares" in captured[-1]

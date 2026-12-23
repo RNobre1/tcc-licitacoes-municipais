@@ -133,6 +133,11 @@ def _timezone_note(instant: datetime.datetime) -> str:
     return f"Datas e horas na {ORGANIZATION_TIMEZONE_LABEL}, UTC{sign}{abs(hours)}"
 
 
+def _capitalized(value: str) -> str:
+    """Capital first letter for display only; the canonical text keeps the stored wording."""
+    return value[:1].upper() + value[1:]
+
+
 def _criterion_number(value: Any) -> str:
     return _brazilian_decimal(str(value), min_places=0)
 
@@ -224,7 +229,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "responsavel": payload[k.RESPONSAVEL],
         "metodo": _wording(methodology[k.METODO], _METHOD_BY_SLUG),
         "justificativa": _text(methodology[k.JUSTIFICATIVA]),
-        "fonte": methodology[k.FONTE],
+        "fonte": _capitalized(methodology[k.FONTE]),
         "criterio_nome": criterion[k.NOME],
         "criterio_explicacao": _criterion_sentence(criterion),
         "criterio_limiar": _criterion_number(criterion[k.LIMIAR_DESVIO]),
