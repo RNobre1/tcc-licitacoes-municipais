@@ -27,7 +27,7 @@ from pricing.canonical_form import (
     CanonicalDocument,
 )
 from pricing.estimation import CalculationPriceStatus, EstimationMethod, EstimationMethodSource
-from pricing.formatting import format_survey_instant
+from pricing.formatting import ORGANIZATION_TIMEZONE, ORGANIZATION_TIMEZONE_LABEL
 from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
 
@@ -119,6 +119,20 @@ def _date_br(value: str | None) -> str:
     return datetime.date.fromisoformat(value).strftime("%d/%m/%Y")
 
 
+def _instant_br(value: datetime.datetime | None) -> str:
+    """Date and clock time in the organization's timezone; the header states the zone."""
+    if value is None:
+        return NOT_INFORMED
+    local = value.astimezone(ORGANIZATION_TIMEZONE)
+    return f"{local:%d/%m/%Y}, às {local:%Hh%M}"
+
+
+def _timezone_note(instant: datetime.datetime) -> str:
+    hours = int(instant.astimezone(ORGANIZATION_TIMEZONE).utcoffset().total_seconds() // 3600)
+    sign = "−" if hours < 0 else "+"
+    return f"Datas e horas na {ORGANIZATION_TIMEZONE_LABEL}, UTC{sign}{abs(hours)}"
+
+
 def _criterion_number(value: Any) -> str:
     return _brazilian_decimal(str(value), min_places=0)
 
@@ -156,7 +170,7 @@ def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
         "preco": _money(entry[k.PRECO_CALCULO]),
         "situacao": _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
         "endereco_portal": prov[k.ENDERECO_PORTAL],
-        "consultado_em": format_survey_instant(_parse_utc(prov[k.CONSULTADO_EM])),
+        "consultado_em": _instant_br(_parse_utc(prov[k.CONSULTADO_EM])),
     }
 
 
@@ -203,9 +217,10 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "banner": DEMONSTRATION_BANNER,
         "rodape": f"Versão {version} · resumo {short_digest}",
         "versao": version,
-        "emitido_em": format_survey_instant(document.issued_at),
-        "iniciada_em": format_survey_instant(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
-        "encerrada_em": format_survey_instant(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
+        "nota_fuso": _timezone_note(document.issued_at),
+        "emitido_em": _instant_br(document.issued_at),
+        "iniciada_em": _instant_br(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
+        "encerrada_em": _instant_br(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
         "responsavel": payload[k.RESPONSAVEL],
         "metodo": _wording(methodology[k.METODO], _METHOD_BY_SLUG),
         "justificativa": _text(methodology[k.JUSTIFICATIVA]),

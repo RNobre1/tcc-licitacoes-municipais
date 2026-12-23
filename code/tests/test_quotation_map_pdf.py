@@ -445,3 +445,14 @@ def test_method_and_its_source_are_written_in_portuguese_labels(issuer, monkeypa
     assert context["metodo"] == "Média"
     assert context["itens"][0]["metodo"] == "Média"
     assert context["itens"][0]["origem_metodo"] == "método da pesquisa"
+
+
+def test_timezone_is_stated_once_in_the_header_and_not_after_each_date(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    html = captured[-1]
+    assert html.count("Datas e horas na hora legal do Pará, UTC−3") == 1
+    assert "(hora legal do Pará" not in html
+    assert re.search(r"\d{2}/\d{2}/\d{4}, às \d{2}h\d{2}", html)
