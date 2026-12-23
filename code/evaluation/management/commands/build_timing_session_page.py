@@ -4,7 +4,11 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from evaluation.battery.timing_session_page import PAIR_ORDERS, build_timing_session_page
+from evaluation.battery.timing_session_page import (
+    DEFAULT_PAIR_ORDER,
+    PAIR_ORDERS,
+    build_timing_session_page,
+)
 
 
 class Command(BaseCommand):
@@ -33,13 +37,12 @@ class Command(BaseCommand):
         parser.add_argument(
             "--pair-order",
             choices=PAIR_ORDERS,
-            default="per-pair",
+            default=DEFAULT_PAIR_ORDER,
             help=(
-                "per-pair (default): one coin per pair for the order of its two blocks. "
-                "per-session: one coin for the whole session, so every pair starts with the same "
-                "condition. When every block has a pair (as with 23 and 17 items), no more than "
-                "three items of one condition follow each other; an unpaired block can make a "
-                "longer run."
+                "per-session (default): one coin for the whole session, so every pair starts with "
+                "the same condition. When every block has a pair (as with 23 and 17 items), no "
+                "more than three items of one condition follow each other; an unpaired block can "
+                "make a longer run. per-pair: one coin per pair for the order of its two blocks."
             ),
         )
         parser.add_argument(
