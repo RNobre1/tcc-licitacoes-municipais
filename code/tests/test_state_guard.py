@@ -43,6 +43,28 @@ def test_removing_a_file_of_the_real_state_directory_is_refused():
         MISSING.unlink()
 
 
+def test_truncating_a_file_of_the_real_state_directory_is_refused():
+    with pytest.raises(RealStateBlocked):
+        os.truncate(MISSING, 0)
+
+
+def test_the_directory_itself_is_refused():
+    """shutil.rmtree opens the directory first, so this is what keeps it from being removed."""
+    with pytest.raises(RealStateBlocked):
+        os.open(REAL_STATE_DIR, os.O_RDONLY)
+
+
+def test_an_indirect_path_to_the_real_state_directory_is_refused():
+    indirect = f"{REAL_STATE_DIR.parent}/other/../{REAL_STATE_DIR.name}/{MISSING.name}"
+    with pytest.raises(RealStateBlocked):
+        Path(indirect).read_text(encoding="utf-8")
+
+
+def test_a_sibling_with_the_same_prefix_is_allowed():
+    with pytest.raises(FileNotFoundError):
+        Path(f"{REAL_STATE_DIR}-other/file-that-does-not-exist").read_text(encoding="utf-8")
+
+
 def test_a_temporary_home_is_allowed(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     log = default_daily_log_path()

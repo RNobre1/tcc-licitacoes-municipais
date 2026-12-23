@@ -7,7 +7,8 @@ open, rename or removal inside that directory raises RealStateBlocked before it 
 The directory is the one HOME points to at install time, so a test that sets HOME to a temporary
 directory is not affected, and a default path computed at import time is still covered.
 
-Known limit: a child process has its own interpreter and is not covered; give it its own HOME.
+Known limits: a child process has its own interpreter, so give it its own HOME; a symbolic link
+to the directory and the same path in another letter case are not recognized.
 """
 
 from __future__ import annotations
@@ -43,7 +44,10 @@ def _is_real_state(path: object) -> bool:
 
 
 def _refuse_real_state(event: str, args: tuple[object, ...]) -> None:
-    for position in _PATH_ARGUMENTS.get(event, ()):
+    # Python also reports every id() call here, so the common case has to return at once.
+    if event not in _PATH_ARGUMENTS:
+        return
+    for position in _PATH_ARGUMENTS[event]:
         path = args[position]
         if _is_real_state(path):
             raise RealStateBlocked(os.fsdecode(path))
