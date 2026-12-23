@@ -167,9 +167,9 @@ def test_numbers_are_brazilian_in_the_pdf_html(issuer, monkeypatch):
     assert "R$ 27.90" not in html
 
 
-def test_missing_source_quantity_renders_not_informed_in_the_price_row():
+def _provenance() -> dict:
     k = CANONICAL_KEYS
-    provenance = {
+    return {
         k.ORGAO: "Prefeitura Fictícia A",
         k.CNPJ_ORGAO: "10000000000001",
         k.UNIDADE_COMPRADORA: "Secretaria fictícia",
@@ -189,14 +189,20 @@ def test_missing_source_quantity_renders_not_informed_in_the_price_row():
         k.ENDERECO_API_RESULTADO: "https://pncp.gov.br/api/pncp/v1/x",
         k.CONSULTADO_EM: "2026-11-02T10:10:00Z",
     }
-    entry = {
+
+
+def _price_entry(situacao: str) -> dict:
+    k = CANONICAL_KEYS
+    return {
         k.ID_CANDIDATO: 1,
         k.PRECO_CALCULO: "27.8",
-        k.SITUACAO: "utilizado",
-        k.PROCEDENCIA: provenance,
+        k.SITUACAO: situacao,
+        k.PROCEDENCIA: _provenance(),
     }
 
-    row = quotation_map_pdf._price_row(entry)
+
+def test_missing_source_quantity_renders_not_informed_in_the_price_row():
+    row = quotation_map_pdf._price_row(_price_entry("usado"))
 
     assert row["quantidade_origem"] == quotation_map_pdf.NOT_INFORMED
     assert row["preco"] == "R$ 27,80"
@@ -413,3 +419,29 @@ def test_price_count_is_the_number_that_entered_the_calculation(issuer, monkeypa
 
     item = contexts[-1]["resumo"][0]
     assert item["precos_no_calculo"] == 4
+
+
+@pytest.mark.parametrize(
+    ("situacao", "wording"),
+    [
+        ("usado", "Usado no cálculo"),
+        ("descartado-pelo-criterio", "Descartado: fora da faixa do critério"),
+        ("sinalizado", "Sinalizado: possível discrepante"),
+        ("desconsiderado", "Desconsiderado pela servidora"),
+    ],
+)
+def test_price_situation_is_written_with_the_wording_of_the_screen(situacao, wording):
+    row = quotation_map_pdf._price_row(_price_entry(situacao))
+
+    assert row["situacao"] == wording
+
+
+def test_method_and_its_source_are_written_in_portuguese_labels(issuer, monkeypatch):
+    contexts = _capture_context(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    context = contexts[-1]
+    assert context["metodo"] == "Média"
+    assert context["itens"][0]["metodo"] == "Média"
+    assert context["itens"][0]["origem_metodo"] == "método da pesquisa"

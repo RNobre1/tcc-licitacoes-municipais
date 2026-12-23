@@ -10,6 +10,7 @@ import datetime
 import io
 import logging
 import re
+from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -18,9 +19,17 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.template.loader import render_to_string
 
-from pricing.canonical_form import CANONICAL_KEYS, CanonicalDocument
+from pricing.canonical_form import (
+    CANONICAL_KEYS,
+    PT_METHOD,
+    PT_METHOD_SOURCE,
+    PT_PRICE_STATUS,
+    CanonicalDocument,
+)
+from pricing.estimation import CalculationPriceStatus, EstimationMethod, EstimationMethodSource
 from pricing.formatting import format_survey_instant
 from pricing.issuance import PdfRendererUnavailable
+from pricing.models import ESTIMATION_METHOD_CHOICES
 
 ATTACHMENT_NAME = "dados-da-pesquisa.json"
 PDF_VARIANT = "pdf/a-3u"
@@ -30,6 +39,27 @@ TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
+
+# Wording of the screen for each price situation, keyed by the status enum so a new status
+# fails the type check until it gets a sentence here.
+_SITUATION_WORDING: Mapping[CalculationPriceStatus, str] = {
+    CalculationPriceStatus.USED: "Usado no cálculo",
+    CalculationPriceStatus.DISCARDED: "Descartado: fora da faixa do critério",
+    CalculationPriceStatus.FLAGGED: "Sinalizado: possível discrepante",
+    CalculationPriceStatus.MANUALLY_DISREGARDED: "Desconsiderado pela servidora",
+}
+_METHOD_SOURCE_WORDING: Mapping[EstimationMethodSource, str] = {
+    EstimationMethodSource.SURVEY: "método da pesquisa",
+    EstimationMethodSource.ITEM: "método deste item",
+}
+# The canonical form stores Portuguese slugs; these tables are read from the same enums.
+_SITUATION_BY_SLUG = {PT_PRICE_STATUS[status]: text for status, text in _SITUATION_WORDING.items()}
+_METHOD_BY_SLUG = {
+    PT_METHOD[EstimationMethod(value)]: label for value, label in ESTIMATION_METHOD_CHOICES
+}
+_METHOD_SOURCE_BY_SLUG = {
+    PT_METHOD_SOURCE[source]: text for source, text in _METHOD_SOURCE_WORDING.items()
+}
 
 
 class _FontLoadWatch(logging.Handler):
@@ -70,6 +100,11 @@ def _number(value: str | None) -> str:
 
 def _text(value: str | None) -> str:
     return value if value else "—"
+
+
+def _wording(value: str | None, table: Mapping[str, str]) -> str:
+    """Screen wording for a canonical slug; an empty slug means the value was never set."""
+    return table[value] if value else NOT_INFORMED
 
 
 def _cnpj(digits: str) -> str:
@@ -119,7 +154,7 @@ def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
         "unidade_origem": prov[k.UNIDADE_ORIGEM],
         "quantidade_origem": _number(prov[k.QUANTIDADE_ORIGEM]),
         "preco": _money(entry[k.PRECO_CALCULO]),
-        "situacao": entry[k.SITUACAO],
+        "situacao": _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
         "endereco_portal": prov[k.ENDERECO_PORTAL],
         "consultado_em": format_survey_instant(_parse_utc(prov[k.CONSULTADO_EM])),
     }
@@ -142,8 +177,8 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "media": _money(item[k.MEDIA]),
         "mediana": _money(item[k.MEDIANA]),
         "menor_valor": _money(item[k.MENOR_VALOR]),
-        "metodo": item[k.METODO_EFETIVO],
-        "origem_metodo": item[k.ORIGEM_METODO],
+        "metodo": _wording(item[k.METODO_EFETIVO], _METHOD_BY_SLUG),
+        "origem_metodo": _wording(item[k.ORIGEM_METODO], _METHOD_SOURCE_BY_SLUG),
         "justificativa_troca_metodo": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
         "justificativa_conjunto": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
         "faixa_inferior": _money(faixa[k.INFERIOR_EXIBICAO]) if faixa else NOT_INFORMED,
@@ -172,7 +207,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "iniciada_em": format_survey_instant(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
         "encerrada_em": format_survey_instant(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
         "responsavel": payload[k.RESPONSAVEL],
-        "metodo": methodology[k.METODO],
+        "metodo": _wording(methodology[k.METODO], _METHOD_BY_SLUG),
         "justificativa": _text(methodology[k.JUSTIFICATIVA]),
         "fonte": methodology[k.FONTE],
         "criterio_nome": criterion[k.NOME],
