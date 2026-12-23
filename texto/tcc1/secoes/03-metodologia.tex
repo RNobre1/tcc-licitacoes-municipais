@@ -270,9 +270,11 @@ faixa da ordenação dos candidatos, definida no requisito funcional RF23
 (Tabela~\ref{tab:rf-essenciais}) e descrita na
 subseção~\ref{subsec:arquitetura}, e os dois
 parâmetros da busca lexical. O resto
-usa valor padrão declarado. Os limites de faixa em uso, 0,80 e 0,60, são
-provisórios e só valem para o protótipo, e usá-los numa medição seria escolher o
-limiar olhando o resultado.
+usa valor padrão declarado. Os limites de faixa foram fixados em 0,80 e 0,60 em
+23/12/2026, antes da medição de R2. No ajuste, nenhum dos 25 pares de limites
+testados deu ao preço esperado um ganho distinguível de zero
+(subseção~\ref{subsec:res-r2}), e por isso os dois valores são escolha de
+projeto, e não resultado de calibração.
 
 \subsubsection{Bateria de modelos de representação}
 \label{subsec:bateria}
@@ -516,8 +518,8 @@ projeto, porque nenhuma fonte prescreve níveis, e o palpite de preço da servid
 critério de R3, confere se o nível de referência é realista.
 
 Na escala nacional, o ensaio no subconjunto de ajuste mostrou que a linha de
-base só-preço não põe nenhum preço escolhido entre os dez primeiros, em nenhum
-nível de ruído. Ordenar só pelo preço os cerca de 14,5 milhões de itens do
+base só-preço praticamente não põe preço escolhido entre os dez primeiros, em
+nenhum nível de ruído. Ordenar só pelo preço os cerca de 14,5 milhões de itens do
 espaço de busca de cada consulta (subseção~\ref{subsec:espaco-de-busca}) não
 acha o produto. Nenhum item sai fácil, a segunda condição passa sem separar
 nada, e a terceira repete o contraste de R1, de modo que, nessa escala, R2
@@ -528,10 +530,8 @@ nada e o ganho, portanto, não vem só dele. Se a âncora melhora a ordem, quem
 mede é o ganho $G(\sigma)$, a diferença entre o \textit{Recall}@10 com a âncora
 no nível $\sigma$ e o \textit{Recall}@10 sem âncora, relatado em todos os níveis
 e sem critério de aceitação. Ele é o resultado que discrimina, e a
-subseção~\ref{subsec:res-r2} o relata em todos os níveis no subconjunto de
-ajuste \pendente{o $G(\sigma)$ da medição depende da C15}. Fica como
-hipótese, ainda não medida, que o efeito pequeno visto no ajuste venha de o
-preço só reordenar dentro da faixa, com os limites ainda provisórios.
+subseção~\ref{subsec:res-r2} o relata em todos os níveis, no ajuste e na
+medição.
 
 \subsubsection{Empates de escore}
 
@@ -632,12 +632,12 @@ o banco de preços, como hoje. Decidir o mesmo item duas vezes deixaria a
 segunda decisão mais rápida só porque ela já saberia o que procurar. Antes da
 sessão, com semente gravada, metade dos itens de cada relatório é sorteada para
 cada condição. Os itens se agrupam em blocos de até três, da mesma condição, e
-os blocos se ordenam aos pares, um de cada condição, em ordem sorteada, para
-que o cansaço e o aprendizado ao longo do dia recaiam igualmente sobre as duas
-\pendente{C43: com uma moeda por par, dois pares vizinhos podem emendar até seis
-itens da mesma condição. O autor decide, antes da sessão, entre isso e uma moeda
-só para a sessão inteira}. São 14 blocos, em sete pares, com pausa a cada dois
-pares.
+os blocos das duas condições se alternam do começo ao fim, para que o cansaço e
+o aprendizado ao longo do dia recaiam igualmente sobre as duas. Um só sorteio
+decide qual condição começa. Sortear a ordem de cada par de blocos, como o
+protocolo previa até 23/12/2026, permitiria até seis itens seguidos da mesma
+condição. Com a alternância fixa, nunca há mais de três. São 14 blocos, em sete
+pares, com pausa a cada dois pares.
 
 As definições são as mesmas nas duas condições. O tempo de um item começa
 quando a especificação aparece para a servidora e termina quando ela diz que já
@@ -715,9 +715,10 @@ regra declara empate em menos de 1\% das vezes, nos dois desvios, e perda em 2\%
 a 3\%, e o resultado sai inconclusivo em cerca de 97\%. O cálculo supõe itens
 independentes. Se itens seguidos demorarem de modo parecido, por cansaço ou
 embalo, com correlação de 0,2 a 0,6 entre vizinhos, o intervalo de 95\% passa a
-cobrir de 90\% a 93\%; os blocos curtos existem para conter essa perda. R3, portanto, só confirma efeito grande, e o
-resultado provável é aceito ou inconclusivo. Um resultado inconclusivo com a
-razão pontual abaixo de 0,80 é lido como resultado que não refuta R3, com o
+cobrir de 93\% a 95\%. Com a ordem sorteada par a par, cobriria de 90\% a 93\%, e
+foi essa diferença que decidiu pela alternância fixa. R3, portanto, só confirma
+efeito grande, e o resultado provável é aceito ou inconclusivo. Um resultado
+inconclusivo com a razão pontual abaixo de 0,80 é lido como resultado que não refuta R3, com o
 ponto e o intervalo à vista, e não como aceitação. Nada disso muda depois de
 cronometrado o primeiro item que entra na conta.
 

@@ -505,24 +505,24 @@ O critério pré-registrado do R2 tem três condições. A primeira é o R1 acei
 segunda é o sistema superar a linha de base só-preço com a âncora em
 $\sigma = 0{,}25$, com o limite inferior do intervalo de 95\% acima de zero. A
 terceira é o ganho do finalista sobre o BM25 persistir nos itens difíceis, os
-que o só-preço não resolve. Na escala nacional, a linha de base só-preço não põe
-nenhum preço relevante entre os dez primeiros em nenhum nível de ruído do
-subconjunto de ajuste, e por isso nenhum item é fácil. A terceira condição
-repete, então, o contraste do R1 sobre todos os itens.
+que o só-preço não resolve. Na escala nacional, a linha de base só-preço
+praticamente não põe preço relevante entre os dez primeiros, em nenhum nível de
+ruído, nem no ajuste nem na medição, e por isso nenhum item é fácil. A terceira
+condição repete, então, o contraste do R1 sobre todos os itens.
 
-A segunda condição passa sem separar nada: o ganho do sistema sobre a linha de
-base só-preço, em $\sigma = 0{,}25$, é de 0,0895, com intervalo de 95\% de 0,048
-a 0,138. Esse número vem do subconjunto de ajuste, em que o Arctic foi escolhido, e tende
-a ser otimista. A ordenação dos candidatos que o produziu também usou limites
-provisórios, tratados adiante.
+O subconjunto de medição foi medido uma só vez, em 23/12/2026, depois de fixados
+os limites das faixas de comparabilidade da ordenação dos candidatos (requisito
+funcional RF23, Tabela~\ref{tab:rf-essenciais}). A segunda condição passa, sem
+separar nada: em $\sigma = 0{,}25$, o ganho do sistema sobre a linha de base
+só-preço é de 0,0701, com intervalo de 95\% de 0,035 a 0,110. No ajuste, em que o
+Arctic foi escolhido, ele era de 0,0895, de 0,048 a 0,138. A terceira não passa: a
+diferença do Arctic para o BM25 é a mesma do diagnóstico da
+subseção~\ref{subsec:res-r1}, +0,027, e o intervalo inclui o zero.
 
 O critério foi mantido, e o R2 se reduz ao R1: R2 aceito equivale, nessa escala,
 a R1 aceito. O R1 saiu inconclusivo (subseção~\ref{subsec:res-r1}). O R2 não é
-aceito, porque o R1 não foi, e não se declara refutado, porque o critério não
-tem cláusula de refutação. O R2 e o ganho $G(\sigma)$, definido a seguir, não
-foram calculados na partição de medição, porque dependem dos limites das faixas
-de comparabilidade da ordenação dos candidatos (requisito funcional RF23,
-Tabela~\ref{tab:rf-essenciais}), hoje provisórios.
+aceito, porque a primeira e a terceira condições não valem, e não se declara
+refutado, porque o critério não tem cláusula de refutação.
 
 O que discrimina é o ganho $G(\sigma)$, que o critério prevê só como relato. É
 a diferença entre o \textit{Recall}@10 do sistema com a âncora de ruído $\sigma$
@@ -530,23 +530,24 @@ e o \textit{Recall}@10 sem âncora, em que o sistema são os vinte primeiros
 candidatos do finalista reordenados pelo RF23. A âncora só age sobre os
 candidatos com a mesma unidade de fornecimento do item pedido, e a comparação de
 unidade só passou a funcionar com o vocabulário fechado de unidades (regra de
-negócio RN16, Tabela~\ref{tab:regras-de-negocio}). Antes dele, 3,5\% dos vinte
-primeiros candidatos do finalista tinham a proximidade de preço definida. Com
-ele, 61,4\%.
+negócio RN16, Tabela~\ref{tab:regras-de-negocio}). Antes dele, no ajuste, 3,5\%
+dos vinte primeiros candidatos do finalista tinham a proximidade de preço
+definida. Com ele, são 61,4\% no ajuste e 66,4\% na medição.
 
 \begin{table}[H]
   \centering
-  \caption{Subconjunto de ajuste: $G(\sigma)$ do sistema, por nível de ruído da
+  \caption{$G(\sigma)$ do sistema, por subconjunto e por nível de ruído da
     âncora}
   \label{tab:res-g-sigma}
   \begin{ufopaespacosimples}
   \small
   \begin{tabularx}{\textwidth}{@{}Xccccc@{}}
     \toprule
-    $\sigma$ & \textbf{0} & \textbf{0,10} & \textbf{0,25} & \textbf{0,50} &
-      \textbf{1,00} \\
+    \textbf{Subconjunto} & $\sigma = 0$ & \textbf{0,10} &
+      \textbf{0,25} & \textbf{0,50} & \textbf{1,00} \\
     \midrule
-    $G(\sigma)$ & 0,0036 & 0,0038 & 0,0037 & 0,0015 & $-$0,0015 \\
+    Ajuste (92 itens) & 0,0036 & 0,0038 & 0,0037 & 0,0015 & $-$0,0015 \\
+    Medição (139 itens) & 0,0071 & 0,0070 & 0,0060 & 0,0063 & 0,0069 \\
     \bottomrule
   \end{tabularx}
   \end{ufopaespacosimples}
@@ -555,11 +556,29 @@ ele, 61,4\%.
     superior.}
 \end{table}
 
-A âncora age, e o ganho cai quando o ruído cresce, como se espera. O efeito é
-pequeno: 0,0037 no nível de referência equivale a um terço de item em 92, mesmo
-com a âncora exata. A hipótese de que o efeito pequeno vem de o preço só reordenar dentro da faixa de
-comparabilidade, que usou os limites provisórios de 0,80 e 0,60 de similaridade,
-não foi medida.
+O efeito é pequeno e não se distingue de zero. No nível de referência, o ganho da
+medição, 0,0060, equivale a menos de um item em 139, com intervalo de 95\% de
+$-$0,017 a 0,030. No ajuste, 0,0037 equivale a um terço de item em 92, com
+intervalo de $-$0,021 a 0,026. Na medição, o ganho nem cai quando o ruído cresce,
+o que se esperaria se ele viesse da precisão do preço informado.
+
+A hipótese registrada em 05/12/2026 era a de que o efeito saía pequeno porque o
+preço só reordena dentro da faixa de comparabilidade. Ela foi testada no ajuste e
+não se sustentou: nenhum de 25 pares de limites deu um ganho distinguível de zero,
+e sem faixa nenhuma ele foi de 0,0026, com intervalo de $-$0,032 a 0,039. O teto
+também é baixo. Reordenar vinte candidatos só ajuda quando há um preço escolhido
+entre a 11ª e a 20ª posição, e isso acontece em 4 dos 92 itens do ajuste e em 6
+dos 139 da medição.
+
+Uma análise exploratória, feita depois de ver os resultados, separou as duas
+coisas que a âncora traz: pôr na frente, dentro da faixa, os candidatos com preço e
+com a mesma unidade do item, e ordená-los pela proximidade do preço. Na medição, a unidade
+sozinha dá um ganho de 0,0081, com intervalo de $-$0,014 a 0,031, e o preço, somado a
+ela, muda esse ganho em $-$0,0020, de $-$0,010 a 0,006. No ajuste, os números são
+0,0199, de 0,004 a 0,042, e $-$0,0162, de $-$0,039 a $-$0,001. Nos dois
+subconjuntos, o pouco que a âncora traz vem da unidade, e não do preço. Como a análise não estava
+prevista e o \textit{Recall}@10 só conta os preços que a servidora escolheu, ela
+serve para levantar a pergunta, e não para respondê-la.
 
 \subsection{O índice da coleção nacional}
 \label{subsec:res-indice}
