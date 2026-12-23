@@ -1126,6 +1126,7 @@ def test_estimate_panel_renders_discarded_outlier_with_exact_portuguese_text():
             upper=17.67,
             display_lower=Decimal("8.15"),
             display_upper=Decimal("17.67"),
+            display_places=2,
         ),
     )
     estimate = {
@@ -1181,6 +1182,7 @@ def test_estimate_panel_renders_flagged_outlier_with_exact_portuguese_text():
             upper=6.89,
             display_lower=Decimal("3.62"),
             display_upper=Decimal("6.89"),
+            display_places=2,
         ),
     )
     estimate = {
@@ -1294,6 +1296,7 @@ def test_estimate_panel_renders_criterion_range_without_scale_label_for_mad_and_
                 upper=12.50,
                 display_lower=Decimal("8.00"),
                 display_upper=Decimal("12.50"),
+                display_places=2,
             ),
         )
         estimate = {
@@ -1463,11 +1466,16 @@ def test_estimate_panel_renders_inward_rounded_criterion_range_matching_included
 
 
 @pytest.mark.parametrize(
-    "median_price",
-    [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
+    ("median_price", "expected_range"),
+    [
+        (Decimal("0.001"), "de R$ 0,001 a R$ 0,001"),
+        (Decimal("0.002"), "de R$ 0,002 a R$ 0,002"),
+        (Decimal("0.003"), "de R$ 0,003 a R$ 0,003"),
+        (Decimal("0.004"), "de R$ 0,004 a R$ 0,005"),
+    ],
 )
-def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_inverted(
-    median_price,
+def test_estimate_panel_shows_the_criterion_range_on_the_item_grid_for_sub_centavo_prices(
+    median_price, expected_range
 ):
     from pricing.candidates import Candidate
     from pricing.estimation import build_calculation_memo, requires_justification
@@ -1487,7 +1495,7 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
     ]
     memo = build_calculation_memo(candidates)
     assert memo.criterion_range is not None
-    assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
+    assert memo.criterion_range.display_places == 3
 
     estimate = {
         "mean": memo.mean,
@@ -1499,8 +1507,7 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
     }
     rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
 
-    assert "Faixa do critério" not in rendered
-    assert "0,01 a R$ 0,00" not in rendered
+    assert f"Faixa do critério: {expected_range}" in rendered
 
 
 def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_td():

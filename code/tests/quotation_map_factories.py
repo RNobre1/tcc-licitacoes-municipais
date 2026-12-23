@@ -167,10 +167,13 @@ def closed_procurement(
     prices=PRICES,
     incomplete_candidate: int | None = None,
     demonstration: bool = False,
+    disregards: dict[int, str] | None = None,
+    estimation_method: str = EstimationMethod.MEAN.value,
 ) -> Procurement:
     """Closed synthetic survey: one item, accepted candidates with PNCP records.
 
     `incomplete_candidate` (1-based) drops that candidate's publication record.
+    `disregards` (1-based) maps a candidate to the justification of its manual disregard.
     """
     proc = Procurement.objects.create(title="Processo fictício de emissão", is_demo=demonstration)
     item = RequestedItem.objects.create(
@@ -183,7 +186,7 @@ def closed_procurement(
     PriceSurvey.record_started(proc)
     PriceSurvey.record(
         proc,
-        estimation_method=EstimationMethod.MEAN.value,
+        estimation_method=estimation_method,
         methodology_justification="Média da série fictícia.",
     )
     survey_number = next(_SURVEY_NUMBERS)
@@ -197,5 +200,9 @@ def closed_procurement(
             include_pub=index != incomplete_candidate,
         )
         ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+        if disregards and index in disregards:
+            ScreeningDecision.disregard(
+                item=item, candidate_id=pi.id, justification=disregards[index]
+            )
     PriceSurvey.close(proc)
     return proc

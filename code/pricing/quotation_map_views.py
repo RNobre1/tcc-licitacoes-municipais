@@ -1,7 +1,7 @@
-"""Emissão e downloads do mapa de cotação. Só com login (middleware global) e só POST para emitir.
+"""Issuance and downloads of the quotation map. Login only (global middleware); POST only to issue.
 
-Nenhuma destas views registra em log a descrição, o preço ou o responsável: a resposta de erro
-diz o motivo ao usuário, e o log fica de fora.
+None of these views logs the description, the price, or the responsible person: the error response
+gives the reason to the user, and the log is left out.
 """
 
 import logging
@@ -15,13 +15,18 @@ from pricing import issuance, quotation_map_stamp
 from pricing.formatting import format_decimal
 from pricing.issuance import QuotationMapIssuanceRefused
 from pricing.models import IssuedQuotationMap
-from pricing.quotation_map_pdf import render_quotation_map_pdf
+from pricing.quotation_map_pdf import (
+    data_file_name,
+    download_stem,
+    render_quotation_map_pdf,
+    stamp_file_name,
+)
 from procurement.models import Procurement
 
 DOWNLOAD_KINDS = {
-    "pdf": ("application/pdf", "pdf"),
-    "dados": ("application/json", "json"),
-    "carimbo": ("application/octet-stream", "ots"),
+    "pdf": "application/pdf",
+    "dados": "application/json",
+    "carimbo": "application/octet-stream",
 }
 
 logger = logging.getLogger(__name__)
@@ -60,7 +65,7 @@ def issue_quotation_map(request, procurement_id: int):
     try:
         quotation_map_stamp.submit_proof(record)
     except Exception as exc:
-        logger.warning("Carimbo do mapa de cotação não enviado: %s", type(exc).__name__)
+        logger.warning("Quotation map stamp not sent: %s", type(exc).__name__)
     return redirect(reverse("procurement:detail", args=[procurement.id]) + "#quotation-map")
 
 
@@ -69,7 +74,7 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
     if kind not in DOWNLOAD_KINDS:
         raise Http404("Arquivo não disponível.")
     record = get_object_or_404(IssuedQuotationMap, procurement_id=procurement_id, version=version)
-    content_type, extension = DOWNLOAD_KINDS[kind]
+    content_type = DOWNLOAD_KINDS[kind]
     if kind == "pdf":
         body = bytes(record.pdf_bytes)
     elif kind == "dados":
@@ -80,7 +85,10 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
             raise Http404("Carimbo ainda pendente.")
         body = bytes(row.proof)
     response = HttpResponse(body, content_type=content_type)
-    response["Content-Disposition"] = (
-        f'attachment; filename="mapa-de-cotacao-{procurement_id}-v{version}.{extension}"'
-    )
+    names = {
+        "pdf": download_stem(procurement_id, version) + ".pdf",
+        "dados": data_file_name(procurement_id, version),
+        "carimbo": stamp_file_name(procurement_id, version),
+    }
+    response["Content-Disposition"] = f'attachment; filename="{names[kind]}"'
     return response

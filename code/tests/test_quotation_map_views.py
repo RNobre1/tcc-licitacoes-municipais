@@ -92,6 +92,29 @@ def test_price_gap_refusal_lists_candidate_price_agency_and_action(logged_in_cli
     assert IssuedQuotationMap.objects.count() == 0
 
 
+def test_data_download_keeps_the_version_name_and_the_stamp_is_that_name_plus_ots(
+    logged_in_client,
+):
+    proc = closed_procurement()
+    _post_issue(logged_in_client, proc)
+
+    response = logged_in_client.get(_download_url(proc.id, 1, "dados"))
+
+    assert response["Content-Disposition"] == (
+        f'attachment; filename="mapa-de-cotacao-{proc.id}-v1.json"'
+    )
+
+
+def test_a_version_is_only_downloadable_under_its_own_procurement(logged_in_client):
+    issued = closed_procurement()
+    _post_issue(logged_in_client, issued)
+    other = closed_procurement()
+
+    response = logged_in_client.get(_download_url(other.id, 1, "pdf"))
+
+    assert response.status_code == 404
+
+
 def test_issuing_is_only_by_post(logged_in_client):
     proc = closed_procurement()
 

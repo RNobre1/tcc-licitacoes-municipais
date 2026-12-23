@@ -1,5 +1,6 @@
-"""Carimbo de tempo do mapa de cotação (OpenTimestamps). Sem rede: o calendário é um fake."""
+"""Quotation map timestamps (OpenTimestamps). No network: the calendar is a fake."""
 
+import datetime
 import hashlib
 import threading
 import time
@@ -12,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from opentimestamps.calendar import CommitmentNotFoundError
 from opentimestamps.core.notary import BitcoinBlockHeaderAttestation, PendingAttestation
+from opentimestamps.core.op import OpSHA256
 from opentimestamps.core.serialize import BytesDeserializationContext
 from opentimestamps.core.timestamp import DetachedTimestampFile, Timestamp
 from quotation_map_factories import closed_procurement
@@ -241,6 +243,46 @@ def test_calendar_that_has_not_committed_yet_keeps_the_stamp_waiting(
     assert _section(issued).versions[0].stamp_label == "carimbo enviado, aguardando confirmação"
 
 
+def test_a_calendar_answer_for_another_digest_does_not_count_towards_the_two_answers(
+    issued, calendars, stamping_on
+):
+    _answer_with(calendars, "https://a.pool.opentimestamps.org", CALENDAR_A)
+    wrong = Timestamp(hashlib.sha256(b"outro documento").digest())
+    wrong.attestations.add(PendingAttestation(CALENDAR_B))
+    calendars["submit"]["https://b.pool.opentimestamps.org"] = lambda _digest: wrong
+    for url in AGGREGATORS - {
+        "https://a.pool.opentimestamps.org",
+        "https://b.pool.opentimestamps.org",
+    }:
+        calendars["submit"][url] = _refuse()
+
+    assert stamp.submit_proof(issued) is False
+    assert not QuotationMapTimestamp.objects.filter(issued_map=issued).exists()
+
+
+def test_command_leaves_a_confirmed_stamp_as_it_is_and_asks_no_calendar(
+    issued, calendars, stamping_on
+):
+    digest = bytes.fromhex(issued.canonical_sha256)
+    confirmed_at = datetime.datetime(2026, 11, 2, 12, 0, tzinfo=datetime.UTC)
+    proof = stamp._serialize(DetachedTimestampFile(OpSHA256(), _bitcoin(digest)))
+    QuotationMapTimestamp.objects.create(
+        issued_map=issued,
+        proof=proof,
+        sent_at=confirmed_at,
+        confirmed_at=confirmed_at,
+        block_height=BLOCK,
+    )
+    out = StringIO()
+
+    call_command("update_quotation_map_timestamps", stdout=out)
+
+    row = QuotationMapTimestamp.objects.get(issued_map=issued)
+    assert row.confirmed_at == confirmed_at
+    assert "already confirmed: 1" in out.getvalue()
+    assert calendars["calls"] == []
+
+
 def test_confirmed_row_keeps_instant_and_height_together(issued):
     with pytest.raises(IntegrityError), transaction.atomic():
         QuotationMapTimestamp.objects.create(
@@ -280,7 +322,7 @@ def test_disabled_setting_means_no_network_at_all(issued, calendars, settings):
     call_command("update_quotation_map_timestamps", stdout=out)
 
     assert calendars["calls"] == []
-    assert "desligado" in out.getvalue()
+    assert "is off" in out.getvalue()
 
 
 def test_command_prints_counts_only_and_one_failure_does_not_stop_the_others(
@@ -309,8 +351,8 @@ def test_command_prints_counts_only_and_one_failure_does_not_stop_the_others(
     assert second.canonical_sha256 not in text
     assert "Responsável" not in text
     assert "falha interna" not in text
-    assert "enviados: 1" in text
-    assert "erros: 1" in text
+    assert "sent: 1" in text
+    assert "errors: 1" in text
 
 
 def _post_issue(client, proc):
@@ -357,7 +399,7 @@ def test_failed_stamp_keeps_the_version_and_the_page_says_pending(
     assert "Baixar carimbo" not in page.content.decode()
 
 
-def test_carimbo_download_is_the_stored_proof_and_is_not_found_while_pending(
+def test_stamp_download_is_the_stored_proof_and_is_not_found_while_pending(
     logged_in_client, calendars, stamping_on
 ):
     proc = closed_procurement()
@@ -376,7 +418,7 @@ def test_carimbo_download_is_the_stored_proof_and_is_not_found_while_pending(
 
     assert response.status_code == 200
     assert response["Content-Disposition"] == (
-        f'attachment; filename="mapa-de-cotacao-{proc.id}-v1.ots"'
+        f'attachment; filename="mapa-de-cotacao-{proc.id}-v1.json.ots"'
     )
     assert response.content == bytes(row.proof)
     assert _load(row).file_digest == digest

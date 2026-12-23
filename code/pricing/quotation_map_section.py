@@ -1,4 +1,4 @@
-"""Seção "Mapa de cotação" da página do processo: condição, versões e aviso de mudança."""
+"""Section "Mapa de cotação" of the procurement page: condition, versions, and change notice."""
 
 from __future__ import annotations
 

@@ -219,7 +219,7 @@ USE_X_FORWARDED_HOST = _security_settings["USE_X_FORWARDED_HOST"]
 # Keep same-origin Referer for HTTPS CSRF fallback without leaking query strings to external links.
 SECURE_REFERRER_POLICY = "same-origin"
 
-# Carimbo de tempo do mapa de cotação (OpenTimestamps). Desligado nos testes.
+# Quotation map timestamps (OpenTimestamps). Off in tests.
 QUOTATION_MAP_STAMPING_ENABLED = os.environ.get(
     "QUOTATION_MAP_STAMPING_ENABLED", "true"
 ).strip().lower() in ("1", "true", "yes")

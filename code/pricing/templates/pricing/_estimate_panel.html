@@ -23,7 +23,7 @@
         </p>
     </div>
     <p class="estimate-count"><strong>Preços no cálculo:</strong> {{ estimate.count }}</p>
-    {% if estimate.calculation_memo and estimate.calculation_memo.criterion_range and estimate.calculation_memo.criterion_range.display_lower <= estimate.calculation_memo.criterion_range.display_upper %}
+    {% if estimate.calculation_memo and estimate.calculation_memo.criterion_range %}
         <p class="estimate-range"><small>Faixa do critério: de R$ {{ estimate.calculation_memo.criterion_range.display_lower|floatformat:"2g" }} a R$ {{ estimate.calculation_memo.criterion_range.display_upper|floatformat:"2g" }}</small></p>
     {% endif %}
     {% if estimate.requires_justification %}

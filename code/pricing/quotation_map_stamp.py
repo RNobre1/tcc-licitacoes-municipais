@@ -1,8 +1,8 @@
-"""Carimbo de tempo do mapa de cotação: prova OpenTimestamps sobre o SHA-256 do arquivo de dados.
+"""OpenTimestamps proof of the quotation map: a stamp over the SHA-256 of the data file.
 
-Só o resumo SHA-256 sai da máquina. O envio usa os agregadores públicos do cliente oficial; a
-confirmação só consulta os calendários da whitelist padrão da biblioteca, mesmo que a prova aponte
-para outro endereço. Com a flag desligada não há nenhuma chamada de rede.
+Only the SHA-256 digest leaves the machine. Submission uses the public aggregators of the official
+client; confirmation only queries the library's default calendar whitelist, even when the proof
+names another address. With the flag off there is no network call at all.
 """
 
 from __future__ import annotations
