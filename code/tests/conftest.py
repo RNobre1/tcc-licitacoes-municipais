@@ -4,7 +4,7 @@ import pytest
 from django.core.management import call_command
 from django.test import Client
 
-from tests import network_guard
+from tests import network_guard, state_guard
 
 LOGIN_MIDDLEWARES = (
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
@@ -12,6 +12,7 @@ LOGIN_MIDDLEWARES = (
 )
 
 network_guard.install()
+state_guard.install()
 
 
 @pytest.fixture(autouse=True)
