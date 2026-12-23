@@ -166,6 +166,21 @@ A template LaunchAgent plist is provided at [`deploy/br.dev.rnobre.tcc-daily-ind
    rm ~/Library/LaunchAgents/br.dev.rnobre.tcc-daily-index-update.plist
    ```
 
+## Quotation Map PDF and Timestamp
+
+The quotation map PDF is rendered by WeasyPrint 70.0, which needs Pango and HarfBuzz from the system:
+
+- Ubuntu (also used by CI): `sudo apt-get install --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`.
+- macOS with Homebrew: `brew install pango`. dyld does not search Homebrew's library path for bare names, so set `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` in `.env` (`/usr/local/lib` on Intel Macs).
+
+Issuing a map stamps it with OpenTimestamps. Only the SHA-256 of the canonical data file is sent, to the four public aggregators of the official client; the proof is stored once at least two of them answer. Set `QUOTATION_MAP_STAMPING_ENABLED=false` to make no network call from issuance or from the command below. Bitcoin confirmation comes later, so run this periodically:
+
+```bash
+uv run --env-file .env python manage.py update_quotation_map_timestamps
+```
+
+The command sends the stamps still missing and asks the whitelisted calendars for the Bitcoin attestation. It prints counts only. The procurement page shows one of three states: `carimbo pendente`, `carimbo enviado, aguardando confirmação` or `carimbo confirmado no bloco N`; the `.ots` proof is downloadable once it exists.
+
 ## Testing
 
 Run the test suite:
