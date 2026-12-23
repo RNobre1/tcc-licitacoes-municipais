@@ -1,4 +1,5 @@
 import datetime
+import logging
 import threading
 import time
 from decimal import Decimal
@@ -413,8 +414,8 @@ def test_screening_and_decide_write_no_extra_session_keys_and_remove_parser(
 
 
 @pytest.mark.enforce_login
-def test_expected_price_sentinel_is_stored_nowhere_in_database_or_session(
-    logged_in_client, monkeypatch
+def test_expected_price_sentinel_is_stored_only_in_the_presentation_table(
+    logged_in_client, monkeypatch, caplog
 ):
     from semantic_index.search import ScoredPublicItem
 
@@ -432,6 +433,7 @@ def test_expected_price_sentinel_is_stored_nowhere_in_database_or_session(
         lambda: views.CorpusInfo(1, datetime.date.today(), datetime.date.today(), is_partial=False),
     )
 
+    caplog.set_level(logging.DEBUG)
     assert (
         logged_in_client.get(
             reverse("pricing:screening", args=[item.id]),
@@ -456,6 +458,8 @@ def test_expected_price_sentinel_is_stored_nowhere_in_database_or_session(
         tables = [row[0] for row in cur.fetchall()]
         assert tables
         for table in tables:
+            if table == "pricing_screeningpresentation":
+                continue
             for needle in ("48219", "48.219"):
                 cur.execute(
                     f'SELECT count(*) FROM "{table}" x WHERE x::text LIKE %s',
@@ -463,12 +467,25 @@ def test_expected_price_sentinel_is_stored_nowhere_in_database_or_session(
                 )
                 assert cur.fetchone()[0] == 0, f"{needle!r} leaked into {table}"
 
+        # In the presentation table the value lives only in its own column, exactly as typed.
+        cur.execute(
+            "SELECT count(*) FROM pricing_screeningpresentation x "
+            "WHERE (to_jsonb(x) - 'expected_price')::text LIKE %s",
+            ["%48219%"],
+        )
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT expected_price FROM pricing_screeningpresentation")
+        assert [row[0] for row in cur.fetchall()] == ["48219.37"]
+
     sessions = list(Session.objects.all())
     assert sessions
     for s in sessions:
         serialized = repr(s.get_decoded())
         assert "48219" not in serialized
         assert "48.219" not in serialized
+
+    assert "48219" not in caplog.text
+    assert "48.219" not in caplog.text
 
 
 def test_screening_rendered_estimate_matches_base_session_output(client, monkeypatch):

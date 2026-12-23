@@ -37,7 +37,7 @@ def canonical_decimal_text(value: Decimal | None) -> str | None:
     return text
 
 
-def _candidate_entry(position: int, candidate: Any) -> dict[str, Any]:
+def _candidate_entry(position: int, candidate: Any, proximity: str) -> dict[str, Any]:
     similarity = candidate.similarity
     return {
         "position": position,
@@ -52,6 +52,7 @@ def _candidate_entry(position: int, candidate: Any) -> dict[str, Any]:
         "published_on": candidate.date.isoformat(),
         "description": candidate.description,
         "provenance": candidate.provenance,
+        "proximity": proximity,
     }
 
 
@@ -66,12 +67,15 @@ def build_presentation_content(
     outcome: Any,
     pncp_failure_count: int,
     candidates: list[Any],
+    proximities: dict[int, str],
     partial_corpus_warned: bool,
 ) -> dict[str, Any]:
     """Return every stored field of a presentation except the instant, the item and the viewer.
 
-    Two presentations with equal content describe the same screen, whatever the time. The
-    expected price enters only as whether it was given, so changing its value is not a new screen.
+    Two presentations with equal content describe the same screen, whatever the time, so a new
+    expected price (or the new proximities it causes) is a new screen. `proximities` maps each
+    candidate id to the text the screen printed for it, so the record and the page come from one
+    derivation.
     """
     return {
         "recorded_item_id": item.id,
@@ -81,6 +85,7 @@ def build_presentation_content(
         "query_text": query_text,
         "is_item_text": is_item_text,
         "expected_price_given": expected_price is not None,
+        "expected_price": canonical_decimal_text(expected_price),
         "window_start": date_window[0],
         "window_end": date_window[1],
         "corpus_collection": corpus_info.collection_name if corpus_info is not None else "",
@@ -93,8 +98,10 @@ def build_presentation_content(
         "outcome": str(outcome),
         "pncp_failure_count": pncp_failure_count,
         "candidates": [
-            _candidate_entry(position, as_candidate(candidate))
-            for position, candidate in enumerate(candidates, start=1)
+            _candidate_entry(position, normalized, proximities[normalized.id])
+            for position, normalized in enumerate(
+                (as_candidate(candidate) for candidate in candidates), start=1
+            )
         ],
     }
 

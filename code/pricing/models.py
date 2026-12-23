@@ -591,11 +591,18 @@ class ScreeningPresentation(models.Model):
     """Append-only record of one list the screening page showed to one user.
 
     `candidates` keeps the shown order: position, candidate id, similarity, comparability band,
-    price and its kind, unit, quantity, agency, date, description and provenance. Decimal values
-    are stored as text so no decimal place is lost. The expected price is not stored, only whether
-    one was given: its value can be a sealed budget. The rule for writing a row (only when the list
-    differs from the user's last one for the item) lives in `pricing.screening_audit`; the database
-    refuses UPDATE and DELETE.
+    price and its kind, unit, quantity, agency, date, description, provenance and the proximity to
+    the expected price, as the screen showed it. Decimal values are stored as text in canonical
+    form (exact, no trailing zeros). `expected_price` is the exact decimal the operator typed; only
+    this table holds it, because it can be a sealed budget.
+
+    `expected_price_given` and `expected_price` describe three kinds of row. A row written now
+    has both: `True` and its number, or `False` and no number. A row written before migration 0011
+    has the flag but no number, because the number was never stored: `True` and no
+    `expected_price`. The flag is kept for that reason and is never repaired.
+
+    The rule for writing a row (only when the list differs from the user's last one for the item)
+    lives in `pricing.screening_audit`; the database refuses UPDATE and DELETE.
     """
 
     item = models.ForeignKey(
@@ -618,6 +625,7 @@ class ScreeningPresentation(models.Model):
     query_text = models.TextField()
     is_item_text = models.BooleanField(default=True)
     expected_price_given = models.BooleanField(default=False)
+    expected_price = models.TextField(null=True, blank=True)
     window_start = models.DateField()
     window_end = models.DateField()
     corpus_collection = models.CharField(max_length=200, blank=True, default="")

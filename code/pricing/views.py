@@ -1353,6 +1353,7 @@ def screening(request, item_id):
         outcome=outcome,
         pncp_failure_count=search_result.pncp_failure_count,
         candidates=candidates,
+        proximities=proximities,
         partial_corpus_warned=show_partial_corpus_note,
     )
 

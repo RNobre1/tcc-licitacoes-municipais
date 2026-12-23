@@ -98,7 +98,7 @@ def test_opening_the_screen_records_the_list_in_the_order_shown(
     assert row.query_text == ITEM_QUERY
     assert row.is_item_text is True
     assert row.expected_price_given is False
-    assert all("proximity" not in entry for entry in row.candidates)
+    assert row.expected_price is None
     assert (row.window_start, row.window_end) == views.get_screening_date_window()
     assert row.outcome == SearchOutcome.FOUND
     assert row.pncp_failure_count == 0
@@ -115,6 +115,7 @@ def test_opening_the_screen_records_the_list_in_the_order_shown(
             "agency": "Órgão 7001",
             "published_on": "2026-11-01",
             "description": "Papel sulfite candidato 7001",
+            "proximity": "—",
             "provenance": build_provenance_url("00000000000007", 2026, 7101),
         },
         {
@@ -129,6 +130,7 @@ def test_opening_the_screen_records_the_list_in_the_order_shown(
             "agency": "Órgão 7002",
             "published_on": "2026-11-01",
             "description": "Papel sulfite candidato 7002",
+            "proximity": "—",
             "provenance": build_provenance_url("00000000000007", 2026, 7102),
         },
         {
@@ -143,6 +145,7 @@ def test_opening_the_screen_records_the_list_in_the_order_shown(
             "agency": "Órgão 7003",
             "published_on": "2026-11-01",
             "description": "Papel sulfite candidato 7003",
+            "proximity": "—",
             "provenance": build_provenance_url("00000000000007", 2026, 7103),
         },
     ]
@@ -179,38 +182,80 @@ def test_each_change_in_question_order_price_or_viewer_creates_a_row(
     logged_in_client.get(url, {"expected_price": "25"})
     assert rows_count() == 2
 
-    # The number itself is not stored: a different expected price, with the same presence,
-    # is the same screen.
+    # A different expected price is a different screen: the proximities change.
     logged_in_client.get(url, {"expected_price": "30"})
-    assert rows_count() == 2
+    assert rows_count() == 3
 
     logged_in_client.get(url, {"expected_price": "30", **query})
-    assert rows_count() == 3
+    assert rows_count() == 4
 
     order[:] = [(7022, 0.92), (7021, 0.85)]
     logged_in_client.get(url, query)
-    assert rows_count() == 4
+    assert rows_count() == 5
 
     PublicItem.objects.filter(pk=7022).update(awarded_unit_price=Decimal("19.00"))
     logged_in_client.get(url, query)
-    assert rows_count() == 5
+    assert rows_count() == 6
 
     other = django_user_model.objects.create_user(username="segunda-servidora")
     other_client = Client()
     other_client.force_login(other)
     other_client.get(url, query)
-    assert rows_count() == 6
+    assert rows_count() == 7
     assert ScreeningPresentation.objects.filter(item=item, presented_to=other).count() == 1
 
     logged_in_client.get(url, query)
-    assert rows_count() == 6
+    assert rows_count() == 7
 
     own = list(
         ScreeningPresentation.objects.filter(
             item=item, presented_to=django_user_model.objects.get(username="field-user")
         ).order_by("id")
     )
-    assert [row.expected_price_given for row in own] == [False, True, True, False, False]
+    assert [row.expected_price for row in own] == [None, "25", "30", "30", None, None]
+    assert [row.expected_price_given for row in own] == [False, True, True, True, False, False]
+
+
+def test_the_same_expected_price_typed_two_ways_is_one_screen(logged_in_client, monkeypatch):
+    item = _make_item()
+    _make_public_item(7041, awarded="26.50")
+    _serve(monkeypatch, [(7041, 0.9)])
+    url = _screen_url(item)
+
+    logged_in_client.get(url, {"expected_price": "25"})
+    logged_in_client.get(url, {"expected_price": "25,00"})
+    logged_in_client.get(url, {"expected_price": "25,0"})
+
+    rows = list(ScreeningPresentation.objects.filter(item=item))
+    assert [row.expected_price for row in rows] == ["25"]
+
+
+def test_expected_price_is_kept_exactly_as_decimal_text(logged_in_client, monkeypatch):
+    item = _make_item()
+    _make_public_item(7051, awarded="26.50")
+    _serve(monkeypatch, [(7051, 0.9)])
+
+    logged_in_client.get(_screen_url(item), {"expected_price": "1.234,1234567"})
+
+    row = ScreeningPresentation.objects.get(item=item)
+    assert row.expected_price == "1234.1234567"
+
+
+def test_each_candidate_keeps_the_proximity_the_screen_showed(logged_in_client, monkeypatch):
+    item = _make_item(unit="PACOTE")
+    _make_public_item(7061, awarded="26.50")
+    _make_public_item(7062, awarded="18.00")
+    _serve(monkeypatch, [(7061, 0.92), (7062, 0.85)])
+
+    response = logged_in_client.get(_screen_url(item), {"expected_price": "25"})
+    assert response.status_code == 200
+
+    row = ScreeningPresentation.objects.get(item=item)
+    proximities = [entry["proximity"] for entry in row.candidates]
+    assert proximities == ["1,06× acima", "1,39× abaixo"]
+    html = response.content.decode()
+    for text in proximities:
+        assert text in html
 
 
 def test_empty_list_and_search_failure_are_recorded_with_the_outcome_shown(
