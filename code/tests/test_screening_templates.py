@@ -1433,7 +1433,7 @@ def test_estimate_panel_renders_inward_rounded_criterion_range_matching_included
     "median_price",
     [Decimal("0.001"), Decimal("0.002"), Decimal("0.003"), Decimal("0.004")],
 )
-def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_inverted(
+def test_estimate_panel_shows_outward_rounded_criterion_range_when_sub_centavo(
     median_price,
 ):
     from pricing.candidates import Candidate
@@ -1454,7 +1454,7 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
     ]
     memo = build_calculation_memo(candidates)
     assert memo.criterion_range is not None
-    assert memo.criterion_range.display_lower > memo.criterion_range.display_upper
+    assert memo.criterion_range.display_lower <= memo.criterion_range.display_upper
 
     estimate = {
         "mean": memo.mean,
@@ -1466,8 +1466,8 @@ def test_estimate_panel_hides_criterion_range_when_sub_centavo_display_range_is_
     }
     rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
 
-    assert "Faixa do critério" not in rendered
-    assert "0,01 a R$ 0,00" not in rendered
+    assert "Faixa do critério" in rendered
+    assert "de R$ 0,00 a R$ 0,01" in rendered
 
 
 def test_candidate_decision_and_disregard_oob_wrap_panel_inside_template_after_td():
