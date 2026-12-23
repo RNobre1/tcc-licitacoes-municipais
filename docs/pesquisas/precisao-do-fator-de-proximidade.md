@@ -76,3 +76,12 @@ o protocolo de avaliação mais quer proteger, que é o julgamento de
 comparabilidade não ser puxado pelo preço. Entre um artefato visual raro e
 explicável e um risco, ainda que só indicado, sobre o que se mede, a escolha
 conservadora é manter duas casas.
+
+## Atualização de 23/12: a fonte principal não pôde ser lida
+
+Pena-Marin et al. (2026) é de acesso pago (*Journal of Marketing*, DOI
+10.1177/00222429261465366). Não foi encontrada cópia aberta: o OpenAlex marca o
+artigo como fechado, e o projeto dos autores no OSF tem só materiais e dados.
+A fonte continua lida só no resumo, e a frase do texto que dependia dela saiu.
+Para retomá-la, o autor baixa o artigo e o apêndice pela CAPES. O registro está
+em `TCC/papers/pena-marin-2026-precisao-numerica-e-peso-de-atributos.md`.
