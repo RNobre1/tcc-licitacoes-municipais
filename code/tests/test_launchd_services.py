@@ -188,8 +188,9 @@ def _fake_tool(bin_dir: Path, name: str, fail_on_arg: str | None = None) -> None
 
 
 def _run_block(work: Path, block: str, *, fail_bootout: bool = False):
-    """Run one README block under zsh -e, with fake launchctl and git on PATH.
+    """Run one README block under zsh, with fake launchctl and git on PATH.
 
+    No -e: a pasted block has none, so the block itself must stop when it has to.
     Returns the process, the calls the fakes logged, and the fake HOME used.
     """
     bin_dir = work / "bin"
@@ -210,7 +211,7 @@ def _run_block(work: Path, block: str, *, fail_bootout: bool = False):
     if fail_bootout:
         env["FAKE_FAIL"] = "1"
     result = subprocess.run(
-        ["zsh", "-e", str(script)], env=env, capture_output=True, text=True, timeout=60
+        ["zsh", str(script)], env=env, capture_output=True, text=True, timeout=60
     )
     calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     return result, calls, home
