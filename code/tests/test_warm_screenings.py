@@ -598,3 +598,26 @@ def test_second_run_makes_no_pncp_request_once_the_price_is_stored(monkeypatch):
         "total: candidates 1  already priced 1  fetched now 0  no PNCP result 0  failed 0"
         "  PNCP requests 0  distinct public items 1"
     ) in second.getvalue().splitlines()
+
+
+def test_ctrl_c_during_a_lookup_ends_with_one_line_and_no_traceback(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    pending = _make_public_item(9131, pending=True)
+    _search_returns(monkeypatch, pending)
+
+    def interrupted_lookup(public_item, timeout=None, fetch_fn=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(candidates, "fetch_item_results_network", interrupted_lookup)
+    errors = StringIO()
+
+    with pytest.raises(SystemExit) as exit_info:
+        call_command("warm_screenings", str(procurement.id), stdout=StringIO(), stderr=errors)
+
+    assert exit_info.value.code == 130
+    assert errors.getvalue() == (
+        "Interrupted. Run the same command again: it fetches only what is still missing.\n"
+    )
+    pending.refresh_from_db()
+    assert pending.awarded_unit_price is None

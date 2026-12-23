@@ -1,5 +1,7 @@
 """Store the awarded prices of each item's screening candidates before the screen is opened."""
 
+import signal
+
 from django.core.management.base import BaseCommand, CommandError
 
 from pricing import screening_warmup, views
@@ -17,7 +19,17 @@ class Command(BaseCommand):
         parser.add_argument("procurement_ids", nargs="+", type=int, metavar="procurement_id")
 
     def handle(self, *args, **options):
-        procurement_ids = list(dict.fromkeys(options["procurement_ids"]))
+        try:
+            self._warm(options["procurement_ids"])
+        except KeyboardInterrupt:
+            # Ctrl+C stops the run with one line and no traceback; a rerun resumes it.
+            self.stderr.write(
+                "Interrupted. Run the same command again: it fetches only what is still missing."
+            )
+            raise SystemExit(128 + signal.SIGINT) from None
+
+    def _warm(self, requested_ids):
+        procurement_ids = list(dict.fromkeys(requested_ids))
         existing = set(
             Procurement.objects.filter(id__in=procurement_ids).values_list("id", flat=True)
         )
