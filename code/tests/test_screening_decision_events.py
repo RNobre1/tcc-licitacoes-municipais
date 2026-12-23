@@ -1,0 +1,371 @@
+import ast
+import datetime
+import re
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from django.urls import reverse
+
+from ingestion.models import PublicItem
+from pricing import views
+from pricing.estimation import EstimationMethod
+from pricing.models import PriceSurvey, ScreeningDecision
+from procurement.models import Procurement, RequestedItem
+from semantic_index.search import ScoredPublicItem
+
+pytestmark = pytest.mark.django_db
+
+CODE_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _events():
+    from pricing.models import ScreeningDecisionEvent
+
+    return ScreeningDecisionEvent.objects.order_by("id")
+
+
+def _make_item(*, procurement: Procurement | None = None) -> RequestedItem:
+    proc = procurement or Procurement.objects.create(title="Processo sintético de eventos")
+    return RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Papel sulfite",
+        description="A4 branco, resma com 500 folhas",
+        quantity=Decimal("10"),
+        unit="CAT:PCT",
+    )
+
+
+def _make_public_item(pk: int, *, awarded: str = "20.00") -> PublicItem:
+    return PublicItem.objects.create(
+        id=pk,
+        cnpj="00000000000007",
+        year=2026,
+        purchase_sequence=100 + pk,
+        item_number=1,
+        description=f"Papel sulfite candidato {pk}",
+        unit="pacote",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("30.00"),
+        awarded_unit_price=Decimal(awarded),
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2026, 11, 1),
+        agency_name=f"Órgão {pk}",
+        agency_cnpj="00000000000007",
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+
+
+def _serve(monkeypatch, pis: list[PublicItem]) -> None:
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9) for pi in pis],
+    )
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(
+            len(pis),
+            datetime.date.today(),
+            datetime.date.today(),
+            is_partial=False,
+        ),
+    )
+
+
+def _decide(client, item: RequestedItem, pi: PublicItem, decision: str):
+    return client.post(
+        reverse("pricing:decide", args=[pi.id]),
+        {"decision": decision, "item_id": item.id},
+    )
+
+
+def _disregard(client, item: RequestedItem, pi: PublicItem, justification: str):
+    return client.post(
+        reverse("pricing:disregard", args=[item.id, pi.id]),
+        {"justification": justification},
+    )
+
+
+def _restore(client, item: RequestedItem, pi: PublicItem):
+    return client.post(
+        reverse("pricing:disregard", args=[item.id, pi.id]),
+        {"action": "restore"},
+    )
+
+
+def test_accept_reject_accept_writes_three_events_in_order(logged_in_client, monkeypatch):
+    item = _make_item()
+    pi = _make_public_item(8101)
+    _serve(monkeypatch, [pi])
+
+    assert _decide(logged_in_client, item, pi, "accept").status_code == 200
+    assert _decide(logged_in_client, item, pi, "reject").status_code == 200
+    assert _decide(logged_in_client, item, pi, "accept").status_code == 200
+
+    events = list(_events().filter(candidate_id=pi.id))
+    assert [event.action for event in events] == ["accept", "reject", "accept"]
+    assert all(event.item_id == item.id for event in events)
+    assert all(event.justification == "" for event in events)
+    assert [event.decided_at for event in events] == sorted(event.decided_at for event in events)
+
+
+def test_event_names_who_decided_and_the_latest_presentation_listing_the_candidate(
+    logged_in_client, django_user_model, monkeypatch
+):
+    from pricing.models import ScreeningPresentation
+
+    item = _make_item()
+    pi_a = _make_public_item(8111)
+    pi_b = _make_public_item(8112)
+    _serve(monkeypatch, [pi_a, pi_b])
+    logged_in_client.get(reverse("pricing:screening", args=[item.id]))
+    first_presentation = ScreeningPresentation.objects.get(item=item)
+
+    _serve(monkeypatch, [pi_b])
+    logged_in_client.get(reverse("pricing:screening", args=[item.id]))
+    second_presentation = ScreeningPresentation.objects.filter(item=item).order_by("id").last()
+
+    _decide(logged_in_client, item, pi_a, "accept")
+    _decide(logged_in_client, item, pi_b, "accept")
+
+    viewer = django_user_model.objects.get(username="field-user")
+    event_a = _events().get(candidate_id=pi_a.id)
+    event_b = _events().get(candidate_id=pi_b.id)
+    assert event_a.decided_by == viewer
+    assert event_a.presentation_id == first_presentation.id
+    assert event_b.presentation_id == second_presentation.id
+    assert event_b.recorded_item_id == item.id
+    assert event_b.item_short_description == "Papel sulfite"
+
+
+def test_decision_without_any_presentation_has_no_presentation(logged_in_client, monkeypatch):
+    item = _make_item()
+    pi = _make_public_item(8121)
+    _serve(monkeypatch, [pi])
+
+    _decide(logged_in_client, item, pi, "accept")
+
+    assert _events().get(candidate_id=pi.id).presentation_id is None
+
+
+def test_repeating_an_action_that_changes_nothing_writes_no_event(logged_in_client, monkeypatch):
+    item = _make_item()
+    pi = _make_public_item(8131)
+    _serve(monkeypatch, [pi])
+
+    _decide(logged_in_client, item, pi, "accept")
+    _decide(logged_in_client, item, pi, "accept")
+    _decide(logged_in_client, item, pi, "reject")
+    _decide(logged_in_client, item, pi, "reject")
+
+    assert [event.action for event in _events().filter(candidate_id=pi.id)] == [
+        "accept",
+        "reject",
+    ]
+
+
+def test_refused_requests_write_no_event(logged_in_client, monkeypatch):
+    item = _make_item()
+    pi = _make_public_item(8141)
+    _serve(monkeypatch, [pi])
+
+    assert _decide(logged_in_client, item, pi, "maybe").status_code == 400
+    assert (
+        logged_in_client.post(
+            reverse("pricing:decide", args=[999999]),
+            {"decision": "accept", "item_id": item.id},
+        ).status_code
+        == 404
+    )
+    assert _disregard(logged_in_client, item, pi, "   ").status_code == 400
+    assert _restore(logged_in_client, item, pi).status_code == 400
+    assert not _events().exists()
+
+
+def test_disregard_again_with_the_same_justification_writes_no_event(logged_in_client, monkeypatch):
+    proc = Procurement.objects.create(title="Aquisição sintética de eventos")
+    item = _make_item(procurement=proc)
+    PriceSurvey.record(
+        proc,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    pis = [_make_public_item(8151, awarded="10.00"), _make_public_item(8152, awarded="10.00")]
+    pis.append(_make_public_item(8153, awarded="10.00"))
+    outlier = _make_public_item(8154, awarded="50.00")
+    pis.append(outlier)
+    _serve(monkeypatch, pis)
+    for pi in pis:
+        _decide(logged_in_client, item, pi, "accept")
+
+    _disregard(logged_in_client, item, outlier, "Preço fora da realidade local.")
+    _disregard(logged_in_client, item, outlier, "Preço fora da realidade local.")
+    _disregard(logged_in_client, item, outlier, "Outro motivo.")
+    _restore(logged_in_client, item, outlier)
+    _restore(logged_in_client, item, outlier)
+
+    actions = [
+        (event.action, event.justification) for event in _events().filter(candidate_id=outlier.id)
+    ]
+    assert actions == [
+        ("accept", ""),
+        ("disregard", "Preço fora da realidade local."),
+        ("disregard", "Outro motivo."),
+        ("restore", ""),
+    ]
+
+
+def test_decision_and_event_are_written_in_one_transaction(logged_in_client, monkeypatch):
+    item = _make_item()
+    pi = _make_public_item(8161)
+    _serve(monkeypatch, [pi])
+    from pricing.models import ScreeningDecisionEvent
+
+    def refuse(**kwargs):
+        raise RuntimeError("falha simulada na escrita do evento")
+
+    monkeypatch.setattr(ScreeningDecisionEvent.objects, "create", refuse)
+
+    with pytest.raises(RuntimeError, match="falha simulada"):
+        _decide(logged_in_client, item, pi, "accept")
+
+    assert not ScreeningDecision.objects.filter(item=item, candidate_id=pi.id).exists()
+
+
+def test_timeline_is_reconstructed_from_the_two_tables_alone(
+    logged_in_client, django_user_model, monkeypatch
+):
+    from pricing.models import ScreeningPresentation
+
+    item = _make_item()
+    pi_a = _make_public_item(8171, awarded="26.50")
+    pi_b = _make_public_item(8172, awarded="18.00")
+    _serve(monkeypatch, [pi_a, pi_b])
+    logged_in_client.get(reverse("pricing:screening", args=[item.id]))
+    _decide(logged_in_client, item, pi_a, "accept")
+    _decide(logged_in_client, item, pi_b, "reject")
+
+    # The base changes after the decision: a new list, and a new price for candidate A.
+    PublicItem.objects.filter(pk=pi_a.pk).update(awarded_unit_price=Decimal("99.00"))
+    _serve(monkeypatch, [pi_b])
+    logged_in_client.get(reverse("pricing:screening", args=[item.id]), {"expected_price": "30"})
+
+    # Only the two tables from here on: no search, no Qdrant, no PublicItem reads.
+    def no_search(**kwargs):
+        raise AssertionError("the timeline must not search again")
+
+    monkeypatch.setattr(views, "search_function", no_search)
+
+    shown = [
+        (
+            presentation.id,
+            [
+                (entry["position"], entry["candidate_id"], entry["price"])
+                for entry in presentation.candidates
+            ],
+        )
+        for presentation in ScreeningPresentation.objects.filter(item=item).order_by("id")
+    ]
+    viewer_id = django_user_model.objects.get(username="field-user").id
+    decided = [
+        (event.candidate_id, event.action, event.decided_by_id, event.presentation_id)
+        for event in _events().filter(item=item)
+    ]
+
+    first_presentation, second_presentation = [presentation_id for presentation_id, _ in shown]
+    assert shown[0][1] == [(1, pi_a.id, "26.5000"), (2, pi_b.id, "18.0000")]
+    assert shown[1][1] == [(1, pi_b.id, "18.0000")]
+    assert decided == [
+        (pi_a.id, "accept", viewer_id, first_presentation),
+        (pi_b.id, "reject", viewer_id, first_presentation),
+    ]
+
+
+def test_guard_every_decision_change_goes_through_change_screening_decision():
+    """Production code changes a screening decision only in the one shared function."""
+    allowed = {("pricing/screening_audit.py", "change_screening_decision")}
+    decision_writers = {"record", "disregard", "restore_disregarded"}
+    orm_writers = {
+        "create",
+        "bulk_create",
+        "update",
+        "update_or_create",
+        "get_or_create",
+        "delete",
+        "save",
+        "bulk_update",
+        "raw",
+    }
+    raw_sql = re.compile(
+        r"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+pricing_screeningdecision\b", re.I
+    )
+    offenders: list[str] = []
+
+    def chain_names(node: ast.AST) -> list[str]:
+        names: list[str] = []
+        while True:
+            if isinstance(node, ast.Attribute):
+                names.append(node.attr)
+                node = node.value
+            elif isinstance(node, ast.Call):
+                node = node.func
+            elif isinstance(node, ast.Name):
+                names.append(node.id)
+                return names
+            else:
+                return names
+
+    class Scanner(ast.NodeVisitor):
+        def __init__(self, relative: str):
+            self.relative = relative
+            self.scope: list[str] = []
+
+        def _visit_scope(self, node):
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        visit_FunctionDef = _visit_scope
+        visit_AsyncFunctionDef = _visit_scope
+        visit_ClassDef = _visit_scope
+
+        def _allowed_here(self) -> bool:
+            return (self.relative, self.scope[-1] if self.scope else "") in allowed
+
+        def visit_Call(self, node: ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name) and func.id == "ScreeningDecision":
+                self._flag(node, "ScreeningDecision(...) constructed")
+            elif isinstance(func, ast.Attribute):
+                names = chain_names(func.value)
+                if "ScreeningDecision" in names and (
+                    func.attr in decision_writers or func.attr in orm_writers
+                ):
+                    self._flag(node, f"ScreeningDecision.{func.attr}")
+                if "ScreeningDecisionEvent" in names and func.attr in orm_writers:
+                    self._flag(node, f"ScreeningDecisionEvent.{func.attr}")
+            self.generic_visit(node)
+
+        def visit_Constant(self, node: ast.Constant):
+            if isinstance(node.value, str) and raw_sql.search(node.value):
+                self._flag(node, "raw SQL writes pricing_screeningdecision")
+
+        def _flag(self, node: ast.AST, what: str):
+            if self._allowed_here():
+                return
+            where = ".".join(self.scope) or "<module>"
+            offenders.append(f"{self.relative}:{node.lineno} {where}: {what}")
+
+    for path in sorted(CODE_ROOT.rglob("*.py")):
+        relative = path.relative_to(CODE_ROOT).as_posix()
+        parts = set(path.relative_to(CODE_ROOT).parts)
+        if parts & {"tests", "migrations", ".venv", "__pycache__"}:
+            continue
+        Scanner(relative).visit(ast.parse(path.read_text(encoding="utf-8"), filename=relative))
+
+    assert offenders == []
