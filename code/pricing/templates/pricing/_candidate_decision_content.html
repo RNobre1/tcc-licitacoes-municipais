@@ -1,0 +1,63 @@
+{% load pricing_extras %}
+{% if decision == "accept" %}
+    {% if estimate %}
+        {% if candidate.id in estimate.counted_candidate_ids %}
+            <span class="stamp stamp-accepted{% if oob_estimate %} stamp-animate{% endif %}">Aceito</span>
+        {% elif estimate.manually_disregarded_candidate_ids and candidate.id in estimate.manually_disregarded_candidate_ids %}
+            <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+            <span class="sr-only">fora do cálculo: desconsiderado pela servidora</span>
+            <span class="decision-reason" aria-hidden="true">desconsiderado pela servidora</span>
+        {% elif estimate.discarded_candidate_ids and candidate.id in estimate.discarded_candidate_ids %}
+            <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+            <span class="sr-only">fora do cálculo: preço discrepante</span>
+            <span class="decision-reason" aria-hidden="true">preço discrepante</span>
+        {% elif candidate.is_estimated %}
+            <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+            <span class="sr-only">fora do cálculo: preço estimado</span>
+            <span class="decision-reason" aria-hidden="true">preço estimado</span>
+        {% elif candidate.secret_budget %}
+            <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+            <span class="sr-only">fora do cálculo: orçamento sigiloso</span>
+            <span class="decision-reason" aria-hidden="true">orçamento sigiloso</span>
+        {% elif candidate.price is None %}
+            <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+            <span class="sr-only">fora do cálculo: sem preço</span>
+            <span class="decision-reason" aria-hidden="true">sem preço</span>
+        {% else %}
+            <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+            <span class="sr-only">fora do cálculo: unidade diferente</span>
+            <span class="decision-reason" aria-hidden="true">unidade diferente</span>
+        {% endif %}
+    {% elif item_unit and not candidate.unit|units_match:item_unit %}
+        <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+        <span class="sr-only">fora do cálculo: unidade diferente</span>
+        <span class="decision-reason" aria-hidden="true">unidade diferente</span>
+    {% elif candidate.is_estimated %}
+        <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+        <span class="sr-only">fora do cálculo: preço estimado</span>
+        <span class="decision-reason" aria-hidden="true">preço estimado</span>
+    {% elif candidate.secret_budget %}
+        <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+        <span class="sr-only">fora do cálculo: orçamento sigiloso</span>
+        <span class="decision-reason" aria-hidden="true">orçamento sigiloso</span>
+    {% elif candidate.price is None %}
+        <span class="stamp stamp-excluded{% if oob_estimate %} stamp-animate{% endif %}" aria-hidden="true">fora do cálculo</span>
+        <span class="sr-only">fora do cálculo: sem preço</span>
+        <span class="decision-reason" aria-hidden="true">sem preço</span>
+    {% else %}
+        <span class="stamp stamp-accepted{% if oob_estimate %} stamp-animate{% endif %}">Aceito</span>
+    {% endif %}
+{% elif decision == "reject" %}
+    <span class="stamp stamp-rejected{% if oob_estimate %} stamp-animate{% endif %}">Descartado</span>
+{% endif %}
+<form method="post" action="{% url 'pricing:decide' candidate.id %}" hx-post="{% url 'pricing:decide' candidate.id %}" hx-target="#{% if out_of_list %}out-of-list-{% endif %}candidate-{{ candidate.id }}-decision" hx-swap="outerHTML">
+    {% csrf_token %}
+    {% if out_of_list %}<input type="hidden" name="out_of_list" value="1">{% endif %}
+    <input type="hidden" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}">
+    <input type="hidden" name="item_id" value="{% if item_id %}{{ item_id }}{% elif item %}{{ item.id }}{% elif candidate.item_id %}{{ candidate.item_id }}{% endif %}">
+    {% if not is_item_text and current_query %}
+    <input type="hidden" name="query" value="{{ current_query }}">
+    {% endif %}
+    <button type="submit" id="{% if out_of_list %}out-of-list-{% endif %}candidate-{{ candidate.id }}-accept" name="decision" value="accept">Aceitar{% if out_of_list %}<span class="sr-only"> — {{ candidate.description|format_candidate_description }}{% if candidate.agency %}, {{ candidate.agency }}{% endif %}{% if not candidate.secret_budget and candidate.price is not None %}, R$ {{ candidate.price|grouped_decimal }}{% endif %}</span>{% endif %}</button>
+    <button type="submit" id="{% if out_of_list %}out-of-list-{% endif %}candidate-{{ candidate.id }}-reject" name="decision" value="reject">Descartar{% if out_of_list %}<span class="sr-only"> — {{ candidate.description|format_candidate_description }}{% if candidate.agency %}, {{ candidate.agency }}{% endif %}{% if not candidate.secret_budget and candidate.price is not None %}, R$ {{ candidate.price|grouped_decimal }}{% endif %}</span>{% endif %}</button>
+</form>

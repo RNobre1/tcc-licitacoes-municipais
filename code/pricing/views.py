@@ -1254,6 +1254,7 @@ def decide(request, candidate_id):
             "estimate": estimate,
             "oob_estimate": estimate,
             "oob_candidates": oob_candidates,
+            "out_of_list": request.POST.get("out_of_list") == "1",
         },
     )
 
@@ -1297,9 +1298,12 @@ def screening(request, item_id):
     candidates = search_result.candidates
 
     decisions = get_item_decisions(item)
-    estimate, out_of_list_accepted_count = build_item_estimate_panel(
+    _, panel_candidates, out_of_list_accepted_count = _load_accepted_candidates(
         item, current_candidates=candidates, item_decisions=decisions
     )
+    estimate = build_estimate_panel(item, decisions, candidates=panel_candidates)
+    current_candidate_ids = {c.id for c in candidates}
+    out_of_list_candidates = [c for c in panel_candidates if c.id not in current_candidate_ids]
 
     proximities = {
         candidate.id: format_proximity(
@@ -1376,6 +1380,7 @@ def screening(request, item_id):
             "long_description_warning": long_description_warning,
             "estimate": estimate,
             "out_of_list_accepted_count": out_of_list_accepted_count,
+            "out_of_list_candidates": out_of_list_candidates,
             "corpus_info": corpus_info,
             "searched_period": searched_period,
             "search_outcome": outcome,
