@@ -95,6 +95,25 @@ def format_grouped_decimal(value: Any) -> str:
     return f"{sign}{_format_br_integer(int(whole))}{fraction}"
 
 
+def format_grouped_price(value: Any) -> str:
+    """Price with dot thousands, at least two decimals and every digit kept: 27.8512 -> "27,8512".
+
+    Same rule as the quotation map PDF (its _brazilian_decimal), so the screen and the PDF
+    show a price the same way. Used for the estimate panel's prices and criterion range.
+    """
+    if value is None:
+        return "—"
+    try:
+        number = value if isinstance(value, Decimal) else Decimal(str(value).strip())
+    except InvalidOperation, ValueError:
+        return str(value)
+    if not number.is_finite():
+        return str(value)
+    exponent = number.normalize().as_tuple().exponent
+    places = max(2, -exponent if exponent < 0 else 0)
+    return f"{number:,.{places}f}".translate(str.maketrans(",.", ".,"))
+
+
 def format_similarity(value: Any) -> str:
     """Format a semantic similarity score to two decimal places with Brazilian comma."""
     if value is None:

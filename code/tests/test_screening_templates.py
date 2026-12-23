@@ -542,6 +542,21 @@ def test_estimate_panel_renders_values_in_brazilian_currency_and_justification_n
     )
 
 
+def test_estimate_panel_notices_keep_a_four_decimal_price_and_group_thousands():
+    estimate = {
+        "count": 3,
+        "requires_justification": False,
+        "calculation_memo": {
+            "discarded_entries": [{"agency": "Órgão Fictício", "price": Decimal("27.8512")}],
+            "flagged_entries": [{"agency": "Órgão Dois", "price": Decimal("1267")}],
+            "manually_disregarded_entries": [],
+        },
+    }
+    rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
+    assert "R$ 27,8512<br>Desconsiderado" in rendered
+    assert "R$ 1.267,00<br>Possível discrepante" in rendered
+
+
 def test_estimate_panel_groups_thousands_in_value_range_and_discarded_prices():
     estimate = {
         "estimated_value": Decimal("1267.5"),

@@ -3,7 +3,12 @@ from decimal import Decimal
 import pytest
 from django.template import Context, Template
 
-from pricing.formatting import format_decimal, format_grouped_decimal, format_similarity
+from pricing.formatting import (
+    format_decimal,
+    format_grouped_decimal,
+    format_grouped_price,
+    format_similarity,
+)
 
 
 @pytest.mark.parametrize(
@@ -76,6 +81,35 @@ def test_format_decimal_template_filter():
 )
 def test_format_grouped_decimal_groups_only_the_integer_part(value, expected):
     assert format_grouped_decimal(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (Decimal("27.8512"), "27,8512"),
+        (Decimal("0.001"), "0,001"),
+        (0.001, "0,001"),
+        (Decimal("27.85"), "27,85"),
+        (Decimal("28"), "28,00"),
+        (1267, "1.267,00"),
+        (Decimal("1267.5"), "1.267,50"),
+        (Decimal("1000.00"), "1.000,00"),
+        (Decimal("1E+3"), "1.000,00"),
+        (Decimal("12345678.9"), "12.345.678,90"),
+        (Decimal("-1267.5"), "-1.267,50"),
+        (None, "—"),
+        ("invalid", "invalid"),
+        (Decimal("NaN"), "NaN"),
+    ],
+)
+def test_format_grouped_price_keeps_every_digit_with_two_decimals_at_least(value, expected):
+    assert format_grouped_price(value) == expected
+
+
+def test_grouped_price_template_filter_renders_the_same_rule():
+    tpl = Template("{% load pricing_extras %}{{ val|grouped_price }}")
+    assert tpl.render(Context({"val": Decimal("27.8512")})) == "27,8512"
+    assert tpl.render(Context({"val": None})) == "—"
 
 
 def test_grouped_decimal_template_filter_and_plain_form_value_stay_apart():
