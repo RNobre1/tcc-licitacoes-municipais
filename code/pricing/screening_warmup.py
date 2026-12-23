@@ -3,11 +3,15 @@
 The warm-up asks the question the screen asks when it opens without a typed query, and stores
 the awarded prices of the pending candidates. It has no page budget, retries failed lookups in
 later passes, and writes no survey start, no ScreeningQuery and no decision.
+
+Counts are per candidate appearance: a public item listed under two items counts in both rows,
+but it is looked up at PNCP once, which is what ``pncp_requests`` reports.
 """
 
 from __future__ import annotations
 
 import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,10 +21,34 @@ WARM_FETCH_TIMEOUT_SECONDS = 15.0
 WARM_MAX_ATTEMPTS = 3
 WARM_RETRY_WAIT_SECONDS = 20.0
 
+_COUNT_KEYS = ("candidates", "already_priced", "fetched_now", "no_result", "failed")
+
+
+@dataclass(frozen=True)
+class ItemLine:
+    position: int
+    item_id: int
+    candidates: int
+    already_priced: int
+    fetched_now: int
+    no_result: int
+    failed: int
+
+
+@dataclass(frozen=True)
+class WarmupReport:
+    lines: tuple[ItemLine, ...]
+    pncp_requests: int
+    public_items: int
+
+    def totals(self) -> dict[str, int]:
+        return {key: sum(getattr(line, key) for line in self.lines) for key in _COUNT_KEYS}
+
 
 @dataclass
 class _Lookup:
     public_item: Any
+    attempts: int = 0
     failed: bool = False
 
 
@@ -29,6 +57,7 @@ def _pause(seconds: float) -> None:
 
 
 def _attempt(lookup: _Lookup) -> None:
+    lookup.attempts += 1
     try:
         record = candidates.fetch_item_results_network(
             lookup.public_item, timeout=WARM_FETCH_TIMEOUT_SECONDS
@@ -41,24 +70,81 @@ def _attempt(lookup: _Lookup) -> None:
         lookup.failed = False
 
 
-def warm_items(items: list[Any]) -> None:
-    lookups: dict[Any, _Lookup] = {}
-    for item in items:
+class _Warmup:
+    def __init__(self) -> None:
+        self._first_seen: dict[Any, Any] = {}
+        self._priced_before: dict[Any, bool] = {}
+        self._pending: dict[Any, bool] = {}
+        self._lookups: dict[Any, _Lookup] = {}
+        self._rows: list[tuple[Any, list[Any]]] = []
+
+    def visit_item(self, item: Any) -> None:
         query = views.compose_item_query(item)
-        if not query:
-            continue
-        for public_item, _score in views.screening_pairs(views.search_screening_results(query)):
-            key = public_item.pk
-            if key in lookups or not candidates.has_pending_result(public_item):
-                continue
+        keys: list[Any] = []
+        if query:
+            for public_item, _score in views.screening_pairs(views.search_screening_results(query)):
+                keys.append(public_item.pk)
+                self._see(public_item)
+        self._rows.append((item, keys))
+
+    def _see(self, public_item: Any) -> None:
+        key = public_item.pk
+        if key in self._first_seen:
+            return
+        self._first_seen[key] = public_item
+        self._priced_before[key] = public_item.awarded_unit_price is not None
+        self._pending[key] = candidates.has_pending_result(public_item)
+        if self._pending[key]:
             lookup = _Lookup(public_item)
-            lookups[key] = lookup
+            self._lookups[key] = lookup
             _attempt(lookup)
 
-    for _ in range(WARM_MAX_ATTEMPTS - 1):
-        failed = [lookup for lookup in lookups.values() if lookup.failed]
-        if not failed:
-            break
-        _pause(WARM_RETRY_WAIT_SECONDS)
-        for lookup in failed:
-            _attempt(lookup)
+    def retry_failed(self) -> None:
+        for _ in range(WARM_MAX_ATTEMPTS - 1):
+            failed = [lookup for lookup in self._lookups.values() if lookup.failed]
+            if not failed:
+                return
+            _pause(WARM_RETRY_WAIT_SECONDS)
+            for lookup in failed:
+                _attempt(lookup)
+
+    def _outcome(self, key: Any) -> str:
+        if self._priced_before[key]:
+            return "already_priced"
+        if not self._pending[key]:
+            return "no_result"
+        lookup = self._lookups[key]
+        if lookup.failed:
+            return "failed"
+        if lookup.public_item.awarded_unit_price is not None:
+            return "fetched_now"
+        return "no_result"
+
+    def report(self) -> WarmupReport:
+        lines = []
+        for position, (item, keys) in enumerate(self._rows, start=1):
+            counts = Counter(self._outcome(key) for key in keys)
+            lines.append(
+                ItemLine(
+                    position=position,
+                    item_id=item.id,
+                    candidates=len(keys),
+                    already_priced=counts["already_priced"],
+                    fetched_now=counts["fetched_now"],
+                    no_result=counts["no_result"],
+                    failed=counts["failed"],
+                )
+            )
+        return WarmupReport(
+            lines=tuple(lines),
+            pncp_requests=sum(lookup.attempts for lookup in self._lookups.values()),
+            public_items=len(self._first_seen),
+        )
+
+
+def warm_items(items: list[Any]) -> WarmupReport:
+    warmup = _Warmup()
+    for item in items:
+        warmup.visit_item(item)
+    warmup.retry_failed()
+    return warmup.report()

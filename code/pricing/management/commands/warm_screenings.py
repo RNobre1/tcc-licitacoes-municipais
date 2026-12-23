@@ -2,8 +2,9 @@
 
 from django.core.management.base import BaseCommand
 
-from pricing import screening_warmup
+from pricing import screening_warmup, views
 from procurement.models import RequestedItem
+from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 
 class Command(BaseCommand):
@@ -21,4 +22,20 @@ class Command(BaseCommand):
             for procurement_id in options["procurement_ids"]
             for item in RequestedItem.objects.filter(procurement_id=procurement_id).order_by("id")
         ]
-        screening_warmup.warm_items(items)
+        report = screening_warmup.warm_items(items)
+        for line in report.lines:
+            self.stdout.write(
+                f"position {line.position}  item {line.item_id}  candidates {line.candidates}  "
+                f"already priced {line.already_priced}  fetched now {line.fetched_now}  "
+                f"no PNCP result {line.no_result}  failed {line.failed}"
+            )
+        totals = report.totals()
+        self.stdout.write(
+            f"total: candidates {totals['candidates']}  already priced {totals['already_priced']}  "
+            f"fetched now {totals['fetched_now']}  no PNCP result {totals['no_result']}  "
+            f"failed {totals['failed']}  PNCP requests {report.pncp_requests}  "
+            f"distinct public items {report.public_items}"
+        )
+        corpus = views.get_corpus_info(model=SYSTEM_EMBEDDING_MODEL)
+        indexed = "unavailable" if corpus.qdrant_error else str(corpus.indexed_items_count)
+        self.stdout.write(f"indexed items: {indexed}  database rows: {corpus.db_items_count}")

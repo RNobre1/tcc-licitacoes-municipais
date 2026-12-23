@@ -12,6 +12,7 @@ from pricing import candidates, screening_warmup, views
 from pricing.models import PriceSurvey, ScreeningDecision, ScreeningQuery
 from procurement.models import Procurement, RequestedItem
 from semantic_index.search import ScoredPublicItem
+from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
 
 pytestmark = pytest.mark.django_db
 
@@ -299,6 +300,141 @@ def test_warm_does_not_look_up_candidates_without_a_pending_result(monkeypatch):
     # The autouse fixture fails the test on any lookup, so reaching this line is the assertion.
     already_priced.refresh_from_db()
     assert already_priced.awarded_unit_price == Decimal("12.00")
+
+
+def _search_per_call(monkeypatch, *results_per_call: list[PublicItem]) -> None:
+    """Answer the first search with the first list, the second with the second, and so on."""
+    answers = iter(results_per_call)
+
+    def fake_search(query, date_window, limit):
+        return [ScoredPublicItem(item=public_item, score=0.9) for public_item in next(answers)]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+
+
+def _corpus(indexed: int, db_rows: int, *, qdrant_error: bool = False) -> views.CorpusInfo:
+    return views.CorpusInfo(
+        indexed_items_count=indexed,
+        start_date=None,
+        end_date=None,
+        is_partial=False,
+        db_items_count=db_rows,
+        qdrant_error=qdrant_error,
+    )
+
+
+def _row(
+    position: int,
+    item_id: int,
+    candidates: int,
+    already_priced: int,
+    fetched_now: int,
+    no_result: int,
+    failed: int,
+) -> str:
+    return (
+        f"position {position}  item {item_id}  candidates {candidates}"
+        f"  already priced {already_priced}  fetched now {fetched_now}"
+        f"  no PNCP result {no_result}  failed {failed}"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _corpus_without_qdrant(monkeypatch):
+    monkeypatch.setattr(views, "get_corpus_info", lambda **kwargs: _corpus(0, 0))
+
+
+@pytest.fixture
+def two_items_scenario(monkeypatch):
+    """Two items: the first has three candidates, the second shares one of them with the first."""
+    procurement = _make_procurement()
+    first = _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    second = _make_item(procurement, short_description="Papel A4", description="Papel A4 75 g")
+    already = _make_public_item(9201, pending=True, awarded_unit_price=Decimal("12.00"))
+    fetched = _make_public_item(9202, pending=True)
+    no_result = _make_public_item(9203, pending=False)
+    _search_per_call(monkeypatch, [already, fetched, no_result], [fetched])
+    monkeypatch.setattr(
+        candidates,
+        "fetch_item_results_network",
+        lambda public_item, timeout=None, fetch_fn=None: _awarded_result(10.0),
+    )
+    monkeypatch.setattr(views, "get_corpus_info", lambda **kwargs: _corpus(40, 42))
+    return procurement, first, second
+
+
+def test_warm_prints_one_line_per_item_with_its_counts(two_items_scenario):
+    procurement, first, second = two_items_scenario
+    output = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), stdout=output)
+
+    lines = output.getvalue().splitlines()
+    assert _row(1, first.id, 3, 1, 1, 1, 0) in lines
+    assert _row(2, second.id, 1, 0, 1, 0, 0) in lines
+
+
+def test_warm_prints_totals_requests_and_the_indexed_count(two_items_scenario):
+    procurement, _first, _second = two_items_scenario
+    output = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), stdout=output)
+
+    lines = output.getvalue().splitlines()
+    assert (
+        "total: candidates 4  already priced 1  fetched now 2  no PNCP result 1  failed 0"
+        "  PNCP requests 1  distinct public items 3"
+    ) in lines
+    assert "indexed items: 40  database rows: 42" in lines
+
+
+def test_warm_reads_the_corpus_for_the_system_model_without_loading_the_embedding_model(
+    monkeypatch, two_items_scenario
+):
+    procurement, _first, _second = two_items_scenario
+    corpus_calls = []
+
+    def spy_corpus_info(**kwargs):
+        corpus_calls.append(kwargs)
+        return _corpus(40, 42)
+
+    monkeypatch.setattr(views, "get_corpus_info", spy_corpus_info)
+    monkeypatch.setattr(
+        views,
+        "get_embedding_model",
+        lambda: pytest.fail("the warm-up must not load the embedding model"),
+    )
+
+    call_command("warm_screenings", str(procurement.id), stdout=StringIO())
+
+    assert corpus_calls == [{"model": SYSTEM_EMBEDDING_MODEL}]
+
+
+def test_warm_prints_no_item_description_and_no_price(two_items_scenario):
+    procurement, _first, _second = two_items_scenario
+    output = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), stdout=output)
+
+    text = output.getvalue()
+    for forbidden in ("Papel", "Candidato", "12.00", "12,00", "10.00", "10,00"):
+        assert forbidden not in text
+
+
+def test_warm_says_the_indexed_count_is_unavailable_when_qdrant_fails(
+    monkeypatch, two_items_scenario
+):
+    procurement, _first, _second = two_items_scenario
+    monkeypatch.setattr(
+        views,
+        "get_corpus_info",
+        lambda **kwargs: _corpus(0, 42, qdrant_error=True),
+    )
+    output = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), stdout=output)
+
+    assert "indexed items: unavailable  database rows: 42" in output.getvalue().splitlines()
 
 
 def test_warm_records_no_survey_start_no_screening_query_and_no_decision(monkeypatch):
