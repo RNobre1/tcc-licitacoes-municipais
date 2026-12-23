@@ -10,6 +10,7 @@ import datetime
 import io
 import logging
 import re
+import threading
 from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -68,6 +69,13 @@ _METHOD_BY_SLUG = {
 _METHOD_SOURCE_BY_SLUG = {
     PT_METHOD_SOURCE[source]: text for source, text in _METHOD_SOURCE_WORDING.items()
 }
+
+
+# WeasyPrint logs through one shared logger, which this module changes for each render. Two renders
+# at once would save and restore each other's settings, and the logger could stay muted. The lock
+# covers only the WeasyPrint call, which reads no database: the issuance transaction that calls
+# the render keeps its row locks, and nothing here waits on them.
+_WEASYPRINT_LOCK = threading.Lock()
 
 
 class _FontLoadWatch(logging.Handler):
@@ -328,19 +336,20 @@ def render_quotation_map_pdf(
     )
     watch = _FontLoadWatch()
     weasyprint_logger = logging.getLogger("weasyprint")
-    previous_level, previous_propagate = weasyprint_logger.level, weasyprint_logger.propagate
-    weasyprint_logger.addHandler(watch)
-    weasyprint_logger.setLevel(logging.DEBUG)
-    weasyprint_logger.propagate = False
-    try:
-        pdf = HTML(string=html, url_fetcher=fetcher).write_pdf(
-            attachments=[attachment],
-            pdf_variant=PDF_VARIANT,
-        )
-    finally:
-        weasyprint_logger.removeHandler(watch)
-        weasyprint_logger.setLevel(previous_level)
-        weasyprint_logger.propagate = previous_propagate
+    with _WEASYPRINT_LOCK:
+        previous_level, previous_propagate = weasyprint_logger.level, weasyprint_logger.propagate
+        weasyprint_logger.addHandler(watch)
+        weasyprint_logger.setLevel(logging.DEBUG)
+        weasyprint_logger.propagate = False
+        try:
+            pdf = HTML(string=html, url_fetcher=fetcher).write_pdf(
+                attachments=[attachment],
+                pdf_variant=PDF_VARIANT,
+            )
+        finally:
+            weasyprint_logger.removeHandler(watch)
+            weasyprint_logger.setLevel(previous_level)
+            weasyprint_logger.propagate = previous_propagate
     # A font that does not load would be replaced by a system face without any error: refuse.
     if watch.names:
         details = ", ".join(

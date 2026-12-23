@@ -1,11 +1,14 @@
 import hashlib
 import logging
+import queue
 import re
 import sys
+import threading
 import zlib
 from pathlib import Path
 
 import pytest
+import weasyprint
 from quotation_map_factories import closed_procurement
 from weasyprint import HTML
 
@@ -637,3 +640,51 @@ def test_pdf_tells_how_to_verify_the_stamp_with_the_name_it_is_downloaded_under(
         in html
     )
     assert f"<strong>mapa-de-cotacao-{proc.id}-v1.json.ots</strong>" in html
+
+
+def test_concurrent_renders_do_not_overlap_and_leave_the_weasyprint_logger_as_it_was(
+    issuer, monkeypatch
+):
+    documents = []
+    issuance.issue_quotation_map(
+        closed_procurement().id,
+        user=issuer,
+        research_responsible=RESPONSIBLE,
+        render_pdf=lambda document: documents.append(document) or b"%PDF-spy",
+    )
+    entered: queue.Queue[str] = queue.Queue()
+    release = threading.Event()
+
+    class GatedHTML:
+        def __init__(self, string, url_fetcher):
+            self.url_fetcher = url_fetcher
+
+        def write_pdf(self, attachments=None, pdf_variant=None):
+            entered.put(threading.current_thread().name)
+            release.wait(timeout=10)
+            return b"%PDF-gated"
+
+    monkeypatch.setattr(weasyprint, "HTML", GatedHTML)
+    logger = logging.getLogger("weasyprint")
+    before = (logger.level, logger.propagate, list(logger.handlers))
+
+    first = threading.Thread(
+        target=render_quotation_map_pdf, args=(documents[0],), name="first", daemon=True
+    )
+    second = threading.Thread(
+        target=render_quotation_map_pdf, args=(documents[0],), name="second", daemon=True
+    )
+    first.start()
+    assert entered.get(timeout=10) == "first"
+    second.start()
+    try:
+        # A second render must wait for the first one: it cannot be inside write_pdf too.
+        with pytest.raises(queue.Empty):
+            entered.get(timeout=0.5)
+    finally:
+        release.set()
+    assert entered.get(timeout=10) == "second"
+    first.join(timeout=10)
+    second.join(timeout=10)
+
+    assert (logger.level, logger.propagate, list(logger.handlers)) == before
