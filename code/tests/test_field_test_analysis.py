@@ -271,7 +271,7 @@ def test_system_dates_come_from_the_price_survey_and_current_dates_from_the_log(
 
     system_point, current_point = result["points"]
     assert calls == [42]
-    assert system_point["date_source"] == "price_bank"
+    assert system_point["date_source"] == "system_record"
     assert system_point["item_count"] == 4
     assert system_point["hours_per_item"] == pytest.approx(1.0)  # 4 h over the 4 requested items
     assert current_point["date_source"] == "message"
@@ -430,3 +430,29 @@ def test_a_log_without_surveys_is_refused():
 def test_a_fix_must_name_a_known_order_a_date_and_a_reason(raw, fragment):
     with pytest.raises(ValueError, match=fragment):
         parse_fixes(raw, known_orders={1, 2, 3, 4})
+
+
+def _typed_system(source: str) -> dict:
+    raw = _raw(1, "system", hours=1)
+    raw["date_source"] = source
+    return raw
+
+
+def test_a_hand_typed_system_quotation_accepts_only_the_message_as_its_date_source():
+    assert parse_surveys([_typed_system("message")])[0].date_source == "message"
+
+    with pytest.raises(ValueError, match="date_source must be 'message'"):
+        parse_surveys([_typed_system("price_bank")])
+
+
+def test_a_hand_typed_current_quotation_accepts_the_commercial_bank_or_the_message():
+    for source in ("price_bank", "message"):
+        survey = parse_surveys([_raw(1, "current_tool", hours=1, source=source)])[0]
+        assert survey.date_source == source
+
+
+def test_the_system_record_source_is_assigned_only_by_the_code():
+    with pytest.raises(ValueError, match="date_source"):
+        parse_surveys([_raw(1, "current_tool", hours=1, source="system_record")])
+    with pytest.raises(ValueError, match="date_source"):
+        parse_surveys([_typed_system("system_record")])

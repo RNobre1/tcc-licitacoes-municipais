@@ -199,9 +199,9 @@ def test_analyze_uses_price_survey_dates_for_system_and_the_log_for_current(fiel
     result = json.loads(output.read_text(encoding="utf-8"))
     points = result["points"]
     assert [p["date_source"] for p in points] == [
-        "price_bank",
+        "system_record",
         "message",
-        "price_bank",
+        "system_record",
         "price_bank",
     ]
     assert points[0]["hours_per_item"] == pytest.approx(1.0)
