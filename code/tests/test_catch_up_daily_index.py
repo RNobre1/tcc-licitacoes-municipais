@@ -647,18 +647,86 @@ def test_days_that_failed_before_do_not_keep_a_new_day_from_running(clock_on_21_
     ]
 
 
-def test_catch_up_list_shows_new_days_then_failed_days_then_partial_ones(clock_on_21_dec):
+@pytest.mark.django_db
+def test_a_failed_day_is_not_left_behind_by_older_days_pncp_never_answers(clock_on_21_dec):
+    """The pass stops at two failed days in a row, so the two that just failed go last."""
     _registry(
+        ("2026-12-17", "failed"),
+        ("2026-12-18", "failed"),
+        ("2026-12-19", "failed"),
+    )
+    listing_calls: list[date] = []
+    never_answers = frozenset({date(2026, 12, 17), date(2026, 12, 18)})
+
+    for _night in range(2):
+        with pytest.raises(CommandError, match="PNCP is unreachable"):
+            call_command(
+                "catch_up_daily_index",
+                "--until",
+                "2026-12-19",
+                transport=_daily_transport(
+                    listing_calls=listing_calls, unreachable_on=never_answers
+                ),
+                embedding_model=FakeEmbeddingModel(
+                    name="test-a3-model", revision="rev1", dimension=16
+                ),
+                qdrant_client=_make_memory_qdrant(),
+                stdout=io.StringIO(),
+                stderr=io.StringIO(),
+            )
+
+    assert listing_calls == [
+        date(2026, 12, 17),
+        date(2026, 12, 18),
+        date(2026, 12, 19),
+        date(2026, 12, 17),
+        date(2026, 12, 18),
+    ]
+
+
+def test_catch_up_list_shows_new_days_then_retries_by_oldest_attempt(clock_on_21_dec):
+    log = _registry(
+        ("2026-12-15", "failed"),
         ("2026-12-16", "partial_failure"),
         ("2026-12-17", "failed"),
         ("2026-12-18", "interrupted"),
+    )
+    append_daily_log_entry(
+        log,
+        {
+            "target_date": "2026-12-15",
+            "status": "failed",
+            "started_at": "2026-12-20T02:00:00-03:00",
+            "counts": {},
+            "failures": [],
+        },
     )
     out = io.StringIO()
 
     call_command("catch_up_daily_index", "--list", "--until", "2026-12-20", stdout=out)
 
     days = [line.split()[0] for line in out.getvalue().splitlines()]
-    assert days == ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-17", "2026-12-16"]
+    assert days == [
+        "2026-12-18",
+        "2026-12-19",
+        "2026-12-20",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-15",
+    ]
+
+
+def test_a_retry_without_a_readable_start_goes_before_the_other_retries(tmp_path):
+    log = tmp_path / "runs.jsonl"
+    base = {"status": "failed", "counts": {}, "failures": []}
+    append_daily_log_entry(
+        log, {**base, "target_date": "2026-12-17", "started_at": "2026-12-18T02:00:00-03:00"}
+    )
+    append_daily_log_entry(log, {**base, "target_date": "2026-12-18", "started_at": "not a time"})
+
+    pending = pending_daily_days(log, until=date(2026, 12, 18))
+
+    assert [day for day, _status in pending] == [date(2026, 12, 18), date(2026, 12, 17)]
 
 
 def test_catch_up_list_shows_partial_failures_last(clock_on_21_dec):
@@ -898,22 +966,22 @@ def test_a_listing_request_never_waits_longer_than_the_budget_left(clock_on_21_d
     assert timeouts[:2] == [90.0, 70.0]
 
 
-def test_catch_up_help_says_partial_days_come_last_and_when_a_success_counts():
+def test_catch_up_help_says_how_retries_are_ordered_and_when_a_success_counts():
     from semantic_index.management.commands.catch_up_daily_index import Command
 
     help_text = " ".join(Command.help.split())
 
     assert "Index, in date order, every day" not in help_text
-    assert "partial failures come last" in help_text
+    assert "the one tried longest ago first" in help_text
     assert "only when it started after its day ended" in help_text
 
 
-def test_run_catch_up_docstring_says_partial_days_come_last():
+def test_run_catch_up_docstring_says_how_retries_are_ordered():
     from semantic_index.daily_update import run_catch_up
 
     doc = " ".join(run_catch_up.__doc__.split())
 
-    assert "partial failures last" in doc
+    assert "the one tried longest ago first" in doc
 
 
 def test_a_long_listing_with_a_429_block_every_ten_pages_still_succeeds(monkeypatch):
