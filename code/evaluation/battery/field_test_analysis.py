@@ -16,7 +16,7 @@ Example log (synthetic; the real log never goes into the repository)::
 
     {
       "surveys": [
-        {"order": 1, "condition": "system", "procurement_id": 7},
+        {"order": 1, "condition": "system", "material_type": "Material", "procurement_id": 7},
         {"order": 2, "condition": "current_tool", "material_type": "Material",
          "started_at": "2026-01-05T08:00:00-03:00",
          "closed_at": "2026-01-05T10:00:00-03:00",
