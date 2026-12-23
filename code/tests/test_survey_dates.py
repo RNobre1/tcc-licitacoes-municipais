@@ -682,6 +682,9 @@ def _scan_codebase_orm_and_awarded_price_writes(
     - Dynamic **kwargs dictionaries passed to ORM methods or setattr
     - bulk_update / save(..., update_fields=...) where fields is a dynamic variable
     - Unannotated external helper functions returning ORM instances or querysets
+    - save() on an unannotated parameter: only attribute stores on it are tracked
+    - Writes to PublicItem fields other than awarded_unit_price (unit, secret_budget): they
+      change the calculation but are not tracked
     """
     import ast
 
@@ -2493,3 +2496,27 @@ def test_record_candidate_awarded_price_locks_survey_then_decisions_then_public_
     assert decision_at is not None, "accepted decisions must be locked"
     assert public_item_at is not None, "the public item record must be locked"
     assert survey_at < decision_at < public_item_at
+
+
+def test_guard_docstring_names_the_two_cases_it_does_not_catch(tmp_path):
+    # Known misses, checked on fixtures: the guard passes both, and its docstring says so.
+    # If the scanner ever starts catching one, this test fails and the docstring must change.
+    (tmp_path / "pricing").mkdir()
+    (tmp_path / "pricing" / "public_item_flip.py").write_text(
+        "def flip(public_item):\n"
+        "    public_item.unit = 'caixa'\n"
+        "    public_item.secret_budget = True\n"
+        "    public_item.save(update_fields=['unit', 'secret_budget'])\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pricing" / "unannotated_save.py").write_text(
+        "def close(survey):\n    survey.save()\n",
+        encoding="utf-8",
+    )
+
+    outside, _writers, _awarded = _scan_codebase_orm_and_awarded_price_writes(code_dir=tmp_path)
+
+    assert outside == []
+    doc = _scan_codebase_orm_and_awarded_price_writes.__doc__ or ""
+    assert "PublicItem" in doc and "secret_budget" in doc
+    assert "save()" in doc and "unannotated parameter" in doc
