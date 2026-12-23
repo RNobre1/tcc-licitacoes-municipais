@@ -6,6 +6,7 @@
         <div class="cand-meta">
             <span>{{ candidate.agency }}</span>
             <span>{{ candidate.date|date:"d/m/Y" }}</span>
+            {% if old_contract_date %}<span class="cand-age-warning">Contratação concluída em {{ old_contract_date|date:"d/m/Y" }}, há mais de um ano</span>{% endif %}
             {% if candidate.provenance|slice:":4" == "http" %}
                 {% if candidate.source and candidate.source != "PNCP" %}<span>{{ candidate.source }}</span>{% endif %}
                 <a href="{{ candidate.provenance }}" target="_blank" rel="noopener noreferrer">Edital no PNCP</a>

@@ -160,6 +160,7 @@ def test_extract_result_date_uses_select_valid_result_and_ignores_impossible_or_
 
     # Skips cancelled result (old date) and picks valid Informado result (newer date).
     rec = RawRecord.objects.create(
+        fetched_at=timezone.now(),
         endpoint=endpoint,
         payload=[
             {
@@ -180,6 +181,7 @@ def test_extract_result_date_uses_select_valid_result_and_ignores_impossible_or_
         status_code=200,
     )
     non_res = RawRecord.objects.create(
+        fetched_at=timezone.now(),
         endpoint=wrong_endpoint,
         payload=[{"numeroItem": 1, "dataResultado": "2021-05-01"}],
         status_code=200,
@@ -195,6 +197,7 @@ def test_extract_result_date_uses_select_valid_result_and_ignores_impossible_or_
     # Impossible MJD zero date (1858-11-17) and pre-law date (2021-03-31) yield None.
     for bad_date in (None, "", "1858-11-17", "2021-03-31", "not-a-date"):
         bad_rec = RawRecord.objects.create(
+            fetched_at=timezone.now(),
             endpoint=endpoint,
             payload=[
                 {
@@ -220,6 +223,7 @@ def test_extract_result_date_uses_select_valid_result_and_ignores_impossible_or_
 
     # Law 14.133/2021 effective date (2021-04-01) is accepted.
     law_day_rec = RawRecord.objects.create(
+        fetched_at=timezone.now(),
         endpoint=endpoint,
         payload=[
             {
@@ -563,3 +567,68 @@ def test_price_age_anchor_is_controlled_in_one_place(client, monkeypatch):
     assert "Item 1: 1 preço de contratação concluída há mais de um ano." not in client.get(
         reverse("procurement:detail", args=[proc.id])
     ).content.decode()
+
+
+@pytest.mark.django_db
+def test_screening_shows_old_contract_warning_after_on_demand_fetch(client, monkeypatch):
+    monkeypatch.setattr(
+        timezone, "now", lambda: datetime.datetime(2026, 6, 15, 15, 0, tzinfo=datetime.UTC)
+    )
+    proc = Procurement.objects.create(title="Processo busca sob demanda C46")
+    item = RequestedItem.objects.create(
+        procurement=proc,
+        short_description="Papel",
+        description="Papel sulfite A4",
+        quantity=Decimal("10"),
+        unit="CAT:UN",
+    )
+    cnpj = "00000000000088"
+    seq = 880
+    pi = PublicItem.objects.create(
+        cnpj=cnpj,
+        year=2025,
+        purchase_sequence=seq,
+        item_number=1,
+        description="Papel sulfite A4 pendente",
+        unit="UNIDADE",
+        unit_normalized="UNIDADE",
+        quantity=Decimal("10"),
+        estimated_unit_price=Decimal("25.00"),
+        awarded_unit_price=None,
+        has_result=True,
+        secret_budget=False,
+        published_on=datetime.date(2025, 10, 1),
+        agency_name="Órgão Sob Demanda",
+        agency_cnpj=cnpj,
+        state="PA",
+        modality=6,
+        item_kind="product",
+    )
+    items_rec = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/2025/{seq}/itens",
+        fetched_at=timezone.now(),
+        payload=[{"numeroItem": 1, "temResultado": True}],
+        status_code=200,
+    )
+    pi.raw_records.add(items_rec)
+    _stub_screening(monkeypatch, [pi])
+
+    fetched_rec = RawRecord(
+        endpoint=f"/api/pncp/v1/orgaos/{cnpj}/compras/2025/{seq}/itens/1/resultados",
+        fetched_at=timezone.now(),
+        payload=[
+            {
+                "numeroItem": 1,
+                "sequencialResultado": 1,
+                "dataResultado": "2025-05-01",
+                "valorUnitarioHomologado": 19.50,
+                "situacaoCompraItemResultadoNome": "Informado",
+                "dataCancelamento": None,
+            }
+        ],
+        status_code=200,
+    )
+    monkeypatch.setattr(views, "fetch_item_results_network", lambda *a, **kw: fetched_rec)
+
+    html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
+    assert "Contratação concluída em 01/05/2025, há mais de um ano" in html

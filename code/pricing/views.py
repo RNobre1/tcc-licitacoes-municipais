@@ -55,6 +55,7 @@ from .estimation import (
     resolve_estimation_method,
 )
 from .money import is_estimate_below_centavo
+from .price_age import is_older_than_one_year, resolve_price_age_reference_date
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .screening_audit import change_screening_decision, record_screening_presentation
 from .search_outcome import (
@@ -1273,8 +1274,7 @@ def screening(request, item_id):
         raise Http404("Item not found")
 
     procurement = get_procurement_for_item(item_id)
-    if procurement is not None:
-        PriceSurvey.record_started(procurement)
+    price_survey = PriceSurvey.record_started(procurement) if procurement is not None else None
 
     raw_expected_price = request.GET.get("expected_price")
     expected_price = parse_expected_price(raw_expected_price)
@@ -1318,6 +1318,13 @@ def screening(request, item_id):
             item.unit,
         )
         for candidate in candidates
+    }
+    age_reference_date = resolve_price_age_reference_date(price_survey)
+    old_contract_dates = {
+        candidate.id: candidate.result_date
+        for candidate in candidates
+        if getattr(candidate, "result_date", None) is not None
+        and is_older_than_one_year(candidate.result_date, age_reference_date)
     }
 
     if corpus_info_function is not get_corpus_info or search_function is default_search_function:
@@ -1376,6 +1383,7 @@ def screening(request, item_id):
             "candidates": candidates,
             "decisions": decisions,
             "proximities": proximities,
+            "old_contract_dates": old_contract_dates,
             "expected_price": expected_price,
             "expected_price_ignored": expected_price_ignored,
             "current_query": current_query,

@@ -637,6 +637,14 @@ a.btn-outline:hover {
     line-height: 1.4;
 }
 
+.cand-age-warning {
+    color: var(--amber);
+}
+
+.survey-age-warnings {
+    margin-bottom: 0.85rem;
+}
+
 .meta-sub {
     display: block;
     font-size: 0.8125rem;
