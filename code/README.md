@@ -224,15 +224,25 @@ The field test runs for weeks with the Mac on day and night. Three LaunchAgents 
 
 ### Pinned checkout
 
-The server and the routines run from their own checkout, pinned to the frozen tag, not from the development checkout. A merge in the development checkout would change files that the running processes read. Create it with `git worktree add`, from the development checkout. The tag must exist locally (`git fetch --tags` first):
+The server and the routines run from their own checkout, pinned to the frozen tag, not from the development checkout. A merge in the development checkout would change files that the running processes read. Create it with `git worktree add`, from the development checkout. Put the frozen tag in `FROZEN_TAG` (the tag must exist locally: `git fetch --tags` first), then run this block. It stops at once while `FROZEN_TAG` is empty.
 
 ```bash
+FROZEN_TAG=""
+: "${FROZEN_TAG:?set FROZEN_TAG to the frozen tag first}"
 DEV_REPO="/Users/you/Documents/My Projects/tcc"
 FIELD_CHECKOUT="/Users/you/Documents/My Projects/field-test/tcc"
-git -C "$DEV_REPO" worktree add "$FIELD_CHECKOUT" <frozen-tag>
+git -C "$DEV_REPO" worktree add "$FIELD_CHECKOUT" "$FROZEN_TAG"
 cp "$DEV_REPO/code/.env" "$FIELD_CHECKOUT/code/.env"
 chmod 600 "$FIELD_CHECKOUT/code/.env"
 cd "$FIELD_CHECKOUT/code" && uv sync --frozen && uv run --env-file .env python manage.py collectstatic --noinput
+```
+
+Then check the copied `.env` without printing it: each count must be `1`. `DEBUG=False` keeps the debug pages off, and `DYLD_FALLBACK_LIBRARY_PATH` lets WeasyPrint find Pango. Then run the deploy check in the pinned checkout. If it fails, do not load the services.
+
+```bash
+grep -c '^DEBUG=False$' "$FIELD_CHECKOUT/code/.env"
+grep -c '^DYLD_FALLBACK_LIBRARY_PATH=' "$FIELD_CHECKOUT/code/.env"
+cd "$FIELD_CHECKOUT/code" && make check-deploy
 ```
 
 Do not run `migrate` against the database during the field test, from any checkout: the schema stays the one the tag was tested with.
