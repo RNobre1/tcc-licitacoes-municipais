@@ -479,3 +479,13 @@ def test_price_table_has_seven_groups_in_reading_order_and_keeps_identifiers_who
     assert re.search(r'<span class="nowrap">\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}</span>', html)
     assert re.search(r'<span class="nowrap">\d{14}-\d-\d{6}/\d{4}</span>', html)
     assert "Consultado em " in html
+
+
+def test_numeric_headers_are_right_aligned_like_their_values(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    html = captured[-1]
+    assert re.search(r"th\.num\s*,\s*td\.num\s*\{[^}]*text-align:\s*right", html)
+    assert '<th class="num">Preço</th>' in html
