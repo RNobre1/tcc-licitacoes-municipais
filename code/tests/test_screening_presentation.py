@@ -108,10 +108,10 @@ def test_opening_the_screen_records_the_list_in_the_order_shown(
             "candidate_id": 7001,
             "similarity": "0.92",
             "band": "high",
-            "price": "26.5000",
+            "price": "26.5",
             "price_kind": "awarded",
             "unit": "PACOTE",
-            "quantity": "10.0000",
+            "quantity": "10",
             "agency": "Órgão 7001",
             "published_on": "2026-11-01",
             "description": "Papel sulfite candidato 7001",
@@ -122,10 +122,10 @@ def test_opening_the_screen_records_the_list_in_the_order_shown(
             "candidate_id": 7002,
             "similarity": "0.85",
             "band": "high",
-            "price": "30.0000",
+            "price": "30",
             "price_kind": "awarded",
             "unit": "PACOTE",
-            "quantity": "10.0000",
+            "quantity": "10",
             "agency": "Órgão 7002",
             "published_on": "2026-11-01",
             "description": "Papel sulfite candidato 7002",
@@ -136,10 +136,10 @@ def test_opening_the_screen_records_the_list_in_the_order_shown(
             "candidate_id": 7003,
             "similarity": "0.7",
             "band": "medium",
-            "price": "18.0000",
+            "price": "18",
             "price_kind": "awarded",
             "unit": "PACOTE",
-            "quantity": "10.0000",
+            "quantity": "10",
             "agency": "Órgão 7003",
             "published_on": "2026-11-01",
             "description": "Papel sulfite candidato 7003",
@@ -315,3 +315,63 @@ def test_opening_without_a_session_never_reaches_the_screen(anonymous_client, mo
     assert response.status_code == 302
     assert searches == []
     assert ScreeningPresentation.objects.count() == 0
+
+
+def _make_pending_public_item(pk: int) -> PublicItem:
+    """A public item whose result PNCP has published but whose awarded price is not stored yet."""
+    from django.utils import timezone
+
+    from ingestion.models import RawRecord
+
+    pi = _make_public_item(pk, awarded=None)
+    raw = RawRecord.objects.create(
+        endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/2026/{pk}/itens",
+        params={"pagina": 1},
+        fetched_at=timezone.now(),
+        payload=[{"numeroItem": 1, "temResultado": True}],
+        status_code=200,
+    )
+    pi.raw_records.add(raw)
+    return pi
+
+
+def test_price_seen_on_the_first_opening_and_read_back_later_is_one_list(
+    logged_in_client, monkeypatch
+):
+    item = _make_item()
+    _make_pending_public_item(7091)
+
+    def pncp_answers(public_item, timeout):
+        # The price arrives as PNCP sends it; the database keeps it with four decimal places.
+        if public_item.awarded_unit_price is None:
+            public_item.awarded_unit_price = Decimal("26.5")
+
+    monkeypatch.setattr(views, "fetch_awarded_price_on_demand", pncp_answers)
+    _serve(monkeypatch, [(7091, 0.9)])
+
+    logged_in_client.get(_screen_url(item))
+    PublicItem.objects.filter(pk=7091).update(awarded_unit_price=Decimal("26.5"))
+    logged_in_client.get(_screen_url(item))
+
+    rows = list(ScreeningPresentation.objects.filter(item=item))
+    assert len(rows) == 1
+    assert rows[0].candidates[0]["price"] == "26.5"
+
+
+def test_pncp_failure_count_is_recorded_with_the_list_shown(logged_in_client, monkeypatch):
+    item = _make_item()
+    _make_pending_public_item(7101)
+
+    def pncp_unavailable(public_item, timeout):
+        raise RuntimeError("PNCP indisponível")
+
+    monkeypatch.setattr(views, "fetch_awarded_price_on_demand", pncp_unavailable)
+    _serve(monkeypatch, [(7101, 0.9)])
+
+    response = logged_in_client.get(_screen_url(item))
+
+    assert response.status_code == 200
+    row = ScreeningPresentation.objects.get(item=item)
+    assert row.pncp_failure_count == 1
+    assert row.outcome == SearchOutcome.FOUND
+    assert [entry["candidate_id"] for entry in row.candidates] == [7101]

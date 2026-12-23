@@ -147,6 +147,38 @@ def test_event_names_who_decided_and_the_latest_presentation_listing_the_candida
     assert event_b.item_short_description == "Papel sulfite"
 
 
+def test_each_event_points_to_the_presentation_of_the_user_who_decided(
+    logged_in_client, django_user_model, monkeypatch
+):
+    from django.test import Client
+
+    from pricing.models import ScreeningPresentation
+
+    item = _make_item()
+    pi = _make_public_item(8121)
+    _serve(monkeypatch, [pi])
+    url = reverse("pricing:screening", args=[item.id])
+    logged_in_client.get(url)
+    own = ScreeningPresentation.objects.get(item=item)
+
+    other = django_user_model.objects.create_user(username="segunda-servidora")
+    other_client = Client()
+    other_client.force_login(other)
+    other_client.get(url)
+    newer = ScreeningPresentation.objects.get(item=item, presented_to=other)
+    assert newer.id > own.id
+
+    # The first user decides after the second one's newer list already shows the candidate.
+    _decide(logged_in_client, item, pi, "accept")
+    _decide(other_client, item, pi, "reject")
+
+    first, second = list(_events().filter(candidate_id=pi.id))
+    assert first.decided_by.username == "field-user"
+    assert first.presentation_id == own.id
+    assert second.decided_by == other
+    assert second.presentation_id == newer.id
+
+
 def test_decision_without_any_presentation_has_no_presentation(logged_in_client, monkeypatch):
     item = _make_item()
     pi = _make_public_item(8121)
@@ -371,3 +403,38 @@ def test_guard_every_decision_change_goes_through_change_screening_decision():
         Scanner(relative).visit(ast.parse(path.read_text(encoding="utf-8"), filename=relative))
 
     assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def ship(item):\n    item.screening_decisions.update(decision='accept')\n",
+        "def ship(item):\n    item.screening_decisions.create(candidate_id=1)\n",
+        "def ship(item):\n    item.screening_decision_events.create(candidate_id=1)\n",
+        "from pricing.models import ScreeningDecision as SD\n\n"
+        "def ship():\n    SD.objects.create(candidate_id=1)\n",
+        "from pricing.models import ScreeningDecision\n\n"
+        "Alias = ScreeningDecision\n\n"
+        "def ship():\n    Alias.objects.filter(candidate_id=1).delete()\n",
+    ],
+)
+def test_guard_sees_reverse_accessors_and_aliases_of_the_decision_models(
+    tmp_path, monkeypatch, source
+):
+    (tmp_path / "pricing").mkdir()
+    (tmp_path / "pricing" / "planted.py").write_text(source, encoding="utf-8")
+    monkeypatch.setitem(globals(), "CODE_ROOT", tmp_path)
+
+    with pytest.raises(AssertionError):
+        test_guard_every_decision_change_goes_through_change_screening_decision()
+
+
+def test_guard_allows_reading_the_decisions_through_the_reverse_accessor(tmp_path, monkeypatch):
+    (tmp_path / "pricing").mkdir()
+    (tmp_path / "pricing" / "planted.py").write_text(
+        "def show(item):\n    return item.screening_decisions.filter(candidate_id=1).first()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setitem(globals(), "CODE_ROOT", tmp_path)
+
+    test_guard_every_decision_change_goes_through_change_screening_decision()
