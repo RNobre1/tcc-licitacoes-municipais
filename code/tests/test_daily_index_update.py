@@ -1331,6 +1331,9 @@ def test_readme_documents_daily_index_update_scheduling_and_logs():
     assert "fetched again on resume" in readme
     # PNCP outage: the budget belongs to each listing call, one per modality.
     assert "each publications listing call" in readme
+    # The budget counts only time spent failing; a request that answers, however slowly, is free.
+    assert "answers, however slowly" in readme
+    assert "waits and failed requests" in readme
     # Known limit: restoring PostgreSQL alone can leave old vectors under other items.
     assert "restoring a PostgreSQL copy" in readme
     assert "which skips nothing" in readme

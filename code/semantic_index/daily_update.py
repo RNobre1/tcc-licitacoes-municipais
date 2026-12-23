@@ -547,10 +547,13 @@ class ListingDeadlineExceeded(Exception):
 
 
 class ListingDeadline:
-    """Total time budget for one day's publications list.
+    """Time budget for one publications list call, charged only with time spent failing.
 
-    Retry waits are cut to the time left; once the budget is spent, the next wait raises
-    ListingDeadlineExceeded, so a PNCP outage fails the day instead of retrying for an hour.
+    Retry waits and the duration of each failed request are charged to it; a request that
+    answers successfully is not, however long it took, so a slow but working list is never cut
+    short. A wait is cut to the budget left, and once the budget is spent the next wait or
+    request raises ListingDeadlineExceeded, so a PNCP outage fails the day instead of retrying
+    for an hour.
     """
 
     def __init__(
@@ -560,15 +563,63 @@ class ListingDeadline:
         sleep_func: Callable[[float], None],
         clock: Callable[[], float] | None = None,
     ) -> None:
+        self._seconds = seconds
         self._sleep_func = sleep_func
-        self._clock = clock if clock is not None else time.monotonic
-        self._expires_at = self._clock() + seconds
+        self.clock: Callable[[], float] = clock if clock is not None else time.monotonic
+        self._spent = 0.0
+
+    @property
+    def remaining(self) -> float:
+        return max(0.0, self._seconds - self._spent)
+
+    def charge(self, seconds: float) -> None:
+        self._spent += seconds
+
+    def ensure_budget(self) -> None:
+        if self.remaining <= 0:
+            raise ListingDeadlineExceeded("publications list still failing after its time budget")
 
     def sleep(self, seconds: float) -> None:
-        remaining = self._expires_at - self._clock()
-        if remaining <= 0:
-            raise ListingDeadlineExceeded("publications list still failing after its time budget")
-        self._sleep_func(min(seconds, remaining))
+        self.ensure_budget()
+        wait = min(seconds, self.remaining)
+        self._sleep_func(wait)
+        self.charge(wait)
+
+
+MIN_LISTING_REQUEST_TIMEOUT = 1.0
+
+
+class _BudgetedRequest:
+    """One listing call's requests: each timeout is capped by the budget left, and a failed
+    request charges its duration to the budget."""
+
+    def __init__(
+        self,
+        *,
+        base_transport: TransportCallable,
+        request_timeout: float,
+        deadline: ListingDeadline,
+    ) -> None:
+        self._base_transport = base_transport
+        self._request_timeout = request_timeout
+        self._deadline = deadline
+
+    def __call__(self, url: str, params: dict[str, Any] | None = None) -> tuple[int, Any]:
+        # The retry after a wait cut to the budget still gets one short request, so a PNCP that
+        # came back during that wait is asked; the floor keeps that request's timeout above zero.
+        timeout = max(
+            min(self._request_timeout, self._deadline.remaining),
+            MIN_LISTING_REQUEST_TIMEOUT,
+        )
+        started = self._deadline.clock()
+        answered = False
+        try:
+            status, data = self._base_transport(url, params, timeout=timeout)
+            answered = 200 <= status < 300
+            return status, data
+        finally:
+            if not answered:
+                self._deadline.charge(self._deadline.clock() - started)
 
 
 def _listing_transport_factory(
@@ -578,13 +629,19 @@ def _listing_transport_factory(
     log_func: Callable[[str], None],
     sleep_func: Callable[[float], None],
     budget_seconds: float,
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
 ) -> Callable[[], TransportCallable]:
     """Return a factory whose transports each start a fresh budget: one budget per listing call."""
 
     def make_listing_transport() -> TransportCallable:
         deadline = ListingDeadline(budget_seconds, sleep_func=sleep_func)
-        return create_retrying_transport(
+        budgeted = _BudgetedRequest(
             base_transport=base_transport,
+            request_timeout=request_timeout,
+            deadline=deadline,
+        )
+        return create_retrying_transport(
+            base_transport=budgeted,
             rate_limiter=rate_limiter,
             log_func=log_func,
             sleep_func=deadline.sleep,
@@ -649,14 +706,15 @@ def run_daily_index_update(
             sleep_func=stop_flag.sleep,
         )
         if listing_deadline_seconds is not None:
-            # Same rate limiter, so listing and item requests share one pace; only the list's
-            # retry waits are bounded, and each listing call gets its own budget.
+            # Same rate limiter, so listing and item requests share one pace; only the time spent
+            # failing is bounded, and each listing call gets its own budget.
             listing_factory = _listing_transport_factory(
-                base_transport=base_transport,
+                base_transport=urllib_transport,
                 rate_limiter=active_transport.rate_limiter,
                 log_func=out,
                 sleep_func=stop_flag.sleep,
                 budget_seconds=listing_deadline_seconds,
+                request_timeout=timeout_seconds,
             )
     elif hasattr(active_transport, "log_func") and active_transport.log_func is None:
         active_transport.log_func = out
