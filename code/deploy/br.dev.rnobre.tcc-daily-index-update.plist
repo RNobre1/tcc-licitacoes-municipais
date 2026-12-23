@@ -13,7 +13,7 @@
         <string>.env</string>
         <string>python</string>
         <string>manage.py</string>
-        <string>update_daily_index</string>
+        <string>catch_up_daily_index</string>
     </array>
 
     <key>WorkingDirectory</key>
@@ -27,13 +27,22 @@
         <string>1</string>
     </dict>
 
+    <!-- Two runs a night. The 05:00 run is the retry: with nothing pending it exits at once. -->
     <key>StartCalendarInterval</key>
-    <dict>
-        <key>Hour</key>
-        <integer>2</integer>
-        <key>Minute</key>
-        <integer>0</integer>
-    </dict>
+    <array>
+        <dict>
+            <key>Hour</key>
+            <integer>2</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>5</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+    </array>
 
     <key>RunAtLoad</key>
     <false/>
