@@ -13,7 +13,7 @@
         <string>.env</string>
         <string>python</string>
         <string>manage.py</string>
-        <string>update_daily_index</string>
+        <string>catch_up_daily_index</string>
     </array>
 
     <key>WorkingDirectory</key>
@@ -27,13 +27,23 @@
         <string>1</string>
     </dict>
 
+    <!-- Two runs a night. The 06:30 run is the retry: with nothing pending it exits at once.
+         PNCP publication listing was down every morning from 04:00 for about an hour in the runs of 2026-11-28 to 2026-12-03. -->
     <key>StartCalendarInterval</key>
-    <dict>
-        <key>Hour</key>
-        <integer>2</integer>
-        <key>Minute</key>
-        <integer>0</integer>
-    </dict>
+    <array>
+        <dict>
+            <key>Hour</key>
+            <integer>2</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>6</integer>
+            <key>Minute</key>
+            <integer>30</integer>
+        </dict>
+    </array>
 
     <key>RunAtLoad</key>
     <false/>

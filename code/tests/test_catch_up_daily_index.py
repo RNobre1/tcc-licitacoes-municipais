@@ -66,6 +66,46 @@ def _refuse_network(url: str, params: dict | None = None):
     raise AssertionError(f"no request may be made: {url}")
 
 
+def _refuse_model():
+    raise AssertionError("the embedding model must not load when nothing is pending")
+
+
+def test_catch_up_with_nothing_pending_exits_zero_without_model_or_network(monkeypatch):
+    """D30 item 2: the second nightly run finds nothing pending and returns at once."""
+    _registry(("2026-12-19", "success"))
+    monkeypatch.setattr("semantic_index.daily_update._load_system_model", _refuse_model)
+    out = io.StringIO()
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-19",
+        transport=_refuse_network,
+        stdout=out,
+        stderr=io.StringIO(),
+    )
+
+    assert "Catch-up finished: 0 day(s) completed." in out.getvalue()
+
+
+def test_catch_up_without_any_record_does_nothing_and_exits_zero(monkeypatch):
+    """D30 item 2: with no run recorded yet, catch-up has no first day to start from."""
+    monkeypatch.setattr("semantic_index.daily_update._load_system_model", _refuse_model)
+    out = io.StringIO()
+
+    call_command(
+        "catch_up_daily_index",
+        "--until",
+        "2026-12-20",
+        transport=_refuse_network,
+        stdout=out,
+        stderr=io.StringIO(),
+    )
+
+    assert "Catch-up finished: 0 day(s) completed." in out.getvalue()
+    assert not default_daily_log_path().exists()
+
+
 def test_catch_up_list_shows_pending_days_without_running_or_writing():
     log = _registry(
         ("2026-12-17", "success"),
