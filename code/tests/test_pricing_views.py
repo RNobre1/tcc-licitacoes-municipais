@@ -1923,9 +1923,9 @@ def test_estimate_panel_parity_and_notice_when_accepted_candidate_is_out_of_curr
     assert resp_a.status_code == 200
     assert resp_a.context["estimate"]["count"] == 1
 
-    # When all accepted items are in the current list, no out-of-list notice appears
+    # When all accepted items are in the current list, no out-of-list block appears
     page_all_in = client.get(reverse("pricing:screening", args=[1]))
-    assert "fora da lista atual" not in page_all_in.content.decode()
+    assert "Aceitos em outra busca" not in page_all_in.content.decode()
 
     # Now A drops out of the current search results; only B remains
     current_items = [pi_b]
@@ -1949,7 +1949,9 @@ def test_estimate_panel_parity_and_notice_when_accepted_candidate_is_out_of_curr
         r'<section id="estimate-panel".*?</section>', page_one_out.content.decode(), re.S
     ).group(0)
     assert _normalize_panel(swap_panel) == _normalize_panel(page_panel)
-    assert "1 aceito fora da lista atual" in page_one_out.content.decode()
+    one_out_html = page_one_out.content.decode()
+    assert "Aceitos em outra busca" in one_out_html
+    assert "Papel A4 fora da lista depois" in one_out_html
 
     # Accept C (also out of current list) -> 2 accepted out of current list
     resp_c = client.post(
@@ -1962,7 +1964,10 @@ def test_estimate_panel_parity_and_notice_when_accepted_candidate_is_out_of_curr
 
     page_two_out = client.get(reverse("pricing:screening", args=[1]))
     assert page_two_out.context["estimate"] == resp_c.context["estimate"]
-    assert "2 aceitos fora da lista atual" in page_two_out.content.decode()
+    two_out_html = page_two_out.content.decode()
+    assert "Aceitos em outra busca" in two_out_html
+    assert "Papel A4 fora da lista depois" in two_out_html
+    assert "Papel A4 segundo fora da lista" in two_out_html
 
 
 def test_get_screening_candidates_allows_retry_after_empty_pncp_response(monkeypatch):
