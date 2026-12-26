@@ -64,6 +64,41 @@ def _assert_unique_ids_and_safe_html(html: str) -> None:
         assert "alert" not in body.lower()
 
 
+class _TemplateFragmentInspector(HTMLParser):
+    """Record the top-level tags of every <template> of an HTMX response."""
+
+    _VOID_TAGS = frozenset({"input", "br", "img", "hr", "meta", "link"})
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fragments: list[list[str]] = []
+        self._open: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._open and self._open[-1] == "template":
+            self.fragments[-1].append(tag)
+        if tag == "template":
+            self.fragments.append([])
+        if tag not in self._VOID_TAGS:
+            self._open.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        assert self._open.pop() == tag
+
+
+def _assert_one_fragment_per_template(html: str) -> None:
+    """A browser parses a whole <template> in the mode set by its first tag.
+
+    After a <td>, a sibling <div> is parsed as table content, and its <form> loses the buttons.
+    """
+    inspector = _TemplateFragmentInspector()
+    inspector.feed(html)
+    inspector.close()
+    assert inspector.fragments, "Expected at least one <template> in the response"
+    mixed = [tags for tags in inspector.fragments if len(tags) != 1]
+    assert not mixed, f"<template> with more than one fragment: {mixed}"
+
+
 def _make_item(
     *,
     procurement: Procurement | None = None,
@@ -471,6 +506,41 @@ def test_deciding_any_candidate_updates_out_of_list_stamps_via_oob_and_vice_vers
     assert expected_in_list_oob in from_out_html
     assert f'<div id="out-of-list-candidate-{pi_out.id}-decision"' in from_out_html
     assert "fora do cálculo: preço discrepante" in from_out_html
+
+
+def test_every_oob_template_holds_one_fragment_so_the_buttons_keep_their_form(client, monkeypatch):
+    procurement = Procurement.objects.create(title="Processo com vários aceitos fora da lista")
+    item = _make_item(procurement=procurement)
+    PriceSurvey.record(
+        procurement,
+        estimation_method=EstimationMethod.MEAN.value,
+        methodology_justification="Média.",
+    )
+    in_list = [_make_public_item(7161 + i, awarded="10.00") for i in range(3)]
+    out_of_list = [
+        _make_public_item(7165 + i, awarded=awarded)
+        for i, awarded in enumerate(["10.00", "10.00", "50.00"])
+    ]
+    _serve(monkeypatch, in_list)
+    for pi in [*in_list, *out_of_list]:
+        ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")
+
+    from_block = client.post(
+        reverse("pricing:decide", args=[out_of_list[0].id]),
+        {"decision": "reject", "item_id": item.id, "out_of_list": "1"},
+    )
+    from_table = client.post(
+        reverse("pricing:decide", args=[in_list[0].id]),
+        {"decision": "reject", "item_id": item.id},
+    )
+    from_panel = client.post(
+        reverse("pricing:disregard", args=[item.id, out_of_list[2].id]),
+        {"justification": "Preço muito acima do mercado"},
+    )
+
+    for response in (from_block, from_table, from_panel):
+        assert response.status_code == 200
+        _assert_one_fragment_per_template(response.content.decode())
 
 
 def test_out_of_list_missing_price_and_unit_mismatch_stamps(client, monkeypatch):
