@@ -53,6 +53,32 @@ _TEMPLATE_STRINGFORMAT_DECIMAL_RE = re.compile(
 )
 
 
+_INTEGER_CUT_NAMES = frozenset({"int", "floor", "trunc", "ceil"})
+_TO_INTEGRAL_NAMES = frozenset({"to_integral", "to_integral_value", "to_integral_exact"})
+
+
+def _is_scaled_integer_cut(node: ast.AST) -> bool:
+    """Return True for int/floor/trunc/ceil over a product, as in int(value * 100) / 100."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+    return name in _INTEGER_CUT_NAMES and any(
+        isinstance(inner, ast.BinOp) and isinstance(inner.op, ast.Mult)
+        for arg in node.args
+        for inner in ast.walk(arg)
+    )
+
+
+def _is_quantize_by_name(node: ast.AST) -> bool:
+    """Return True for getattr(value, "quantize")."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and any(isinstance(arg, ast.Constant) and arg.value == "quantize" for arg in node.args)
+    )
+
+
 def find_python_rounding_violations(source: str, rel: str = "<snippet>") -> list[str]:
     """Return unexempted rounding/decimal-truncation AST violations across an entire module."""
     tree = ast.parse(source, filename=rel)
@@ -85,6 +111,12 @@ def find_python_rounding_violations(source: str, rel: str = "<snippet>") -> list
 
         if isinstance(node, ast.Attribute) and node.attr == "quantize":
             flag(node, "unexempted .quantize")
+        elif _is_quantize_by_name(node):
+            flag(node, "unexempted getattr quantize")
+        elif _is_scaled_integer_cut(node):
+            flag(node, "unexempted integer cut of a scaled value")
+        elif isinstance(node, ast.Attribute) and node.attr in _TO_INTEGRAL_NAMES:
+            flag(node, f"unexempted .{node.attr}")
         elif isinstance(node, ast.Call) and (
             (isinstance(node.func, ast.Name) and node.func.id == "round")
             or (isinstance(node.func, ast.Attribute) and node.func.attr == "round")
@@ -655,6 +687,14 @@ def test_rounding_guard_catches_synthetic_violations_and_requires_exempt_reason(
         's = "{:.2f}".format(val)',
         "d = ctx.create_decimal('10.005')",
         "s = number_format(val, 2)",
+        "x = int(val * 100) / 100",
+        "x = Decimal(int(Decimal(100) * val)) / 100",
+        "x = math.floor(val * 100) / 100",
+        "x = trunc(val * 100) / 100",
+        "x = math.ceil(val * 100) / 100",
+        "x = val.to_integral_value()",
+        "x = (val * 100).to_integral_exact()",
+        'x = getattr(val, "quantize")(CENTAVO)',
         "x = round(val, 2)  # rounding-exempt:",
         "x = round(val, 2)  # rounding-exempt:   ",
     ]
@@ -666,6 +706,7 @@ def test_rounding_guard_catches_synthetic_violations_and_requires_exempt_reason(
             "x = round(val, 2)  # rounding-exempt: display-only ratio",
             's = format(val, "f")',
             's = f"{minutes:02d}"',
+            "n = int(raw_count)",
         ]
     )
     assert find_python_rounding_violations(good_python, "pricing/synthetic.py") == []

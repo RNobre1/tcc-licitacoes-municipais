@@ -84,8 +84,6 @@ def rounding_note_for_rule(rule: str | None = None) -> str:
     return _ROUNDING_NOTE_BY_RULE.get(active_rule, _DEFAULT_ROUNDING_NOTE)
 
 
-ROUNDING_NOTE = rounding_note_for_rule()
-
 # Wording of the screen for each price situation, keyed by the status enum so a new status
 # fails the type check until it gets a sentence here.
 _SITUATION_WORDING: Mapping[CalculationPriceStatus, str] = {
