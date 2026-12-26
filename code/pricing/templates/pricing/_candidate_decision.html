@@ -5,7 +5,8 @@
 </td>{% endif %}
 {% for oob_candidate in oob_candidates %}
     {% if out_of_list %}
-    <template>{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True out_of_list=False %}{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True out_of_list=True %}</template>
+    <template>{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True out_of_list=False %}</template>
+    <template>{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True out_of_list=True %}</template>
     {% else %}
     {% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True out_of_list=False %}
     <template>{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None hx_swap_oob=True out_of_list=True %}</template>
