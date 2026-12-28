@@ -35,13 +35,14 @@ def test_procurement_page_offers_the_form_with_responsible_and_button_when_ready
     assert "Responsável pela pesquisa (nome e cargo)" in html
 
 
-def test_procurement_page_explains_missing_condition_in_one_sentence(logged_in_client):
+def test_procurement_page_lists_what_is_missing_to_issue(logged_in_client):
     proc = closed_procurement()
     PriceSurvey.objects.filter(procurement=proc).update(closed_at=None)
 
     html = logged_in_client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
 
-    assert "Sem condição de emitir: Só emite pesquisa encerrada." in html
+    assert "Para emitir, falta resolver:" in html
+    assert "<li>Pesquisa ainda não encerrada</li>" in html
     assert "Gerar mapa de cotação" not in html
 
 
@@ -74,7 +75,6 @@ def test_refusal_is_bad_request_in_portuguese_and_writes_nothing(logged_in_clien
     response = _post_issue(logged_in_client, proc, responsible="   ")
 
     assert response.status_code == 400
-    assert response["Content-Type"].startswith("text/plain")
     assert "Informe o responsável pela pesquisa." in response.content.decode()
     assert IssuedQuotationMap.objects.count() == 0
 
@@ -96,7 +96,7 @@ def test_price_gap_message_prints_each_price_the_way_the_pdf_does():
     from decimal import Decimal
 
     from pricing.issuance import PriceGap, QuotationMapIssuanceRefused
-    from pricing.quotation_map_views import _refusal_text
+    from pricing.quotation_map_views import _refusal_reasons
 
     gaps = [
         PriceGap(
@@ -119,10 +119,10 @@ def test_price_gap_message_prints_each_price_the_way_the_pdf_does():
         ),
     ]
 
-    text = _refusal_text(QuotationMapIssuanceRefused([], gaps))
+    first, second = _refusal_reasons(QuotationMapIssuanceRefused([], gaps))
 
-    assert "preço 1.267,50 (Órgão Fictício)" in text
-    assert "preço 50,00 (Órgão Fictício)" in text
+    assert "preço 1.267,50 (Órgão Fictício)" in first
+    assert "preço 50,00 (Órgão Fictício)" in second
 
 
 def test_data_download_keeps_the_version_name_and_the_stamp_is_that_name_plus_ots(

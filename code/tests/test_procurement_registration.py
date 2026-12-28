@@ -155,7 +155,7 @@ def test_add_item_accepts_optional_blanks_and_comma_decimal_and_preserves_screen
     assert tbody_match is not None
     tbody_html = tbody_match.group(1)
     assert escape(item.description) in tbody_html
-    assert "<td>PACOTE</td>" in tbody_html
+    assert '<span class="item-unit">PACOTE</span>' in tbody_html
     assert "CAT:PCT" not in tbody_html
     assert reverse("pricing:screening", args=[item.id]) in page_html
     assert reverse("procurement:item_edit", args=[item.id]) in page_html

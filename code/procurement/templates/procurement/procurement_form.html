@@ -2,14 +2,17 @@
 
 {% block title %}Novo processo — {{ block.super }}{% endblock %}
 
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        <p class="band-back"><a href="{% url 'procurement:list' %}">Voltar para a lista</a></p>
+        <h1>Novo processo de contratação</h1>
+    </div>
+</div>
+{% endblock %}
+
 {% block content %}
-<p class="back-link">
-    <a href="{% url 'procurement:list' %}">Voltar para a lista</a>
-</p>
-
-<h1>Novo processo de contratação</h1>
-
-<section class="paper-card registration-card">
+<section class="paper-card narrow-card">
     <form method="post" novalidate>
         {% csrf_token %}
         {% for field in form %}

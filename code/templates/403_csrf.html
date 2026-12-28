@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}O envio não foi aceito{% endblock %}
+
+{% block content %}
+<div class="paper-card">
+    <h1>O envio não foi aceito</h1>
+    <p>Nada foi gravado. A página ficou aberta por muito tempo ou a conta entrou de novo em outra aba. Volte, atualize a página e envie outra vez.</p>
+    <p><a href="{% url 'procurement:list' %}">Ir para a lista de processos</a></p>
+</div>
+{% endblock %}

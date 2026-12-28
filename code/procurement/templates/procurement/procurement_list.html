@@ -1,13 +1,18 @@
 {% extends "base.html" %}
+{% load pricing_extras %}
 
 {% block title %}Processos de contratação — {{ block.super }}{% endblock %}
 
-{% block content %}
-<div class="page-header">
+{% block band %}
+<div class="band page">
     <h1>Processos de contratação</h1>
-    <a href="{% url 'procurement:create' %}" class="btn-primary">Novo processo</a>
+    <div class="band-actions">
+        <a href="{% url 'procurement:create' %}" class="btn-primary">Novo processo</a>
+    </div>
 </div>
+{% endblock %}
 
+{% block content %}
 {% if procurements %}
     <div class="paper-sheet list-sheet">
         <table>
@@ -15,6 +20,7 @@
                 <tr>
                     <th>Processo</th>
                     <th>Itens</th>
+                    <th>Situação da pesquisa</th>
                 </tr>
             </thead>
             <tbody>
@@ -27,6 +33,7 @@
                             {% endif %}
                         </td>
                         <td>{{ procurement.items|length }}</td>
+                        <td class="col-situation">{{ situations|lookup:procurement.id|default:"" }}</td>
                     </tr>
                 {% endfor %}
             </tbody>

@@ -136,12 +136,15 @@ def _parse_iso_date(value: Any) -> datetime.date | None:
         return None
 
 
-def _parse_result_date(value: Any) -> datetime.date | None:
+def parse_result_date(value: Any) -> datetime.date | None:
     """Result date, or None when absent or earlier than any purchase the PNCP can hold."""
     parsed = _parse_iso_date(value)
     if parsed is None or parsed < PROCUREMENT_LAW_EFFECTIVE_ON:
         return None
     return parsed
+
+
+_parse_result_date = parse_result_date
 
 
 def _parse_decimal(value: Any) -> Decimal | None:

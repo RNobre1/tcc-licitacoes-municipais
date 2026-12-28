@@ -1,0 +1,5 @@
+{% if out_of_list %}<div id="out-of-list-candidate-{{ candidate.id }}-description"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
+    {% include "pricing/_candidate_description_content.html" %}
+</div>{% else %}<td id="candidate-{{ candidate.id }}-description" class="col-description"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
+    {% include "pricing/_candidate_description_content.html" %}
+</td>{% endif %}

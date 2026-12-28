@@ -38,8 +38,8 @@ def test_later_request_advances_session_expiry_by_four_hours(logged_in_client, m
     current = [t0]
     monkeypatch.setattr(timezone, "now", lambda: current[0])
 
-    home_url = reverse("procurement:home")
-    resp1 = logged_in_client.get(home_url)
+    list_url = reverse("procurement:list")
+    resp1 = logged_in_client.get(list_url)
     assert resp1.status_code == 200
 
     session_key = logged_in_client.cookies[settings.SESSION_COOKIE_NAME].value
@@ -48,7 +48,7 @@ def test_later_request_advances_session_expiry_by_four_hours(logged_in_client, m
 
     t1 = t0 + datetime.timedelta(minutes=30)
     current[0] = t1
-    resp2 = logged_in_client.get(home_url)
+    resp2 = logged_in_client.get(list_url)
     assert resp2.status_code == 200
 
     second_expire = Session.objects.get(session_key=session_key).expire_date

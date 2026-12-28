@@ -88,6 +88,6 @@ def test_procurement_detail_view_renders_screening_link_for_every_item(client):
     for item in procurement.items:
         screening_url = reverse("pricing:screening", args=[item.id])
         assert re.search(
-            rf'<a\s+[^>]*href="{re.escape(screening_url)}"[^>]*>\s*Triagem\s*</a>',
+            rf'<a\s+[^>]*href="{re.escape(screening_url)}"[^>]*>\s*Escolher preços\s*</a>',
             html,
         )

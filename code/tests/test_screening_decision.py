@@ -657,17 +657,23 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         panel,
     )
     expected_base_panel = (
-        '<section id="estimate-panel" class="paper-card estimate-panel" aria-live="polite"> '
+        '<section id="estimate-panel" class="paper-card estimate-panel" aria-live="polite" '
+        'hx-target="body"> '
         "<h2>Valor estimado</h2> "
+        '<p class="estimate-method">Falta escolher o método na página do processo.</p> '
+        '<div class="estimate-slots" aria-hidden="true">'
+        '<i class="filled"></i><i class="filled"></i><i></i></div> '
+        '<p class="estimate-count"><strong>Preços no cálculo:</strong> 2</p> '
         '<div class="estimate-grid grid"> '
         '<p> <strong>Média:</strong> <span class="num">R$ 25,00</span> </p> '
         '<p> <strong>Mediana:</strong> <span class="num">R$ 25,00</span> </p> '
         '<p> <strong>Menor valor:</strong> <span class="num">R$ 20,00</span> </p> '
         "</div> "
-        '<p class="estimate-count"><strong>Preços no cálculo:</strong> 2</p> '
         '<p class="notice notice-warning"><small>'
-        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06)."
+        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º)."
         "</small></p> "
+        '<details class="sample-justification"> '
+        "<summary>Justificar menos de três preços</summary> "
         '<form method="post" action="/items/1/sample-justification/" '
         'hx-post="/items/1/sample-justification/" hx-swap="none" '
         'class="sample-justification-form"> '
@@ -677,13 +683,15 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         '<textarea id="id_sample_justification_1" name="sample_justification" rows="2"></textarea> '
         "</div> "
         '<div class="form-actions"> '
-        '<button type="submit" class="btn-outline">Salvar justificativa</button> '
-        "</div> </form> "
+        '<button type="submit" id="save-sample-justification" class="btn-outline">'
+        "Salvar justificativa</button> "
+        "</div> </form> </details> "
+        '<details class="item-method"> <summary>Trocar o método neste item</summary> '
         '<form method="post" action="/items/1/method/" '
         'hx-post="/items/1/method/" hx-swap="none" class="item-method-form"> '
         '<input type="hidden" name="csrfmiddlewaretoken" value="TOKEN"> '
         '<div class="form-field"> '
-        '<span class="field-label">Trocar método neste item</span> '
+        '<span class="field-label">Método deste item</span> '
         '<div class="method-options"> '
         '<label> <input type="radio" name="estimation_method" value="mean"> Média </label> '
         '<label> <input type="radio" name="estimation_method" value="median"> Mediana </label> '
@@ -694,8 +702,9 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         '<textarea id="id_method_justification_1" name="method_justification" rows="2"></textarea> '
         "</div> "
         '<div class="form-actions"> '
-        '<button type="submit" class="btn-outline">Salvar método do item</button> '
-        "</div> </form> </section>"
+        '<button type="submit" id="save-item-method" class="btn-outline">'
+        "Salvar método do item</button> "
+        "</div> </form> </details> </section>"
     )
     assert " ".join(panel_normalized.split()) == expected_base_panel
 

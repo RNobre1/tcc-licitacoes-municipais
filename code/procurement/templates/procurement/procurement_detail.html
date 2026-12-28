@@ -4,15 +4,23 @@
 
 {% block title %}{{ procurement.title }} — {{ block.super }}{% endblock %}
 
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        <p class="band-back"><a href="{% url 'procurement:list' %}">Voltar para a lista</a></p>
+        <h1>{{ procurement.title }}</h1>
+        <p class="band-facts">{% include "procurement/_survey_state.html" %}{% if item_summaries %} <strong>{{ priced_item_count }} de {{ item_summaries|length }} {{ item_summaries|length|pluralize:"item,itens" }} com preço</strong>{% endif %}</p>
+        <p class="band-links"><a href="#price-survey">Método e encerramento</a> <a href="#quotation-map">Mapa de cotação</a></p>
+    </div>
+    {% if item_form %}
+    <div class="band-actions">
+        <a href="#add-item" class="btn-primary">Adicionar item</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
 {% block content %}
-<p class="back-link">
-    <a href="{% url 'procurement:list' %}">Voltar para a lista</a>
-</p>
-
-<h1>{{ procurement.title }}</h1>
-
-<p class="survey-line">{% include "procurement/_survey_state.html" %} · <a href="#price-survey">Método e encerramento</a> · <a href="#quotation-map">Mapa de cotação</a></p>
-
 {% if procurement.is_demo %}
 <p class="notice"><small>Processo de demonstração (itens somente leitura).</small></p>
 {% endif %}
@@ -24,10 +32,9 @@
                 <th scope="col">Nº</th>
                 <th scope="col">Item</th>
                 <th scope="col" class="col-quantity">Quantidade</th>
-                <th scope="col">Unidade</th>
-                <th scope="col">Valor estimado</th>
-                <th scope="col">Pendências</th>
-                <th scope="col" class="col-actions">Ações</th>
+                <th scope="col" class="col-value">Valor estimado</th>
+                <th scope="col">Situação</th>
+                <th scope="col" class="col-actions"><span class="sr-only">Ações</span></th>
             </tr>
         </thead>
         <tbody>
@@ -46,63 +53,55 @@
                         {% endwith %}
                         {% if item.requesting_department %}<span class="item-department">{{ item.requesting_department }}</span>{% endif %}
                     </td>
-                    <td class="col-quantity">{{ item.quantity|grouped_decimal }}</td>
-                    <td>{{ item.unit|unit_display }}</td>
-                    <td class="num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|floatformat:"2g" }}{% else %}—{% endif %}</td>
-                    <td class="pending-cell">{% if summary %}{% if summary.pending_labels %}{{ summary.pending_labels|join:" · " }}{% else %}Nenhuma{% endif %}{% else %}—{% endif %}</td>
+                    <td class="col-quantity">{{ item.quantity|grouped_decimal }} <span class="item-unit">{{ item.unit|unit_display }}</span></td>
+                    <td class="col-value num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|estimated_money }}{% elif summary.price_count %}<span class="to-research">{{ summary.price_count }} preço{{ summary.price_count|pluralize }} no cálculo</span>{% else %}<span class="to-research">a pesquisar</span>{% endif %}</td>
+                    <td class="pending-cell">{% if summary %}{% if summary.pending_labels %}{% for label in summary.pending_labels %}<span>{{ label }}</span>{% endfor %}{% else %}<span class="stamp stamp-accepted">Pronto</span>{% endif %}{% endif %}</td>
                     <td class="col-actions">
                         <div class="row-actions">
-                            <a href="{% url 'pricing:screening' item.id %}" class="btn-primary" aria-label="Triagem do item {{ forloop.counter }}">Triagem</a>
+                            {% if summary.price_count %}
+                            <a href="{% url 'pricing:screening' item.id %}" class="btn-outline" aria-label="Rever preços do item {{ forloop.counter }}">Rever preços</a>
+                            {% else %}
+                            <a href="{% url 'pricing:screening' item.id %}" class="btn-primary" aria-label="Escolher preços do item {{ forloop.counter }}">Escolher preços</a>
+                            {% endif %}
                             {% if not procurement.is_demo %}
-                            <a href="{% url 'procurement:item_edit' item.id %}" class="btn-outline">Editar</a>
-                            <a href="{% url 'procurement:item_delete' item.id %}" class="btn-outline btn-danger-outline">Remover</a>
+                            <a href="{% url 'procurement:item_edit' item.id %}" class="btn-quiet" aria-label="Editar o item {{ forloop.counter }}">Editar</a>
+                            <a href="{% url 'procurement:item_delete' item.id %}" class="btn-quiet" aria-label="Remover o item {{ forloop.counter }}">Remover</a>
                             {% endif %}
                         </div>
                     </td>
                 </tr>
                 {% endwith %}
+            {% empty %}
+                <tr><td colspan="6" class="empty-state">Nenhum item cadastrado. Preencha o primeiro abaixo.</td></tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
 
 {% if item_form %}
-<section class="paper-card registration-card">
-    <h2>Adicionar item</h2>
+<details id="add-item" class="paper-card add-item"{% if item_form_open %} open{% endif %}>
+    <summary><h2>Adicionar item</h2></summary>
     <form method="post" action="{% url 'procurement:detail' procurement.id %}" novalidate>
         {% csrf_token %}
-        {% for field in item_form %}
-            <div class="form-field">
-                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                {{ field }}
-                {% if field.name == "description" and item_form.long_description_warning %}
-                    <p class="notice notice-warning field-warning" data-long-description-warning><small>{{ item_form.long_description_warning }}</small></p>
-                {% endif %}
-                {% for error in field.errors %}
-                    <p class="notice notice-error field-error"><small>{{ error }}</small></p>
-                {% endfor %}
-            </div>
-        {% endfor %}
+        {% include "procurement/_item_fields.html" with form=item_form %}
         <div class="form-actions">
             <button type="submit" class="btn-primary">Adicionar item</button>
         </div>
     </form>
-</section>
+</details>
 <script src="{% static 'js/long_description_warning.js' %}" defer></script>
+<script src="{% static 'js/open_linked_details.js' %}" defer></script>
 {% endif %}
+
+<div class="process-sections">
 <section id="price-survey" class="paper-card survey-card">
-    <h2>Pesquisa de preços</h2>
-    <p class="survey-status">{% include "procurement/_survey_state.html" %}</p>
-    {% if price_survey and price_survey.started_at and not price_survey.closed_at %}
-        {% if not item_summaries %}
-            <p class="notice notice-warning"><small>Nenhum item cadastrado.</small></p>
-        {% elif can_close_survey %}
-            <form method="post" action="{% url 'pricing:close_survey' procurement.id %}">
-                {% csrf_token %}
-                <button type="submit" class="btn-primary">Encerrar pesquisa</button>
-            </form>
-        {% endif %}
-    {% endif %}
+    <h2>Método e encerramento</h2>
+    <p class="survey-status">{% include "procurement/_survey_state.html" %}</p>{% if old_contract_warnings %}
+    <div class="survey-age-warnings">
+        {% for warning in old_contract_warnings %}
+        <p class="notice notice-warning"><small>{{ warning }}</small></p>
+        {% endfor %}
+    </div>{% endif %}
     <form method="post" action="{% url 'pricing:survey' procurement.id %}">
         {% csrf_token %}
         <div class="form-field">
@@ -115,13 +114,17 @@
                 </label>
                 {% endfor %}
             </div>
+            <small class="field-help">Vale para todos os itens. Dá para trocar em um item só, na tela dele.</small>
         </div>
         <div class="form-field">
             <label for="id_methodology_justification">Justificativa da metodologia</label>
             <textarea id="id_methodology_justification" name="methodology_justification" rows="3">{{ price_survey.methodology_justification|default:"" }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Salvar pesquisa</button>
+            <button type="submit" class="btn-outline">Salvar pesquisa</button>
+            {% if can_close_survey %}
+            <button type="submit" formaction="{% url 'pricing:close_survey' procurement.id %}" class="btn-primary">Encerrar pesquisa</button>
+            {% endif %}
         </div>
     </form>
     {% if survey_pending_labels %}
@@ -131,7 +134,14 @@
         {% endfor %}
     </div>
     {% endif %}
+    {% if price_survey and price_survey.started_at and not price_survey.closed_at %}
+        {% if not item_summaries %}
+            <p class="notice notice-warning"><small>Nenhum item cadastrado.</small></p>
+        {% elif not can_close_survey %}
+            <p class="field-help">O botão para fechar a pesquisa aparece aqui quando não faltar nada.</p>
+        {% endif %}
+    {% endif %}
 </section>
 {% include "pricing/_quotation_map_section.html" %}
-
+</div>
 {% endblock %}

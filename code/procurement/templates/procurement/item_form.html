@@ -3,28 +3,20 @@
 
 {% block title %}Editar item — {{ block.super }}{% endblock %}
 
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a><span>{{ procurement.title }}</span></p>
+        <h1>Editar item</h1>
+    </div>
+</div>
+{% endblock %}
+
 {% block content %}
-<p class="back-link">
-    <a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a>
-</p>
-
-<h1>Editar item</h1>
-
-<section class="paper-card registration-card">
+<section class="paper-card narrow-card">
     <form method="post" novalidate>
         {% csrf_token %}
-        {% for field in form %}
-            <div class="form-field">
-                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                {{ field }}
-                {% if field.name == "description" and form.long_description_warning %}
-                    <p class="notice notice-warning field-warning" data-long-description-warning><small>{{ form.long_description_warning }}</small></p>
-                {% endif %}
-                {% for error in field.errors %}
-                    <p class="notice notice-error field-error"><small>{{ error }}</small></p>
-                {% endfor %}
-            </div>
-        {% endfor %}
+        {% include "procurement/_item_fields.html" with form=form %}
         <div class="form-actions">
             <button type="submit" class="btn-primary">Salvar alterações</button>
             <a href="{% url 'procurement:detail' procurement.id %}" class="btn-outline">Cancelar</a>

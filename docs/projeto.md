@@ -128,7 +128,8 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação. Revista em 15/12: quantização binária de 1,5 bit com rescore, medida na coleção real com Recall\@10 de 0,9957 e 43 ms de mediana na consulta inédita |
 | Atualização da base no uso (A3) | Rotina diária no Mac: coleta as compras do dia anterior e indexa só essa fatia; a avaliação usa os vetores gravados e não muda |
 | Uso de IA | Declarado no texto, com a ferramenta, as finalidades e o que é do autor (Resolução CNE/CP nº 1/2026, art. 28); o repositório pode mencioná-lo, e os commits seguem com autoria única. Decidido em 21/12 |
-| Versão no teste de campo (C38) | Congelada numa tag durante todo o campo; só defeito que impeça a servidora de trabalhar entra, registrado com data e processo |
+| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, o que a travar no treino (C44) e a regra de arredondamento (D14), registrados com data e motivo. Ampliada em 27/12 |
+| Preço de contratação antiga (C46) | Aviso no candidato e na página do processo quando a contratação foi concluída há mais de um ano, sem bloquear: a norma aceita a que ainda está em execução. Decidido em 27/12 |
 | Resumo do teste de campo (C40) | Média geométrica do tempo por item em cada condição e a razão entre as duas, ao lado dos pontos de cada cotação; só descreve, sem limiar. Decidido em 22/12 |
 | Documento da pesquisa (D27 e D28) | O PDF congela os dados do cálculo na emissão e nunca muda; mudança posterior gera versão nova. Gerado pela WeasyPrint, com os dados anexados. Decidido em 22/12 |
 | Hospedagem do teste de campo (A8) | O Mac do autor, a R$ 0, publicado pelo Tailscale Serve só na rede privada, onde entra o notebook da servidora: nenhum endereço público, e o orçamento sigiloso não sai do Mac. O Funnel saiu em 21/12 |
@@ -250,20 +251,22 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 23/12/2026, só para orientar a leitura:
+O caminho crítico em 27/12/2026, só para orientar a leitura:
 
-1. Preparar a sessão do R3, prevista para o início de janeiro: a página de
-   cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
+1. Fazer a sessão do R3 em 29/12, com o ensaio do autor em 28/12. As telas
+   definitivas entram antes dela, e a versão congela até o fim do campo (C47).
+   A página de cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
    (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os
    blocos de três itens, a ordem deles (C43) e o sorteio dos 40 itens
-   cronometrados (C42) também. Falta reforçar a fundamentação da margem de 20%,
-   com a pergunta já aprovada à servidora e a um gestor (C41).
+   cronometrados (C42) também. Falta fazer a pergunta da margem à servidora e a
+   um gestor (C41), antes do primeiro item cronometrado; sem as duas respostas,
+   a margem fica em 20%.
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede
    privada da Tailscale, no notebook dela (C35), configurado no dia da sessão
-   do R3, prevista para 3 a 6/01. Faltam a conta da Tailscale, essa configuração, a rotina diária de
-   atualização da base (A3) e o ensaio da rede da servidora. O
+   do R3. Faltam essa configuração, instalar no Mac a rotina diária de
+   atualização da base (A3), que está pronta, e o ensaio da rede da servidora. O
    sistema já fecha a pesquisa de preços, com valor estimado, memória de cálculo
    e mapa de cotação (C37), desde 22/12. Antes do campo, faltam a regra de
    arredondamento (D14) e provar a assinatura com o certificado dela (D28).

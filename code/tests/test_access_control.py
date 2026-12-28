@@ -187,7 +187,7 @@ def test_logout_is_post_only_and_clears_session(logged_in_client):
 
 
 def test_authenticated_header_has_post_logout_form_with_csrf(logged_in_client):
-    response = logged_in_client.get(reverse("procurement:home"))
+    response = logged_in_client.get(reverse("procurement:list"))
     assert response.status_code == 200
     html = response.content.decode("utf-8")
 

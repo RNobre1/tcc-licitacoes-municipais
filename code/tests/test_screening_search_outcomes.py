@@ -78,7 +78,7 @@ WINDOW_NOT_COVERED = format_outcome_message(
 )
 BLANK_DESCRIPTION = OUTCOME_SENTENCES[SearchOutcome.BLANK_DESCRIPTION]
 PRICE_LOOKUP_FAILED = format_pncp_failure_notice(2)
-SEARCHED_PERIOD = SEARCHED_PERIOD_TEMPLATE.split(":", 1)[0]
+SEARCHED_PERIOD = SEARCHED_PERIOD_TEMPLATE.split("{", 1)[0].removeprefix("c")
 
 ALL_FAILURE_NOTICES = (
     QDRANT_DOWN,
@@ -411,13 +411,14 @@ def test_a_failed_search_leaves_a_trace_in_the_log(env, caplog):
 def test_the_page_always_says_which_period_was_searched(env, with_candidates):
     if with_candidates:
         env.serve(1001, 1002)
-    start, end = _window()
+    start, _ = _window()
+    last_indexed_day = _window()[1] - datetime.timedelta(days=1)
 
     html = env.open_page()
 
     assert SEARCHED_PERIOD in html
     assert start.strftime("%d/%m/%Y") in html
-    assert end.strftime("%d/%m/%Y") in html
+    assert last_indexed_day.strftime("%d/%m/%Y") in html
 
 
 # --- Path 13: PNCP price lookup fails after the candidates were found ----------------------

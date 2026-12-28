@@ -3,7 +3,11 @@ import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import (
+    ROUND_CEILING,  # rounding-exempt: inward lower band bound
+    ROUND_FLOOR,  # rounding-exempt: inward upper band bound
+    Decimal,
+)
 from enum import StrEnum
 from typing import Any
 
@@ -40,11 +44,17 @@ def _grid(places: int) -> Decimal:
 
 
 def _quantize_displayed_lower(bound: float, places: int) -> Decimal:
-    return Decimal(str(bound)).quantize(_grid(places), rounding=ROUND_CEILING)
+    return Decimal(str(bound)).quantize(  # rounding-exempt: inward lower bound
+        _grid(places),
+        rounding=ROUND_CEILING,  # rounding-exempt: inward lower band bound
+    )
 
 
 def _quantize_displayed_upper(bound: float, places: int) -> Decimal:
-    return Decimal(str(bound)).quantize(_grid(places), rounding=ROUND_FLOOR)
+    return Decimal(str(bound)).quantize(  # rounding-exempt: inward upper bound
+        _grid(places),
+        rounding=ROUND_FLOOR,  # rounding-exempt: inward upper band bound
+    )
 
 
 class EstimationMethod(StrEnum):
@@ -64,6 +74,7 @@ class PendingRequirement(StrEnum):
     METHOD_JUSTIFICATION_MISSING = "method_justification_missing"
     SAMPLE_JUSTIFICATION_MISSING = "sample_justification_missing"
     NO_PRICES_IN_CALCULATION = "no_prices_in_calculation"
+    ESTIMATE_BELOW_CENTAVO = "estimate_below_centavo"
 
 
 PENDING_REQUIREMENT_LABELS: dict[PendingRequirement, str] = {
@@ -72,6 +83,9 @@ PENDING_REQUIREMENT_LABELS: dict[PendingRequirement, str] = {
     PendingRequirement.METHOD_JUSTIFICATION_MISSING: ("Justificativa da troca de método ausente"),
     PendingRequirement.SAMPLE_JUSTIFICATION_MISSING: "Justificativa do conjunto ausente",
     PendingRequirement.NO_PRICES_IN_CALCULATION: "Nenhum preço no cálculo",
+    PendingRequirement.ESTIMATE_BELOW_CENTAVO: (
+        "Valor estimado abaixo de um centavo: revise a unidade de fornecimento."
+    ),
 }
 
 

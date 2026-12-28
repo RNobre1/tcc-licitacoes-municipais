@@ -395,7 +395,7 @@ def test_failed_stamp_keeps_the_version_and_the_page_says_pending(
     assert response.status_code == 302
     assert IssuedQuotationMap.objects.filter(procurement=proc, version=1).exists()
     page = logged_in_client.get(reverse("procurement:detail", args=[proc.id]))
-    assert "carimbo pendente" in page.content.decode()
+    assert "Carimbo pendente" in page.content.decode()
     assert "Baixar carimbo" not in page.content.decode()
 
 

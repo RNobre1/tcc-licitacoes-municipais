@@ -2,40 +2,42 @@
   <h2>Mapa de cotação</h2>
 
   {% if quotation_map.change_notice %}
-  <p class="survey-pending" role="status">{{ quotation_map.change_notice }}</p>
+  <p class="notice notice-warning" role="status">{{ quotation_map.change_notice }}</p>
   {% endif %}
 
   {% if quotation_map.can_issue %}
   <form method="post" action="{% url 'pricing:issue_quotation_map' procurement.id %}">
     {% csrf_token %}
-    <label for="id_research_responsible">Responsável pela pesquisa (nome e cargo)</label>
-    <input type="text" id="id_research_responsible" name="research_responsible" required maxlength="200" value="{{ quotation_map.default_responsible }}">
+    <div class="form-field">
+      <label for="id_research_responsible">Responsável pela pesquisa (nome e cargo)</label>
+      <input type="text" id="id_research_responsible" name="research_responsible" required maxlength="200" value="{{ quotation_map.default_responsible }}">
+    </div>
     <button type="submit" class="btn-primary">Gerar mapa de cotação</button>
   </form>
-  {% else %}
-  <p class="survey-status">{{ quotation_map.blocked_reason }}</p>
+  {% elif quotation_map.missing %}
+  <p class="survey-status">Para emitir, falta resolver:</p>
+  <ul class="map-missing">
+    {% for requirement in quotation_map.missing %}
+    <li>{{ requirement.label }}{% for name, url in requirement.items %}{% if forloop.first %}: {% else %}, {% endif %}<a href="{{ url }}">{{ name|truncatechars:60 }}</a>{% endfor %}</li>
+    {% endfor %}
+  </ul>
   {% endif %}
 
   {% if quotation_map.versions %}
-  <table>
-    <thead>
-      <tr><th>Versão</th><th>Emitida em</th><th>Início do resumo SHA-256</th><th>Arquivos</th></tr>
-    </thead>
-    <tbody>
+  <h3>Versões emitidas</h3>
+  <ul class="map-versions">
     {% for version in quotation_map.versions %}
-      <tr>
-        <td>{{ version.version }}</td>
-        <td>{{ version.issued_at }}</td>
-        <td><code>{{ version.digest_prefix }}</code></td>
-        <td>
-          <a href="{{ version.pdf_url }}">Baixar PDF</a> ·
-          <a href="{{ version.data_url }}">Baixar dados</a> ·
-          {{ version.stamp_label }}{% if version.stamp_url %} · <a href="{{ version.stamp_url }}">Baixar carimbo</a>{% endif %}
-        </td>
-      </tr>
+    <li>
+      <strong>Versão {{ version.version }}</strong>, emitida em {{ version.issued_at }}
+      <span class="row-actions">
+        <a href="{{ version.pdf_url }}">Baixar PDF</a>
+        <a href="{{ version.data_url }}">Baixar dados</a>
+        {% if version.stamp_url %}<a href="{{ version.stamp_url }}">Baixar carimbo</a>{% endif %}
+      </span>
+      <small>{{ version.stamp_label|capfirst }}. Resumo SHA-256 começa em <code>{{ version.digest_prefix }}</code></small>
+    </li>
     {% endfor %}
-    </tbody>
-  </table>
+  </ul>
   {% else %}
   <p class="survey-status">Nenhuma versão emitida.</p>
   {% endif %}

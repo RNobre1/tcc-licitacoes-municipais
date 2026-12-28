@@ -2,21 +2,24 @@
 
 {% block title %}Remover item — {{ block.super }}{% endblock %}
 
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a><span>{{ procurement.title }}</span></p>
+        <h1>Remover item</h1>
+    </div>
+</div>
+{% endblock %}
+
 {% block content %}
-<p class="back-link">
-    <a href="{% url 'procurement:detail' procurement.id %}">Voltar para o processo</a>
-</p>
-
-<h1>Remover item</h1>
-
-<section class="paper-card registration-card">
-    <p>Confirma a remoção do seguinte item do processo <strong>{{ procurement.title }}</strong>?</p>
+<section class="paper-card narrow-card">
+    <p>Este item sai do processo e do cálculo:</p>
     <p class="item-description">{{ item.description }}</p>
 
     <form method="post">
         {% csrf_token %}
         <div class="form-actions">
-            <button type="submit" class="btn-danger">Confirmar remoção</button>
+            <button type="submit" class="btn-danger">Remover item</button>
             <a href="{% url 'procurement:detail' procurement.id %}" class="btn-outline">Cancelar</a>
         </div>
     </form>

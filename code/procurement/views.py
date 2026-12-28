@@ -7,7 +7,9 @@ from pricing.models import (
     PriceSurvey,
     lock_price_survey_for_item_writes,
 )
+from pricing.price_age import summarize_old_contract_warnings
 from pricing.quotation_map_section import build_quotation_map_section
+from pricing.survey_situation import survey_situations
 from pricing.views import can_close_price_survey, summarize_procurement_estimation
 
 from . import repository
@@ -25,12 +27,19 @@ def _demo_read_only_response():
 
 
 def home(request):
-    return render(request, "procurement/home.html")
+    return redirect("procurement:list")
 
 
 def procurement_list(request):
     procurements = repository.list_procurements()
-    return render(request, "procurement/procurement_list.html", {"procurements": procurements})
+    return render(
+        request,
+        "procurement/procurement_list.html",
+        {
+            "procurements": procurements,
+            "situations": survey_situations(procurement.id for procurement in procurements),
+        },
+    )
 
 
 def procurement_create(request):
@@ -68,21 +77,32 @@ def procurement_detail(request, procurement_id: int):
 
     price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
     estimation_summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
+    old_contract_warnings = summarize_old_contract_warnings(
+        estimation_summary, price_survey=price_survey
+    )
     can_close_survey = (
         price_survey is not None
         and price_survey.closed_at is None
         and can_close_price_survey(price_survey, estimation_summary)
     )
+    item_summaries = estimation_summary.item_summaries
+    research_started = price_survey is not None and price_survey.started_at is not None
     return render(
         request,
         "procurement/procurement_detail.html",
         {
             "procurement": procurement,
             "item_form": item_form,
+            # Registering items comes first; once the research starts the form gets out of the way.
+            "item_form_open": not research_started or getattr(item_form, "is_bound", False),
+            "priced_item_count": sum(
+                summary.price_count > 0 for summary in item_summaries.values()
+            ),
             "price_survey": price_survey,
             "estimation_method_choices": ESTIMATION_METHOD_CHOICES,
             "survey_pending_labels": estimation_summary.survey_pending_labels,
-            "item_summaries": estimation_summary.item_summaries,
+            "old_contract_warnings": old_contract_warnings,
+            "item_summaries": item_summaries,
             "can_close_survey": can_close_survey,
             "quotation_map": build_quotation_map_section(
                 procurement, price_survey=price_survey, summary=estimation_summary

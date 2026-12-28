@@ -2,7 +2,12 @@ import datetime
 import html
 import math
 import re
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from decimal import (
+    ROUND_HALF_UP,  # rounding-exempt: semantic similarity display
+    Decimal,
+    InvalidOperation,
+    localcontext,
+)
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -23,7 +28,7 @@ def format_survey_instant(dt: datetime.datetime | None) -> str:
     local_dt = dt.astimezone(ORGANIZATION_TIMEZONE)
     offset = local_dt.utcoffset()
     assert offset is not None
-    total_minutes = round(offset.total_seconds() / 60)
+    total_minutes = round(offset.total_seconds() / 60)  # rounding-exempt: timezone minutes
     if total_minutes == 0:
         offset_label = "UTC"
     else:
@@ -75,7 +80,9 @@ def format_decimal(value: Any) -> str:
     else:
         target_places = frac_digits
 
-    return f"{norm:.{target_places}f}".replace(".", ",")
+    return f"{norm:.{target_places}f}".replace(  # rounding-exempt: exact scale
+        ".", ","
+    )
 
 
 _PLAIN_DECIMAL_RE = re.compile(r"(-?)([0-9]+)(,[0-9]+)?")
@@ -105,7 +112,9 @@ def format_brazilian_decimal(value: Decimal | str, *, min_places: int) -> str:
     number = Decimal(value)
     exponent = number.normalize().as_tuple().exponent
     places = max(min_places, -exponent if exponent < 0 else 0)
-    return f"{number:,.{places}f}".translate(str.maketrans(",.", ".,"))
+    return f"{number:,.{places}f}".translate(  # rounding-exempt: exact scale
+        str.maketrans(",.", ".,")
+    )
 
 
 def format_grouped_price(value: Any) -> str:
@@ -147,10 +156,13 @@ def format_similarity(value: Any) -> str:
     if not d.is_finite():
         return str(value)
 
-    rounded = d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    rounded = d.quantize(  # rounding-exempt: similarity score
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP,  # rounding-exempt: similarity score display
+    )
     if rounded == 0:
         return "0,00"
-    return f"{rounded:.2f}".replace(".", ",")
+    return f"{rounded:.2f}".replace(".", ",")  # rounding-exempt: similarity score
 
 
 def format_candidate_description(value: Any) -> str:

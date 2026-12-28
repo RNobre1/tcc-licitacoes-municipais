@@ -77,11 +77,11 @@ def test_first_load_searches_item_text_prefills_form_and_records_one_row(client,
 
     form = re.search(r'<form method="get".*?</form>', body, re.S).group(0)
     assert 'name="expected_price"' in form
-    assert "<label" in form and "Consulta da busca" in form
+    assert "<label" in form and "Palavras da busca" in form
     assert 'name="query"' in form
     assert f'value="{expected_query}"' in form
     assert ">Buscar</button>" in form
-    assert "Voltar ao texto do item" in form
+    assert "Voltar ao texto do item" not in form
 
 
 def test_submitted_query_replaces_search_and_deduplicates_consecutive_identical_queries(

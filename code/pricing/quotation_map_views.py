@@ -6,7 +6,7 @@ gives the reason to the user, and the log is left out.
 
 import logging
 
-from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
@@ -21,6 +21,7 @@ from pricing.quotation_map_pdf import (
     render_quotation_map_pdf,
     stamp_file_name,
 )
+from pricing.views import render_refusal
 from procurement.models import Procurement
 
 DOWNLOAD_KINDS = {
@@ -32,7 +33,7 @@ DOWNLOAD_KINDS = {
 logger = logging.getLogger(__name__)
 
 
-def _refusal_text(refused: QuotationMapIssuanceRefused) -> str:
+def _refusal_reasons(refused: QuotationMapIssuanceRefused) -> list[str]:
     lines = list(refused.reasons)
     for gap in refused.gaps:
         agency = gap.agency_name or "órgão não identificado"
@@ -41,7 +42,7 @@ def _refusal_text(refused: QuotationMapIssuanceRefused) -> str:
             f"preço {format_grouped_price(gap.price)} ({agency}): "
             f"{gap.missing_summary} {gap.action_hint}"
         )
-    return "\n".join(lines)
+    return lines
 
 
 @require_POST
@@ -55,9 +56,11 @@ def issue_quotation_map(request, procurement_id: int):
             render_pdf=render_quotation_map_pdf,
         )
     except QuotationMapIssuanceRefused as refused:
-        return HttpResponseBadRequest(
-            _refusal_text(refused),
-            content_type="text/plain; charset=utf-8",
+        return render_refusal(
+            request,
+            procurement,
+            heading="O mapa não foi emitido",
+            reasons=_refusal_reasons(refused),
         )
     # issue_quotation_map has already committed the version, so the stamp is sent outside its
     # transaction. A failure leaves the version valid and the stamp pending; only the class of
