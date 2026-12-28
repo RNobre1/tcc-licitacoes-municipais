@@ -570,8 +570,7 @@ main > .notice {
 }
 
 /* The buttons fade while the answer does not come. The delay spares the usual fast answer. */
-td:has(button.htmx-request) button,
-.out-of-list-decision:has(button.htmx-request) button,
+form.is-waiting button,
 form.htmx-request button {
     opacity: 0.5;
     pointer-events: none;

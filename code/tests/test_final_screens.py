@@ -1,6 +1,7 @@
 """Behaviour of the screens frozen for the R3 session and the field test (decided 27/12/2026)."""
 
 import datetime
+import json
 import re
 from decimal import Decimal
 from pathlib import Path
@@ -671,3 +672,29 @@ def test_an_answer_finds_its_place_after_its_own_form_was_repainted(client, monk
     assert "htmx.swap(answer.target" in updates
     failures = Path(finders.find("js/failed_action.js")).read_text()
     assert "event.detail.elt.addEventListener(failure, show)" in failures
+
+
+def test_a_repeated_click_on_a_waiting_price_does_not_stop_the_line(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [])
+
+    html = _get(client, "pricing:screening", item.id)
+
+    assert "js/one_decision_per_price.js" in html
+    script = Path(finders.find("js/one_decision_per_price.js")).read_text()
+    assert "button[name=decision]" in script
+    # The price that waits its turn fades too, so the click is seen before it is sent.
+    assert "is-waiting" in script
+    assert "form.is-waiting button" in Path(finders.find("css/app.css")).read_text()
+
+
+def test_a_button_works_from_the_moment_it_is_painted(client, monkeypatch):
+    """HTMX waits 20 ms by default before it takes over the new buttons. A click in between sent the
+    form the plain way, and the browser left the page for the bare answer of the decision."""
+    item = _make_item()
+    _serve(monkeypatch, [])
+
+    html = _get(client, "pricing:screening", item.id)
+
+    config = re.search(r"<meta name=\"htmx-config\" content='([^']*)'>", html).group(1)
+    assert json.loads(config)["defaultSettleDelay"] == 0

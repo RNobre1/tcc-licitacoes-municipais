@@ -6,7 +6,7 @@
 
 {% block body_class %}page-screening{% endblock %}
 
-{% block head %}<meta name="htmx-config" content='{"timeout": 20000}'>{% endblock %}
+{% block head %}<meta name="htmx-config" content='{"timeout": 20000, "defaultSettleDelay": 0}'>{% endblock %}
 
 {% block band %}
 <div class="band page">
@@ -58,6 +58,7 @@
 <script src="{% static 'js/band_height.js' %}" defer></script>
 <script src="{% static 'js/failed_action.js' %}" defer></script>
 <script src="{% static 'js/panel_updates.js' %}" defer></script>
+<script src="{% static 'js/one_decision_per_price.js' %}" defer></script>
 <p id="action-failed" class="notice" role="alert" hidden>Uma ação ficou sem resposta do sistema. <a href="{{ request.get_full_path }}">Atualize a página</a> para ver o que ficou gravado.</p>
 
 <div class="screening-layout">
