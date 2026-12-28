@@ -45,15 +45,16 @@ C38 a congelar a versão durante o campo.
 ## Consequência
 
 - **O que não muda:** a busca, a ordem dos candidatos, as faixas, o cálculo do valor
-  estimado e o documento emitido. A remodelagem é de apresentação, com os dois
+  estimado e o documento emitido. A remodelagem é de apresentação, com os
   consertos abaixo.
 - **Desenho próprio**, sem biblioteca nova: fonte Archivo, de licença livre, servida
   pelo próprio sistema, e a paleta escolhida pelo autor, petróleo e ipê.
 - **Conserto 1:** o aviso de base parcial voltava sempre que a base terminava antes da
   véspera. Agora a tela diz o período que a base cobre, e o aviso só aparece com mais
   de sete dias de atraso.
-- **Conserto 2:** descartar vários preços aceitos em sequência, com a resposta lenta,
-  perdia todos os cliques menos o primeiro.
+- **Conserto 2:** com resposta lenta ou fora de ordem, a triagem perdia cliques em
+  sequência e podia mostrar um valor estimado diferente do que estava no banco.
+- **Outros consertos** achados na mesma noite estão em [[2026-12-27]].
 - O aviso da C46 entra junto: [[2026-12-27-preco-de-contratacao-antiga]].
 - Sem preço esperado, a proximidade deixa de ocupar um traço em cada linha e só
   aparece quando existe. A ordem dos candidatos continua a mesma.
