@@ -6,6 +6,8 @@
 
 {% block body_class %}page-screening{% endblock %}
 
+{% block head %}<meta name="htmx-config" content='{"timeout": 20000}'>{% endblock %}
+
 {% block band %}
 <div class="band page">
     <div class="band-item">
@@ -54,6 +56,8 @@
 {% block content %}
 <script src="{% static 'vendor/htmx-2.0.4/htmx.min.js' %}"></script>
 <script src="{% static 'js/band_height.js' %}" defer></script>
+<script src="{% static 'js/failed_action.js' %}" defer></script>
+<p id="action-failed" class="notice" role="alert" hidden>O sistema não respondeu à última ação. <a href="{{ request.get_full_path }}">Atualize a página</a> para ver o que ficou gravado.</p>
 
 <div class="screening-layout">
     <section class="screening-main" aria-label="Preços candidatos">

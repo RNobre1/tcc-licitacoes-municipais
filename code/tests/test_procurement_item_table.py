@@ -142,7 +142,7 @@ def test_actions_cell_wraps_a_flex_div_with_the_prices_first_then_editar_and_rem
 
 def test_prices_link_stands_out_until_the_item_has_a_value_and_names_its_item():
     items = (_item(pk=101), _item(pk=102, description="Bebedouro", short_description=""))
-    done = SimpleNamespace(estimated_value=Decimal("20.00"), pending_labels=())
+    done = SimpleNamespace(estimated_value=Decimal("20.00"), price_count=3, pending_labels=())
     rendered = _render_detail(
         ProcurementStub(id=1, title="Processo", items=items), item_summaries={101: done}
     )

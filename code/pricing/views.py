@@ -2,6 +2,7 @@ import contextlib
 import datetime
 import logging
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -176,6 +177,7 @@ class ItemEstimationSummary:
     method_source: str = ""
     method_justification: str = ""
     sample_justification: str = ""
+    price_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -956,6 +958,7 @@ def summarize_loaded_procurement_estimation(
             method_source=panel["method_source"],
             method_justification=panel["method_justification"],
             sample_justification=panel["sample_justification"],
+            price_count=panel["count"],
         )
 
     return ProcurementEstimationSummary(
@@ -1454,6 +1457,16 @@ def survey(request, procurement_id: int):
     return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
 
+def render_refusal(request, procurement, *, heading: str, reasons: Sequence[str]):
+    """Answer a refused action with a page that gives the reasons and the way back."""
+    return render(
+        request,
+        "pricing/refusal.html",
+        {"procurement": procurement, "heading": heading, "reasons": reasons},
+        status=400,
+    )
+
+
 @require_POST
 def close_survey(request, procurement_id: int):
     """Close a procurement price survey when eligible; idempotent if already closed."""
@@ -1478,9 +1491,8 @@ def close_survey(request, procurement_id: int):
                 message = "Nenhum item cadastrado."
             else:
                 message = "Há pendências na pesquisa ou nos itens."
-            return HttpResponseBadRequest(
-                message,
-                content_type="text/plain; charset=utf-8",
+            return render_refusal(
+                request, procurement, heading="A pesquisa não foi encerrada", reasons=[message]
             )
 
         PriceSurvey.close(procurement)

@@ -54,11 +54,11 @@
                         {% if item.requesting_department %}<span class="item-department">{{ item.requesting_department }}</span>{% endif %}
                     </td>
                     <td class="col-quantity">{{ item.quantity|grouped_decimal }} <span class="item-unit">{{ item.unit|unit_display }}</span></td>
-                    <td class="col-value num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|estimated_money }}{% else %}<span class="to-research">a pesquisar</span>{% endif %}</td>
+                    <td class="col-value num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|estimated_money }}{% elif summary.price_count %}<span class="to-research">{{ summary.price_count }} preço{{ summary.price_count|pluralize }} no cálculo</span>{% else %}<span class="to-research">a pesquisar</span>{% endif %}</td>
                     <td class="pending-cell">{% if summary %}{% if summary.pending_labels %}{% for label in summary.pending_labels %}<span>{{ label }}</span>{% endfor %}{% else %}<span class="stamp stamp-accepted">Pronto</span>{% endif %}{% endif %}</td>
                     <td class="col-actions">
                         <div class="row-actions">
-                            {% if summary.estimated_value is not None %}
+                            {% if summary.price_count %}
                             <a href="{% url 'pricing:screening' item.id %}" class="btn-outline" aria-label="Rever preços do item {{ forloop.counter }}">Rever preços</a>
                             {% else %}
                             <a href="{% url 'pricing:screening' item.id %}" class="btn-primary" aria-label="Escolher preços do item {{ forloop.counter }}">Escolher preços</a>
@@ -139,6 +139,8 @@
                 {% csrf_token %}
                 <button type="submit" class="btn-primary">Encerrar pesquisa</button>
             </form>
+        {% else %}
+            <p class="field-help">O botão para fechar a pesquisa aparece aqui quando não faltar nada.</p>
         {% endif %}
     {% endif %}
 </section>

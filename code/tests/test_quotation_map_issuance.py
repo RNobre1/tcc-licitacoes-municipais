@@ -50,7 +50,7 @@ def test_issue_refuses_survey_that_is_not_closed(issuer):
     with pytest.raises(QuotationMapIssuanceRefused) as refused:
         _issue(proc, issuer)
 
-    assert "Só emite pesquisa encerrada." in refused.value.reasons
+    assert "Pesquisa ainda não encerrada." in refused.value.reasons
     assert IssuedQuotationMap.objects.count() == 0
 
 

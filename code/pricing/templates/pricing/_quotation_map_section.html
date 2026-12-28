@@ -34,7 +34,7 @@
         <a href="{{ version.data_url }}">Baixar dados</a>
         {% if version.stamp_url %}<a href="{{ version.stamp_url }}">Baixar carimbo</a>{% endif %}
       </span>
-      <small>{{ version.stamp_label }}. Resumo SHA-256 começa em <code>{{ version.digest_prefix }}</code></small>
+      <small>{{ version.stamp_label|capfirst }}. Resumo SHA-256 começa em <code>{{ version.digest_prefix }}</code></small>
     </li>
     {% endfor %}
   </ul>

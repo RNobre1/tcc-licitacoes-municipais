@@ -33,7 +33,7 @@ from procurement.models import Procurement
 logger = logging.getLogger(__name__)
 
 NOT_STARTED = "Pesquisa ainda não iniciada."
-NOT_CLOSED = "Só emite pesquisa encerrada."
+NOT_CLOSED = "Pesquisa ainda não encerrada."
 NO_ITEMS = "Nenhum item cadastrado."
 NOT_READY = "Pesquisa fora da regra de encerramento."
 LOST_CONDITION = "A pesquisa mudou depois da última versão e deixou de ter condição de emitir."
@@ -95,8 +95,6 @@ def find_issue_blockers(
     if price_survey is None or price_survey.started_at is None:
         return [IssueBlocker(NOT_STARTED)]
     blockers: list[IssueBlocker] = []
-    if price_survey.closed_at is None:
-        blockers.append(IssueBlocker(NOT_CLOSED))
     if not summary.item_summaries:
         blockers.append(IssueBlocker(NO_ITEMS))
     blockers.extend(IssueBlocker(label) for label in summary.survey_pending_labels)
@@ -105,6 +103,9 @@ def find_issue_blockers(
             IssueBlocker(label, number, item)
             for label in summary.item_summaries[item.id].pending_labels
         )
+    # Closing is the last step: it only becomes possible once the reasons above are solved.
+    if price_survey.closed_at is None:
+        blockers.append(IssueBlocker(NOT_CLOSED))
     if not blockers and not can_close_price_survey(price_survey, summary):
         blockers.append(IssueBlocker(NOT_READY))
     return blockers

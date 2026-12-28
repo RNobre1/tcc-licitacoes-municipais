@@ -9,7 +9,9 @@ from unittest.mock import MagicMock
 import pytest
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
+from django.test import Client, RequestFactory
 from django.urls import reverse
+from django.views.defaults import server_error
 from quotation_map_factories import closed_procurement
 
 from pricing import views
@@ -326,12 +328,12 @@ def test_what_the_map_still_needs_is_a_list_that_links_to_each_item(client):
     entries = re.findall(r"<li>(.*?)</li>", _between(section, "<ul", "</ul>"))
     texts = [re.sub(r"<[^>]+>", "", entry).strip() for entry in entries]
     assert texts == [
-        "Só emite pesquisa encerrada",
         "Justificativa da metodologia ausente",
         "Nenhum preço no cálculo: Caneta azul, Pasta suspensa",
+        "Pesquisa ainda não encerrada",
     ]
     for item in (pen, folder):
-        assert f'<a href="{reverse("pricing:screening", args=[item.id])}">' in entries[2]
+        assert f'<a href="{reverse("pricing:screening", args=[item.id])}">' in entries[1]
 
 
 def test_the_item_button_says_what_there_is_to_do(client):
@@ -345,6 +347,51 @@ def test_the_item_button_says_what_there_is_to_do(client):
 
     assert 'aria-label="Escolher preços do item 1">Escolher preços</a>' in html
     assert 'aria-label="Rever preços do item 2">Rever preços</a>' in html
+
+
+def test_prices_already_chosen_show_before_the_method_is_picked(client):
+    item = _make_item()
+    _make_item(procurement=item.procurement)
+    for pk in (8191, 8192):
+        _make_public_item(pk)
+        ScreeningDecision.record(item=item, candidate_id=pk, decision="accept")
+
+    html = _get(client, "procurement:detail", item.procurement_id)
+    chosen, untouched = re.findall(r'<tr id="item-.*?</tr>', html, re.S)
+
+    assert "1 de 2 itens com preço" in _header(html)
+    assert "2 preços no cálculo" in chosen
+    assert "a pesquisar" not in chosen
+    assert ">Rever preços</a>" in chosen
+    assert "Método não escolhido" in chosen
+    assert "a pesquisar" in untouched
+    assert ">Escolher preços</a>" in untouched
+
+
+def test_a_survey_without_a_method_asks_for_it_once(client):
+    procurement = Procurement.objects.create(title="Material de expediente")
+    _make_item(procurement=procurement, short_description="Caneta azul")
+    _make_item(procurement=procurement, short_description="Pasta suspensa")
+    PriceSurvey.record_started(procurement)
+
+    html = _get(client, "procurement:detail", procurement.id)
+    section = _between(html, '<section id="quotation-map"', "</section>")
+
+    assert "<li>Método não escolhido</li>" in section
+    _set_method(procurement, EstimationMethod.MEAN)
+    html = _get(client, "procurement:detail", procurement.id)
+    assert "Método não escolhido" not in html
+
+
+def test_the_survey_card_says_when_the_closing_button_appears(client):
+    item = _make_item()
+    PriceSurvey.record_started(item.procurement)
+
+    html = _get(client, "procurement:detail", item.procurement_id)
+    card = _between(html, '<section id="price-survey"', "</section>")
+
+    assert "O botão para fechar a pesquisa aparece aqui quando não faltar nada." in card
+    assert 'class="close-survey"' not in card
 
 
 # --- Process list and home ------------------------------------------------------------------
@@ -414,3 +461,78 @@ def test_decision_colours_do_not_depend_on_a_swap_of_the_whole_row():
 
     assert "tr:has(.stamp-accepted)" in css
     assert "tr:has(.stamp-rejected)" in css
+
+
+# --- When something goes wrong --------------------------------------------------------------
+
+
+def test_a_refused_map_is_a_page_with_the_reasons_and_the_way_back(client):
+    procurement = closed_procurement(incomplete_candidate=2)
+
+    response = client.post(
+        reverse("pricing:issue_quotation_map", args=[procurement.id]),
+        {"research_responsible": "Servidora de teste"},
+    )
+    html = " ".join(response.content.decode().split())
+
+    assert response.status_code == 400
+    assert re.search(r"<h1[^>]*>O mapa não foi emitido</h1>", html)
+    reasons = re.findall(r"<li>(.*?)</li>", _between(html, '<ul class="refusal-reasons"', "</ul>"))
+    assert reasons[0] == "Há preço sem procedência: o mapa inteiro não foi emitido."
+    assert "Ação: descartar o candidato na triagem." in reasons[1]
+    assert f'href="{reverse("procurement:detail", args=[procurement.id])}"' in _header(html)
+
+
+def test_a_refused_closing_is_a_page_with_the_reason_and_the_way_back(client):
+    item = _make_item()
+    PriceSurvey.record_started(item.procurement)
+
+    response = client.post(reverse("pricing:close_survey", args=[item.procurement_id]))
+    html = " ".join(response.content.decode().split())
+
+    assert response.status_code == 400
+    assert re.search(r"<h1[^>]*>A pesquisa não foi encerrada</h1>", html)
+    assert "<li>Há pendências na pesquisa ou nos itens.</li>" in html
+    assert f'href="{reverse("procurement:detail", args=[item.procurement_id])}"' in _header(html)
+
+
+def test_a_missing_page_is_in_portuguese_with_the_way_back(client):
+    response = client.get("/procurements/999999/")
+    html = response.content.decode()
+
+    assert response.status_code == 404
+    assert "Página não encontrada" in html
+    assert f'href="{reverse("procurement:list")}"' in html
+
+
+def test_a_form_left_open_too_long_is_explained_in_portuguese(django_user_model):
+    procurement = Procurement.objects.create(title="Material de expediente")
+    strict = Client(enforce_csrf_checks=True)
+    strict.force_login(django_user_model.objects.create(username="sem-token"))
+
+    response = strict.post(reverse("pricing:close_survey", args=[procurement.id]))
+    html = response.content.decode()
+
+    assert response.status_code == 403
+    assert "Nada foi gravado" in html
+    assert f'href="{reverse("procurement:list")}"' in html
+
+
+def test_the_failure_page_renders_without_a_request():
+    html = server_error(RequestFactory().get("/")).content.decode()
+
+    assert "O sistema falhou" in html
+    assert 'href="/"' in html
+
+
+def test_the_screening_page_warns_when_an_action_gets_no_answer(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [])
+
+    html = _get(client, "pricing:screening", item.id)
+
+    assert re.search(r'<p id="action-failed"[^>]* role="alert"[^>]* hidden>', html)
+    assert "js/failed_action.js" in html
+    assert '"timeout": 20000' in html
+    script = Path(finders.find("js/failed_action.js")).read_text()
+    assert "htmx:afterRequest" in script

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Página não encontrada{% endblock %}
+
+{% block content %}
+<div class="paper-card">
+    <h1>Página não encontrada</h1>
+    <p>O endereço não existe, ou o processo ou item foi removido.</p>
+    <p><a href="{% url 'procurement:list' %}">Ir para a lista de processos</a></p>
+</div>
+{% endblock %}

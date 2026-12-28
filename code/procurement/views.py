@@ -96,7 +96,7 @@ def procurement_detail(request, procurement_id: int):
             # Registering items comes first; once the research starts the form gets out of the way.
             "item_form_open": not research_started or getattr(item_form, "is_bound", False),
             "priced_item_count": sum(
-                summary.estimated_value is not None for summary in item_summaries.values()
+                summary.price_count > 0 for summary in item_summaries.values()
             ),
             "price_survey": price_survey,
             "estimation_method_choices": ESTIMATION_METHOD_CHOICES,

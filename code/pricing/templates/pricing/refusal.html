@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}{{ heading }} — {{ block.super }}{% endblock %}
+
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}">Voltar para o processo</a></p>
+        <h1>{{ heading }}</h1>
+        <p class="band-facts">{{ procurement.title }}</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="paper-card">
+    <p>Nada foi gravado. O motivo:</p>
+    <ul class="refusal-reasons">
+        {% for reason in reasons %}
+        <li>{{ reason }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endblock %}
