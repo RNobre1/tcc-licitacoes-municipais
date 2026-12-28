@@ -501,7 +501,6 @@ main.page {
 .form-actions .btn-primary,
 .form-actions .btn-outline,
 .form-actions .btn-danger,
-.close-survey .btn-primary,
 .quotation-map-card .btn-primary {
     width: auto;
 }
@@ -568,6 +567,15 @@ main > .notice {
     padding: 0.75rem 1.1rem;
     font-size: 15px;
     transform: translateX(-50%);
+}
+
+/* The buttons fade while the answer does not come. The delay spares the usual fast answer. */
+td:has(button.htmx-request) button,
+.out-of-list-decision:has(button.htmx-request) button,
+form.htmx-request button {
+    opacity: 0.5;
+    pointer-events: none;
+    transition: opacity 0s 0.15s;
 }
 
 .refusal-reasons {
@@ -1262,12 +1270,6 @@ td[id$="-decision"] button[value="reject"]:hover,
     display: flex;
     flex-wrap: wrap;
     gap: 0.35rem 1.25rem;
-}
-
-.close-survey {
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--rule);
 }
 
 .map-missing,

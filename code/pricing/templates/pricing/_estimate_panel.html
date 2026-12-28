@@ -40,7 +40,7 @@
                     <textarea id="id_sample_justification_{{ item_id }}" name="sample_justification" rows="2">{{ estimate.sample_justification|default:"" }}</textarea>
                 </div>
                 <div class="form-actions">
-                    <button type="submit" class="btn-outline">Salvar justificativa</button>
+                    <button type="submit" id="save-sample-justification" class="btn-outline">Salvar justificativa</button>
                 </div>
             </form>
             </details>
@@ -66,7 +66,7 @@
                                     <input type="text" id="id_disregard_justification_{{ entry.candidate_id }}" name="justification" required pattern=".*\S.*">
                                 </div>
                                 <div class="form-actions">
-                                    <button type="submit" class="btn-outline">Desconsiderar</button>
+                                    <button type="submit" id="disregard-{{ entry.candidate_id|unlocalize }}" class="btn-outline">Desconsiderar</button>
                                 </div>
                             </form>
                         {% endif %}
@@ -80,7 +80,7 @@
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="restore">
                                 <div class="form-actions">
-                                    <button type="submit" class="btn-outline">Voltar a considerar</button>
+                                    <button type="submit" id="disregard-{{ entry.candidate_id|unlocalize }}" class="btn-outline">Voltar a considerar</button>
                                 </div>
                             </form>
                         {% endif %}
@@ -110,9 +110,9 @@
                 <textarea id="id_method_justification_{{ item_id }}" name="method_justification" rows="2">{{ estimate.method_justification|default:"" }}</textarea>
             </div>
             <div class="form-actions">
-                <button type="submit" class="btn-outline">Salvar método do item</button>
+                <button type="submit" id="save-item-method" class="btn-outline">Salvar método do item</button>
                 {% if estimate.item_method %}
-                    <button type="submit" name="action" value="reset" class="btn-outline">Voltar ao método da pesquisa</button>
+                    <button type="submit" id="reset-item-method" name="action" value="reset" class="btn-outline">Voltar ao método da pesquisa</button>
                 {% endif %}
             </div>
         </form>

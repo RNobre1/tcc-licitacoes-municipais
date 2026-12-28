@@ -2,6 +2,7 @@ import contextlib
 import datetime
 import logging
 import threading
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -1200,6 +1201,23 @@ def _fetch_awarded_price_within_page_budget(public_item: Any) -> None:
         apply_fetched_item_result_record(public_item, record)
 
 
+def _read_clock() -> int:
+    """Microseconds, which a JavaScript number still holds exactly."""
+    return time.time_ns() // 1000
+
+
+def _render_panel_answer(request, template: str, context: dict[str, Any], *, read_at: int):
+    """Render an answer that repaints the calculation panel, with the instant its data was read.
+
+    Answers can reach the browser out of order. `read_at` is taken after the change is committed and
+    before the panel is computed, so the answer with the highest one includes all the others, and
+    `static/js/panel_updates.js` ignores what arrives late.
+    """
+    response = render(request, template, context)
+    response["X-Read-At"] = str(read_at)
+    return response
+
+
 @require_POST
 def decide(request, candidate_id):
     from ingestion.models import PublicItem
@@ -1244,6 +1262,7 @@ def decide(request, candidate_id):
     change_screening_decision(
         item=item, candidate_id=candidate_id, action=decision, decided_by=request.user
     )
+    read_at = _read_clock()
 
     expected_price = parse_expected_price(request.POST.get("expected_price"))
     item_query = compose_item_query(item)
@@ -1270,7 +1289,7 @@ def decide(request, candidate_id):
         result_date if is_older_than_one_year(result_date, price_age_ref_date) else None
     )
 
-    return render(
+    return _render_panel_answer(
         request,
         "pricing/_candidate_decision.html",
         {
@@ -1288,6 +1307,7 @@ def decide(request, candidate_id):
             "oob_old_contract_date": old_contract_date,
             "out_of_list": request.POST.get("out_of_list") == "1",
         },
+        read_at=read_at,
     )
 
 
@@ -1436,6 +1456,18 @@ def screening(request, item_id):
     )
 
 
+def _is_known_method(estimation_method: str) -> bool:
+    return estimation_method in {"", *(method.value for method in EstimationMethod)}
+
+
+def _record_survey_form(request, procurement) -> PriceSurvey:
+    return PriceSurvey.record(
+        procurement=procurement,
+        estimation_method=request.POST.get("estimation_method", ""),
+        methodology_justification=(request.POST.get("methodology_justification") or "").strip(),
+    )
+
+
 @require_POST
 def survey(request, procurement_id: int):
     """Save procurement-wide estimation method and free-text methodology justification."""
@@ -1443,17 +1475,9 @@ def survey(request, procurement_id: int):
     if procurement is None:
         raise Http404("Procurement not found")
 
-    estimation_method = request.POST.get("estimation_method", "")
-    valid_methods = {"", *(m.value for m in EstimationMethod)}
-    if estimation_method not in valid_methods:
+    if not _is_known_method(request.POST.get("estimation_method", "")):
         return HttpResponseBadRequest(b"Invalid estimation method")
-
-    methodology_justification = (request.POST.get("methodology_justification") or "").strip()
-    PriceSurvey.record(
-        procurement=procurement,
-        estimation_method=estimation_method,
-        methodology_justification=methodology_justification,
-    )
+    _record_survey_form(request, procurement)
     return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
 
@@ -1469,10 +1493,16 @@ def render_refusal(request, procurement, *, heading: str, reasons: Sequence[str]
 
 @require_POST
 def close_survey(request, procurement_id: int):
-    """Close a procurement price survey when eligible; idempotent if already closed."""
+    """Close a procurement price survey when eligible; idempotent if already closed.
+
+    The button shares the form with the method and its justification, so closing saves them first:
+    a survey is never closed with a method other than the one on the page.
+    """
     procurement = get_procurement(procurement_id)
     if procurement is None:
         raise Http404("Procurement not found")
+    if not _is_known_method(request.POST.get("estimation_method", "")):
+        return HttpResponseBadRequest(b"Invalid estimation method")
 
     with transaction.atomic():
         price_survey = (
@@ -1480,6 +1510,8 @@ def close_survey(request, procurement_id: int):
         )
         if price_survey is not None and price_survey.closed_at is not None:
             return redirect(procurement_detail_url(procurement.id, "price-survey"))
+        if price_survey is not None and "methodology_justification" in request.POST:
+            price_survey = _record_survey_form(request, procurement)
 
         estimation_summary = summarize_procurement_estimation(
             procurement, price_survey=price_survey
@@ -1491,6 +1523,7 @@ def close_survey(request, procurement_id: int):
                 message = "Nenhum item cadastrado."
             else:
                 message = "Há pendências na pesquisa ou nos itens."
+            transaction.set_rollback(True)
             return render_refusal(
                 request, procurement, heading="A pesquisa não foi encerrada", reasons=[message]
             )
@@ -1530,8 +1563,9 @@ def item_method(request, item_id: int):
             method_justification=method_justification,
         )
 
+    read_at = _read_clock()
     estimate, _ = build_item_estimate_panel(item)
-    return render(
+    return _render_panel_answer(
         request,
         "pricing/_estimate_panel.html",
         {
@@ -1539,6 +1573,7 @@ def item_method(request, item_id: int):
             "item_id": item.id,
             "hx_swap_oob": True,
         },
+        read_at=read_at,
     )
 
 
@@ -1554,8 +1589,9 @@ def sample_justification(request, item_id: int):
         item=item,
         sample_justification=justification,
     )
+    read_at = _read_clock()
     estimate, _ = build_item_estimate_panel(item)
-    return render(
+    return _render_panel_answer(
         request,
         "pricing/_estimate_panel.html",
         {
@@ -1563,6 +1599,7 @@ def sample_justification(request, item_id: int):
             "item_id": item.id,
             "hx_swap_oob": True,
         },
+        read_at=read_at,
     )
 
 
@@ -1595,9 +1632,6 @@ def disregard(request, item_id: int, candidate_id: int):
             )
         except ValueError as exc:
             return HttpResponseBadRequest(str(exc).encode())
-        item_decisions, accepted_candidates, _ = _load_accepted_candidates(
-            item, current_candidates=[candidate]
-        )
     else:
         justification = (request.POST.get("justification") or "").strip()
         if not justification:
@@ -1621,6 +1655,10 @@ def disregard(request, item_id: int, candidate_id: int):
         except ValueError as exc:
             return HttpResponseBadRequest(str(exc).encode())
 
+    read_at = _read_clock()
+    item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+        item, current_candidates=[candidate]
+    )
     expected_price = parse_expected_price(request.POST.get("expected_price"))
     item_query = compose_item_query(item)
     cleaned_query = sanitize_screening_query(request.POST.get("query"))
@@ -1636,7 +1674,7 @@ def disregard(request, item_id: int, candidate_id: int):
 
     estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
 
-    return render(
+    return _render_panel_answer(
         request,
         "pricing/_disregard_oob.html",
         {
@@ -1650,4 +1688,5 @@ def disregard(request, item_id: int, candidate_id: int):
             "item_id": item.id,
             "estimate": estimate,
         },
+        read_at=read_at,
     )

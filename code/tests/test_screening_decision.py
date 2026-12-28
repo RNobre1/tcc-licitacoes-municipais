@@ -682,7 +682,8 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         '<textarea id="id_sample_justification_1" name="sample_justification" rows="2"></textarea> '
         "</div> "
         '<div class="form-actions"> '
-        '<button type="submit" class="btn-outline">Salvar justificativa</button> '
+        '<button type="submit" id="save-sample-justification" class="btn-outline">'
+        "Salvar justificativa</button> "
         "</div> </form> </details> "
         '<details class="item-method"> <summary>Trocar o método neste item</summary> '
         '<form method="post" action="/items/1/method/" '
@@ -700,7 +701,8 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         '<textarea id="id_method_justification_1" name="method_justification" rows="2"></textarea> '
         "</div> "
         '<div class="form-actions"> '
-        '<button type="submit" class="btn-outline">Salvar método do item</button> '
+        '<button type="submit" id="save-item-method" class="btn-outline">'
+        "Salvar método do item</button> "
         "</div> </form> </details> </section>"
     )
     assert " ".join(panel_normalized.split()) == expected_base_panel

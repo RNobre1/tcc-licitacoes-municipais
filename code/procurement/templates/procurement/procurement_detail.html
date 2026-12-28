@@ -122,6 +122,9 @@
         </div>
         <div class="form-actions">
             <button type="submit" class="btn-outline">Salvar pesquisa</button>
+            {% if can_close_survey %}
+            <button type="submit" formaction="{% url 'pricing:close_survey' procurement.id %}" class="btn-primary">Encerrar pesquisa</button>
+            {% endif %}
         </div>
     </form>
     {% if survey_pending_labels %}
@@ -134,12 +137,7 @@
     {% if price_survey and price_survey.started_at and not price_survey.closed_at %}
         {% if not item_summaries %}
             <p class="notice notice-warning"><small>Nenhum item cadastrado.</small></p>
-        {% elif can_close_survey %}
-            <form method="post" action="{% url 'pricing:close_survey' procurement.id %}" class="close-survey">
-                {% csrf_token %}
-                <button type="submit" class="btn-primary">Encerrar pesquisa</button>
-            </form>
-        {% else %}
+        {% elif not can_close_survey %}
             <p class="field-help">O botão para fechar a pesquisa aparece aqui quando não faltar nada.</p>
         {% endif %}
     {% endif %}

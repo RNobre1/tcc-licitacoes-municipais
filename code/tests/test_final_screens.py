@@ -149,7 +149,9 @@ def test_the_answer_to_a_decision_leaves_the_buttons_of_the_other_prices_alone(c
         reverse("pricing:decide", args=[8115]), {"decision": "reject", "item_id": item.id}
     ).content.decode()
 
-    assert re.findall(r'<button[^>]* id="([^"]+)"', answer) == ["candidate-8115-accept"]
+    assert re.findall(r'<button[^>]* id="([^"]*candidate-[^"]+)"', answer) == [
+        "candidate-8115-accept"
+    ]
     for other in ("candidate-8116", "out-of-list-candidate-8117"):
         slot = _between(answer, f'<template><span id="{other}-accept"', "</template>")
         assert 'hx-swap-oob="true"' in slot
@@ -391,7 +393,69 @@ def test_the_survey_card_says_when_the_closing_button_appears(client):
     card = _between(html, '<section id="price-survey"', "</section>")
 
     assert "O botão para fechar a pesquisa aparece aqui quando não faltar nada." in card
-    assert 'class="close-survey"' not in card
+    assert "Encerrar pesquisa</button>" not in card
+
+
+def _survey_ready_to_close() -> Procurement:
+    item = _make_item()
+    PriceSurvey.record_started(item.procurement)
+    PriceSurvey.record(
+        item.procurement,
+        estimation_method=EstimationMethod.MEAN,
+        methodology_justification="Média dos preços públicos.",
+    )
+    for pk in (8201, 8202, 8203):
+        _make_public_item(pk)
+        ScreeningDecision.record(item=item, candidate_id=pk, decision="accept")
+    return item.procurement
+
+
+def test_closing_saves_what_is_on_the_form(client):
+    procurement = _survey_ready_to_close()
+    close_url = reverse("pricing:close_survey", args=[procurement.id])
+
+    html = _get(client, "procurement:detail", procurement.id)
+    form = _between(html, '<section id="price-survey".*?<form', "</form>")
+    assert re.search(
+        rf'<button[^>]* formaction="{close_url}"[^>]*>Encerrar pesquisa</button>', form
+    )
+    assert "O botão para fechar" not in html
+
+    client.post(
+        close_url,
+        {"estimation_method": "median", "methodology_justification": "Mediana, há dispersão."},
+    )
+
+    survey = PriceSurvey.objects.get(procurement=procurement)
+    assert survey.closed_at is not None
+    assert survey.estimation_method == EstimationMethod.MEDIAN
+    assert survey.methodology_justification == "Mediana, há dispersão."
+
+
+def test_a_refused_closing_does_not_save_the_form_either(client):
+    procurement = _survey_ready_to_close()
+
+    response = client.post(
+        reverse("pricing:close_survey", args=[procurement.id]),
+        {"estimation_method": "median", "methodology_justification": "  "},
+    )
+
+    survey = PriceSurvey.objects.get(procurement=procurement)
+    assert response.status_code == 400
+    assert survey.closed_at is None
+    assert survey.estimation_method == EstimationMethod.MEAN
+    assert survey.methodology_justification == "Média dos preços públicos."
+
+
+def test_closing_again_changes_nothing(client):
+    procurement = _survey_ready_to_close()
+    close_url = reverse("pricing:close_survey", args=[procurement.id])
+    client.post(close_url)
+
+    client.post(close_url, {"estimation_method": "median", "methodology_justification": "Outra."})
+
+    survey = PriceSurvey.objects.get(procurement=procurement)
+    assert survey.estimation_method == EstimationMethod.MEAN
 
 
 # --- Process list and home ------------------------------------------------------------------
@@ -535,4 +599,50 @@ def test_the_screening_page_warns_when_an_action_gets_no_answer(client, monkeypa
     assert "js/failed_action.js" in html
     assert '"timeout": 20000' in html
     script = Path(finders.find("js/failed_action.js")).read_text()
-    assert "htmx:afterRequest" in script
+    for failure in ("htmx:responseError", "htmx:sendError", "htmx:timeout"):
+        assert failure in script
+
+
+def test_every_answer_that_repaints_the_panel_says_when_it_read_the_data(client, monkeypatch):
+    item = _make_item()
+    _set_method(item.procurement, EstimationMethod.MEAN)
+    for pk, price in ((8211, "26.50"), (8212, "26.90"), (8213, "61.00")):
+        _make_public_item(pk, awarded=price)
+
+    def read_at(name, *args, **data) -> int:
+        response = client.post(reverse(name, args=args), data)
+        assert response.status_code == 200, response.content.decode()
+        assert 'id="estimate-panel"' in response.content.decode()
+        return int(response["X-Read-At"])
+
+    answers = [
+        read_at("pricing:decide", pk, decision="accept", item_id=item.id)
+        for pk in (8211, 8212, 8213)
+    ]
+    answers.append(read_at("pricing:disregard", item.id, 8213, justification="Outra linha."))
+    answers.append(read_at("pricing:disregard", item.id, 8213, action="restore"))
+    answers.append(read_at("pricing:item_method", item.id, estimation_method="median"))
+    answers.append(
+        read_at("pricing:sample_justification", item.id, sample_justification="Só três.")
+    )
+
+    assert answers == sorted(set(answers))
+    # The browser keeps it as a float: past 2**53 two answers could look simultaneous.
+    assert answers[-1] < 2**53
+
+
+def test_the_screening_page_orders_the_answers_and_keeps_what_was_typed(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [])
+
+    html = _get(client, "pricing:screening", item.id)
+
+    assert "js/panel_updates.js" in html
+    script = Path(finders.find("js/panel_updates.js")).read_text()
+    for event in ("htmx:beforeSwap", "htmx:oobBeforeSwap", "htmx:oobAfterSwap"):
+        assert event in script
+    # HTMX gives the focus back after the repaint only to elements that have an id.
+    for button in re.findall(
+        r"<button[^>]*>", _between(html, '<section id="estimate-panel"', "</section>")
+    ):
+        assert " id=" in button
