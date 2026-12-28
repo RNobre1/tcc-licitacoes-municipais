@@ -7,6 +7,7 @@ from pricing.models import (
     PriceSurvey,
     lock_price_survey_for_item_writes,
 )
+from pricing.price_age import summarize_old_contract_warnings
 from pricing.quotation_map_section import build_quotation_map_section
 from pricing.views import can_close_price_survey, summarize_procurement_estimation
 
@@ -68,6 +69,9 @@ def procurement_detail(request, procurement_id: int):
 
     price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
     estimation_summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
+    old_contract_warnings = summarize_old_contract_warnings(
+        estimation_summary, price_survey=price_survey
+    )
     can_close_survey = (
         price_survey is not None
         and price_survey.closed_at is None
@@ -82,6 +86,7 @@ def procurement_detail(request, procurement_id: int):
             "price_survey": price_survey,
             "estimation_method_choices": ESTIMATION_METHOD_CHOICES,
             "survey_pending_labels": estimation_summary.survey_pending_labels,
+            "old_contract_warnings": old_contract_warnings,
             "item_summaries": estimation_summary.item_summaries,
             "can_close_survey": can_close_survey,
             "quotation_map": build_quotation_map_section(

@@ -12,7 +12,13 @@ import logging
 import re
 import threading
 from collections.abc import Mapping
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import (
+    ROUND_CEILING,  # rounding-exempt: PDF wording lookup key
+    ROUND_DOWN,  # rounding-exempt: PDF wording lookup key
+    ROUND_FLOOR,  # rounding-exempt: PDF wording lookup key
+    ROUND_UP,  # rounding-exempt: PDF wording lookup key
+    Decimal,
+)
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -20,6 +26,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.template.loader import render_to_string
 
+from pricing import money
 from pricing.canonical_form import (
     CANONICAL_KEYS,
     PT_METHOD,
@@ -40,6 +47,7 @@ from pricing.formatting import (
 )
 from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
+from pricing.money import format_estimated_money
 
 ATTACHMENT_NAME = "dados-da-pesquisa.json"
 PDF_VARIANT = "pdf/a-3u"
@@ -49,9 +57,32 @@ TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
-ROUNDING_NOTE = (
+_ROUNDING_NOTE_BY_RULE: Mapping[str, str] = {
+    ROUND_DOWN: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem truncadas; o valor exato está no arquivo de dados anexado."
+    ),
+    ROUND_FLOOR: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem truncadas; o valor exato está no arquivo de dados anexado."
+    ),
+    ROUND_UP: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem arredondadas para cima; "
+        "o valor exato está no arquivo de dados anexado."
+    ),
+    ROUND_CEILING: (  # rounding-exempt: wording table keyed by Decimal rounding rule
+        "Média e mediana aparecem arredondadas para cima; "
+        "o valor exato está no arquivo de dados anexado."
+    ),
+}
+_DEFAULT_ROUNDING_NOTE = (
     "Média e mediana aparecem arredondadas; o valor exato está no arquivo de dados anexado."
 )
+
+
+def rounding_note_for_rule(rule: str | None = None) -> str:
+    """Return the Portuguese rounding note matching the active estimate rounding rule."""
+    active_rule = money.ESTIMATE_ROUNDING if rule is None else rule
+    return _ROUNDING_NOTE_BY_RULE.get(active_rule, _DEFAULT_ROUNDING_NOTE)
+
 
 # Wording of the screen for each price situation, keyed by the status enum so a new status
 # fails the type check until it gets a sentence here.
@@ -121,11 +152,20 @@ def _money(value: str | None) -> str:
     return NOT_INFORMED if value is None else f"R$ {format_brazilian_decimal(value, min_places=2)}"
 
 
-def _money_at(value: str | None, places: int) -> str:
-    """Money with exactly `places` decimals, rounded commercially like the canonical centavos."""
+def _estimated_money(value: str | None) -> str:
     if value is None:
         return NOT_INFORMED
-    rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    return f"R$ {format_estimated_money(Decimal(value))}"
+
+
+def _money_at(value: str | None, places: int) -> str:
+    """Money with exactly `places` decimals, following `money.ESTIMATE_ROUNDING`."""
+    if value is None:
+        return NOT_INFORMED
+    rounded = Decimal(value).quantize(  # rounding-exempt: follows money.ESTIMATE_ROUNDING
+        Decimal(1).scaleb(-places),
+        rounding=money.ESTIMATE_ROUNDING,
+    )
     return f"R$ {format_brazilian_decimal(rounded, min_places=places)}"
 
 
@@ -225,8 +265,8 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "description": item[k.DESCRICAO_COMPLETA],
         "quantity": _number(item[k.QUANTIDADE]),
         "unit": item[k.UNIDADE],
-        "estimated_unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
-        "total_value": _money(item[k.VALOR_TOTAL]),
+        "estimated_unit_value": _estimated_money(item[k.VALOR_UNITARIO_ESTIMADO]),
+        "total_value": _estimated_money(item[k.VALOR_TOTAL]),
         "prices": [_price_row(entry) for entry in item[k.PRECOS]],
         "count_screening": item[k.CONTAGEM_INICIAL],
         "count_calculation": item[k.CONTAGEM_RESTANTE],
@@ -270,7 +310,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "source": _capitalized(methodology[k.FONTE]),
         "criterion_name": criterion[k.NOME],
         "criterion_explanation": _criterion_sentence(criterion),
-        "rounding_note": ROUNDING_NOTE,
+        "rounding_note": rounding_note_for_rule(),
         "criterion_threshold": _criterion_number(criterion[k.LIMIAR_DESVIO]),
         "criterion_constant": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
         "criterion_tolerance": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
@@ -284,12 +324,12 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
                 "quantity": _number(item[k.QUANTIDADE]),
                 "unit": item[k.UNIDADE],
                 "prices_in_calculation": item[k.CONTAGEM_RESTANTE],
-                "unit_value": _money(item[k.VALOR_UNITARIO_ESTIMADO]),
-                "total_value": _money(item[k.VALOR_TOTAL]),
+                "unit_value": _estimated_money(item[k.VALOR_UNITARIO_ESTIMADO]),
+                "total_value": _estimated_money(item[k.VALOR_TOTAL]),
             }
             for item in payload[k.ITENS]
         ],
-        "map_total": _money(payload[k.VALOR_TOTAL_MAPA]),
+        "map_total": _estimated_money(payload[k.VALOR_TOTAL_MAPA]),
         "items": [_item_view(item) for item in payload[k.ITENS]],
         "sha256": document.canonical_sha256,
         "form": payload[k.FORMA],

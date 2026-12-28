@@ -606,6 +606,12 @@ a.btn-outline:hover {
     padding: 0.7rem 0.65rem;
 }
 
+@media (max-width: 767.98px) {
+    .screening-sheet > table .col-description {
+        min-width: 15rem;
+    }
+}
+
 .col-price {
     min-width: 4.5rem;
     white-space: nowrap;
@@ -635,6 +641,16 @@ a.btn-outline:hover {
     font-size: 0.8125rem;
     color: var(--graphite);
     line-height: 1.4;
+}
+
+.cand-age-warning {
+    color: var(--amber);
+    display: block;
+    flex: 0 0 100%;
+}
+
+.survey-age-warnings {
+    margin-bottom: 0.85rem;
 }
 
 .meta-sub {

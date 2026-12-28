@@ -73,6 +73,7 @@ class Candidate:
     estimated_unit_price: Decimal | None = None
     secret_budget: bool = False
     item_id: int | None = None
+    result_date: date | None = None
 
     @property
     def published_on(self) -> date:
@@ -135,12 +136,20 @@ def candidate_from_public_item(
     public_item: Any,
     similarity: float = 0.0,
     item_id: int | None = None,
+    result_date: date | None = None,
 ) -> Candidate:
     """Build a Candidate instance from a PublicItem and search score."""
+    from pricing.price_age import extract_result_date_from_public_item
+
     provenance = build_provenance_url(
         cnpj=public_item.cnpj,
         year=public_item.year,
         purchase_sequence=public_item.purchase_sequence,
+    )
+    resolved_result_date = (
+        result_date
+        if result_date is not None
+        else extract_result_date_from_public_item(public_item)
     )
     return Candidate(
         id=public_item.pk,
@@ -156,6 +165,7 @@ def candidate_from_public_item(
         estimated_unit_price=public_item.estimated_unit_price,
         secret_budget=public_item.secret_budget,
         item_id=item_id,
+        result_date=resolved_result_date,
     )
 
 
@@ -328,12 +338,24 @@ def apply_fetched_item_result_record(public_item: Any, record: Any) -> None:
             if val is not None:
                 new_price = Decimal(str(val))
 
+    def _cache_prefetched_record() -> None:
+        if not isinstance(record, RawRecord):
+            return
+        cache = getattr(public_item, "_prefetched_objects_cache", None)
+        if not isinstance(cache, dict) or "raw_records" not in cache:
+            return
+        cached = cache["raw_records"]
+        result_list = cached if isinstance(cached, list) else getattr(cached, "_result_cache", None)
+        if isinstance(result_list, list) and record not in result_list:
+            result_list.append(record)
+
     if new_price is not None and isinstance(public_item, PublicItem) and public_item.pk is not None:
         PriceSurvey.record_candidate_awarded_price(
             public_item,
             awarded_unit_price=new_price,
             raw_record=record if isinstance(record, RawRecord) else None,
         )
+        _cache_prefetched_record()
         return
 
     if isinstance(record, RawRecord) and record.pk is None:
@@ -346,6 +368,7 @@ def apply_fetched_item_result_record(public_item: Any, record: Any) -> None:
             public_item.save(update_fields=["awarded_unit_price"])
         if hasattr(public_item.raw_records, "add"):
             public_item.raw_records.add(record)
+        _cache_prefetched_record()
 
 
 def fetch_awarded_price_on_demand(

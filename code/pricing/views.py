@@ -54,6 +54,8 @@ from .estimation import (
     requires_justification,
     resolve_estimation_method,
 )
+from .money import is_estimate_below_centavo
+from .price_age import is_older_than_one_year, resolve_price_age_reference_date
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .screening_audit import change_screening_decision, record_screening_presentation
 from .search_outcome import (
@@ -658,6 +660,7 @@ class EstimatePanel(dict):
             "method_justification_missing",
             "sample_justification",
             "sample_justification_missing",
+            "estimate_below_centavo",
             "estimation_method_choices",
         }
     )
@@ -682,6 +685,7 @@ class EstimatePanel(dict):
         method_justification_missing: bool = False,
         sample_justification: str = "",
         sample_justification_missing: bool = False,
+        estimate_below_centavo: bool = False,
         estimation_method_choices: list[tuple[str, str]] | None = None,
     ):
         super().__init__(data)
@@ -711,6 +715,7 @@ class EstimatePanel(dict):
         self.method_justification_missing = method_justification_missing
         self.sample_justification = sample_justification
         self.sample_justification_missing = sample_justification_missing
+        self.estimate_below_centavo = estimate_below_centavo
         self.estimation_method_choices = (
             list(estimation_method_choices)
             if estimation_method_choices is not None
@@ -845,6 +850,7 @@ def _compute_item_estimate_panel(
         method_justification_missing=method_justification_missing,
         sample_justification=sample_justification,
         sample_justification_missing=sample_justification_missing,
+        estimate_below_centavo=is_estimate_below_centavo(memo.estimated_value),
     )
 
 
@@ -930,8 +936,11 @@ def summarize_loaded_procurement_estimation(
             pending.append(PendingRequirement.METHOD_JUSTIFICATION_MISSING)
         if panel["count"] == 0:
             pending.append(PendingRequirement.NO_PRICES_IN_CALCULATION)
-        elif panel["sample_justification_missing"]:
-            pending.append(PendingRequirement.SAMPLE_JUSTIFICATION_MISSING)
+        else:
+            if panel["sample_justification_missing"]:
+                pending.append(PendingRequirement.SAMPLE_JUSTIFICATION_MISSING)
+            if panel["estimate_below_centavo"]:
+                pending.append(PendingRequirement.ESTIMATE_BELOW_CENTAVO)
 
         pending_tuple = tuple(pending)
         item_summaries[item.id] = ItemEstimationSummary(
@@ -1078,7 +1087,16 @@ def _resolve_accepted_candidates(
     current_by_id = {c.id: c for c in (current_candidates or [])}
     if public_items is None:
         missing_ids = [aid for aid in accepted_ids if aid not in current_by_id]
-        public_items = PublicItem.objects.in_bulk(missing_ids) if missing_ids else {}
+        public_items = (
+            {
+                pi.pk: pi
+                for pi in PublicItem.objects.filter(pk__in=missing_ids).prefetch_related(
+                    "raw_records"
+                )
+            }
+            if missing_ids
+            else {}
+        )
 
     panel_candidates: list[Candidate] = []
     out_of_list_accepted_count = 0
@@ -1238,6 +1256,12 @@ def decide(request, candidate_id):
     )
     estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
     oob_candidates = [c for c in accepted_candidates if c.id != candidate.id]
+    survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
+    price_age_ref_date = resolve_price_age_reference_date(survey)
+    result_date = getattr(candidate, "result_date", None)
+    old_contract_date = (
+        result_date if is_older_than_one_year(result_date, price_age_ref_date) else None
+    )
 
     return render(
         request,
@@ -1254,6 +1278,7 @@ def decide(request, candidate_id):
             "estimate": estimate,
             "oob_estimate": estimate,
             "oob_candidates": oob_candidates,
+            "oob_old_contract_date": old_contract_date,
             "out_of_list": request.POST.get("out_of_list") == "1",
         },
     )
@@ -1266,8 +1291,7 @@ def screening(request, item_id):
         raise Http404("Item not found")
 
     procurement = get_procurement_for_item(item_id)
-    if procurement is not None:
-        PriceSurvey.record_started(procurement)
+    price_survey = PriceSurvey.record_started(procurement) if procurement is not None else None
 
     raw_expected_price = request.GET.get("expected_price")
     expected_price = parse_expected_price(raw_expected_price)
@@ -1314,6 +1338,13 @@ def screening(request, item_id):
             item.unit,
         )
         for candidate in candidates
+    }
+    age_reference_date = resolve_price_age_reference_date(price_survey)
+    old_contract_dates = {
+        candidate.id: candidate.result_date
+        for candidate in (*candidates, *out_of_list_candidates)
+        if getattr(candidate, "result_date", None) is not None
+        and is_older_than_one_year(candidate.result_date, age_reference_date)
     }
 
     if corpus_info_function is not get_corpus_info or search_function is default_search_function:
@@ -1372,6 +1403,7 @@ def screening(request, item_id):
             "candidates": candidates,
             "decisions": decisions,
             "proximities": proximities,
+            "old_contract_dates": old_contract_dates,
             "expected_price": expected_price,
             "expected_price_ignored": expected_price_ignored,
             "current_query": current_query,

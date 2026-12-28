@@ -48,7 +48,7 @@
                     </td>
                     <td class="col-quantity">{{ item.quantity|grouped_decimal }}</td>
                     <td>{{ item.unit|unit_display }}</td>
-                    <td class="num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|floatformat:"2g" }}{% else %}—{% endif %}</td>
+                    <td class="num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|estimated_money }}{% else %}—{% endif %}</td>
                     <td class="pending-cell">{% if summary %}{% if summary.pending_labels %}{{ summary.pending_labels|join:" · " }}{% else %}Nenhuma{% endif %}{% else %}—{% endif %}</td>
                     <td class="col-actions">
                         <div class="row-actions">
@@ -92,7 +92,12 @@
 {% endif %}
 <section id="price-survey" class="paper-card survey-card">
     <h2>Pesquisa de preços</h2>
-    <p class="survey-status">{% include "procurement/_survey_state.html" %}</p>
+    <p class="survey-status">{% include "procurement/_survey_state.html" %}</p>{% if old_contract_warnings %}
+    <div class="survey-age-warnings">
+        {% for warning in old_contract_warnings %}
+        <p class="notice notice-warning"><small>{{ warning }}</small></p>
+        {% endfor %}
+    </div>{% endif %}
     {% if price_survey and price_survey.started_at and not price_survey.closed_at %}
         {% if not item_summaries %}
             <p class="notice notice-warning"><small>Nenhum item cadastrado.</small></p>

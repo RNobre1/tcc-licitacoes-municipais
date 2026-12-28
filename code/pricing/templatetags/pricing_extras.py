@@ -4,6 +4,7 @@ from django import template
 
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import pricing_units_match
+from pricing.estimation import PENDING_REQUIREMENT_LABELS, PendingRequirement
 from pricing.formatting import (
     format_candidate_description as _format_candidate_description,
 )
@@ -18,6 +19,7 @@ from pricing.formatting import format_survey_instant as _format_survey_instant
 from pricing.formatting import (
     item_description_beyond_name as _item_description_beyond_name,
 )
+from pricing.money import format_estimated_money as _format_estimated_money
 from pricing.search_outcome import (
     SearchOutcome,
     format_outcome_message,
@@ -69,6 +71,12 @@ def grouped_price(value: Any) -> str:
 
 
 @register.filter
+def estimated_money(value: Any) -> str:
+    """Estimated value and summary stats rounded under ESTIMATE_ROUNDING."""
+    return _format_estimated_money(value)
+
+
+@register.filter
 def format_similarity(value: Any) -> str:
     return _format_similarity(value)
 
@@ -86,6 +94,12 @@ def format_candidate_description(value: Any) -> str:
 @register.simple_tag
 def partial_corpus_note(corpus_info: Any) -> str:
     return _format_partial_corpus_note(corpus_info)
+
+
+@register.simple_tag
+def pending_requirement_label(key: str) -> str:
+    """Return the canonical label for a PendingRequirement key."""
+    return PENDING_REQUIREMENT_LABELS[PendingRequirement(key)]
 
 
 @register.simple_tag
