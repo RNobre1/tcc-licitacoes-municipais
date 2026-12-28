@@ -1,0 +1,416 @@
+"""Behaviour of the screens frozen for the R3 session and the field test (decided 27/12/2026)."""
+
+import datetime
+import re
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from django.contrib.staticfiles import finders
+from django.core.cache import cache
+from django.urls import reverse
+from quotation_map_factories import closed_procurement
+
+from pricing import views
+from pricing.estimation import EstimationMethod
+from pricing.issuance import issue_quotation_map
+from pricing.models import PriceSurvey, ScreeningDecision
+from procurement.models import Procurement, RequestedItem
+from tests.test_out_of_list_accepted import _make_item, _make_public_item, _serve
+
+pytestmark = pytest.mark.django_db
+
+
+def _set_method(procurement, method: str) -> None:
+    PriceSurvey.record(procurement, estimation_method=method, methodology_justification="")
+
+
+def _get(client, name: str, *args, **params) -> str:
+    response = client.get(reverse(name, args=args), params)
+    assert response.status_code == 200
+    return " ".join(response.content.decode().split())
+
+
+def _between(html: str, start: str, end: str) -> str:
+    match = re.search(rf"{start}.*?{end}", html, re.S)
+    assert match is not None, f"no {start} in the page"
+    return match.group(0)
+
+
+def _header(html: str) -> str:
+    return _between(html, "<header", "</header>")
+
+
+def _decision(html: str, candidate_id: int) -> str:
+    return _between(html, f'<td id="candidate-{candidate_id}-decision"', "</td>")
+
+
+# --- Screening: the item band ---------------------------------------------------------------
+
+
+def test_the_item_stays_in_the_header_band_with_its_position_and_whole_specification(
+    client, monkeypatch
+):
+    procurement = Procurement.objects.create(title="Material de expediente")
+    _make_item(procurement=procurement)
+    item = _make_item(
+        procurement=procurement,
+        short_description="Papel sulfite",
+        description="Papel sulfite A4 branco, resma com 500 folhas",
+    )
+    _make_item(procurement=procurement)
+    _serve(monkeypatch, [])
+
+    band = _header(_get(client, "pricing:screening", item.id))
+
+    assert "Item 2 de 3, Material de expediente" in band
+    assert re.search(r"<h1[^>]*>Papel sulfite</h1>", band)
+    assert "A4 branco, resma com 500 folhas" in band
+    assert "<strong>10</strong> PACOTE" in band
+    assert '<form method="get"' in band
+    assert 'id="query"' in band and 'id="expected_price"' in band
+
+
+def test_an_item_without_a_name_uses_its_description_as_the_heading(client, monkeypatch):
+    item = _make_item(short_description="", description="Caneta esferográfica azul")
+    _serve(monkeypatch, [])
+
+    band = _header(_get(client, "pricing:screening", item.id))
+
+    assert re.search(r"<h1[^>]*>Caneta esferográfica azul</h1>", band)
+    assert band.count("Caneta esferográfica azul") == 2  # heading and search field
+
+
+def test_the_link_back_to_the_item_text_shows_only_after_a_rewritten_search(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [])
+
+    assert "Voltar ao texto do item" not in _get(client, "pricing:screening", item.id)
+    rewritten = _get(client, "pricing:screening", item.id, query="papel A4 75 g")
+    assert "Voltar ao texto do item" in rewritten
+
+
+# --- Screening: the decision cell -----------------------------------------------------------
+
+
+def test_the_stamp_takes_the_place_of_the_used_button(client, monkeypatch):
+    item = _make_item()
+    undecided, accepted, rejected = (_make_public_item(pk) for pk in (8101, 8102, 8103))
+    _serve(monkeypatch, [undecided, accepted, rejected])
+    ScreeningDecision.record(item=item, candidate_id=8102, decision="accept")
+    ScreeningDecision.record(item=item, candidate_id=8103, decision="reject")
+
+    html = _get(client, "pricing:screening", item.id)
+
+    cell = _decision(html, 8101)
+    assert ">Aceitar</button>" in cell and ">Descartar</button>" in cell
+    assert "stamp" not in cell
+
+    cell = _decision(html, 8102)
+    assert re.search(
+        r'<span id="candidate-8102-accept" tabindex="-1"[^>]*><span class="stamp [^>]*>Aceito<',
+        cell,
+    )
+    assert "Aceitar</button>" not in cell and ">Descartar</button>" in cell
+
+    cell = _decision(html, 8103)
+    assert re.search(
+        r'<span id="candidate-8103-reject" tabindex="-1"[^>]*><span class="stamp [^>]*>Descartado<',
+        cell,
+    )
+    assert "Descartar</button>" not in cell and ">Aceitar</button>" in cell
+    assert cell.index(">Aceitar</button>") < cell.index(">Descartado<")
+
+
+def test_a_price_left_out_of_the_calculation_says_why_and_can_only_be_rejected(client, monkeypatch):
+    item = _make_item(unit="CAT:PCT")
+    other_unit = _make_public_item(8111, unit="caixa")
+    _serve(monkeypatch, [other_unit])
+    ScreeningDecision.record(item=item, candidate_id=8111, decision="accept")
+
+    cell = _decision(_get(client, "pricing:screening", item.id), 8111)
+
+    assert "fora do cálculo: unidade diferente" in cell
+    assert "Aceitar</button>" not in cell and ">Descartar</button>" in cell
+
+
+def test_the_answer_to_a_decision_leaves_the_buttons_of_the_other_prices_alone(client, monkeypatch):
+    """HTMX drops the click that waits in the queue when its button leaves the page."""
+    item = _make_item()
+    candidates = [_make_public_item(8115 + i, awarded=f"{20 + i}.00") for i in range(3)]
+    _serve(monkeypatch, candidates[:2])
+    for candidate in candidates:
+        ScreeningDecision.record(item=item, candidate_id=candidate.id, decision="accept")
+
+    answer = client.post(
+        reverse("pricing:decide", args=[8115]), {"decision": "reject", "item_id": item.id}
+    ).content.decode()
+
+    assert re.findall(r'<button[^>]* id="([^"]+)"', answer) == ["candidate-8115-accept"]
+    for other in ("candidate-8116", "out-of-list-candidate-8117"):
+        slot = _between(answer, f'<template><span id="{other}-accept"', "</template>")
+        assert 'hx-swap-oob="true"' in slot
+        assert ">Aceito<" in slot
+
+
+def test_each_button_sends_its_own_decision(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [_make_public_item(8118)])
+
+    cell = _decision(_get(client, "pricing:screening", item.id), 8118)
+
+    url = reverse("pricing:decide", args=[8118])
+    form = _between(cell, "<form", ">")
+    assert f'action="{url}"' in form and "hx-post" not in form
+    for decision in ("accept", "reject"):
+        button = _between(cell, f'<button type="submit" id="candidate-8118-{decision}"', ">")
+        assert f'name="decision" value="{decision}"' in button and f'hx-post="{url}"' in button
+
+
+# --- Screening: prices, proximity and period ------------------------------------------------
+
+
+def test_a_whole_price_shows_its_cents(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [_make_public_item(8121, awarded="219.00")])
+
+    assert '<td class="col-price num">219,00</td>' in _get(client, "pricing:screening", item.id)
+
+
+def test_proximity_shows_only_with_an_expected_price_and_apart_from_similarity(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [_make_public_item(8131, awarded="30.00")])
+
+    without = _get(client, "pricing:screening", item.id)
+    assert "Proximidade de valor" not in without
+    assert "Semelhança" in without
+
+    with_price = _get(client, "pricing:screening", item.id, expected_price="20")
+    assert "Proximidade de valor" in with_price
+    assert '<td class="col-similarity num">0,90</td>' in with_price
+    assert '<span class="price-gap">1,50× acima</span>' in with_price
+
+
+def _corpus(monkeypatch, start: datetime.date, end: datetime.date, **kwargs) -> None:
+    monkeypatch.setattr(
+        views,
+        "corpus_info_function",
+        lambda: views.CorpusInfo(5, start, end, is_partial=False, db_items_count=5, **kwargs),
+    )
+
+
+def test_the_period_line_ends_on_the_last_day_the_base_has(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [_make_public_item(8141), _make_public_item(8142)])
+    window_start, window_end = views.get_screening_date_window()
+    last_day = window_end - datetime.timedelta(days=3)
+    _corpus(monkeypatch, window_start - datetime.timedelta(days=30), last_day)
+
+    html = _get(client, "pricing:screening", item.id)
+
+    assert (
+        "Os 2 preços mais parecidos, em compras publicadas no PNCP de "
+        f"{window_start:%d/%m/%Y} a {last_day:%d/%m/%Y}."
+    ) in html
+    assert "Período pesquisado" not in html
+    assert "Busca em base parcial" not in html
+
+
+@pytest.mark.parametrize(("lag_days", "partial"), [(1, False), (7, False), (8, True)])
+def test_the_base_counts_as_partial_only_after_a_week_without_new_days(lag_days, partial):
+    end = datetime.date(2026, 11, 24)
+    client = MagicMock()
+    client.collection_exists.return_value = True
+    client.count.return_value.count = 10
+    first, last = MagicMock(), MagicMock()
+    first.payload = {"published_on": "2025-11-24"}
+    last.payload = {"published_on": (end - datetime.timedelta(days=lag_days)).isoformat()}
+    client.scroll.side_effect = [([first], None), ([last], None)]
+    model = MagicMock()
+    model.name = f"lag-{lag_days}"
+    model.revision = "rev1"
+    cache.set("corpus_db_items_count", 10, 300)
+
+    info = views.get_corpus_info(client=client, model=model, reference_date=end)
+
+    assert info.is_partial is partial
+
+
+# --- Screening: the calculation panel -------------------------------------------------------
+
+
+def _panel(html: str) -> str:
+    return _between(html, '<section id="estimate-panel"', "</section>")
+
+
+def test_the_panel_leads_with_the_estimate_and_keeps_the_method_form_closed(client, monkeypatch):
+    item = _make_item()
+    candidates = [_make_public_item(8150 + i, awarded=f"{20 + i}.00") for i in range(3)]
+    _serve(monkeypatch, candidates)
+    _set_method(item.procurement, EstimationMethod.MEDIAN)
+    for candidate in candidates:
+        ScreeningDecision.record(item=item, candidate_id=candidate.id, decision="accept")
+
+    panel = _panel(_get(client, "pricing:screening", item.id))
+
+    assert '<p class="estimate-value num">R$ 21,00</p>' in panel
+    assert "Mediana, método da pesquisa" in panel
+    assert '<details class="item-method">' in panel
+    assert panel.index("estimate-value") < panel.index("Preços no cálculo")
+
+    client.post(
+        reverse("pricing:item_method", args=[item.id]),
+        {"estimation_method": "min", "method_justification": ""},
+    )
+    panel = _panel(_get(client, "pricing:screening", item.id))
+    assert "Menor valor, método deste item" in panel
+    assert '<details class="item-method" open>' in panel
+
+
+def test_the_panel_says_when_the_method_is_still_to_be_chosen(client, monkeypatch):
+    item = _make_item()
+    _serve(monkeypatch, [_make_public_item(8161)])
+    ScreeningDecision.record(item=item, candidate_id=8161, decision="accept")
+
+    panel = _panel(_get(client, "pricing:screening", item.id))
+
+    assert "Falta escolher o método na página do processo." in panel
+    assert '<details class="sample-justification">' in panel
+
+
+# --- Process page ---------------------------------------------------------------------------
+
+
+def test_the_add_item_form_closes_once_the_research_starts(client):
+    procurement = Procurement.objects.create(title="Material de expediente")
+    url = reverse("procurement:detail", args=[procurement.id])
+    open_form = '<details id="add-item" class="paper-card add-item" open>'
+    closed_form = '<details id="add-item" class="paper-card add-item">'
+
+    assert open_form in client.get(url).content.decode()
+    RequestedItem.objects.create(
+        procurement=procurement, description="Papel", quantity=Decimal("1"), unit="CAT:UN"
+    )
+    assert open_form in client.get(url).content.decode()
+
+    PriceSurvey.record_started(procurement)
+    assert closed_form in client.get(url).content.decode()
+    assert open_form in client.post(url, {"description": ""}).content.decode()
+
+
+def test_the_band_counts_the_items_that_have_a_price(client, monkeypatch):
+    item = _make_item()
+    _make_item(procurement=item.procurement)
+    _set_method(item.procurement, EstimationMethod.MEAN)
+    _make_public_item(8171)
+    ScreeningDecision.record(item=item, candidate_id=8171, decision="accept")
+
+    band = _header(_get(client, "procurement:detail", item.procurement_id))
+
+    assert "1 de 2 itens com preço" in band
+    assert 'href="#add-item"' in band
+
+
+def test_what_the_map_still_needs_is_a_list_that_links_to_each_item(client):
+    procurement = Procurement.objects.create(title="Material de expediente")
+    pen = _make_item(procurement=procurement, short_description="Caneta azul")
+    folder = _make_item(procurement=procurement, short_description="Pasta suspensa")
+    PriceSurvey.record_started(procurement)
+    _set_method(procurement, EstimationMethod.MEAN)
+
+    html = _get(client, "procurement:detail", procurement.id)
+    section = _between(html, '<section id="quotation-map"', "</section>")
+
+    assert "Sem condição de emitir" not in section
+    entries = re.findall(r"<li>(.*?)</li>", _between(section, "<ul", "</ul>"))
+    texts = [re.sub(r"<[^>]+>", "", entry).strip() for entry in entries]
+    assert texts == [
+        "Só emite pesquisa encerrada",
+        "Justificativa da metodologia ausente",
+        "Nenhum preço no cálculo: Caneta azul, Pasta suspensa",
+    ]
+    for item in (pen, folder):
+        assert f'<a href="{reverse("pricing:screening", args=[item.id])}">' in entries[2]
+
+
+def test_the_item_button_says_what_there_is_to_do(client):
+    item = _make_item()
+    done = _make_item(procurement=item.procurement)
+    _set_method(item.procurement, EstimationMethod.MEAN)
+    _make_public_item(8181)
+    ScreeningDecision.record(item=done, candidate_id=8181, decision="accept")
+
+    html = _get(client, "procurement:detail", item.procurement_id)
+
+    assert 'aria-label="Escolher preços do item 1">Escolher preços</a>' in html
+    assert 'aria-label="Rever preços do item 2">Rever preços</a>' in html
+
+
+# --- Process list and home ------------------------------------------------------------------
+
+
+def test_the_list_shows_the_situation_of_each_survey(client, django_user_model):
+    waiting = Procurement.objects.create(title="Sem pesquisa")
+    running = Procurement.objects.create(title="Em curso")
+    PriceSurvey.record_started(running)
+    closed = closed_procurement()
+    issued = closed_procurement()
+    issue_quotation_map(
+        issued.id,
+        user=django_user_model.objects.create_user("emissor"),
+        research_responsible="Servidora Fictícia",
+        render_pdf=lambda document: b"%PDF",
+    )
+
+    html = _get(client, "procurement:list")
+
+    situations = {
+        int(pk): text
+        for pk, text in re.findall(
+            r'href="/procurements/(\d+)/".*?<td class="col-situation">(.*?)</td>', html
+        )
+    }
+    assert situations == {
+        waiting.id: "Não iniciada",
+        running.id: "Em andamento",
+        closed.id: "Encerrada",
+        issued.id: "Mapa emitido",
+    }
+
+
+def test_the_list_situation_costs_the_same_number_of_queries_for_any_number_of_rows(
+    client, django_assert_max_num_queries
+):
+    for number in range(6):
+        PriceSurvey.record_started(Procurement.objects.create(title=f"Processo {number}"))
+    with django_assert_max_num_queries(6):
+        client.get(reverse("procurement:list"))
+
+
+def test_the_first_page_is_the_process_list(client):
+    response = client.get("/")
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == reverse("procurement:list")
+
+
+# --- Visual identity ------------------------------------------------------------------------
+
+
+def test_the_typeface_is_served_by_the_system_and_no_page_loads_a_remote_one():
+    css = Path(finders.find("css/app.css")).read_text(encoding="utf-8")
+
+    sources = re.findall(r'url\("([^"]+)"\)', css)
+    assert sources and all(source.startswith("../vendor/archivo/") for source in sources)
+    for source in sources:
+        assert finders.find(source.removeprefix("../")), source
+    assert finders.find("vendor/archivo/OFL.txt")
+
+
+def test_decision_colours_do_not_depend_on_a_swap_of_the_whole_row():
+    """HTMX swaps only the decision cell, so the row takes its colour from the stamp inside it."""
+    css = Path(finders.find("css/app.css")).read_text(encoding="utf-8")
+
+    assert "tr:has(.stamp-accepted)" in css
+    assert "tr:has(.stamp-rejected)" in css

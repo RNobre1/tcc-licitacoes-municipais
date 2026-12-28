@@ -30,11 +30,6 @@ class ProcurementStub:
 pytestmark = pytest.mark.urls("tests.urls")
 
 
-def _render_home() -> str:
-    request = RequestFactory().get("/")
-    return render_to_string("procurement/home.html", request=request)
-
-
 def _render_procurement_list(procurements: list[ProcurementStub]) -> str:
     request = RequestFactory().get("/procurements/")
     return render_to_string(
@@ -50,15 +45,6 @@ def _render_procurement_detail(procurement: ProcurementStub) -> str:
         "procurement/procurement_detail.html",
         {"procurement": procurement},
         request=request,
-    )
-
-
-def test_home_renders_link_to_procurement_list():
-    rendered = _render_home()
-    list_url = reverse("procurement:list")
-    assert re.search(
-        rf'<a\s+[^>]*href="{re.escape(list_url)}"[^>]*>\s*Ver processos\s*</a>',
-        rendered,
     )
 
 
@@ -129,10 +115,7 @@ def test_procurement_detail_renders_all_item_fields_in_table():
 
     assert '<table id="items">' in rendered
     flat = " ".join(rendered.split())
-    assert (
-        '<th scope="col">Item</th> <th scope="col" class="col-quantity">Quantidade</th> '
-        '<th scope="col">Unidade</th>' in flat
-    )
+    assert '<th scope="col">Item</th> <th scope="col" class="col-quantity">Quantidade</th>' in flat
     for item in (item1, item2):
         assert f'<td class="item-cell" title="{item.description}">' in flat
         assert (
@@ -140,8 +123,10 @@ def test_procurement_detail_renders_all_item_fields_in_table():
             in flat
         )
         assert f'<span class="item-department">{item.requesting_department}</span>' in flat
-        assert f'<td class="col-quantity">{item.quantity}</td>' in flat
-        assert f"<td>{item.unit}</td>" in flat
+        assert (
+            f'<td class="col-quantity">{item.quantity} <span class="item-unit">{item.unit}</span>'
+            in flat
+        )
 
 
 def test_procurement_detail_renders_back_link_to_list():
@@ -183,7 +168,7 @@ def test_procurement_detail_links_each_item_to_screening():
     for item in (item1, item2):
         screening_url = reverse("pricing:screening", args=[item.id])
         assert re.search(
-            rf'<a\s+[^>]*href="{re.escape(screening_url)}"[^>]*>\s*Triagem\s*</a>',
+            rf'<a\s+[^>]*href="{re.escape(screening_url)}"[^>]*>\s*Escolher preços\s*</a>',
             rendered,
         )
 
@@ -225,9 +210,9 @@ def test_procurement_detail_formats_item_quantity_with_format_decimal():
     )
     rendered = _render_procurement_detail(procurement)
 
-    assert '<td class="col-quantity">50</td>' in rendered
+    assert '<td class="col-quantity">50 <' in rendered
     assert "50,0000" not in rendered
-    assert '<td class="col-quantity">0,0450</td>' in rendered
+    assert '<td class="col-quantity">0,0450 <' in rendered
 
 
 def test_procurement_detail_groups_thousands_in_item_quantity():
@@ -241,7 +226,7 @@ def test_procurement_detail_groups_thousands_in_item_quantity():
     procurement = ProcurementStub(id=2, title="Material de expediente", items=(item,))
     rendered = _render_procurement_detail(procurement)
 
-    assert '<td class="col-quantity">1.267,50</td>' in rendered
+    assert '<td class="col-quantity">1.267,50 <' in rendered
 
 
 def test_d2_procurement_detail_renders_item_ordinal_number_column():
@@ -283,7 +268,7 @@ def test_procurement_detail_marks_quantity_header_and_cells_with_col_quantity_cl
     flat = " ".join(_render_procurement_detail(procurement).split())
 
     assert '<th scope="col" class="col-quantity">Quantidade</th>' in flat
-    assert '<td class="col-quantity">50</td>' in flat
+    assert '<td class="col-quantity">50 <' in flat
 
 
 def _app_css_rules() -> list[tuple[str, str]]:

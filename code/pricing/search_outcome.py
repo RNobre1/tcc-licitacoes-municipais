@@ -31,7 +31,7 @@ class SearchOutcome(StrEnum):
 
 NOT_A_VERDICT = "Isso não significa que não existam preços"
 
-SEARCHED_PERIOD_TEMPLATE = "Período pesquisado: {window_start} a {window_end} (últimos 12 meses)."
+SEARCHED_PERIOD_TEMPLATE = "compras publicadas no PNCP de {first_day} a {last_day}."
 
 PNCP_FAILURE_SINGULAR = (
     "Não foi possível consultar o preço homologado de 1 candidato no PNCP agora. "
@@ -156,12 +156,29 @@ def format_outcome_message(
             assert_never(outcome)
 
 
-def format_searched_period(window_start: date, window_end: date) -> str:
-    """Format the mandatory 12-month searched date window line."""
-    return SEARCHED_PERIOD_TEMPLATE.format(
-        window_start=f"{window_start:%d/%m/%Y}",
-        window_end=f"{window_end:%d/%m/%Y}",
+def format_searched_period(
+    date_window: tuple[date, date],
+    index_range: tuple[date, date] | None = None,
+    *,
+    candidate_count: int = 0,
+) -> str:
+    """One line with the days the list really covers: the search window inside the index range.
+
+    Without a known index range, or when it does not touch the window, the window itself is
+    shown and the notice about the index says the rest.
+    """
+    first_day, last_day = date_window
+    if index_range is not None and index_range[0] <= last_day and index_range[1] >= first_day:
+        first_day = max(first_day, index_range[0])
+        last_day = min(last_day, index_range[1])
+    period = SEARCHED_PERIOD_TEMPLATE.format(
+        first_day=f"{first_day:%d/%m/%Y}", last_day=f"{last_day:%d/%m/%Y}"
     )
+    if candidate_count == 0:
+        return f"C{period[1:]}"
+    if candidate_count == 1:
+        return f"O preço mais parecido, em {period}"
+    return f"Os {candidate_count} preços mais parecidos, em {period}"
 
 
 def format_pncp_failure_notice(count: int) -> str:

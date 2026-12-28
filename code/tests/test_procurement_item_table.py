@@ -1,4 +1,4 @@
-"""Procurement detail page: the items table (seven columns, item cell, pending labels, actions)."""
+"""Procurement detail page: the items table (columns, item cell, situation, actions)."""
 
 import re
 from decimal import Decimal
@@ -13,7 +13,7 @@ from procurement_page_render import (
 )
 
 
-def test_items_table_has_seven_columns_in_the_agreed_order():
+def test_items_table_has_its_columns_in_the_agreed_order():
     procurement = ProcurementStub(id=1, title="Material de expediente", items=(_item(),))
     flat = " ".join(_render_detail(procurement).split())
 
@@ -27,9 +27,8 @@ def test_items_table_has_seven_columns_in_the_agreed_order():
         "Nº",
         "Item",
         "Quantidade",
-        "Unidade",
         "Valor estimado",
-        "Pendências",
+        "Situação",
         "Ações",
     ]
 
@@ -39,7 +38,7 @@ def test_items_table_headers_declare_column_scope():
     thead = re.search(r"<thead>(.*?)</thead>", _render_detail(procurement), re.S).group(1)
     headers = re.findall(r"<th\b[^>]*>", thead)
 
-    assert len(headers) == 7
+    assert len(headers) == 6
     assert all('scope="col"' in header for header in headers)
 
 
@@ -99,7 +98,7 @@ def test_requesting_department_is_small_text_in_the_item_cell_only_when_present(
     assert 'class="item-department"' not in without_department
 
 
-def test_pending_labels_form_one_run_on_line_separated_by_middle_dot():
+def test_each_pending_label_takes_a_line_of_its_own():
     summary = SimpleNamespace(
         estimated_value=Decimal("20.00"),
         pending_labels=("Método não escolhido", "Nenhum preço no cálculo"),
@@ -110,8 +109,8 @@ def test_pending_labels_form_one_run_on_line_separated_by_middle_dot():
     )
     flat = " ".join(rendered.split())
 
-    assert "Método não escolhido · Nenhum preço no cálculo" in flat
-    assert "pending-list" not in rendered
+    assert "<span>Método não escolhido</span><span>Nenhum preço no cálculo</span>" in flat
+    assert "·" not in flat
 
 
 def test_estimated_value_uses_brazilian_thousands_separators():
@@ -126,7 +125,7 @@ def test_estimated_value_uses_brazilian_thousands_separators():
     assert "R$ 1.234.567,89" in row
 
 
-def test_actions_cell_wraps_a_flex_div_with_triagem_first_then_editar_and_remover():
+def test_actions_cell_wraps_a_flex_div_with_the_prices_first_then_editar_and_remover():
     row = _first_row(_render_detail(ProcurementStub(id=1, title="Processo", items=(_item(),))))
 
     assert '<td class="row-actions">' not in row
@@ -138,19 +137,21 @@ def test_actions_cell_wraps_a_flex_div_with_triagem_first_then_editar_and_remove
         re.sub(r"<[^>]+>", "", link).strip()
         for link in re.findall(r"<a\s[^>]*>.*?</a>", container.group(1), re.S)
     ]
-    assert labels == ["Triagem", "Editar", "Remover"]
+    assert labels == ["Escolher preços", "Editar", "Remover"]
 
 
-def test_triagem_link_is_highlighted_and_labelled_with_its_item_number():
+def test_prices_link_stands_out_until_the_item_has_a_value_and_names_its_item():
     items = (_item(pk=101), _item(pk=102, description="Bebedouro", short_description=""))
-    rendered = _render_detail(ProcurementStub(id=1, title="Processo", items=items))
+    done = SimpleNamespace(estimated_value=Decimal("20.00"), pending_labels=())
+    rendered = _render_detail(
+        ProcurementStub(id=1, title="Processo", items=items), item_summaries={101: done}
+    )
 
-    triagem_links = re.findall(r"<a\s[^>]*>\s*Triagem\s*</a>", rendered)
-    assert len(triagem_links) == 2
-    second = triagem_links[1]
-    assert 'aria-label="Triagem do item 2"' in second
+    first, second = re.findall(r"<a\s[^>]*>\s*(?:Escolher|Rever) preços\s*</a>", rendered)
+    assert 'aria-label="Rever preços do item 1"' in first
+    assert "btn-outline" in first
+    assert 'aria-label="Escolher preços do item 2"' in second
     assert "btn-primary" in second
-    assert 'aria-label="Triagem do item 1"' in triagem_links[0]
 
 
 def test_each_item_row_has_an_anchor_id_with_its_primary_key():
@@ -162,11 +163,11 @@ def test_each_item_row_has_an_anchor_id_with_its_primary_key():
     assert '<tr id="item-205">' in rendered
 
 
-def test_demo_process_keeps_triagem_and_hides_edit_and_remove():
+def test_demo_process_keeps_the_prices_link_and_hides_edit_and_remove():
     demo = ProcurementStub(id=1, title="Processo de demonstração", items=(_item(),), is_demo=True)
     rendered = _render_detail(demo)
 
-    assert re.search(r"<a\s[^>]*>\s*Triagem\s*</a>", rendered)
+    assert re.search(r"<a\s[^>]*>\s*Escolher preços\s*</a>", rendered)
     assert ">Editar</a>" not in rendered
     assert ">Remover</a>" not in rendered
     assert "Adicionar item" not in rendered

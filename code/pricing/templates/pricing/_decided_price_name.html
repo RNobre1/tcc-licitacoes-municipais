@@ -1,0 +1,1 @@
+{% load pricing_extras %}<span class="sr-only"> — {{ candidate.description|format_candidate_description }}{% if candidate.agency %}, {{ candidate.agency }}{% endif %}{% if not candidate.secret_budget and candidate.price is not None %}, R$ {{ candidate.price|grouped_price }}{% endif %}</span>

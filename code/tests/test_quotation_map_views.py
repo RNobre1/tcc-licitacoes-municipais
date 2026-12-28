@@ -35,13 +35,14 @@ def test_procurement_page_offers_the_form_with_responsible_and_button_when_ready
     assert "Responsável pela pesquisa (nome e cargo)" in html
 
 
-def test_procurement_page_explains_missing_condition_in_one_sentence(logged_in_client):
+def test_procurement_page_lists_what_is_missing_to_issue(logged_in_client):
     proc = closed_procurement()
     PriceSurvey.objects.filter(procurement=proc).update(closed_at=None)
 
     html = logged_in_client.get(reverse("procurement:detail", args=[proc.id])).content.decode()
 
-    assert "Sem condição de emitir: Só emite pesquisa encerrada." in html
+    assert "Para emitir, falta resolver:" in html
+    assert "<li>Só emite pesquisa encerrada</li>" in html
     assert "Gerar mapa de cotação" not in html
 
 

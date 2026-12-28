@@ -102,6 +102,7 @@ def _render_screening(
     search_outcome: object | None = None,
     outcome_message: str = "",
     show_partial_corpus_note: bool = False,
+    current_query: str = "",
 ) -> str:
     request = RequestFactory().get(f"/items/{item.id}/screening/")
     return render_to_string(
@@ -117,6 +118,7 @@ def _render_screening(
             "search_outcome": search_outcome,
             "outcome_message": outcome_message,
             "show_partial_corpus_note": show_partial_corpus_note,
+            "current_query": current_query,
         },
         request=request,
     )
@@ -146,7 +148,7 @@ def _render_candidate_fragment(
 def test_screening_extends_base_and_sets_the_page_title():
     item = _make_item()
     rendered = _render_screening(item, candidates=[])
-    assert f"<title>Triagem — {settings.SYSTEM_NAME}</title>" in rendered
+    assert f"<title>{item.description} — {settings.SYSTEM_NAME}</title>" in rendered
 
 
 def test_screening_renders_item_fields():
@@ -166,8 +168,8 @@ def test_screening_renders_item_fields():
 def test_screening_renders_unit_display_label_for_canonical_unit_key():
     item = _make_item(unit="CAT:PCT")
     rendered = _render_screening(item, candidates=[])
-    assert '<p class="item-meta"><strong>Unidade:</strong> PACOTE</p>' in rendered
-    assert "<strong>Unidade:</strong> CAT:PCT" not in rendered
+    assert re.search(r'<p class="band-facts"><strong>[^<]+</strong> PACOTE', rendered)
+    assert "</strong> CAT:PCT" not in rendered
 
 
 def test_screening_renders_candidates_in_given_order():
@@ -186,21 +188,25 @@ def test_screening_renders_candidates_in_given_order():
 
 def test_screening_renders_two_dimension_headers_separately():
     item = _make_item()
-    rendered = _render_screening(item, candidates=[_make_candidate()])
-    assert "<th>Semelhança</th>" in rendered
-    assert "<th>Proximidade de valor</th>" in rendered
+    rendered = _render_screening(
+        item, candidates=[_make_candidate()], expected_price=Decimal("12.50")
+    )
+    assert '<th scope="col" class="col-similarity">Semelhança</th>' in rendered
+    assert '<span class="price-gap">Proximidade de valor</span></th>' in rendered
 
 
 def test_candidate_fragment_renders_proximity_string_when_given():
     candidate = _make_candidate(id=1)
-    rendered = _render_candidate_fragment(candidate, proximity="1,35× acima")
-    assert "<td>1,35× acima</td>" in rendered
+    rendered = _render_candidate_fragment(
+        candidate, proximity="1,35× acima", expected_price=Decimal("12.50")
+    )
+    assert '<span class="price-gap">1,35× acima</span></td>' in rendered
 
 
-def test_candidate_fragment_renders_dash_when_proximity_is_missing():
+def test_candidate_fragment_has_no_proximity_line_when_it_is_missing():
     candidate = _make_candidate(id=1)
-    rendered = _render_candidate_fragment(candidate, proximity=None)
-    assert "<td>—</td>" in rendered
+    assert "price-gap" not in _render_candidate_fragment(candidate, proximity=None)
+    assert "price-gap" not in _render_candidate_fragment(candidate, proximity="—")
 
 
 def test_candidate_fragment_renders_decision_text_for_accept():
@@ -225,12 +231,12 @@ def test_candidate_fragment_renders_decide_form_with_htmx_attributes_and_csrf():
     assert 'hx-swap="outerHTML"' in rendered
     assert 'name="csrfmiddlewaretoken"' in rendered
     assert (
-        f'<button type="submit" id="candidate-{candidate.id}-accept" '
-        'name="decision" value="accept">Aceitar</button>'
+        f'<button type="submit" id="candidate-{candidate.id}-accept" name="decision" '
+        f'value="accept" hx-post="/candidates/{candidate.id}/decision/">Aceitar</button>'
     ) in rendered
     assert (
-        f'<button type="submit" id="candidate-{candidate.id}-reject" '
-        'name="decision" value="reject">Descartar</button>'
+        f'<button type="submit" id="candidate-{candidate.id}-reject" name="decision" '
+        f'value="reject" hx-post="/candidates/{candidate.id}/decision/">Descartar</button>'
     ) in rendered
 
 
@@ -279,7 +285,11 @@ def test_candidate_fragment_renders_every_evidence_field_in_column_order():
         price=Decimal("24.80"),
         similarity=0.88,
     )
-    flat = _flat(_render_candidate_fragment(candidate, proximity="1,35× acima"))
+    flat = _flat(
+        _render_candidate_fragment(
+            candidate, proximity="1,35× acima", expected_price=Decimal("18.37")
+        )
+    )
     tokens = [
         "Descrição X",
         "Prefeitura Fictícia A",
@@ -288,8 +298,8 @@ def test_candidate_fragment_renders_every_evidence_field_in_column_order():
         "DEMO-007/2026-03",
         "caixa",
         ">20<",
-        "24,80",
         "0,88",
+        "24,80",
         "1,35× acima",
         'id="candidate-5-decision"',
     ]
@@ -302,12 +312,15 @@ def test_candidate_fragment_renders_every_evidence_field_in_column_order():
 def test_screening_header_row_lists_every_column_in_the_fragment_order():
     c = _make_candidate()
     flat = _flat(_render_screening(_make_item(), candidates=[c]))
-    assert (
-        "<th>Descrição</th> <th>Unidade</th> <th>Preço</th> "
-        "<th>Semelhança</th> <th>Proximidade de valor</th> <th>Decisão</th>"
-    ) in flat
     thead = re.search(r"<thead>(.*?)</thead>", flat, re.S).group(1)
-    assert thead.count("<th>") == 6
+    assert re.findall(r'<th scope="col"[^>]*>(.*?)</th>', thead) == [
+        "Descrição",
+        "Unidade",
+        "Semelhança",
+        "Preço (R$)",
+        "Decisão",
+    ]
+    assert thead.count("<th ") == 5
 
 
 def test_screening_looks_decisions_and_proximities_up_by_candidate_id():
@@ -317,15 +330,17 @@ def test_screening_looks_decisions_and_proximities_up_by_candidate_id():
         candidates=cands,
         decisions={7: "accept", 9: "reject"},
         proximities={3: "2,00× acima", 9: "unidade diferente"},
+        expected_price=Decimal("12.50"),
     )
     rows = {
         int(i): row for i, row in re.findall(r'<tr id="candidate-(\d+)">(.*?)</tr>', rendered, re.S)
     }
     assert "Aceito" in rows[7] and "Descartado" not in rows[7]
-    assert "<td>—</td>" in rows[7]
+    assert "price-gap" not in rows[7]
     assert "Aceito" not in rows[3] and "Descartado" not in rows[3]
-    assert "<td>2,00× acima</td>" in rows[3]
-    assert "Descartado" in rows[9] and "<td>unidade diferente</td>" in rows[9]
+    assert '<span class="price-gap">2,00× acima</span>' in rows[3]
+    assert "Descartado" in rows[9]
+    assert '<span class="price-gap">unidade diferente</span>' in rows[9]
 
 
 def test_screening_keeps_the_given_order_whatever_the_field_values_are():
@@ -372,7 +387,7 @@ def test_screening_keeps_the_given_order_whatever_the_field_values_are():
 def test_candidate_fragment_form_posts_to_decide_for_its_own_candidate():
     flat = _flat(_render_candidate_fragment(_make_candidate(id=7)))
     assert (
-        '<form method="post" action="/candidates/7/decision/" hx-post="/candidates/7/decision/" '
+        '<form method="post" action="/candidates/7/decision/" '
         'hx-target="#candidate-7-decision" hx-swap="outerHTML">'
     ) in flat
 
@@ -385,7 +400,7 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
     assert '<label for="expected_price">Preço esperado</label>' in flat
     assert (
         '<input type="text" id="expected_price" name="expected_price" '
-        'value="12,50" autocomplete="off">'
+        'value="12,50" autocomplete="off" inputmode="decimal" placeholder="opcional">'
     ) in flat
     form_match = re.search(r'<form method="get" action="/items/3/screening/">.*?</form>', flat)
     assert form_match is not None
@@ -437,6 +452,7 @@ def test_expected_price_fields_that_come_back_through_the_form_carry_no_thousand
         _make_item(),
         [_make_candidate(id=1)],
         expected_price=Decimal("1267.5"),
+        current_query="palavras reescritas",
     )
     assert '<input type="hidden" name="expected_price" value="1267,50">' in rendered
     assert 'name="expected_price" value="1267,50" autocomplete="off"' in rendered
@@ -548,7 +564,7 @@ def test_estimate_panel_renders_values_in_brazilian_currency_and_justification_n
     assert re.search(r"R\$ 26,50(?!\d)", rendered)
     assert re.search(r"Preços no cálculo:</strong>\s*1\s*</p>", rendered)
     assert (
-        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06)."
+        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º)."
         in rendered
     )
 
@@ -564,8 +580,8 @@ def test_estimate_panel_notices_keep_a_four_decimal_price_and_group_thousands():
         },
     }
     rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
-    assert "R$ 27,8512<br>Desconsiderado" in rendered
-    assert "R$ 1.267,00<br>Possível discrepante" in rendered
+    assert "R$ 27,8512</span><br>Desconsiderado" in rendered
+    assert "R$ 1.267,00</span><br>Possível discrepante" in rendered
 
 
 def test_estimate_panel_groups_thousands_in_value_range_and_discarded_prices():
@@ -584,9 +600,9 @@ def test_estimate_panel_groups_thousands_in_value_range_and_discarded_prices():
         },
     }
     rendered = render_to_string("pricing/_estimate_panel.html", {"estimate": estimate})
-    assert "R$ 1.267,50</span>" in rendered
+    assert '<p class="estimate-value num">R$ 1.267,50</p>' in rendered
     assert "Faixa do critério: de R$ 1.000,00 a R$ 1.500,00" in rendered
-    assert "R$ 1.267,50<br>Desconsiderado" in rendered
+    assert "R$ 1.267,50</span><br>Desconsiderado" in rendered
 
 
 def test_estimate_panel_renders_hx_swap_oob_attribute_when_flagged():
@@ -664,7 +680,7 @@ def test_candidate_fragment_renders_estimated_price_with_marker():
 def test_candidate_fragment_renders_dash_for_secret_budget():
     candidate = _make_candidate(price=None, secret_budget=True)
     rendered = _render_candidate_fragment(candidate)
-    assert "<td>—</td>" in rendered
+    assert '<td class="col-price num">—</td>' in rendered
 
 
 def test_screening_renders_clear_portuguese_message_when_no_candidates():
@@ -910,7 +926,7 @@ def test_candidate_fragment_formats_price_quantity_and_similarity():
         is_estimated=True,
     )
     flat_micro = _flat(_render_candidate_fragment(candidate_micro))
-    assert ">0,0450<" in flat_micro
+    assert '<td class="col-price num">0,045<' in flat_micro
     assert '<span class="estimated-marker">estimado</span>' in flat_micro
     assert '<td class="col-similarity num">0,50</td>' in flat_micro
 
@@ -923,7 +939,7 @@ def test_candidate_fragment_formats_price_quantity_and_similarity():
     )
     flat_int = _flat(_render_candidate_fragment(candidate_int_price))
     assert ">1.000<" in flat_int
-    assert ">28<" in flat_int
+    assert ">28,00<" in flat_int
     assert '<span class="estimated-marker">estimado</span>' in flat_int
     assert '<td class="col-similarity num">0,89</td>' in flat_int
 
@@ -936,17 +952,17 @@ def test_candidate_fragment_formats_price_quantity_and_similarity():
 def test_screening_formats_requested_item_quantity_without_trailing_zeros():
     item_int = _make_item(quantity=Decimal("50.0000"))
     rendered_int = _render_screening(item_int, candidates=[])
-    assert "<strong>Quantidade:</strong> 50</p>" in rendered_int
+    assert '<p class="band-facts"><strong>50</strong> ' in rendered_int
     assert "50,0000" not in rendered_int
 
     item_micro = _make_item(quantity=Decimal("0.0450"))
     rendered_micro = _render_screening(item_micro, candidates=[])
-    assert "<strong>Quantidade:</strong> 0,0450</p>" in rendered_micro
+    assert '<p class="band-facts"><strong>0,0450</strong> ' in rendered_micro
 
 
 def test_screening_groups_thousands_in_requested_item_quantity():
     rendered = _render_screening(_make_item(quantity=Decimal("1267.5000")), candidates=[])
-    assert "<strong>Quantidade:</strong> 1.267,50</p>" in rendered
+    assert '<p class="band-facts"><strong>1.267,50</strong> ' in rendered
 
 
 def test_candidate_fragment_groups_thousands_in_quantity_and_price():
@@ -999,13 +1015,11 @@ def test_candidate_decision_keeps_action_form_inside_swapped_cell():
     assert '<form method="post" action="/candidates/7/decision/"' in rendered
     assert '<input type="hidden" name="expected_price" value="25">' in rendered
     assert '<input type="hidden" name="item_id" value="1">' in rendered
+    assert '<span id="candidate-7-accept" tabindex="-1" class="decision-slot">' in rendered
+    assert ">Aceitar</button>" not in rendered
     assert (
-        '<button type="submit" id="candidate-7-accept" '
-        'name="decision" value="accept">Aceitar</button>'
-    ) in rendered
-    assert (
-        '<button type="submit" id="candidate-7-reject" '
-        'name="decision" value="reject">Descartar</button>'
+        '<button type="submit" id="candidate-7-reject" name="decision" value="reject" '
+        'hx-post="/candidates/7/decision/">Descartar</button>'
     ) in rendered
 
 
@@ -1397,11 +1411,10 @@ def test_candidate_decision_renders_oob_cells_for_other_accepted_candidates_befo
     )
 
     assert rendered.lstrip().startswith('<td id="candidate-10-decision">')
-    assert '<td id="candidate-11-decision" hx-swap-oob="true">' in rendered
-    assert '<td id="candidate-16-decision" hx-swap-oob="true">' in rendered
+    assert re.search(r'<template><span id="candidate-11-accept"[^>]* hx-swap-oob="true">', rendered)
 
     oob_16_match = re.search(
-        r'<td id="candidate-16-decision" hx-swap-oob="true">(.*?)</td>',
+        r'<template><span id="candidate-16-accept"[^>]* hx-swap-oob="true">(.*?)</template>',
         rendered,
         re.S,
     )
@@ -1409,10 +1422,9 @@ def test_candidate_decision_renders_oob_cells_for_other_accepted_candidates_befo
     oob_16_html = oob_16_match.group(1)
     assert "fora do cálculo: preço discrepante" in oob_16_html
     assert "Aceito" not in oob_16_html
-    assert '<input type="hidden" name="expected_price" value="12">' in oob_16_html
-    assert '<input type="hidden" name="item_id" value="1">' in oob_16_html
+    assert "<form" not in oob_16_html
 
-    assert rendered.find('id="candidate-16-decision"') < rendered.find('id="estimate-panel"')
+    assert rendered.find('id="candidate-16-accept"') < rendered.find('id="estimate-panel"')
 
 
 def test_estimate_panel_renders_inward_rounded_criterion_range_matching_included_prices():

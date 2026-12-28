@@ -17,16 +17,20 @@
         {% if next %}
             <input type="hidden" name="next" value="{{ next }}">
         {% endif %}
-        <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
-        {{ form.username }}
-        {% if form.username.errors %}
-            <p class="notice notice-error">{{ form.username.errors|join:" " }}</p>
-        {% endif %}
-        <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
-        {{ form.password }}
-        {% if form.password.errors %}
-            <p class="notice notice-error">{{ form.password.errors|join:" " }}</p>
-        {% endif %}
+        <div class="form-field">
+            <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+            {{ form.username }}
+            {% if form.username.errors %}
+                <p class="notice notice-error">{{ form.username.errors|join:" " }}</p>
+            {% endif %}
+        </div>
+        <div class="form-field">
+            <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+            {{ form.password }}
+            {% if form.password.errors %}
+                <p class="notice notice-error">{{ form.password.errors|join:" " }}</p>
+            {% endif %}
+        </div>
         <button type="submit" class="btn-primary">Entrar</button>
     </form>
 </div>

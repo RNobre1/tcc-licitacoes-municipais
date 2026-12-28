@@ -36,6 +36,7 @@ NOT_STARTED = "Pesquisa ainda não iniciada."
 NOT_CLOSED = "Só emite pesquisa encerrada."
 NO_ITEMS = "Nenhum item cadastrado."
 NOT_READY = "Pesquisa fora da regra de encerramento."
+LOST_CONDITION = "A pesquisa mudou depois da última versão e deixou de ter condição de emitir."
 NO_RESPONSIBLE = "Informe o responsável pela pesquisa."
 MISSING_PROVENANCE = "Há preço sem procedência: o mapa inteiro não foi emitido."
 PDF_UNAVAILABLE = (
@@ -69,36 +70,51 @@ class QuotationMapIssuanceRefused(Exception):
         super().__init__(" ".join(self.reasons))
 
 
-def issue_blockers(
+@dataclass(frozen=True)
+class IssueBlocker:
+    """One reason the map cannot be issued; `item` is set when the reason belongs to one item."""
+
+    label: str
+    item_number: int | None = None
+    item: Any = None
+
+    @property
+    def item_name(self) -> str:
+        return self.item.short_description or self.item.description
+
+    def __str__(self) -> str:
+        if self.item is None:
+            return self.label
+        return f"Item {self.item_number} ({self.item_name}): {self.label}"
+
+
+def find_issue_blockers(
     price_survey: PriceSurvey | None, summary: ProcurementEstimationSummary
-) -> list[str]:
+) -> list[IssueBlocker]:
     """Reasons the survey cannot be issued now; empty when it can. Same rule as closing."""
     if price_survey is None or price_survey.started_at is None:
-        return [NOT_STARTED]
-    blockers: list[str] = []
+        return [IssueBlocker(NOT_STARTED)]
+    blockers: list[IssueBlocker] = []
     if price_survey.closed_at is None:
-        blockers.append(NOT_CLOSED)
+        blockers.append(IssueBlocker(NOT_CLOSED))
     if not summary.item_summaries:
-        blockers.append(NO_ITEMS)
-    blockers.extend(summary.survey_pending_labels)
+        blockers.append(IssueBlocker(NO_ITEMS))
+    blockers.extend(IssueBlocker(label) for label in summary.survey_pending_labels)
     for number, item in enumerate(summary.items, start=1):
-        name = item.short_description or item.description
         blockers.extend(
-            f"Item {number} ({name}): {label}"
+            IssueBlocker(label, number, item)
             for label in summary.item_summaries[item.id].pending_labels
         )
     if not blockers and not can_close_price_survey(price_survey, summary):
-        blockers.append(NOT_READY)
+        blockers.append(IssueBlocker(NOT_READY))
     return blockers
 
 
-def _as_sentence(text: str) -> str:
-    return text if text.endswith(".") else f"{text}."
-
-
-def blockers_sentence(blockers: Sequence[str]) -> str:
-    """One Portuguese sentence per reason, for the page and the change notice."""
-    return " ".join(_as_sentence(blocker) for blocker in blockers)
+def issue_blockers(
+    price_survey: PriceSurvey | None, summary: ProcurementEstimationSummary
+) -> list[str]:
+    """The same reasons as Portuguese text, for the refusal."""
+    return [str(blocker) for blocker in find_issue_blockers(price_survey, summary)]
 
 
 def quotation_map_change_notice(
@@ -111,13 +127,12 @@ def quotation_map_change_notice(
     """Tell whether the survey changed since the latest issued version.
 
     Checks the issuance condition first: without it the calculation fingerprint
-    cannot be computed, so the page says that instead.
+    cannot be computed, so the page says that instead and lists what is missing.
     """
     if latest is None:
         return None
-    blockers = issue_blockers(price_survey, summary)
-    if blockers:
-        return "A pesquisa deixou de ter condição de emitir: " + blockers_sentence(blockers)
+    if find_issue_blockers(price_survey, summary):
+        return LOST_CONDITION
     fingerprint = compute_calculation_fingerprint(
         procurement=procurement,
         price_survey=price_survey,

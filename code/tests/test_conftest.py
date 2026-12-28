@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.test import Client
+from django.urls import reverse
 
 from tests.conftest import LOGIN_MIDDLEWARES
 
@@ -13,7 +14,8 @@ def test_anonymous_client_is_unauthenticated_without_db(anonymous_client):
     assert isinstance(anonymous_client, Client)
     assert "sessionid" not in anonymous_client.cookies
     response = anonymous_client.get("/")
-    assert response.status_code == 200
+    assert response.status_code == 302
+    assert response.headers["Location"] == reverse("procurement:list")
 
 
 def test_logged_in_client_authenticates_synthetic_field_user(logged_in_client):

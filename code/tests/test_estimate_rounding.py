@@ -461,7 +461,7 @@ def test_equivalence_with_prior_code_for_synthetic_maps():
     assert "01/11/2026, às 07h00" in detail_html
     assert "01/11/2026, às 09h00" in detail_html
     assert "Encerrada" in detail_html
-    assert detail_html.count('<td class="pending-cell">Nenhuma</td>') == 6
+    assert detail_html.count('<span class="stamp stamp-accepted">Pronto</span>') == 6
 
 
 @pytest.mark.django_db
@@ -579,8 +579,7 @@ def test_estimate_below_centavo_creates_blocking_pending_requirement(
         summary=summary_floor,
         latest=issued,
     )
-    assert notice is not None
-    assert expected_label in notice
+    assert notice == issuance.LOST_CONDITION
 
 
 @pytest.mark.django_db

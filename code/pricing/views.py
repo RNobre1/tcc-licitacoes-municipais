@@ -99,6 +99,10 @@ def get_embedding_model():
     return _EMBEDDING_MODEL
 
 
+# A complete daily collection ends yesterday, and the base stands still during a timing session.
+TOLERATED_INDEX_LAG_DAYS = 7
+
+
 def get_screening_date_window(
     reference_date: datetime.date | None = None,
 ) -> tuple[datetime.date, datetime.date]:
@@ -329,8 +333,8 @@ def get_corpus_info(
     ):
         is_partial = True
     else:
-        # One day of lag is expected because a complete daily collection ends yesterday.
-        tolerated_end = window_end - datetime.timedelta(days=1)
+        # The page prints the last day of the base, so a short lag needs no notice of its own.
+        tolerated_end = window_end - datetime.timedelta(days=TOLERATED_INDEX_LAG_DAYS)
         if start_date > window_start or end_date < tolerated_end or indexed_count != db_count:
             is_partial = True
         else:
@@ -1309,7 +1313,6 @@ def screening(request, item_id):
     )
 
     date_window = get_screening_date_window()
-    searched_period = format_searched_period(*date_window)
 
     search_result = run_screening_search(
         item,
@@ -1360,6 +1363,9 @@ def screening(request, item_id):
         if corpus_info and corpus_info.start_date and corpus_info.end_date
         else None
     )
+    searched_period = format_searched_period(
+        date_window, index_range, candidate_count=len(candidates)
+    )
     outcome_message = format_outcome_message(
         outcome,
         indexed=indexed,
@@ -1393,12 +1399,16 @@ def screening(request, item_id):
         partial_corpus_warned=show_partial_corpus_note,
     )
 
+    item_ids = [sibling.id for sibling in procurement.items] if procurement is not None else []
+
     return render(
         request,
         "pricing/screening.html",
         {
             "procurement": procurement,
             "item": item,
+            "item_number": item_ids.index(item.id) + 1 if item.id in item_ids else None,
+            "item_total": len(item_ids),
             "item_id": item.id,
             "candidates": candidates,
             "decisions": decisions,

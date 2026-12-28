@@ -3,14 +3,10 @@
 </div>{% else %}<td id="candidate-{{ candidate.id }}-decision"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
     {% include "pricing/_candidate_decision_content.html" %}
 </td>{% endif %}
+{# Only the stamp of the other accepted prices changes. Their buttons stay, or a click waiting in the HTMX queue would be lost with them. #}
 {% for oob_candidate in oob_candidates %}
-    {% if out_of_list %}
-    <template>{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None oob_old_contract_date=None hx_swap_oob=True out_of_list=False %}</template>
-    <template>{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None oob_old_contract_date=None hx_swap_oob=True out_of_list=True %}</template>
-    {% else %}
-    {% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None oob_old_contract_date=None hx_swap_oob=True out_of_list=False %}
-    <template>{% include "pricing/_candidate_decision.html" with candidate=oob_candidate decision="accept" oob_estimate=None oob_candidates=None oob_old_contract_date=None hx_swap_oob=True out_of_list=True %}</template>
-    {% endif %}
+    <template>{% include "pricing/_accepted_slot.html" with candidate=oob_candidate oob_estimate=None hx_swap_oob=True out_of_list=False %}</template>
+    <template>{% include "pricing/_accepted_slot.html" with candidate=oob_candidate oob_estimate=None hx_swap_oob=True out_of_list=True %}</template>
 {% endfor %}
 {% if oob_old_contract_date %}
     {% include "pricing/_candidate_description.html" with candidate=candidate old_contract_date=oob_old_contract_date hx_swap_oob=True %}

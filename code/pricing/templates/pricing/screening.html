@@ -2,105 +2,81 @@
 {% load static %}
 {% load pricing_extras %}
 
-{% block title %}Triagem — {{ block.super }}{% endblock %}
+{% block title %}{{ item.short_description|default:item.description|truncatechars:60 }} — {{ block.super }}{% endblock %}
 
-{% block header_class %}container container-wide{% endblock %}
-{% block main_class %}container container-wide{% endblock %}
+{% block body_class %}page-screening{% endblock %}
 
-{% block content %}
-<script src="{% static 'vendor/htmx-2.0.4/htmx.min.js' %}"></script>
-
-{% if procurement %}
-<p class="back-link">
-    <a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a>
-</p>
-{% endif %}
-
-<h1>Triagem de preços</h1>
-
-<div class="screening-layout">
-    <aside class="screening-sidebar">
-        <section class="paper-card item-card">
-            <h2>Item demandado</h2>
-            {% if item.short_description %}
-                <p class="item-short-description"><strong>{{ item.short_description }}</strong></p>
-            {% endif %}
-            <p class="item-description">{{ item.description }}</p>
-            <p class="item-meta"><strong>Quantidade:</strong> {{ item.quantity|grouped_decimal }}</p>
-            <p class="item-meta"><strong>Unidade:</strong> {{ item.unit|unit_display }}</p>
-            <p class="item-meta"><strong>Secretaria demandante:</strong> {{ item.requesting_department }}</p>
-        </section>
-
-        <section class="paper-card expected-price-card">
-            <form method="get" action="{% url 'pricing:screening' item.id %}">
-                <label for="query">Consulta da busca</label>
-                <div class="input-row">
-                    <input type="text" id="query" name="query" value="{{ current_query|default:'' }}">
-                    <button type="submit">Buscar</button>
-                </div>
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        {% if procurement %}
+        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a><span>{% if item_number %}Item {{ item_number }} de {{ item_total }}, {% endif %}{{ procurement.title }}</span></p>
+        {% endif %}
+        {% with name=item.short_description|default:item.description %}
+        <h1{% if name|length > 60 %} class="long-name"{% endif %}>{{ name }}</h1>
+        {% endwith %}
+        {% if item.short_description %}
+            {% with rest=item.description|beyond_item_name:item.short_description %}
+            {% if rest %}<p class="band-specification">{{ rest }}</p>{% endif %}
+            {% endwith %}
+        {% endif %}
+        <p class="band-facts"><strong>{{ item.quantity|grouped_decimal }}</strong> {{ item.unit|unit_display }}{% if item.requesting_department %}, {{ item.requesting_department }}{% endif %}</p>
+    </div>
+    <div class="band-search">
+        <form method="get" action="{% url 'pricing:screening' item.id %}">
+            <div class="search-query">
+                <label for="query">Palavras da busca</label>
+                <input type="text" id="query" name="query" value="{{ current_query|default:'' }}">
+            </div>
+            <div class="search-price">
+                <label for="expected_price">Preço esperado</label>
+                <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="opcional">
+            </div>
+            <button type="submit">Buscar</button>
+            {% if current_query and not is_item_text %}
                 <p class="query-reset-link">
                     <a href="{% url 'pricing:screening' item.id %}{% if expected_price is not None %}?expected_price={{ expected_price|format_decimal }}{% endif %}">Voltar ao texto do item</a>
                 </p>
-                {% if query_truncated %}
-                    <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
-                {% elif long_description_warning %}
-                    <p class="notice notice-warning" data-long-description-warning><small>{{ long_description_warning }}</small></p>
-                {% endif %}
+            {% endif %}
+            {% if query_truncated %}
+                <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
+            {% elif long_description_warning %}
+                <p class="notice notice-warning" data-long-description-warning><small>{{ long_description_warning }}</small></p>
+            {% endif %}
+            {% if expected_price_ignored %}
+                <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>
+            {% endif %}
+        </form>
+    </div>
+</div>
+{% endblock %}
 
-                <label for="expected_price">Preço esperado</label>
-                <div class="input-row">
-                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}" autocomplete="off">
-                </div>
-                {% if expected_price_ignored %}
-                    <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>
-                {% endif %}
-            </form>
-        </section>
+{% block content %}
+<script src="{% static 'vendor/htmx-2.0.4/htmx.min.js' %}"></script>
+<script src="{% static 'js/band_height.js' %}" defer></script>
 
-        {% include "pricing/_estimate_panel.html" with estimate=estimate item_id=item.id %}
-
-        {% if out_of_list_candidates %}
-        <section id="out-of-list-accepted" class="paper-card out-of-list-accepted" aria-labelledby="out-of-list-accepted-heading">
-            <h2 id="out-of-list-accepted-heading">Aceitos em outra busca</h2>
-            <ul class="out-of-list-list" hx-sync="this:queue all">
-                {% for candidate in out_of_list_candidates %}
-                <li id="out-of-list-candidate-{{ candidate.id }}" class="out-of-list-item">
-                    {% include "pricing/_candidate_description.html" with candidate=candidate old_contract_date=old_contract_dates|lookup:candidate.id hx_swap_oob=False out_of_list=True %}
-                    <div class="out-of-list-values">
-                        <span class="num">{% if candidate.secret_budget or candidate.price is None %}—{% elif candidate.is_estimated %}R$ {{ candidate.price|grouped_price }} <span class="estimated-marker">estimado</span>{% else %}R$ {{ candidate.price|grouped_price }}{% endif %}</span>
-                        <span>{{ candidate.unit }} (<span class="num">{{ candidate.quantity|grouped_decimal }}</span>)</span>
-                    </div>
-                    {% include "pricing/_candidate_decision.html" with candidate=candidate decision=decisions|lookup:candidate.id expected_price=expected_price current_query=current_query is_item_text=is_item_text item_unit=item.unit estimate=estimate item_id=item.id oob_estimate=None oob_candidates=None out_of_list=True %}
-                </li>
-                {% endfor %}
-            </ul>
-        </section>
-        {% endif %}
-    </aside>
-
-    <section class="screening-main">
-        <h2>Preços candidatos</h2>
+<div class="screening-layout">
+    <section class="screening-main" aria-label="Preços candidatos">
         {% if searched_period %}
-            <p class="corpus-note"><small>{{ searched_period }}</small></p>
+            <p class="corpus-note">{{ searched_period }}</p>
         {% endif %}
         {% if pncp_notice %}
             <p class="notice notice-warning"><small>{{ pncp_notice }}</small></p>
         {% endif %}
         {% should_show_partial_corpus_note show_partial_corpus_note as show_partial_note %}
         {% if show_partial_note %}
-            <p class="corpus-note"><small>{% partial_corpus_note corpus_info %}</small></p>
+            <p class="notice notice-warning"><small>{% partial_corpus_note corpus_info %}</small></p>
         {% endif %}
         {% if candidates %}
         <div class="paper-sheet screening-sheet">
             <table>
                 <thead>
                     <tr>
-                        <th>Descrição</th>
-                        <th>Unidade</th>
-                        <th>Preço</th>
-                        <th>Semelhança</th>
-                        <th>Proximidade de valor</th>
-                        <th>Decisão</th>
+                        <th scope="col">Descrição</th>
+                        <th scope="col">Unidade</th>
+                        <th scope="col" class="col-similarity">Semelhança</th>
+                        <th scope="col" class="col-price">Preço (R$){% if expected_price is not None %}<span class="price-gap">Proximidade de valor</span>{% endif %}</th>
+                        <th scope="col">Decisão</th>
                     </tr>
                 </thead>
                 <tbody hx-sync="this:queue all">
@@ -121,5 +97,27 @@
             {% endif %}
         {% endif %}
     </section>
+
+    <aside class="screening-aside" aria-label="Cálculo do item">
+        {% include "pricing/_estimate_panel.html" with estimate=estimate item_id=item.id %}
+
+        {% if out_of_list_candidates %}
+        <section id="out-of-list-accepted" class="paper-card out-of-list-accepted" aria-labelledby="out-of-list-accepted-heading">
+            <h2 id="out-of-list-accepted-heading">Aceitos em outra busca</h2>
+            <ul class="out-of-list-list" hx-sync="this:queue all">
+                {% for candidate in out_of_list_candidates %}
+                <li id="out-of-list-candidate-{{ candidate.id }}" class="out-of-list-item">
+                    {% include "pricing/_candidate_description.html" with candidate=candidate old_contract_date=old_contract_dates|lookup:candidate.id hx_swap_oob=False out_of_list=True %}
+                    <div class="out-of-list-values">
+                        <span class="num">{% if candidate.secret_budget or candidate.price is None %}—{% elif candidate.is_estimated %}R$ {{ candidate.price|grouped_price }} <span class="estimated-marker">estimado</span>{% else %}R$ {{ candidate.price|grouped_price }}{% endif %}</span>
+                        <span>{{ candidate.unit }} (<span class="num">{{ candidate.quantity|grouped_decimal }}</span>)</span>
+                    </div>
+                    {% include "pricing/_candidate_decision.html" with candidate=candidate decision=decisions|lookup:candidate.id expected_price=expected_price current_query=current_query is_item_text=is_item_text item_unit=item.unit estimate=estimate item_id=item.id oob_estimate=None oob_candidates=None out_of_list=True %}
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+    </aside>
 </div>
 {% endblock %}

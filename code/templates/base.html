@@ -8,28 +8,30 @@
     <link rel="stylesheet" href="{% static 'vendor/pico-2.0.6/pico.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/app.css' %}">
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <header class="site-header">
-        <div class="{% block header_class %}container{% endblock %}">
-            <nav>
-                <ul>
-                    <li><a href="{% url 'procurement:home' %}"><strong>{{ system_name }}</strong></a></li>
-                </ul>
+        <nav class="page" aria-label="Principal">
+            <ul>
+                <li><a href="{% url 'procurement:home' %}"><strong>{{ system_name }}</strong></a></li>
                 {% if user.is_authenticated %}
-                <ul>
-                    <li><a href="{% url 'procurement:list' %}">Processos</a></li>
-                    <li>
-                        <form method="post" action="{% url 'logout' %}">
-                            {% csrf_token %}
-                            <button type="submit" class="btn-outline">Sair</button>
-                        </form>
-                    </li>
-                </ul>
+                <li><a href="{% url 'procurement:list' %}" class="nav-section">Processos</a></li>
                 {% endif %}
-            </nav>
-        </div>
+            </ul>
+            {% if user.is_authenticated %}
+            <ul class="nav-user">
+                <li>{{ user.get_full_name|default:user.get_username }}</li>
+                <li>
+                    <form method="post" action="{% url 'logout' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-quiet">Sair</button>
+                    </form>
+                </li>
+            </ul>
+            {% endif %}
+        </nav>
+        {% block band %}{% endblock %}
     </header>
-    <main class="{% block main_class %}container{% endblock %}">
+    <main class="page">
         {% block content %}{% endblock %}
     </main>
 </body>

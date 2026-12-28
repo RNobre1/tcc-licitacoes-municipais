@@ -37,9 +37,9 @@ def test_app_stylesheet_and_local_fonts_resolve_via_staticfiles():
     assert links == ["vendor/pico-2.0.6/pico.min.css", "css/app.css"]
     for static_path in (
         "css/app.css",
-        "vendor/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.woff2",
-        "vendor/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Bold.woff2",
-        "vendor/atkinson-hyperlegible-next/OFL.txt",
+        "vendor/archivo/Archivo-latin.woff2",
+        "vendor/archivo/Archivo-latin-ext.woff2",
+        "vendor/archivo/OFL.txt",
     ):
         assert finders.find(static_path), f"{static_path} is not a static file"
 
@@ -55,7 +55,7 @@ def test_header_links_system_name_to_home():
 
 
 def test_header_nav_links_to_procurement_list():
-    rendered = _render_base(user=SimpleNamespace(is_authenticated=True))
+    rendered = _render_base(user=SimpleNamespace(is_authenticated=True, get_username="servidora"))
     list_url = reverse("procurement:list")
     assert re.search(
         rf'<header\b[^>]*>.*?<nav\b[^>]*>.*?<a\s+[^>]*href="{re.escape(list_url)}"[^>]*>\s*Processos\s*</a>.*?</nav>.*?</header>',
@@ -86,8 +86,8 @@ def test_candidate_description_absorbs_a_long_unbroken_word():
 def test_app_css_includes_s8_1_layout_contrast_and_print_rules():
     css_path = Path(finders.find("css/app.css"))
     css = css_path.read_text(encoding="utf-8")
-    assert '"Atkinson Hyperlegible Next"' in css
-    assert "--input-border: #858EA0;" in css
-    assert "min-width: 170px;" in css
+    assert '"Archivo"' in css
+    assert "--input-border: #7F9196;" in css
+    assert "min-width: 254px;" in css
     assert "@media print" in css
     assert "attr(href)" in css

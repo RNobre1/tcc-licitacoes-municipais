@@ -366,5 +366,5 @@ def test_change_notice_says_when_survey_lost_condition_without_computing_fingerp
         latest=latest,
     )
 
-    assert notice.startswith("A pesquisa deixou de ter condição de emitir:")
-    assert PENDING_REQUIREMENT_LABELS[PendingRequirement.NO_PRICES_IN_CALCULATION] in notice
+    # The reasons are the list right below it on the page.
+    assert notice == issuance.LOST_CONDITION

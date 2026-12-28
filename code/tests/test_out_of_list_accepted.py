@@ -451,8 +451,8 @@ def test_deciding_any_candidate_updates_out_of_list_stamps_via_oob_and_vice_vers
 
     oob_out_match = re.search(
         (
-            rf'<div id="out-of-list-candidate-{pi_out.id}-decision"'
-            r'[^>]*hx-swap-oob="true"[^>]*>(.*?)</div>'
+            rf'<template><span id="out-of-list-candidate-{pi_out.id}-accept"'
+            r'[^>]*hx-swap-oob="true"[^>]*>(.*?)</template>'
         ),
         trigger_html,
         re.S,
@@ -475,8 +475,8 @@ def test_deciding_any_candidate_updates_out_of_list_stamps_via_oob_and_vice_vers
     _assert_unique_ids_and_safe_html(revert_html)
     oob_revert_match = re.search(
         (
-            rf'<div id="out-of-list-candidate-{pi_out.id}-decision"'
-            r'[^>]*hx-swap-oob="true"[^>]*>(.*?)</div>'
+            rf'<template><span id="out-of-list-candidate-{pi_out.id}-accept"'
+            r'[^>]*hx-swap-oob="true"[^>]*>(.*?)</template>'
         ),
         revert_html,
         re.S,
@@ -500,11 +500,8 @@ def test_deciding_any_candidate_updates_out_of_list_stamps_via_oob_and_vice_vers
     assert from_out_resp.status_code == 200
     from_out_html = from_out_resp.content.decode()
     _assert_unique_ids_and_safe_html(from_out_html)
-    expected_in_list_oob = (
-        f'<template><td id="candidate-{in_list[0].id}-decision" hx-swap-oob="true">'
-    )
-    assert expected_in_list_oob in from_out_html
-    assert f'<div id="out-of-list-candidate-{pi_out.id}-decision"' in from_out_html
+    assert f'<template><span id="candidate-{in_list[0].id}-accept"' in from_out_html
+    assert f'<template><span id="out-of-list-candidate-{pi_out.id}-accept"' in from_out_html
     assert "fora do cálculo: preço discrepante" in from_out_html
 
 

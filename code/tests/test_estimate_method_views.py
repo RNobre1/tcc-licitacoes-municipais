@@ -86,7 +86,7 @@ def test_procurement_detail_renders_price_survey_section_with_nothing_preselecte
     assert response.status_code == 200
     html = response.content.decode()
 
-    assert "Pesquisa de preços" in html
+    assert "Método e encerramento" in html
     survey_url = reverse("pricing:survey", args=[proc.id])
     assert f'action="{survey_url}"' in html
     assert "Média" in html
@@ -208,7 +208,7 @@ def test_screening_shows_estimated_value_and_origin_only_when_method_and_price_e
 
     # Before choosing any method: shows Média/Mediana/Menor valor, NO chosen Valor estimado
     no_method_html = client.get(screening_url).content.decode()
-    assert "<strong>Valor estimado:</strong>" not in no_method_html
+    assert "estimate-value" not in no_method_html
     assert "método da pesquisa" not in no_method_html
     assert (
         "Média:" in no_method_html
@@ -224,7 +224,7 @@ def test_screening_shows_estimated_value_and_origin_only_when_method_and_price_e
     )
     with_method_html = client.get(screening_url).content.decode()
     assert re.search(
-        r"<strong>Valor estimado:</strong>.*?R\$\s*10,00.*?Menor valor.*?método da pesquisa",
+        r'<p class="estimate-value num">R\$\s*10,00.*?Menor valor.*?método da pesquisa',
         with_method_html,
         re.S,
     )
@@ -267,7 +267,7 @@ def test_item_method_override_survives_survey_change_and_can_be_undone(client, m
     assert 'id="estimate-panel"' in oob_html
     assert 'hx-swap-oob="true"' in oob_html
     assert re.search(
-        r"<strong>Valor estimado:</strong>.*?R\$\s*20,00.*?Média.*?método deste item",
+        r'<p class="estimate-value num">R\$\s*20,00.*?Média.*?método deste item',
         oob_html,
         re.S,
     )
@@ -282,13 +282,13 @@ def test_item_method_override_survives_survey_change_and_can_be_undone(client, m
     )
     item_html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
     assert "método deste item" in item_html
-    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*20,00", item_html, re.S)
+    assert re.search(r'<p class="estimate-value num">R\$\s*20,00', item_html, re.S)
 
     # Sibling item in same procurement still uses survey method (MIN = 10,00)
     sibling_html = client.get(reverse("pricing:screening", args=[sibling_item.id])).content.decode()
     assert "método da pesquisa" in sibling_html
     assert "método deste item" not in sibling_html
-    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*10,00", sibling_html, re.S)
+    assert re.search(r'<p class="estimate-value num">R\$\s*10,00', sibling_html, re.S)
 
     # Undo item override -> reverts to survey method (MIN = 10,00)
     undo_resp = client.post(
@@ -449,9 +449,7 @@ def test_manual_disregard_updates_value_without_recomputing_mad_and_can_be_resto
 
     before = client.get(reverse("pricing:screening", args=[item.id]))
     before_range = before.context["estimate"]["calculation_memo"].criterion_range
-    assert re.search(
-        r"<strong>Valor estimado:</strong>.*?R\$\s*20,00", before.content.decode(), re.S
-    )
+    assert re.search(r'<p class="estimate-value num">R\$\s*20,00', before.content.decode(), re.S)
 
     disregard_url = reverse("pricing:disregard", args=[item.id, pi_out.id])
     resp = client.post(disregard_url, {"justification": "Preço fora da realidade local."})
@@ -464,7 +462,7 @@ def test_manual_disregard_updates_value_without_recomputing_mad_and_can_be_resto
     assert "Desconsiderado pela servidora" in resp_html
     assert "Preço fora da realidade local." in resp_html
     assert "Voltar a considerar" in resp_html
-    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*10,00", resp_html, re.S)
+    assert re.search(r'<p class="estimate-value num">R\$\s*10,00', resp_html, re.S)
     assert re.search(r"Preços no cálculo:</strong>\s*3\s*</p>", resp_html)
 
     after = client.get(reverse("pricing:screening", args=[item.id]))
@@ -482,7 +480,7 @@ def test_manual_disregard_updates_value_without_recomputing_mad_and_can_be_resto
     assert f'id="candidate-{pi_out.id}-decision"' in restore_html
     assert "Possível discrepante" in restore_html
     assert "Desconsiderado pela servidora" not in restore_html
-    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*20,00", restore_html, re.S)
+    assert re.search(r'<p class="estimate-value num">R\$\s*20,00', restore_html, re.S)
     assert '<span class="stamp stamp-accepted' in restore_html
     dec = ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id)
     assert dec.manually_disregarded is False
@@ -624,7 +622,7 @@ def test_restore_works_when_previously_disregarded_price_is_no_longer_flagged(cl
     assert dec.manually_disregarded is False
     assert dec.disregard_justification == ""
     assert re.search(
-        r"<strong>Valor estimado:</strong>.*?R\$\s*30,00",
+        r'<p class="estimate-value num">R\$\s*30,00',
         restore_resp.content.decode(),
         re.S,
     )
@@ -705,13 +703,13 @@ def test_procurement_detail_shows_estimated_value_and_all_five_pending_states_wi
 
     detail_url = reverse("procurement:detail", args=[proc.id])
     html_initial = client.get(detail_url).content.decode()
-    assert '<th scope="col">Valor estimado</th>' in html_initial
-    assert '<th scope="col">Pendências</th>' in html_initial
+    assert '<th scope="col" class="col-value">Valor estimado</th>' in html_initial
+    assert '<th scope="col">Situação</th>' in html_initial
     assert "Justificativa da metodologia ausente" in html_initial
     assert "Encerrar" not in html_initial
 
     row_a = _item_row(html_initial, item_a.description)
-    assert "—" in row_a
+    assert "a pesquisar" in row_a
     assert "Método não escolhido" in row_a
     assert "Nenhum preço no cálculo" in row_a
     assert "Justificativa do conjunto ausente" not in row_a
@@ -751,9 +749,9 @@ def test_procurement_detail_shows_estimated_value_and_all_five_pending_states_wi
     row_a_done = _item_row(html_complete, item_a.description)
     row_b_done = _item_row(html_complete, item_b.description)
     assert re.search(r"R\$\s*20,00", row_a_done)
-    assert "Nenhuma" in row_a_done
+    assert ">Pronto</span>" in row_a_done
     assert re.search(r"R\$\s*15,00", row_b_done)
-    assert "Nenhuma" in row_b_done
+    assert ">Pronto</span>" in row_b_done
 
 
 def test_procurement_detail_pending_respects_manual_disregard(client):
@@ -855,7 +853,7 @@ def test_decide_and_disregard_oob_responses_wrap_panel_forms_in_template(client,
     )
     assert decide_resp.status_code == 200
     decide_html = decide_resp.content.decode()
-    assert f'<td id="candidate-{pi1.id}-decision" hx-swap-oob="true">' in decide_html
+    assert f'<template><span id="candidate-{pi1.id}-accept"' in decide_html
     assert_leading_td_oob_forms_wrapped_in_template(decide_html)
 
     disregard_resp = client.post(
@@ -902,7 +900,7 @@ def test_reaccepting_disregarded_candidate_preserves_disregard_while_reject_clea
     assert "fora do cálculo: desconsiderado pela servidora" in reaccept_html
     assert "Desconsiderado pela servidora" in reaccept_html
     assert "Frete incompatível." in reaccept_html
-    assert re.search(r"<strong>Valor estimado:</strong>.*?R\$\s*10,00", reaccept_html, re.S)
+    assert re.search(r'<p class="estimate-value num">R\$\s*10,00', reaccept_html, re.S)
     dec = ScreeningDecision.objects.get(item=item, candidate_id=pi_out.id)
     assert dec.manually_disregarded is True
     assert dec.disregard_justification == "Frete incompatível."

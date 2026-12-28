@@ -356,6 +356,12 @@ The project vendors the class-based build of [`@picocss/pico@2.0.6`](https://pic
 
 The project vendors [`htmx.org@2.0.4`](https://htmx.org/) at `static/vendor/htmx-2.0.4/htmx.min.js`, alongside its 0BSD license. The script's SHA-256 is `e209dda5c8235479f1dbcd5a5c1808b7792fc2e6733768fb447`.
 
+The pages use the [Archivo](https://github.com/Omnibus-Type/Archivo) variable font, vendored at `static/vendor/archivo/` (Latin and Latin Extended subsets, version 25 of Google Fonts) under the SIL Open Font License. The SHA-256 of `Archivo-latin.woff2` is `4c98b9d490d1698ec95f2ff17a6c7d0e72691864c0c5d7bc2a2c161b45afe5ad`, and of `Archivo-latin-ext.woff2` is `a75c792f980dc1dbe0e85efb721808267e32d2e7ef6c4a99d525c842d8712a08`. The quotation map PDF keeps Atkinson Hyperlegible Next, so an issued map never changes its look with the pages.
+
+Every colour of the pages is a variable at the top of `static/css/app.css`. The system has one light appearance only. The styles were drawn for a 1366×768 notebook; below 1160 px the calculation column becomes a strip above the list of prices.
+
+Two small scripts serve the layout, and the pages work without them: `static/js/band_height.js` tells the stylesheet how tall the item band is, and `static/js/open_linked_details.js` opens the "Adicionar item" form when a link points to it.
+
 The selection criterion was a self-contained stylesheet with no CDN dependency, rather than simply avoiding a frontend build step. The federal government design system (`@govbr-ds/core`) can load without a build step, but its intended appearance depends on Rawline fonts and Font Awesome assets loaded from a CDN. Vendoring those assets would make govbr-ds a viable option later.
 
 ## Domain Glossary

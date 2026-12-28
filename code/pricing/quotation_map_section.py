@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from django.urls import reverse
 
 from pricing.formatting import format_survey_instant
-from pricing.issuance import blockers_sentence, issue_blockers, quotation_map_change_notice
+from pricing.issuance import IssueBlocker, find_issue_blockers, quotation_map_change_notice
 from pricing.models import IssuedQuotationMap, PriceSurvey
 from pricing.quotation_map_stamp import timestamp_state
 from pricing.views import ProcurementEstimationSummary, can_close_price_survey
@@ -27,9 +27,17 @@ class QuotationMapVersion:
 
 
 @dataclass(frozen=True)
+class MissingRequirement:
+    """One line of what the map still needs, with the items it applies to, as (name, url)."""
+
+    label: str
+    items: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class QuotationMapSection:
     can_issue: bool
-    blocked_reason: str
+    missing: tuple[MissingRequirement, ...]
     default_responsible: str
     change_notice: str | None
     versions: tuple[QuotationMapVersion, ...]
@@ -65,6 +73,17 @@ def _version_row(record: IssuedQuotationMap) -> QuotationMapVersion:
     )
 
 
+def _missing_requirements(blockers: list[IssueBlocker]) -> tuple[MissingRequirement, ...]:
+    """Group the blockers by reason, in their own order: an item reason appears once."""
+    items_by_label: dict[str, list[tuple[str, str]]] = {}
+    for blocker in blockers:
+        items = items_by_label.setdefault(blocker.label.rstrip("."), [])
+        if blocker.item is not None:
+            url = reverse("pricing:screening", args=[blocker.item.id])
+            items.append((blocker.item_name, url))
+    return tuple(MissingRequirement(label, tuple(items)) for label, items in items_by_label.items())
+
+
 def build_quotation_map_section(
     procurement,
     *,
@@ -79,13 +98,11 @@ def build_quotation_map_section(
         .order_by("-version")
     )
     latest = records[0] if records else None
-    blockers = issue_blockers(price_survey, summary)
+    blockers = find_issue_blockers(price_survey, summary)
     can_issue = not blockers and can_close_price_survey(price_survey, summary)
     return QuotationMapSection(
         can_issue=can_issue,
-        blocked_reason=(
-            "" if can_issue else f"Sem condição de emitir: {blockers_sentence(blockers)}"
-        ),
+        missing=_missing_requirements(blockers),
         default_responsible=latest.research_responsible if latest else "",
         change_notice=quotation_map_change_notice(
             procurement=procurement,

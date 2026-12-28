@@ -394,10 +394,10 @@ def test_decide_accepts_comma_in_posted_expected_price(client):
     assert "<tr" not in html
 
 
-def test_decide_without_expected_price_renders_dash_and_empty_hidden_input(client):
+def test_decide_without_expected_price_has_no_proximity_and_an_empty_hidden_input(client):
     page_html = client.get(reverse("pricing:screening", args=[1])).content.decode()
     row_html = _row(page_html, 1)
-    assert "<td>—</td>" in row_html
+    assert "price-gap" not in row_html
     assert '<input type="hidden" name="expected_price" value="">' in row_html
 
     url = reverse("pricing:decide", args=[1])
@@ -416,7 +416,7 @@ def test_screening_and_decide_treat_unusable_expected_prices_as_none(client, raw
     assert page.status_code == 200
     assert page.context["expected_price"] is None
     row_html = _row(page.content.decode(), 1)
-    assert "<td>—</td>" in row_html
+    assert "price-gap" not in row_html
     assert '<input type="hidden" name="expected_price" value="">' in row_html
 
     swap = client.post(
@@ -435,9 +435,10 @@ def test_a_swapped_row_shows_the_same_proximity_as_the_screening_page(client):
         assert page.status_code == 200
         page_html = page.content.decode()
         for candidate in page.context["candidates"]:
-            assert f"<td>{page.context['proximities'][candidate.id]}</td>" in _row(
-                page_html, candidate.id
-            ), candidate.id
+            proximity = page.context["proximities"][candidate.id]
+            assert f'<span class="price-gap">{proximity}</span>' in _row(page_html, candidate.id), (
+                candidate.id
+            )
             swap = client.post(
                 reverse("pricing:decide", args=[candidate.id]),
                 {"decision": "accept", "expected_price": "20"},
@@ -697,8 +698,7 @@ def test_screening_view_provides_estimate_context_with_accepted_candidates(clien
     assert re.search(r"R\$ 27,20(?!\d)", html)
     assert re.search(r"Preços no cálculo:</strong>\s*2\s*</p>", html)
     assert (
-        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06)."
-        in html
+        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º)." in html
     )
 
 
@@ -738,8 +738,7 @@ def test_decide_post_returns_candidate_row_and_out_of_band_estimate_panel(client
     assert re.search(r"Preços no cálculo:</strong>\s*1\s*</p>", html)
     assert re.search(r"R\$ 26,50(?!\d)", html)
     assert (
-        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º; RN06)."
-        in html
+        "Menos de três preços: a pesquisa exige justificativa (IN 65/2021, art. 6º, § 5º)." in html
     )
 
 
@@ -1010,7 +1009,7 @@ def test_screening_renders_real_candidates_from_semantic_search(client, monkeypa
     assert "Edital no PNCP" in html
     assert "25,50" in html
     row_estimated = _row(html, 1002)
-    assert ">28<" in row_estimated
+    assert ">28,00<" in row_estimated
     assert "estimado" in row_estimated
 
     row_secret = _row(html, 1003)
@@ -4005,7 +4004,7 @@ def test_decide_updates_accepted_rows_oob_when_set_changes_move_price_into_or_ou
         )
         assert resp.status_code == 200
         oob_8305 = re.search(
-            r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+            r'<template><span id="candidate-8305-accept"[^>]* hx-swap-oob="true">(.*?)</template>',
             resp.content.decode(),
             re.S,
         )
@@ -4021,14 +4020,14 @@ def test_decide_updates_accepted_rows_oob_when_set_changes_move_price_into_or_ou
     trigger_html = trigger_resp.content.decode()
     assert 8305 in trigger_resp.context["estimate"]["discarded_candidate_ids"]
     oob_8305_discarded = re.search(
-        r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+        r'<template><span id="candidate-8305-accept"[^>]* hx-swap-oob="true">(.*?)</template>',
         trigger_html,
         re.S,
     )
     assert oob_8305_discarded is not None
     assert "fora do cálculo: preço discrepante" in oob_8305_discarded.group(1)
     assert "Aceito" not in oob_8305_discarded.group(1)
-    assert trigger_html.find('id="candidate-8305-decision"') < trigger_html.find(
+    assert trigger_html.find('id="candidate-8305-accept"') < trigger_html.find(
         'id="estimate-panel"'
     )
 
@@ -4041,7 +4040,7 @@ def test_decide_updates_accepted_rows_oob_when_set_changes_move_price_into_or_ou
     revert_html = revert_resp.content.decode()
     assert revert_html.lstrip().startswith('<td id="candidate-8308-decision">')
     oob_8305_reverted = re.search(
-        r'<td id="candidate-8305-decision" hx-swap-oob="true">(.*?)</td>',
+        r'<template><span id="candidate-8305-accept"[^>]* hx-swap-oob="true">(.*?)</template>',
         revert_html,
         re.S,
     )

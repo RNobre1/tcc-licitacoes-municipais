@@ -1,0 +1,14 @@
+<div class="item-fields">
+    {% for field in form %}
+    <div class="form-field field-{{ field.name }}">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.name == "description" and form.long_description_warning %}
+            <p class="notice notice-warning field-warning" data-long-description-warning><small>{{ form.long_description_warning }}</small></p>
+        {% endif %}
+        {% for error in field.errors %}
+            <p class="notice notice-error field-error"><small>{{ error }}</small></p>
+        {% endfor %}
+    </div>
+    {% endfor %}
+</div>

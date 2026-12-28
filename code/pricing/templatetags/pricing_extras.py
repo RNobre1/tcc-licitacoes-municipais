@@ -46,6 +46,31 @@ def units_match(unit_a: Any, unit_b: Any) -> bool:
     return pricing_units_match(unit_a, unit_b)
 
 
+@register.simple_tag
+def calculation_exclusion(candidate: Any, estimate: Any, item_unit: Any) -> str:
+    """Why an accepted price stays out of the calculation; empty when it is in.
+
+    `estimate` is the item panel. Without it, only what the candidate itself tells is used.
+    """
+    if estimate:
+        if candidate.id in (estimate.get("counted_candidate_ids") or ()):
+            return ""
+        if candidate.id in (estimate.get("manually_disregarded_candidate_ids") or ()):
+            return "desconsiderado pela servidora"
+        if candidate.id in (estimate.get("discarded_candidate_ids") or ()):
+            return "preço discrepante"
+    elif item_unit and not pricing_units_match(candidate.unit, item_unit):
+        return "unidade diferente"
+    # Demonstration candidates carry neither of these two attributes.
+    if getattr(candidate, "is_estimated", False):
+        return "preço estimado"
+    if getattr(candidate, "secret_budget", False):
+        return "orçamento sigiloso"
+    if candidate.price is None:
+        return "sem preço"
+    return "unidade diferente" if estimate else ""
+
+
 @register.filter
 def unit_display(value: Any) -> str:
     if isinstance(value, str) and value in UNIT_MANIFEST:
