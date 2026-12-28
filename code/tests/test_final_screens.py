@@ -445,6 +445,8 @@ def test_a_refused_closing_does_not_save_the_form_either(client):
     assert survey.closed_at is None
     assert survey.estimation_method == EstimationMethod.MEAN
     assert survey.methodology_justification == "Média dos preços públicos."
+    # The page goes back to the saved text, so the reason has to be said here.
+    assert "<li>Justificativa da metodologia ausente</li>" in response.content.decode()
 
 
 def test_closing_again_changes_nothing(client):
@@ -556,7 +558,11 @@ def test_a_refused_closing_is_a_page_with_the_reason_and_the_way_back(client):
 
     assert response.status_code == 400
     assert re.search(r"<h1[^>]*>A pesquisa não foi encerrada</h1>", html)
-    assert "<li>Há pendências na pesquisa ou nos itens.</li>" in html
+    reasons = re.findall(r"<li>(.*?)</li>", _between(html, '<ul class="refusal-reasons">', "</ul>"))
+    assert reasons[0] == "Justificativa da metodologia ausente"
+    assert all(reason.startswith("Item 1 (") for reason in reasons[1:])
+    assert len(reasons) > 1
+    assert "encerrada" not in " ".join(reasons)
     assert f'href="{reverse("procurement:detail", args=[item.procurement_id])}"' in _header(html)
 
 
@@ -646,3 +652,22 @@ def test_the_screening_page_orders_the_answers_and_keeps_what_was_typed(client, 
         r"<button[^>]*>", _between(html, '<section id="estimate-panel"', "</section>")
     ):
         assert " id=" in button
+
+
+def test_an_answer_finds_its_place_after_its_own_form_was_repainted(client, monkeypatch):
+    """Another answer can repaint the form or the button whose answer is still on its way.
+
+    HTMX then speaks only to the removed form. The page is the target of the panel forms, so the
+    answer still reaches the scripts, which look for the panel in the page.
+    """
+    item = _make_item()
+    _serve(monkeypatch, [])
+
+    html = _get(client, "pricing:screening", item.id)
+
+    assert re.search(r'<section id="estimate-panel"[^>]* hx-target="body"', html)
+    updates = Path(finders.find("js/panel_updates.js")).read_text()
+    assert "!sender.isConnected" in updates
+    assert "htmx.swap(answer.target" in updates
+    failures = Path(finders.find("js/failed_action.js")).read_text()
+    assert "event.detail.elt.addEventListener(failure, show)" in failures

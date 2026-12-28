@@ -1,5 +1,6 @@
 /* Every decision repaints the calculation panel. Two answers can arrive out of order, and the panel
-   can hold text that was not saved yet: keep the newest data and what the person typed. */
+   can hold text that was not saved yet: keep the newest data and what the person typed. The button
+   or the form of an answer may itself have been repainted by the time the answer arrives. */
 (function () {
     var PANEL = "estimate-panel";
     var latest = 0;
@@ -13,8 +14,9 @@
     }
 
     /* The form that was sent follows the server; the others keep their state. */
-    function keepDraft(sentForm) {
+    function keepDraft(sender) {
         var panel = document.getElementById(PANEL);
+        var sentForm = panel.querySelector('form[action="' + sender.getAttribute("action") + '"]');
         var sections = Array.from(panel.querySelectorAll("details")).filter(function (section) {
             return !section.contains(sentForm);
         });
@@ -49,15 +51,32 @@
         });
     }
 
+    /* HTMX looks for what to repaint around the element that sent the request. When another answer
+       has removed that element, look in the page instead. */
+    function swapForRemoved(sender, answer) {
+        var newerStamp = stale && document.getElementById(sender.id);
+        var style = answer.target === document.body ? "none" : "outerHTML";
+        htmx.swap(answer.target, answer.serverResponse, { swapStyle: style });
+        if (newerStamp) {
+            document.getElementById(sender.id).replaceWith(newerStamp);
+        }
+    }
+
     document.addEventListener("htmx:beforeSwap", function (event) {
+        var sender = event.detail.requestConfig.elt;
         var readAt = Number(event.detail.xhr.getResponseHeader("X-Read-At"));
         stale = readAt < latest;
         latest = Math.max(latest, readAt);
-        draft = keepDraft(event.detail.elt);
+        draft = keepDraft(sender);
+        if (event.detail.shouldSwap && !sender.isConnected) {
+            event.detail.shouldSwap = false;
+            swapForRemoved(sender, event.detail);
+        }
     });
 
     document.addEventListener("htmx:oobBeforeSwap", function (event) {
-        if (stale) {
+        /* The description belongs only to the price of this answer, so no newer one replaces it. */
+        if (stale && !event.detail.target.id.endsWith("-description")) {
             event.detail.shouldSwap = false;
         }
     });

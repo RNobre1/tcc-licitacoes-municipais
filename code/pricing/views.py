@@ -1498,6 +1498,8 @@ def close_survey(request, procurement_id: int):
     The button shares the form with the method and its justification, so closing saves them first:
     a survey is never closed with a method other than the one on the page.
     """
+    from pricing.issuance import NOT_CLOSED, issue_blockers
+
     procurement = get_procurement(procurement_id)
     if procurement is None:
         raise Http404("Procurement not found")
@@ -1517,15 +1519,14 @@ def close_survey(request, procurement_id: int):
             procurement, price_survey=price_survey
         )
         if not can_close_price_survey(price_survey, estimation_summary):
-            if price_survey is None or price_survey.started_at is None:
-                message = "Pesquisa ainda não iniciada."
-            elif not estimation_summary.item_summaries:
-                message = "Nenhum item cadastrado."
-            else:
-                message = "Há pendências na pesquisa ou nos itens."
+            reasons = [
+                reason
+                for reason in issue_blockers(price_survey, estimation_summary)
+                if reason != NOT_CLOSED
+            ]
             transaction.set_rollback(True)
             return render_refusal(
-                request, procurement, heading="A pesquisa não foi encerrada", reasons=[message]
+                request, procurement, heading="A pesquisa não foi encerrada", reasons=reasons
             )
 
         PriceSurvey.close(procurement)

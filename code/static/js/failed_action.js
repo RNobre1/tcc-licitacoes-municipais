@@ -4,11 +4,16 @@
 (function () {
     var notice = document.getElementById("action-failed");
 
-    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (failure) {
-        document.addEventListener(failure, function (event) {
-            if (event.detail.xhr.status !== 401) {
-                notice.hidden = false;
-            }
+    function show(event) {
+        if (event.detail.xhr.status !== 401) {
+            notice.hidden = false;
+        }
+    }
+
+    /* On the sender itself: if another answer repaints it meanwhile, its events stop bubbling. */
+    document.addEventListener("htmx:beforeSend", function (event) {
+        ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (failure) {
+            event.detail.elt.addEventListener(failure, show);
         });
     });
 })();

@@ -657,7 +657,8 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         panel,
     )
     expected_base_panel = (
-        '<section id="estimate-panel" class="paper-card estimate-panel" aria-live="polite"> '
+        '<section id="estimate-panel" class="paper-card estimate-panel" aria-live="polite" '
+        'hx-target="body"> '
         "<h2>Valor estimado</h2> "
         '<p class="estimate-method">Falta escolher o método na página do processo.</p> '
         '<div class="estimate-slots" aria-hidden="true">'
