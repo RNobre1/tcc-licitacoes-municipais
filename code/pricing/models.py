@@ -637,6 +637,9 @@ class ScreeningPresentation(models.Model):
     has the flag but no number, because the number was never stored: `True` and no
     `expected_price`. The flag is kept for that reason and is never repaired.
 
+    `awarded_only` tells whether the filter was on. A row written before migration 0013 has no
+    value there, because it was never stored. The page is in the positions of `candidates`.
+
     The rule for writing a row (only when the list differs from the user's last one for the item)
     lives in `pricing.screening_audit`; the database refuses UPDATE and DELETE.
     """
@@ -671,6 +674,7 @@ class ScreeningPresentation(models.Model):
     corpus_partial_warned = models.BooleanField(default=False)
     outcome = models.CharField(max_length=32)
     pncp_failure_count = models.PositiveIntegerField(default=0)
+    awarded_only = models.BooleanField(null=True, blank=True)
     candidates = models.JSONField(default=list)
 
     class Meta:

@@ -1588,6 +1588,7 @@ def screening(request, item_id):
         proximities=proximities,
         partial_corpus_warned=show_partial_corpus_note,
         start_position=start_position,
+        awarded_only=awarded_only,
     )
 
     has_previous_page = current_page > 1

@@ -48,6 +48,9 @@ ampliações anteriores do mesmo dia (C49 e C51) não mexiam nela.
   primeiros, os dois sem filtro.
 - **R3.** As duas opções são livres para ela na sessão, como a escolha das palavras. O texto diz
   que entraram antes do primeiro item.
+- **Registro (D33).** Cada lista mostrada guarda a posição de cada candidato, que diz a página, e
+  se o filtro estava ligado. A coluna do filtro entrou no banco com o ok do autor. Lista mostrada
+  antes dela fica sem esse valor.
 - **Preços guardados.** Entre os 200 candidatos que o filtro percorre, faltam em mediana 90 por
   item para consultar no PNCP. Antes da sessão, `warm_screenings --every-page` guarda todos. Sem
   isso, o tempo do sistema incluiria a espera pelo portal.
