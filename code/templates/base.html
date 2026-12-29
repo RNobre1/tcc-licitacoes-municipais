@@ -5,6 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{{ system_name }}{% endblock %}</title>
+    <link rel="icon" href="{% static 'brand/icon.svg' %}" type="image/svg+xml">
     <link rel="stylesheet" href="{% static 'vendor/pico-2.0.6/pico.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/app.css' %}">
     {% block head %}{% endblock %}
@@ -13,7 +14,7 @@
     <header class="site-header">
         <nav class="page" aria-label="Principal">
             <ul>
-                <li><a href="{% url 'procurement:home' %}"><strong>{{ system_name|default:"Página inicial" }}</strong></a></li>
+                <li><a href="{% url 'procurement:home' %}" class="brand">{% include "brand/wordmark.svg" with ink="#FFFFFF" accent="#FFC629" %}</a></li>
                 {% if user.is_authenticated %}
                 <li><a href="{% url 'procurement:list' %}" class="nav-section">Processos</a></li>
                 {% endif %}

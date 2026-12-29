@@ -251,10 +251,20 @@ main.page {
     text-decoration: underline;
 }
 
-.site-header nav strong {
-    color: #FFFFFF;
-    font-weight: 700;
-    font-stretch: 112%;
+.site-header .brand svg {
+    display: block;
+    width: auto;
+    height: 25px;
+}
+
+.page-login .site-header nav {
+    height: auto;
+    padding-top: 2rem;
+    background: none;
+}
+
+.page-login .site-header .brand svg {
+    height: 46px;
 }
 
 .site-header nav .nav-section {

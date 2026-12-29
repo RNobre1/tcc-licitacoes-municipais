@@ -41,6 +41,10 @@ pela mesma tela. O sistema guarda o arquivo assinado ao lado da versão emitida,
 **Nome.** O sistema se chama **Equipara**. A descrição formal continua "Sistema de apoio à
 fase preparatória". O título do TCC não muda agora.
 
+**Marca.** Escolhida pelo autor entre dezesseis desenhos: o "E de igual", um E em que os dois
+braços de baixo formam o sinal de igual, em amarelo. Aparece no cabeçalho, na tela de
+entrada, na aba do navegador e no alto da primeira página do mapa. Não foi conferida no INPI.
+
 ## Justificativa
 
 Nada disso altera a busca, a ordem dos candidatos, a triagem ou o cálculo, que é o que a

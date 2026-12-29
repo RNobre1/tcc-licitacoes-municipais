@@ -375,6 +375,8 @@ The project vendors [`htmx.org@2.0.4`](https://htmx.org/) at `static/vendor/htmx
 
 The pages use the [Archivo](https://github.com/Omnibus-Type/Archivo) variable font, vendored at `static/vendor/archivo/` (Latin and Latin Extended subsets, version 25 of Google Fonts) under the SIL Open Font License. The SHA-256 of `Archivo-latin.woff2` is `4c98b9d490d1698ec95f2ff17a6c7d0e72691864c0c5d7bc2a2c161b45afe5ad`, and of `Archivo-latin-ext.woff2` is `a75c792f980dc1dbe0e85efb721808267e32d2e7ef6c4a99d525c842d8712a08`. The quotation map PDF keeps Atkinson Hyperlegible Next, so an issued map never changes its look with the pages.
 
+The brand is in `templates/brand/wordmark.svg`, used by the pages and by the quotation map, and in `static/brand/icon.svg`, the icon of the browser tab. The mark is an E whose two lower arms are an equals sign. The word is an outline of [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), weight 800, under the SIL Open Font License 1.1, so no font file is loaded for it. With another `SYSTEM_NAME`, a test fails until the word is drawn again.
+
 Every colour of the pages is a variable at the top of `static/css/app.css`. The system has one light appearance only. The styles were drawn for a 1366×768 notebook; below 1160 px the calculation column becomes a strip above the list of prices.
 
 Two small scripts serve the layout, and the pages work without them: `static/js/band_height.js` tells the stylesheet how tall the item band is, and `static/js/open_linked_details.js` opens the "Adicionar item" form when a link points to it.

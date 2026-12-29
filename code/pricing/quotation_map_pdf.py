@@ -316,6 +316,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
     return {
         **font_urls,
         "title": TITLE,
+        "system_name": settings.SYSTEM_NAME,
         "procurement_object": procurement[k.OBJETO],
         "demonstration": procurement[k.DEMONSTRACAO],
         "banner": DEMONSTRATION_BANNER,
