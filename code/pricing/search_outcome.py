@@ -33,6 +33,13 @@ NOT_A_VERDICT = "Isso não significa que não existam preços"
 
 SEARCHED_PERIOD_TEMPLATE = "compras publicadas no PNCP de {first_day} a {last_day}."
 
+NO_MORE_PAGE_RESULTS_MESSAGE = "Não há mais preços candidatos nesta página."
+
+NO_AWARDED_MATCH_MESSAGE = (
+    "Nenhum preço homologado encontrado entre os candidatos mais parecidos. "
+    "Desmarque o filtro para ver os preços estimados."
+)
+
 PNCP_FAILURE_SINGULAR = (
     "Não foi possível consultar o preço homologado de 1 candidato no PNCP agora. "
     "Ele aparece com o preço estimado, que fica fora do cálculo. "
@@ -161,6 +168,8 @@ def format_searched_period(
     index_range: tuple[date, date] | None = None,
     *,
     candidate_count: int = 0,
+    start_position: int = 1,
+    awarded_only: bool = False,
 ) -> str:
     """One line with the days the list really covers: the search window inside the index range.
 
@@ -176,8 +185,19 @@ def format_searched_period(
     )
     if candidate_count == 0:
         return f"C{period[1:]}"
+    if start_position > 1:
+        end_position = start_position + candidate_count - 1
+        if candidate_count == 1:
+            noun = "Preço homologado" if awarded_only else "Preço"
+            return f"{noun} {start_position} mais parecido, em {period}"
+        noun = "Preços homologados" if awarded_only else "Preços"
+        return f"{noun} {start_position} a {end_position} mais parecidos, em {period}"
     if candidate_count == 1:
+        if awarded_only:
+            return f"O preço homologado mais parecido, em {period}"
         return f"O preço mais parecido, em {period}"
+    if awarded_only:
+        return f"Os {candidate_count} preços homologados mais parecidos, em {period}"
     return f"Os {candidate_count} preços mais parecidos, em {period}"
 
 

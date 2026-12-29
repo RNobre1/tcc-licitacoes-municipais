@@ -7,12 +7,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 from django.db import connections, transaction
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from pricing.models import (
@@ -56,11 +58,14 @@ from .estimation import (
     requires_justification,
     resolve_estimation_method,
 )
+from .formatting import format_decimal
 from .money import is_estimate_below_centavo
 from .price_age import is_older_than_one_year, resolve_price_age_reference_date
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .screening_audit import change_screening_decision, record_screening_presentation
 from .search_outcome import (
+    NO_AWARDED_MATCH_MESSAGE,
+    NO_MORE_PAGE_RESULTS_MESSAGE,
     ModelUnavailableError,
     SearchOutcome,
     classify_search_exception,
@@ -74,6 +79,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
 DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 MAX_SCREENING_CANDIDATES = 20
+MAX_SCREENING_PAGES = 5
+AWARDED_FILTER_SCAN_CAP = 200
 MAX_SCREENING_QUERY_LENGTH = 500
 ON_DEMAND_FETCH_MAX_WORKERS = 2
 PAGE_FETCH_BUDGET_SECONDS = 3.0
@@ -164,6 +171,8 @@ class ScreeningSearchResult:
     candidates: list[Any]
     outcome: SearchOutcome
     pncp_failure_count: int = 0
+    has_next_page: bool = False
+    had_raw_matches: bool = False
 
 
 @dataclass(frozen=True)
@@ -407,11 +416,53 @@ def record_screening_query(item, query_text: str, *, is_item_text: bool) -> None
         )
 
 
+def parse_screening_page(raw_page: str | None) -> int:
+    """Parse and clamp the requested screening page number to [1, MAX_SCREENING_PAGES]."""
+    if not raw_page:
+        return 1
+    try:
+        parsed = int(str(raw_page).strip())
+    except ValueError:
+        return 1
+    return max(1, min(parsed, MAX_SCREENING_PAGES))
+
+
+def parse_awarded_only(raw_value: str | None) -> bool:
+    """Return True when the awarded-only filter query parameter is enabled."""
+    return (raw_value or "").strip().lower() in {"1", "true", "on", "yes"}
+
+
+def _build_screening_url(
+    item_id: int,
+    *,
+    query: str | None = None,
+    is_item_text: bool = True,
+    expected_price: Decimal | None = None,
+    awarded_only: bool = False,
+    page: int = 1,
+) -> str:
+    """Build a canonical screening URL preserving active query, price, filter and page."""
+    base = reverse("pricing:screening", args=[item_id])
+    params: list[tuple[str, str]] = []
+    if query and not is_item_text:
+        params.append(("query", query))
+    if expected_price is not None:
+        params.append(("expected_price", format_decimal(expected_price)))
+    if awarded_only:
+        params.append(("awarded_only", "1"))
+    if page > 1:
+        params.append(("page", str(page)))
+    if not params:
+        return base
+    return f"{base}?{urlencode(params, safe=',')}"
+
+
 def search_screening_results(
     query: str,
     *,
     search_fn: Any = None,
     limit: int = MAX_SCREENING_CANDIDATES,
+    max_limit: int = MAX_SCREENING_CANDIDATES,
 ) -> list[Any]:
     """Run the screening semantic search for a composed query under the mandatory date window.
 
@@ -420,7 +471,8 @@ def search_screening_results(
     """
     fn = search_fn or search_function
     date_window = get_screening_date_window()
-    limit = max(0, min(limit, MAX_SCREENING_CANDIDATES))
+    effective_cap = max(0, max_limit)
+    limit = max(0, min(limit, effective_cap))
     return list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
 
 
@@ -437,63 +489,39 @@ def screening_pairs(raw_results: list[Any]) -> list[tuple[Any, Any]]:
     return extracted
 
 
-def run_screening_search(
-    item,
-    expected_price: Decimal | None = None,
-    search_fn: Any = None,
-    limit: int = MAX_SCREENING_CANDIDATES,
-    query_override: str | None = None,
-) -> ScreeningSearchResult:
-    """Run screening semantic search, fetch pending PNCP prices, and classify the outcome."""
+def _is_awarded_candidate(candidate: Any) -> bool:
+    """Return True when the candidate carries a usable awarded unit price."""
+    return as_candidate(candidate).price_kind == "awarded"
+
+
+def _prefetch_and_fetch_pending_prices(
+    extracted_chunk: list[tuple[Any, Any]],
+    *,
+    deadline: float,
+) -> set[Any]:
+    """Prefetch raw_records and fetch pending PNCP awarded prices within the remaining budget."""
     from ingestion.models import PublicItem
-
-    if query_override is None:
-        query = compose_item_query(item)
-    else:
-        query = sanitize_screening_query(query_override)
-    if not query:
-        return ScreeningSearchResult(
-            candidates=[],
-            outcome=SearchOutcome.BLANK_DESCRIPTION,
-            pncp_failure_count=0,
-        )
-
-    try:
-        raw_results = search_screening_results(query, search_fn=search_fn, limit=limit)
-    except Exception as exc:
-        logger.warning(
-            "Screening semantic search failed for item %s",
-            getattr(item, "id", None),
-            exc_info=True,
-        )
-        _invalidate_corpus_index_cache()
-        return ScreeningSearchResult(
-            candidates=[],
-            outcome=classify_search_exception(exc),
-            pncp_failure_count=0,
-        )
-
-    extracted = screening_pairs(raw_results)
 
     db_items = [
         public_item
-        for public_item, _ in extracted
+        for public_item, _ in extracted_chunk
         if isinstance(public_item, PublicItem) and not public_item._state.adding
     ]
     if db_items:
         prefetch_related_objects(db_items, "raw_records")
 
     pncp_failed_keys: set[Any] = set()
+    remaining_budget = deadline - time.monotonic()
     using_default_fetch = fetch_awarded_price_on_demand is _ORIGINAL_FETCH_AWARDED_PRICE_ON_DEMAND
     if using_default_fetch:
         pending_items = [
             public_item
-            for public_item, _ in extracted
+            for public_item, _ in extracted_chunk
             if hasattr(public_item, "pk") and has_pending_result(public_item)
         ]
         items_to_fetch = []
         for public_item in pending_items:
-            if is_fetch_failure_cached(public_item):
+            if is_fetch_failure_cached(public_item) or remaining_budget <= 0:
                 pncp_failed_keys.add(_pncp_item_key(public_item))
             else:
                 items_to_fetch.append(public_item)
@@ -516,7 +544,7 @@ def run_screening_search(
                 executor.submit(_fetch_network_only, public_item): public_item
                 for public_item in items_to_fetch
             }
-            done, not_done = wait(future_to_item, timeout=PAGE_FETCH_BUDGET_SECONDS)
+            done, not_done = wait(future_to_item, timeout=max(0.0, deadline - time.monotonic()))
             executor.shutdown(wait=False, cancel_futures=True)
 
             for future in not_done:
@@ -538,8 +566,14 @@ def run_screening_search(
                     with contextlib.suppress(Exception):
                         apply_fetched_item_result_record(public_item, record)
     else:
-        items_to_fetch = [public_item for public_item, _ in extracted if hasattr(public_item, "pk")]
-        if items_to_fetch:
+        items_to_fetch = [
+            public_item for public_item, _ in extracted_chunk if hasattr(public_item, "pk")
+        ]
+        if items_to_fetch and remaining_budget <= 0:
+            for public_item in items_to_fetch:
+                if has_pending_result(public_item):
+                    pncp_failed_keys.add(_pncp_item_key(public_item))
+        elif items_to_fetch:
             from concurrent.futures import ThreadPoolExecutor, wait
 
             def _run_custom_fetch(public_item):
@@ -557,7 +591,7 @@ def run_screening_search(
                 executor.submit(_run_custom_fetch, public_item): public_item
                 for public_item in items_to_fetch
             }
-            done, not_done = wait(future_to_item, timeout=PAGE_FETCH_BUDGET_SECONDS)
+            done, not_done = wait(future_to_item, timeout=max(0.0, deadline - time.monotonic()))
             executor.shutdown(wait=False, cancel_futures=True)
             for future in not_done:
                 public_item = future_to_item[future]
@@ -579,14 +613,111 @@ def run_screening_search(
                         if is_fetch_failure_cached(public_item):
                             pncp_failed_keys.add(_pncp_item_key(public_item))
 
+    return pncp_failed_keys
+
+
+def _materialize_candidates(extracted_chunk: list[tuple[Any, Any]], *, item_id: int) -> list[Any]:
     candidates: list[Any] = []
-    for public_item, score in extracted:
+    for public_item, score in extracted_chunk:
         if score is not None:
             candidates.append(
-                candidate_from_public_item(public_item, similarity=score, item_id=item.id)
+                candidate_from_public_item(public_item, similarity=score, item_id=item_id)
             )
         else:
             candidates.append(public_item)
+    return candidates
+
+
+def run_screening_search(
+    item,
+    expected_price: Decimal | None = None,
+    search_fn: Any = None,
+    limit: int = MAX_SCREENING_CANDIDATES,
+    query_override: str | None = None,
+    *,
+    page: int = 1,
+    awarded_only: bool = False,
+) -> ScreeningSearchResult:
+    """Run screening semantic search, fetch pending PNCP prices, and classify the outcome."""
+    if query_override is None:
+        query = compose_item_query(item)
+    else:
+        query = sanitize_screening_query(query_override)
+    if not query:
+        return ScreeningSearchResult(
+            candidates=[],
+            outcome=SearchOutcome.BLANK_DESCRIPTION,
+            pncp_failure_count=0,
+        )
+
+    page = max(1, min(page, MAX_SCREENING_PAGES))
+    page_size = max(0, min(limit, MAX_SCREENING_CANDIDATES))
+    offset = (page - 1) * page_size
+    probe = 1 if page < MAX_SCREENING_PAGES else 0
+
+    try:
+        if awarded_only:
+            raw_results = search_screening_results(
+                query,
+                search_fn=search_fn,
+                limit=AWARDED_FILTER_SCAN_CAP,
+                max_limit=AWARDED_FILTER_SCAN_CAP,
+            )
+        elif page == 1:
+            raw_results = search_screening_results(
+                query,
+                search_fn=search_fn,
+                limit=page_size,
+                max_limit=MAX_SCREENING_CANDIDATES,
+            )
+        else:
+            raw_results = search_screening_results(
+                query,
+                search_fn=search_fn,
+                limit=offset + page_size + probe,
+                max_limit=MAX_SCREENING_PAGES * MAX_SCREENING_CANDIDATES + 1,
+            )
+    except Exception as exc:
+        logger.warning(
+            "Screening semantic search failed for item %s",
+            getattr(item, "id", None),
+            exc_info=True,
+        )
+        _invalidate_corpus_index_cache()
+        return ScreeningSearchResult(
+            candidates=[],
+            outcome=classify_search_exception(exc),
+            pncp_failure_count=0,
+        )
+
+    extracted = screening_pairs(raw_results)
+    had_raw_matches = bool(extracted)
+    deadline = time.monotonic() + PAGE_FETCH_BUDGET_SECONDS
+
+    if not awarded_only:
+        page_slice = extracted[offset : offset + page_size]
+        if page == 1:
+            has_next_page = (
+                page < MAX_SCREENING_PAGES and page_size > 0 and len(extracted) >= page_size
+            )
+        else:
+            has_next_page = page < MAX_SCREENING_PAGES and len(extracted) > offset + page_size
+        pncp_failed_keys = _prefetch_and_fetch_pending_prices(page_slice, deadline=deadline)
+        candidates = _materialize_candidates(page_slice, item_id=item.id)
+    else:
+        needed_awarded = offset + page_size + probe
+        awarded_pool: list[Any] = []
+        pncp_failed_keys = set()
+        chunk_size = max(1, page_size)
+        for chunk_start in range(0, len(extracted), chunk_size):
+            chunk = extracted[chunk_start : chunk_start + chunk_size]
+            pncp_failed_keys.update(_prefetch_and_fetch_pending_prices(chunk, deadline=deadline))
+            chunk_candidates = _materialize_candidates(chunk, item_id=item.id)
+            awarded_pool.extend(c for c in chunk_candidates if _is_awarded_candidate(c))
+            if len(awarded_pool) >= needed_awarded:
+                break
+        candidates = awarded_pool[offset : offset + page_size]
+        has_next_page = page < MAX_SCREENING_PAGES and len(awarded_pool) > offset + page_size
 
     ranked = rank_candidates(candidates, expected_price, item.unit)
     outcome = SearchOutcome.FOUND if ranked else SearchOutcome.NO_MATCH
@@ -594,6 +725,8 @@ def run_screening_search(
         candidates=ranked,
         outcome=outcome,
         pncp_failure_count=len(pncp_failed_keys),
+        has_next_page=has_next_page,
+        had_raw_matches=had_raw_matches,
     )
 
 
@@ -1337,6 +1470,10 @@ def screening(request, item_id):
         else None
     )
 
+    current_page = parse_screening_page(request.GET.get("page"))
+    awarded_only = parse_awarded_only(request.GET.get("awarded_only"))
+    start_position = (current_page - 1) * MAX_SCREENING_CANDIDATES + 1
+
     date_window = get_screening_date_window()
 
     search_result = run_screening_search(
@@ -1345,6 +1482,8 @@ def screening(request, item_id):
         search_fn=search_function,
         limit=MAX_SCREENING_CANDIDATES,
         query_override=current_query,
+        page=current_page,
+        awarded_only=awarded_only,
     )
     record_screening_query(item, current_query, is_item_text=is_item_text)
     candidates = search_result.candidates
@@ -1389,7 +1528,11 @@ def screening(request, item_id):
         else None
     )
     searched_period = format_searched_period(
-        date_window, index_range, candidate_count=len(candidates)
+        date_window,
+        index_range,
+        candidate_count=len(candidates),
+        start_position=start_position,
+        awarded_only=awarded_only,
     )
     outcome_message = format_outcome_message(
         outcome,
@@ -1398,6 +1541,11 @@ def screening(request, item_id):
         date_window=date_window,
         index_range=index_range,
     )
+    if outcome == SearchOutcome.NO_MATCH and not candidates and search_result.had_raw_matches:
+        if current_page > 1:
+            outcome_message = NO_MORE_PAGE_RESULTS_MESSAGE
+        elif awarded_only:
+            outcome_message = NO_AWARDED_MATCH_MESSAGE
     pncp_notice = format_pncp_failure_notice(search_result.pncp_failure_count)
     show_partial_corpus_note = bool(
         corpus_info
@@ -1422,6 +1570,39 @@ def screening(request, item_id):
         candidates=candidates,
         proximities=proximities,
         partial_corpus_warned=show_partial_corpus_note,
+        start_position=start_position,
+    )
+
+    has_previous_page = current_page > 1
+    has_next_page = search_result.has_next_page
+    previous_page_url = (
+        _build_screening_url(
+            item.id,
+            query=current_query,
+            is_item_text=is_item_text,
+            expected_price=expected_price,
+            awarded_only=awarded_only,
+            page=current_page - 1,
+        )
+        if has_previous_page
+        else ""
+    )
+    next_page_url = (
+        _build_screening_url(
+            item.id,
+            query=current_query,
+            is_item_text=is_item_text,
+            expected_price=expected_price,
+            awarded_only=awarded_only,
+            page=current_page + 1,
+        )
+        if has_next_page
+        else ""
+    )
+    query_reset_url = _build_screening_url(
+        item.id,
+        expected_price=expected_price,
+        awarded_only=awarded_only,
     )
 
     item_ids = [sibling.id for sibling in procurement.items] if procurement is not None else []
@@ -1454,6 +1635,13 @@ def screening(request, item_id):
             "outcome_message": outcome_message,
             "pncp_notice": pncp_notice,
             "show_partial_corpus_note": show_partial_corpus_note,
+            "current_page": current_page,
+            "has_previous_page": has_previous_page,
+            "has_next_page": has_next_page,
+            "previous_page_url": previous_page_url,
+            "next_page_url": next_page_url,
+            "awarded_only": awarded_only,
+            "query_reset_url": query_reset_url,
         },
     )
 

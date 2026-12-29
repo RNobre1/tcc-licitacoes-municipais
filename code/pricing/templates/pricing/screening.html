@@ -35,9 +35,15 @@
                 <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="opcional">
             </div>
             <button type="submit">Buscar</button>
+            <div class="search-filter">
+                <label class="filter-toggle" for="awarded_only">
+                    <input type="checkbox" id="awarded_only" name="awarded_only" value="1"{% if awarded_only %} checked{% endif %}>
+                    <span>Somente preços homologados</span>
+                </label>
+            </div>
             {% if current_query and not is_item_text %}
                 <p class="query-reset-link">
-                    <a href="{% url 'pricing:screening' item.id %}{% if expected_price is not None %}?expected_price={{ expected_price|format_decimal }}{% endif %}">Voltar ao texto do item</a>
+                    <a href="{% if query_reset_url %}{{ query_reset_url }}{% else %}{% url 'pricing:screening' item.id %}{% if expected_price is not None and awarded_only %}?expected_price={{ expected_price|format_decimal }}&amp;awarded_only=1{% elif expected_price is not None %}?expected_price={{ expected_price|format_decimal }}{% elif awarded_only %}?awarded_only=1{% endif %}{% endif %}">Voltar ao texto do item</a>
                 </p>
             {% endif %}
             {% if query_truncated %}
@@ -59,6 +65,7 @@
 <script src="{% static 'js/failed_action.js' %}" defer></script>
 <script src="{% static 'js/panel_updates.js' %}" defer></script>
 <script src="{% static 'js/one_decision_per_price.js' %}" defer></script>
+<script src="{% static 'js/screening_filter.js' %}" defer></script>
 <p id="action-failed" class="notice" role="alert" hidden>Uma ação ficou sem resposta do sistema. <a href="{{ request.get_full_path }}">Atualize a página</a> para ver o que ficou gravado.</p>
 
 <div class="screening-layout">
@@ -101,6 +108,21 @@
             {% else %}
                 <p class="empty-state">{{ empty_notice.message }}</p>
             {% endif %}
+        {% endif %}
+        {% if has_previous_page or has_next_page %}
+        <nav class="screening-pagination" aria-label="Páginas de resultados">
+            {% if has_previous_page %}
+                <a class="btn-outline" href="{{ previous_page_url }}">Página anterior</a>
+            {% else %}
+                <span class="pagination-spacer" aria-hidden="true"></span>
+            {% endif %}
+            <span class="pagination-status num">Página {{ current_page }}</span>
+            {% if has_next_page %}
+                <a class="btn-outline" href="{{ next_page_url }}">Próxima página</a>
+            {% else %}
+                <span class="pagination-spacer" aria-hidden="true"></span>
+            {% endif %}
+        </nav>
         {% endif %}
     </section>
 

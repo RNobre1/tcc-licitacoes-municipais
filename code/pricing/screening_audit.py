@@ -69,6 +69,7 @@ def build_presentation_content(
     candidates: list[Any],
     proximities: dict[int, str],
     partial_corpus_warned: bool,
+    start_position: int = 1,
 ) -> dict[str, Any]:
     """Return every stored field of a presentation except the instant, the item and the viewer.
 
@@ -100,7 +101,7 @@ def build_presentation_content(
         "candidates": [
             _candidate_entry(position, normalized, proximities[normalized.id])
             for position, normalized in enumerate(
-                (as_candidate(candidate) for candidate in candidates), start=1
+                (as_candidate(candidate) for candidate in candidates), start=start_position
             )
         ],
     }

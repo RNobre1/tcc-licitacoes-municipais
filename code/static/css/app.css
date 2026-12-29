@@ -425,8 +425,48 @@ main.page {
     grid-column: 1 / -1;
 }
 
+.search-filter {
+    grid-column: 1 / -1;
+    margin-top: 0.1rem;
+}
+
+.band-search .filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--river-text);
+}
+
+.band-search .filter-toggle input[type="checkbox"] {
+    width: auto;
+    height: auto;
+    margin: 0;
+    accent-color: var(--ipe);
+    cursor: pointer;
+}
+
 .query-reset-link {
     font-size: 13.5px;
+}
+
+.screening-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.9rem;
+}
+
+.screening-pagination .pagination-status {
+    color: var(--support);
+    font-size: 14px;
+}
+
+.screening-pagination .pagination-spacer {
+    min-width: 1px;
 }
 
 /* Surfaces, buttons and notices */
@@ -1490,6 +1530,7 @@ td[id$="-decision"] button[value="reject"]:hover,
     .band-links,
     .band-actions,
     .band-search button,
+    .screening-pagination,
     td[id$="-decision"] button,
     .out-of-list-decision button,
     .add-item,
