@@ -23,13 +23,19 @@ _HEADER_STYLE, _NUMBER_STYLE = 1, 2
 
 # Characters that XML does not allow: with one of them, Excel refuses the whole file.
 _FORBIDDEN_RE = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+# Excel reads "_x0041_" inside a text as the character of that code, unless it is escaped.
+_ESCAPE_RE = re.compile("_(?=x[0-9A-Fa-f]{4}_)")
 _LONGEST_TEXT = 32767
 
 Cell = str | int | Decimal | None
 
 
 def _clean(text: str) -> str:
-    return " ".join(_FORBIDDEN_RE.sub("", text).split())[:_LONGEST_TEXT]
+    return " ".join(_FORBIDDEN_RE.sub(" ", text).split())[:_LONGEST_TEXT]
+
+
+def _stored(text: str) -> str:
+    return escape(_ESCAPE_RE.sub("_x005F_", text))
 
 
 def _part(body: str) -> str:
@@ -109,7 +115,7 @@ def write_sheet(
         f'<col min="{n}" max="{n}" width="{width}" customWidth="1"/>'
         for n, width in enumerate(widths, start=1)
     )
-    texts = "".join(f'<si><t xml:space="preserve">{escape(text)}</t></si>' for text in shared)
+    texts = "".join(f'<si><t xml:space="preserve">{_stored(text)}</t></si>' for text in shared)
     book = {
         "workbook.xml": (
             f'<workbook xmlns="{_MAIN}" xmlns:r="{_LINKS}"><sheets>'

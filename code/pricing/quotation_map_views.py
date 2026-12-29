@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from pricing import issuance, quotation_map_stamp
+from pricing.canonical_form import CANONICAL_KEYS
 from pricing.court_spreadsheet import render_court_spreadsheet
 from pricing.formatting import format_grouped_price
 from pricing.issuance import QuotationMapIssuanceRefused
@@ -77,16 +78,21 @@ def issue_quotation_map(request, procurement_id: int):
 
 @require_GET
 def quotation_map_download(request, procurement_id: int, version: int, kind: str):
+    k = CANONICAL_KEYS
     if kind not in DOWNLOAD_KINDS:
         raise Http404("Arquivo não disponível.")
     record = get_object_or_404(IssuedQuotationMap, procurement_id=procurement_id, version=version)
     content_type = DOWNLOAD_KINDS[kind]
+    mark = ""
     if kind == "pdf":
         body = bytes(record.pdf_bytes)
     elif kind == "dados":
         body = record.canonical_text.encode("utf-8")
     elif kind == "tribunal":
-        body = render_court_spreadsheet(json.loads(record.canonical_text))
+        payload = json.loads(record.canonical_text)
+        body = render_court_spreadsheet(payload)
+        # The PDF carries a banner, but the court imports the sheet, so the name has to say it.
+        mark = "-demonstracao" if payload[k.PROCESSO][k.DEMONSTRACAO] else ""
     else:
         row = getattr(record, "timestamp", None)
         if row is None:
@@ -97,7 +103,7 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
         "pdf": download_stem(procurement_id, version) + ".pdf",
         "dados": data_file_name(procurement_id, version),
         "carimbo": stamp_file_name(procurement_id, version),
-        "tribunal": download_stem(procurement_id, version) + "-tribunal.xlsx",
+        "tribunal": download_stem(procurement_id, version) + f"-tribunal{mark}.xlsx",
     }
     response["Content-Disposition"] = f'attachment; filename="{names[kind]}"'
     return response

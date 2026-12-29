@@ -85,6 +85,24 @@ def test_characters_that_break_the_file_are_left_out():
     )
 
 
+def test_a_forbidden_character_between_words_does_not_join_them():
+    content = render_court_spreadsheet(
+        {"itens": [_item(nome="", descricao_completa="a\u00e7\u00facar\x02\x0bcristal")]}
+    )
+
+    assert _cells(content)[1][1] == "a\u00e7\u00facar cristal"
+
+
+def test_a_text_that_looks_like_an_escape_of_excel_stays_as_it_was_written():
+    """Excel reads "_x0041_" as the letter A unless the first underscore is escaped."""
+    content = render_court_spreadsheet(
+        {"itens": [_item(nome="", descricao_completa="Cabo_x0041_ preto_x2_")]}
+    )
+
+    texts = zipfile.ZipFile(io.BytesIO(content)).read("/".join(("xl", "sharedStrings.xml")))
+    assert "Cabo_x005F_x0041_ preto_x2_</t>" in texts.decode()
+
+
 def test_a_description_longer_than_a_cell_is_cut_at_the_limit_of_excel():
     content = render_court_spreadsheet({"itens": [_item(nome="", descricao_completa="x" * 40000)]})
 
@@ -119,9 +137,7 @@ def test_the_units_of_the_court_are_known_and_the_others_are_named():
     assert _cells(render_court_spreadsheet({"itens": items}))[2][3] == "CARTELA"
 
 
-@pytest.fixture
-def issued(client, django_user_model):
-    procurement = closed_procurement()
+def _issue(procurement, django_user_model):
     issuance.issue_quotation_map(
         procurement.id,
         user=django_user_model.objects.create(username="emissor"),
@@ -129,6 +145,11 @@ def issued(client, django_user_model):
         render_pdf=lambda document: b"%PDF-1.7",
     )
     return procurement
+
+
+@pytest.fixture
+def issued(client, django_user_model):
+    return _issue(closed_procurement(), django_user_model)
 
 
 @pytest.mark.django_db
@@ -146,6 +167,19 @@ def test_the_spreadsheet_comes_from_the_issued_map_and_not_from_what_changed_lat
     read = read_item_spreadsheet("tribunal.xlsx", response.content)
     assert [(row.quantity, row.unit) for row in read.rows] == [("10", "CAT:UN")]
     assert _cells(response.content)[1][4] == "27,9"
+
+
+@pytest.mark.django_db
+def test_the_name_of_the_file_says_when_the_process_is_a_demonstration(client, django_user_model):
+    procurement = _issue(closed_procurement(demonstration=True), django_user_model)
+
+    response = client.get(
+        reverse("pricing:quotation_map_download", args=[procurement.id, 1, "tribunal"])
+    )
+
+    assert response["Content-Disposition"] == (
+        f'attachment; filename="mapa-de-cotacao-{procurement.id}-v1-tribunal-demonstracao.xlsx"'
+    )
 
 
 @pytest.mark.django_db

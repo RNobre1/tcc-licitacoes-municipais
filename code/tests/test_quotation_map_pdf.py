@@ -733,6 +733,8 @@ def test_the_simple_check_comes_before_the_technical_one(issuer, monkeypatch):
         section.index("SHA-256"),
     ]
     assert order == sorted(order)
+    # The system issues the file without a signature, so the text cannot say that there is one.
+    assert "Se este arquivo estiver assinado" in section
 
 
 def test_pdf_tells_how_to_verify_the_stamp_with_the_name_it_is_downloaded_under(
