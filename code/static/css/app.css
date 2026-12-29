@@ -749,6 +749,17 @@ form.htmx-request button {
     color: var(--support);
 }
 
+.items-sheet > table .department-share {
+    display: block;
+}
+
+.consolidation-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
 .items-sheet > table .num {
     white-space: nowrap;
     font-size: 17px;
@@ -1275,10 +1286,16 @@ td[id$="-decision"] button[value="reject"]:hover,
     grid-column: 1 / -1;
 }
 
+/* The labels with the name of a department may take two lines: the boxes stay on one line. */
+.item-fields [class*="field-share_"] {
+    align-self: end;
+}
+
 @media (min-width: 720px) {
     .item-fields .field-quantity,
     .item-fields .field-unit,
-    .item-fields .field-requesting_department {
+    .item-fields .field-requesting_department,
+    .item-fields [class*="field-share_"] {
         grid-column: span 2;
     }
 }
@@ -1336,6 +1353,44 @@ td[id$="-decision"] button[value="reject"]:hover,
 
 .map-versions small {
     color: var(--support);
+}
+
+.map-signed {
+    margin: 0.6rem 0 0;
+}
+
+.sign-map {
+    display: grid;
+    justify-items: start;
+    gap: 0.6rem;
+    margin-top: 0.7rem;
+}
+
+.sign-map > * {
+    margin: 0;
+}
+
+.sign-map details {
+    width: 100%;
+}
+
+.sign-status:empty {
+    display: none;
+}
+
+.sign-map ol {
+    margin: 0.4rem 0;
+    padding-left: 1.3rem;
+}
+
+.sign-map ol li {
+    list-style: decimal;
+    padding: 0.1rem 0;
+    border: 0;
+}
+
+.sign-map .notice p {
+    margin: 0;
 }
 
 /* Forms */

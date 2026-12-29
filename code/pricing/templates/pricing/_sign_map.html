@@ -1,0 +1,25 @@
+<div class="sign-map" data-sign-map="{{ version.pdf_url }}">
+  <button type="button" class="{% if version.signed_url %}btn-outline{% else %}btn-primary{% endif %}" data-sign hidden>{% if version.signed_url %}Assinar de novo{% else %}Assinar com o certificado digital{% endif %}</button>
+  <p class="sign-status" role="status" data-sign-status></p>
+  <div class="notice notice-warning" data-sign-help hidden>
+    <p><strong>O Assinador Serpro não respondeu neste computador.</strong></p>
+    <ol>
+      <li>Abra o Assinador Serpro. Ele fica perto do relógio do Windows.</li>
+      <li>Se o navegador perguntar, permita o acesso a aplicativos deste computador.</li>
+      <li>Clique em assinar de novo.</li>
+    </ol>
+    <p>Não tem o programa? É gratuito: <a href="https://www.assinadorserpro.estaleiro.serpro.gov.br/downloads" target="_blank" rel="noopener noreferrer">baixar o Assinador Serpro</a>.</p>
+  </div>
+  <details>
+    <summary>Assinou em outro programa? Envie o PDF assinado</summary>
+    <form method="post" action="{{ version.sign_url }}" enctype="multipart/form-data">
+      {% csrf_token %}
+      <div class="form-field">
+        <label for="id_signed_pdf">PDF assinado</label>
+        <input type="file" id="id_signed_pdf" name="signed_pdf" accept=".pdf,application/pdf" required>
+        <small class="field-help">Baixe o PDF desta versão, assine e envie o arquivo assinado aqui.</small>
+      </div>
+      <button type="submit" class="btn-outline">Enviar PDF assinado</button>
+    </form>
+  </details>
+</div>

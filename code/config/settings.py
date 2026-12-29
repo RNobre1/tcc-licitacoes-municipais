@@ -59,7 +59,8 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-SYSTEM_NAME = "Sistema de apoio à fase preparatória"
+SYSTEM_NAME = "Equipara"
+SYSTEM_DESCRIPTION = "Sistema de apoio à fase preparatória"
 
 TEMPLATES = [
     {

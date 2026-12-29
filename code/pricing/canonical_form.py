@@ -37,8 +37,8 @@ if TYPE_CHECKING:
     from pricing.provenance import PriceProvenance
 
 CANONICAL_FORM_NAME = "mapa-de-cotacao"
-# 2: the winning supplier of each price.
-CANONICAL_FORM_VERSION = 2
+# 2: the winning supplier of each price. 3: the quantity of each department of an item.
+CANONICAL_FORM_VERSION = 3
 PNCP_SOURCE_TEXT = (
     "contratações públicas similares registradas no Portal Nacional de "
     "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
@@ -89,6 +89,7 @@ class CanonicalKeys:
     UNIDADE = "unidade"
     CODIGO_UNIDADE = "codigo_unidade"
     SECRETARIA = "secretaria"
+    QUANTIDADES_POR_SECRETARIA = "quantidades_por_secretaria"
     METODO_EFETIVO = "metodo_efetivo"
     ORIGEM_METODO = "origem_metodo"
     JUSTIFICATIVA_TROCA_METODO = "justificativa_troca_metodo"
@@ -373,6 +374,7 @@ def _build_calculation_core(
     price_survey: Any,
     items: Sequence[Any],
     item_summaries: Mapping[int, Any],
+    form_version: int | None = None,
 ) -> tuple[dict[str, Any], Decimal, dict[int, Decimal], dict[int, Decimal]]:
     k = CANONICAL_KEYS
     started_at = getattr(price_survey, "started_at", None)
@@ -414,6 +416,10 @@ def _build_calculation_core(
                 }
             )
 
+        shares = [
+            {k.SECRETARIA: share.department, k.QUANTIDADE: _decimal_to_simple_str(share.quantity)}
+            for share in getattr(item, "department_shares", ())
+        ]
         serialized_items.append(
             {
                 k.NUMERO: index,
@@ -424,6 +430,7 @@ def _build_calculation_core(
                 k.UNIDADE: _unit_display_name(str(item.unit)),
                 k.CODIGO_UNIDADE: str(item.unit),
                 k.SECRETARIA: str(item.requesting_department or ""),
+                **({k.QUANTIDADES_POR_SECRETARIA: shares} if shares else {}),
                 k.METODO_EFETIVO: _pt_method(getattr(summary, "effective_method", "")),
                 k.ORIGEM_METODO: _pt_method_source(getattr(summary, "method_source", "")),
                 k.JUSTIFICATIVA_TROCA_METODO: str(
@@ -445,7 +452,7 @@ def _build_calculation_core(
     map_total = round_centavo(map_total)
     core_payload: dict[str, Any] = {
         k.FORMA: CANONICAL_FORM_NAME,
-        k.VERSAO_FORMA: CANONICAL_FORM_VERSION,
+        k.VERSAO_FORMA: CANONICAL_FORM_VERSION if form_version is None else form_version,
         k.PESQUISA_INICIADA_EM: _format_utc_z(started_at),
         k.PESQUISA_ENCERRADA_EM: _format_utc_z(closed_at),
         k.PROCESSO: {
@@ -480,13 +487,19 @@ def compute_calculation_fingerprint(
     price_survey: Any,
     items: Sequence[Any],
     item_summaries: Mapping[int, Any],
+    form_version: int | None = None,
 ) -> str:
-    """Hash calculation data excluding version, salt, issued_at, responsible, and provenance."""
+    """Hash calculation data excluding version, salt, issued_at, responsible, and provenance.
+
+    To compare with an issued map, pass the form version of that map: a newer form is not a
+    change in the survey.
+    """
     core_payload, _, _, _ = _build_calculation_core(
         procurement=procurement,
         price_survey=price_survey,
         items=items,
         item_summaries=item_summaries,
+        form_version=form_version,
     )
     core_bytes = serialize_canonical_json(core_payload)
     return hashlib.sha256(core_bytes).hexdigest()

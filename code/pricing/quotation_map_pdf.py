@@ -50,6 +50,7 @@ from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
 from pricing.money import format_estimated_money
 from pricing.provenance import SupplierKind
+from procurement.models import department_label
 
 ATTACHMENT_NAME = "dados-da-pesquisa.json"
 PDF_VARIANT = "pdf/a-3u"
@@ -58,7 +59,7 @@ FONT_DIR = Path(settings.BASE_DIR, "static", "vendor", "atkinson-hyperlegible-ne
 TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
-DEMONSTRATION_BANNER = "DEMONSTRAÇÃO — sem valor administrativo"
+DEMONSTRATION_BANNER = "DEMONSTRAÇÃO: sem valor administrativo"
 _ROUNDING_NOTE_BY_RULE: Mapping[str, str] = {
     ROUND_DOWN: (  # rounding-exempt: wording table keyed by Decimal rounding rule
         "Média e mediana aparecem truncadas; o valor exato está no arquivo de dados anexado."
@@ -279,6 +280,10 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "description": item[k.DESCRICAO_COMPLETA],
         "quantity": _number(item[k.QUANTIDADE]),
         "unit": item[k.UNIDADE],
+        "department_shares": "; ".join(
+            f"{department_label(share[k.SECRETARIA])}: {_number(share[k.QUANTIDADE])}"
+            for share in item.get(k.QUANTIDADES_POR_SECRETARIA, ())
+        ),
         "estimated_unit_value": _estimated_money(item[k.VALOR_UNITARIO_ESTIMADO]),
         "total_value": _estimated_money(item[k.VALOR_TOTAL]),
         "prices": [_price_row(entry) for entry in item[k.PRECOS]],
@@ -291,6 +296,8 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "method_source": _wording(item[k.ORIGEM_METODO], _METHOD_SOURCE_BY_SLUG),
         "method_change_justification": _text(item[k.JUSTIFICATIVA_TROCA_METODO]),
         "set_justification": _text(item[k.JUSTIFICATIVA_CONJUNTO]),
+        # With few prices there is no criterion, and so no band.
+        "has_band": band is not None,
         "band_lower": _money_at(band[k.INFERIOR_EXIBICAO], places) if band else NOT_INFORMED,
         "band_upper": _money_at(band[k.SUPERIOR_EXIBICAO], places) if band else NOT_INFORMED,
     }
@@ -312,7 +319,8 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "procurement_object": procurement[k.OBJETO],
         "demonstration": procurement[k.DEMONSTRACAO],
         "banner": DEMONSTRATION_BANNER,
-        "footer": f"Versão {version} · resumo {short_digest}",
+        "footer": f"Emitido pelo sistema {settings.SYSTEM_NAME}. Versão {version}. "
+        f"SHA-256 {short_digest}",
         "version": version,
         "timezone_note": _timezone_note(document.issued_at),
         "issued_at": _instant_br(document.issued_at),

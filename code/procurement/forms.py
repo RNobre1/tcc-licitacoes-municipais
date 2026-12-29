@@ -7,7 +7,7 @@ from config.numbers import BRAZILIAN_NUMBER_HINT, parse_brazilian_decimal
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import unit_label_sort_key
 from pricing.formatting import format_decimal
-from procurement.models import Procurement, RequestedItem
+from procurement.models import QUANTITY_LIMIT, Procurement, RequestedItem
 
 # Derived from the maximum item description length in the evaluation set's ground truth,
 # rounded up to the next multiple of 100. Advises without blocking submission.
@@ -140,6 +140,34 @@ class RequestedItemForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["unit"].choices = [("", "Selecione a unidade"), *get_unit_choices()]
+        # A consolidated item has one quantity for each department, and its own is their sum.
+        self._shares = {
+            f"share_{share.pk}": share
+            for share in (self.instance.department_shares if self.instance.pk else ())
+        }
+        if self._shares:
+            del self.fields["quantity"], self.fields["requesting_department"]
+            for name, share in self._shares.items():
+                self.fields[name] = PtBrQuantityField(
+                    label=f"Quantidade, {share.label}", initial=share.quantity
+                )
+
+    def clean(self) -> dict:
+        cleaned = super().clean()
+        quantities = [cleaned.get(name) for name in self._shares]
+        if quantities and None not in quantities and sum(quantities) >= QUANTITY_LIMIT:
+            self.add_error(next(iter(self._shares)), "A soma das quantidades excede o limite.")
+        return cleaned
+
+    def save(self, commit: bool = True) -> RequestedItem:
+        for name, share in self._shares.items():
+            share.quantity = self.cleaned_data[name]
+        if self._shares:
+            self.instance.quantity = sum(share.quantity for share in self._shares.values())
+        item = super().save(commit)
+        for share in self._shares.values():
+            share.save(update_fields=["quantity"])
+        return item
 
     def focus_first_error(self) -> None:
         """Mark the first field with an error for autofocus, so the browser shows it."""

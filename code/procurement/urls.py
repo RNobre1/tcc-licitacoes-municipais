@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import import_views, views
+from . import consolidation_views, import_views, views
 
 app_name = "procurement"
 
@@ -14,6 +14,11 @@ urlpatterns = [
         "procurements/<int:procurement_id>/import/confirm/",
         import_views.item_import_confirm,
         name="item_import_confirm",
+    ),
+    path(
+        "procurements/<int:procurement_id>/consolidation/",
+        consolidation_views.item_consolidation,
+        name="item_consolidation",
     ),
     path("items/<int:item_id>/edit/", views.item_edit, name="item_edit"),
     path("items/<int:item_id>/delete/", views.item_delete, name="item_delete"),

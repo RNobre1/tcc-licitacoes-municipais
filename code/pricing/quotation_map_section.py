@@ -11,7 +11,7 @@ from pricing.court_spreadsheet import units_outside_the_court_list
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, PendingRequirement
 from pricing.formatting import format_survey_instant
 from pricing.issuance import IssueBlocker, find_issue_blockers, quotation_map_change_notice
-from pricing.models import IssuedQuotationMap, PriceSurvey
+from pricing.models import IssuedQuotationMap, PriceSurvey, SignedQuotationMap
 from pricing.quotation_map_stamp import timestamp_state
 from pricing.views import ProcurementEstimationSummary, can_close_price_survey
 
@@ -29,6 +29,9 @@ class QuotationMapVersion:
     court_url: str
     stamp_label: str
     stamp_url: str | None
+    signed_at: str = ""
+    signed_url: str = ""
+    sign_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -61,7 +64,9 @@ def _stamp(record: IssuedQuotationMap) -> tuple[str, str | None]:
     return state.label, url
 
 
-def _version_row(record: IssuedQuotationMap) -> QuotationMapVersion:
+def _version_row(
+    record: IssuedQuotationMap, signed: SignedQuotationMap | None, *, is_latest: bool
+) -> QuotationMapVersion:
     procurement_id = record.procurement_id
     stamp_label, stamp_url = _stamp(record)
     return QuotationMapVersion(
@@ -79,6 +84,16 @@ def _version_row(record: IssuedQuotationMap) -> QuotationMapVersion:
         ),
         stamp_label=stamp_label,
         stamp_url=stamp_url,
+        signed_at=format_survey_instant(signed.received_at) if signed else "",
+        signed_url=reverse(
+            "pricing:quotation_map_download", args=[procurement_id, record.version, "assinado"]
+        )
+        if signed
+        else "",
+        # An older version stays as it is: what goes to the process is the latest one.
+        sign_url=reverse("pricing:signed_quotation_map", args=[procurement_id, record.version])
+        if is_latest
+        else "",
     )
 
 
@@ -127,6 +142,17 @@ def build_quotation_map_section(
         .order_by("-version")
     )
     latest = records[0] if records else None
+    # In the order they came, so the last signed file of each version is the one that stays.
+    signed = (
+        {
+            copy.issued_map_id: copy
+            for copy in SignedQuotationMap.objects.filter(issued_map__in=records)
+            .defer("pdf_bytes")
+            .order_by("id")
+        }
+        if records
+        else {}
+    )
     blockers = find_issue_blockers(price_survey, summary)
     can_issue = not blockers and can_close_price_survey(price_survey, summary)
     return QuotationMapSection(
@@ -142,6 +168,9 @@ def build_quotation_map_section(
             summary=summary,
             latest=latest,
         ),
-        versions=tuple(_version_row(record) for record in records),
+        versions=tuple(
+            _version_row(record, signed.get(record.pk), is_latest=record is latest)
+            for record in records
+        ),
         court_unit_notice=_court_unit_notice(latest),
     )

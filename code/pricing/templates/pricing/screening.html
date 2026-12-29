@@ -22,7 +22,7 @@
             {% if rest %}<p class="band-specification">{{ rest }}</p>{% endif %}
             {% endwith %}
         {% endif %}
-        <p class="band-facts"><strong>{{ item.quantity|grouped_decimal }}</strong> {{ item.unit|unit_display }}{% if item.requesting_department %}, {{ item.requesting_department }}{% endif %}</p>
+        <p class="band-facts"><strong>{{ item.quantity|grouped_decimal }}</strong> {{ item.unit|unit_display }}{% if item.requesting_department or item.department_shares %}, {% include "procurement/_department_shares.html" %}{% endif %}</p>
     </div>
     <div class="band-search">
         <form method="get" action="{% url 'pricing:screening' item.id %}">

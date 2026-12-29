@@ -280,7 +280,7 @@ def test_canonical_document_rounding_all_four_statuses_and_no_floats():
     _assert_keys_ascii_no_accents(parsed)
 
     assert parsed["forma"] == CANONICAL_FORM_NAME == "mapa-de-cotacao"
-    assert parsed["versao_forma"] == CANONICAL_FORM_VERSION == 2
+    assert parsed["versao_forma"] == CANONICAL_FORM_VERSION == 3
     assert parsed["versao"] == 2
     assert re.fullmatch(r"[0-9a-f]{64}", parsed["sal"])
     assert parsed["sal"] != json.loads(doc2.canonical_bytes.decode("utf-8"))["sal"]
@@ -443,7 +443,7 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
 
     expected_obj = {
         "forma": "mapa-de-cotacao",
-        "versao_forma": 2,
+        "versao_forma": 3,
         "sal": "0123456789abcdef" * 4,
         "versao": 1,
         "emitido_em": "2026-11-01T13:00:00Z",
@@ -563,7 +563,7 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
 
     assert doc.canonical_bytes == expected_bytes
     assert (
-        doc.canonical_sha256 == "722c6778fc17e63c927a9316764f68a888993f0fe0f661fb8b730fa7a1ad0529"
+        doc.canonical_sha256 == "3af98c8c9876348c4288a0a9222292bb4995e871140d6cb1dae24f7c25b5e467"
     )
 
 

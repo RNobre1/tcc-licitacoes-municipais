@@ -1,0 +1,1 @@
+{% load pricing_extras %}{% for share in item.department_shares %}{{ share.label }}: {{ share.quantity|grouped_decimal }}{% if not forloop.last %}; {% endif %}{% empty %}{{ item.requesting_department }}{% endfor %}

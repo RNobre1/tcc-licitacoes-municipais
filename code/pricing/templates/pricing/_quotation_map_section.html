@@ -1,4 +1,4 @@
-<section id="quotation-map" class="paper-card quotation-map-card">
+{% load static %}<section id="quotation-map" class="paper-card quotation-map-card">
   <h2>Mapa de cotação</h2>
 
   {% if quotation_map.change_notice %}
@@ -36,6 +36,11 @@
         {% if version.stamp_url %}<a href="{{ version.stamp_url }}">Baixar carimbo</a>{% endif %}
       </span>
       <small>{{ version.stamp_label|capfirst }}. Resumo SHA-256 começa em <code>{{ version.digest_prefix }}</code></small>
+      {% if version.signed_url %}
+      <p class="map-signed"><strong>PDF assinado, guardado em {{ version.signed_at }}.</strong> <a href="{{ version.signed_url }}">Baixar PDF assinado</a><br>
+      <small>Para conferir a assinatura, envie o arquivo em <a href="https://validar.iti.gov.br" target="_blank" rel="noopener noreferrer">validar.iti.gov.br</a>.</small></p>
+      {% endif %}
+      {% if version.sign_url %}{% include "pricing/_sign_map.html" %}{% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -46,3 +51,4 @@
   <p class="survey-status">Nenhuma versão emitida.</p>
   {% endif %}
 </section>
+{% if quotation_map.versions %}<script src="{% static 'js/sign_map.js' %}" defer></script>{% endif %}

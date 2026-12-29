@@ -399,6 +399,42 @@ class IssuedQuotationMap(models.Model):
         raise ImmutableIssuedQuotationMapError(IMMUTABLE_ISSUED_MAP_MESSAGE)
 
 
+class SignedQuotationMap(models.Model):
+    """Append-only copy of an issued map signed with the certificate of the person (RF27).
+
+    The issued version never changes. A new signed file goes beside the older ones, and the last
+    one counts.
+    """
+
+    issued_map = models.ForeignKey(
+        IssuedQuotationMap,
+        on_delete=models.PROTECT,
+        related_name="signed_copies",
+    )
+    pdf_bytes = models.BinaryField()
+    pdf_sha256 = models.CharField(max_length=64)
+    received_at = models.DateTimeField(auto_now_add=True)
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="signed_quotation_maps",
+    )
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        return f"SignedQuotationMap issued_map={self.issued_map_id}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not self._state.adding:
+            raise ImmutableIssuedQuotationMapError(IMMUTABLE_ISSUED_MAP_MESSAGE)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise ImmutableIssuedQuotationMapError(IMMUTABLE_ISSUED_MAP_MESSAGE)
+
+
 class QuotationMapTimestamp(models.Model):
     """OpenTimestamps proof of one issued quotation map.
 
