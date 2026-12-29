@@ -93,9 +93,19 @@ $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $shortcut.TargetPath = $browser
 $shortcut.Arguments = "--user-data-dir=`"$data`" --no-first-run --no-default-browser-check $address/"
 $shortcut.Save()
-powercfg /change standby-timeout-ac 0
-powercfg /change hibernate-timeout-ac 0
-Write-Host 'Atalho "Pesquisa de preços" na área de trabalho. Na tomada, o notebook não dorme mais.'
+Write-Host 'Atalho "Pesquisa de preços" criado na área de trabalho.'
+$awake = 'powercfg /change standby-timeout-ac 0 && powercfg /change hibernate-timeout-ac 0'
+cmd.exe /c "($awake) >nul 2>&1"
+$changed = $LASTEXITCODE -eq 0
+if (-not $changed) {
+    Write-Host 'O Windows vai pedir permissão para o notebook não dormir na tomada: clique em Sim.'
+    try { $changed = (Start-Process cmd.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList "/c $awake").ExitCode -eq 0 } catch { }
+}
+if ($changed) {
+    Write-Host 'Na tomada, o notebook não dorme mais.'
+} else {
+    Write-Host 'Falta uma coisa à mão: em Configurações, Sistema, Energia, escolha Nunca suspender na tomada.' -ForegroundColor Yellow
+}
 
 $dpi = (Get-ItemProperty 'HKCU:\Control Panel\Desktop\WindowMetrics' -ErrorAction SilentlyContinue).AppliedDPI
 if (-not $dpi) { $dpi = 96 }
