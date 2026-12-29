@@ -387,8 +387,40 @@ def test_accepted_candidate_from_page_1_appears_in_out_of_list_on_page_2(client,
 
     html = response.content.decode()
     _assert_unique_ids_and_safe_html(html)
-    assert "Aceitos em outra busca" in html
+    assert "Aceitos fora desta lista" in html
     assert f'id="out-of-list-candidate-{public_items[0].pk}"' in html
+
+
+def test_pages_do_not_repeat_or_skip_a_price_when_ties_change_order_with_the_limit(
+    client, monkeypatch
+):
+    """Equal descriptions have equal scores, and the index orders a tie differently for each limit.
+
+    Seen in the real collection on 2026-12-29: 24 of 52 items repeated or skipped a price.
+    """
+    item = _make_item()
+    pool = _make_candidates(110, item_id=item.id)
+    recorded_limits: list[int] = []
+
+    def tied_search(*, query, date_window, limit):
+        recorded_limits.append(limit)
+        head, tied = pool[:15], pool[15:]
+        turn = limit % len(tied)
+        return (head + tied[turn:] + tied[:turn])[:limit]
+
+    monkeypatch.setattr(views, "search_function", tied_search)
+    _stub_corpus(monkeypatch, count=len(pool))
+    url = reverse("pricing:screening", args=[item.id])
+
+    pages = [
+        [c.id for c in client.get(url, {"page": str(number)}).context["candidates"]]
+        for number in range(1, views.MAX_SCREENING_PAGES + 1)
+    ]
+
+    assert [len(page) for page in pages] == [20] * 5
+    assert pages[0] == [c.id for c in tied_search(query="", date_window=None, limit=20)]
+    shown = [candidate_id for page in pages for candidate_id in page]
+    assert len(set(shown)) == len(shown) == 100
 
 
 # --- Awarded-only filter tests --------------------------------------------------------------
@@ -550,6 +582,40 @@ def test_awarded_only_still_fetches_pending_pncp_prices_and_includes_resolved_it
     assert response.context["candidates"][0].price_kind == "awarded"
     # Honest notice that 1 pending candidate could not be queried at PNCP
     assert response.context["pncp_notice"] != ""
+
+
+@pytest.mark.parametrize(
+    ("missing", "sentence"),
+    [
+        (1, "Falta consultar no PNCP o resultado de 1 candidato."),
+        (3, "Falta consultar no PNCP o resultado de 3 candidatos."),
+    ],
+)
+def test_awarded_only_notice_does_not_say_that_the_missing_ones_are_on_the_list(
+    client, monkeypatch, missing, sentence
+):
+    """With the filter on, a candidate that PNCP did not answer about is not on the screen."""
+    cache.clear()
+    item = _make_item()
+    pending = [_make_pending_public_item(67100 + i) for i in range(missing)]
+    known = _make_public_item(67200, awarded="21.00")
+    scored = [
+        ScoredPublicItem(item=pi, score=0.95 - i * 0.01) for i, pi in enumerate([*pending, known])
+    ]
+    _stub_search(monkeypatch, scored)
+
+    def fail(public_item, timeout=2.0, fetch_fn=None):
+        raise RuntimeError("PNCP unavailable")
+
+    monkeypatch.setattr(views, "fetch_item_results_network", fail)
+    url = reverse("pricing:screening", args=[item.id])
+
+    filtered = client.get(url, {"awarded_only": "1"}).content.decode()
+    assert sentence in filtered
+    assert "com o preço estimado" not in filtered
+
+    cache.clear()
+    assert "com o preço estimado" in client.get(url).content.decode()
 
 
 def test_awarded_only_respects_page_fetch_budget_across_scanned_chunks(client, monkeypatch):

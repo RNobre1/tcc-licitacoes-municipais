@@ -43,7 +43,7 @@
             </div>
             {% if current_query and not is_item_text %}
                 <p class="query-reset-link">
-                    <a href="{% if query_reset_url %}{{ query_reset_url }}{% else %}{% url 'pricing:screening' item.id %}{% if expected_price is not None and awarded_only %}?expected_price={{ expected_price|format_decimal }}&amp;awarded_only=1{% elif expected_price is not None %}?expected_price={{ expected_price|format_decimal }}{% elif awarded_only %}?awarded_only=1{% endif %}{% endif %}">Voltar ao texto do item</a>
+                    <a href="{{ query_reset_url }}">Voltar ao texto do item</a>
                 </p>
             {% endif %}
             {% if query_truncated %}
@@ -131,7 +131,7 @@
 
         {% if out_of_list_candidates %}
         <section id="out-of-list-accepted" class="paper-card out-of-list-accepted" aria-labelledby="out-of-list-accepted-heading">
-            <h2 id="out-of-list-accepted-heading">Aceitos em outra busca</h2>
+            <h2 id="out-of-list-accepted-heading">Aceitos fora desta lista</h2>
             <ul class="out-of-list-list" hx-sync="this:queue all">
                 {% for candidate in out_of_list_candidates %}
                 <li id="out-of-list-candidate-{{ candidate.id }}" class="out-of-list-item">

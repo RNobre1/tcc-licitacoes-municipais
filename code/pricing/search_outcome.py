@@ -52,6 +52,19 @@ PNCP_FAILURE_PLURAL = (
     "Atualize a página em alguns minutos."
 )
 
+# With the filter on, a candidate without an answer from PNCP is not on the list.
+PNCP_MISSING_SINGULAR = (
+    "Falta consultar no PNCP o resultado de 1 candidato. "
+    "Se ele tiver preço homologado, entra nesta lista. "
+    "Atualize a página para continuar a consulta."
+)
+
+PNCP_MISSING_PLURAL = (
+    "Falta consultar no PNCP o resultado de {count} candidatos. "
+    "Os que tiverem preço homologado entram nesta lista. "
+    "Atualize a página para continuar a consulta."
+)
+
 OUTCOME_SENTENCES: dict[SearchOutcome, str] = {
     SearchOutcome.FOUND: "",
     SearchOutcome.NO_MATCH: (
@@ -201,10 +214,12 @@ def format_searched_period(
     return f"Os {candidate_count} preços mais parecidos, em {period}"
 
 
-def format_pncp_failure_notice(count: int) -> str:
+def format_pncp_failure_notice(count: int, *, awarded_only: bool = False) -> str:
     """Format the PNCP awarded-price lookup failure notice, or empty string if count <= 0."""
     if count <= 0:
         return ""
+    if awarded_only:
+        return PNCP_MISSING_SINGULAR if count == 1 else PNCP_MISSING_PLURAL.format(count=count)
     if count == 1:
         return PNCP_FAILURE_SINGULAR
     return PNCP_FAILURE_PLURAL.format(count=count)

@@ -647,7 +647,7 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
     }
     assert resp.context["estimate"].counted_candidate_ids == {9104, 9101}
     assert resp.context["out_of_list_accepted_count"] == 1
-    assert "Aceitos em outra busca" in html
+    assert "Aceitos fora desta lista" in html
     assert "Papel sulfite A4 fora da lista" in html
 
     panel = re.search(r'<section id="estimate-panel".*?</section>', html, re.S).group(0)
