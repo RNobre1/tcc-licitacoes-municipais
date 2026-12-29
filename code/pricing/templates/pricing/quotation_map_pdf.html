@@ -139,7 +139,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
           <strong>{{ p.agency }}</strong><br>
           CNPJ <span class="nowrap">{{ p.agency_cnpj }}</span><br>
           {{ p.buying_unit }}<br>
-          {{ p.municipality }}/{{ p.state }} · {{ p.modality }}
+          {{ p.municipality }}/{{ p.state }}, {{ p.modality }}
         </td>
         <td>
           {% if p.supplier_name %}<strong>{{ p.supplier_name }}</strong>{% endif %}
@@ -173,7 +173,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     <dt>Mediana</dt><dd>{{ item.median }}</dd>
     <dt>Menor valor</dt><dd>{{ item.min_value }}</dd>
     <dt>Método</dt><dd>{{ item.method }} ({{ item.method_source }})</dd>
-    <dt>Faixa do critério</dt><dd>de {{ item.band_lower }} a {{ item.band_upper }}</dd>
+    <dt>Faixa do critério</dt><dd>{% if item.has_band %}de {{ item.band_lower }} a {{ item.band_upper }}{% else %}não se aplica{% endif %}</dd>
     <dt>Preços contados</dt><dd>{{ item.count_screening }} na triagem; {{ item.count_calculation }} no cálculo</dd>
     <dt>Justificativa do método</dt><dd>{{ item.method_change_justification }}</dd>
     <dt>Justificativa do conjunto</dt><dd>{{ item.set_justification }}</dd>
@@ -181,18 +181,17 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 </div>
 {% endfor %}
 
-<h2>4. Como conferir este documento</h2>
-<p><strong>Quem assinou e se algo mudou depois.</strong> Se este arquivo estiver assinado, envie-o em <a href="https://validar.iti.gov.br">https://validar.iti.gov.br</a>, o validador do Instituto Nacional de Tecnologia da Informação. Ele reconhece a assinatura feita com certificado digital ICP-Brasil, mostra quem assinou e avisa se o arquivo mudou depois da assinatura.</p>
-<p><strong>De onde veio cada preço.</strong> Abra o endereço do PNCP que está na linha do preço. A página do portal mostra a compra e o resultado.</p>
-<div class="muted">
-<h3>Para auditoria técnica</h3>
-<p>Os dados da pesquisa vão anexados a este PDF, no arquivo <strong>{{ attachment_name }}</strong> (forma {{ form }}, versão {{ form_version }}). O número abaixo é a impressão digital desse arquivo: qualquer mudança nos dados dá outro número.</p>
-<p class="keep"><strong>Resumo SHA-256:</strong> {{ sha256 }}</p>
-<ol>
-  <li>Extraia o anexo e calcule o SHA-256 dele. O resultado tem de ser idêntico ao número acima.</li>
-  <li>Para provar a data, use o carimbo de tempo <strong>{{ stamp_name }}</strong>, baixado no sistema, por exemplo com <code>ots verify -f {{ attachment_name }} {{ stamp_name }}</code>. Ele se confirma algumas horas depois da emissão.</li>
-</ol>
-</div>
+<h2>4. Verificação de autenticidade</h2>
+<dl>
+  <dt>Assinatura digital</dt>
+  <dd>Quando assinado com certificado digital ICP-Brasil, este documento pode ser verificado em <a href="https://validar.iti.gov.br">https://validar.iti.gov.br</a>, do Instituto Nacional de Tecnologia da Informação, que identifica o signatário e informa alteração posterior à assinatura.</dd>
+  <dt>Procedência dos preços</dt>
+  <dd>O quadro de cada item indica o endereço do registro de cada preço no Portal Nacional de Contratações Públicas.</dd>
+  <dt>Dados da pesquisa</dt>
+  <dd>Arquivo {{ attachment_name }}, anexo a este PDF (formato {{ form }}, versão {{ form_version }}).<br>SHA-256: {{ sha256 }}</dd>
+  <dt>Carimbo de tempo</dt>
+  <dd>Arquivo {{ stamp_name }}, disponível no sistema. Comprova que os dados existiam na data de emissão. Verificação, algumas horas após a emissão: <code>ots verify -f {{ attachment_name }} {{ stamp_name }}</code></dd>
+</dl>
 
 </body>
 </html>

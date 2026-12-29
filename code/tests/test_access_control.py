@@ -122,6 +122,7 @@ def test_login_page_renders_portuguese_form_without_authenticated_nav(anonymous_
 
     assert '<html lang="pt-br">' in html
     assert f"<title>Entrar — {settings.SYSTEM_NAME}</title>" in html
+    assert settings.SYSTEM_DESCRIPTION in html
     assert '<form method="post"' in html
     assert 'name="csrfmiddlewaretoken"' in html
     assert "Usuário" in html
