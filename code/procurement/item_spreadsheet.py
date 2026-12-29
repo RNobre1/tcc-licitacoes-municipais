@@ -57,6 +57,11 @@ _HEADERS: dict[str, tuple[str, ...]] = {
 
 # A title with one of these is about money, even when it also says "quantidade".
 _MONEY_WORDS = frozenset({"valor", "vlr", "vl", "preco", "custo", "unitario", "unit", "r"})
+_QUANTITY_WORDS = frozenset(_HEADERS["quantity"])
+# What may stand beside them in the title of the requested quantity.
+_QUANTITY_COMPANIONS = frozenset(
+    {"total", "geral", "de", "a", "ser", "licitar", "licitada", "estimada", "solicitada", "pedida"}
+)
 _FIELD_NAMES = {
     "name": "nome",
     "description": "descrição",
@@ -233,27 +238,31 @@ def _titled(titles: Sequence[str], field: str) -> list[int]:
     return []
 
 
-def _is_total_quantity(title: str) -> bool:
-    """A quantity word, "total" and nothing else: "Valor total (qtd x unit.)" is money."""
-    quantity = set(_HEADERS["quantity"])
-    for words in (set(_plain(title).split()), set(_plain(title, notes=True).split())):
-        if "total" in words and words & quantity and words <= quantity | {"total", "geral", "de"}:
-            return True
-    return False
+def _quantity_words(title: str) -> set[str] | None:
+    """Words of a title that names the requested quantity, or None when it says anything else.
+
+    The list is closed: "quantidade por caixa" and "quantidade entregue" are other quantities.
+    """
+    notes = set(_plain(title, notes=True).split())
+    if notes & _MONEY_WORDS:
+        return None
+    for words in (set(_plain(title).split()), notes):
+        if words & _QUANTITY_WORDS and words <= _QUANTITY_WORDS | _QUANTITY_COMPANIONS:
+            return words
+    return None
 
 
 def _quantity_columns(titles: Sequence[str]) -> list[int]:
-    """The column with the total quantity, when there is one, or every column with a quantity.
+    """The column with the total quantity, when there is one, or every column about a quantity.
 
     A list gathered from several departments has one quantity for each of them, all with nearly the
     same title. Reading the first would save the part of one department in silence.
     """
-    totals = [column for column, title in enumerate(titles) if _is_total_quantity(title)]
+    totals = [c for c, title in enumerate(titles) if "total" in (_quantity_words(title) or ())]
     if totals:
         return totals
-    quantity = set(_HEADERS["quantity"])
     words = [set(_plain(title, notes=True).split()) for title in titles]
-    return [c for c, own in enumerate(words) if own & quantity and not own & _MONEY_WORDS]
+    return [c for c, own in enumerate(words) if own & _QUANTITY_WORDS and not own & _MONEY_WORDS]
 
 
 def _continues_without_title(
@@ -261,16 +270,15 @@ def _continues_without_title(
 ) -> bool:
     """Whether one title covers several columns of numbers, as a merged title does.
 
-    Only the first of them has the text. A loose note beside the quantity does not count.
+    Only the first of them has the text. A note in words beside the quantity does not count.
     """
-
-    def numbers(index: int) -> int:
-        cells = (cells[index].strip() for _line, cells in below if index < len(cells))
-        return sum(cell.replace(".", "").replace(",", "").isdigit() for cell in cells)
-
-    following = column + 1
-    untitled = following >= len(titles) or not titles[following].strip()
-    return untitled and numbers(following) * 2 >= max(numbers(column), 1)
+    titled = (index for index in range(column + 1, len(titles)) if titles[index].strip())
+    end = next(titled, None)
+    return any(
+        cell.strip().replace(".", "").replace(",", "").isdigit()
+        for _line, cells in below
+        for cell in cells[column + 1 : end]
+    )
 
 
 def _has_the_columns(titles: Sequence[str]) -> bool:
@@ -298,9 +306,13 @@ def _choose_columns(
         if columns:
             chosen[field] = columns[0]
     title = titles[chosen["quantity"]]
-    if not _is_total_quantity(title) and _continues_without_title(
-        titles, chosen["quantity"], below
-    ):
+    words = _quantity_words(title)
+    if words is None:
+        raise SpreadsheetRefused(
+            f"a coluna “{title}” não parece ser a quantidade pedida. Dê o título “Quantidade” à "
+            "coluna certa e tente de novo."
+        )
+    if "total" not in words and _continues_without_title(titles, chosen["quantity"], below):
         raise SpreadsheetRefused(
             f"a coluna “{title}” continua em colunas sem título ao lado, com números. Dê o título "
             "“Quantidade total” à que vale, ou apague as outras."

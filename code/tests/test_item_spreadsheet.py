@@ -233,6 +233,8 @@ def test_more_than_one_quantity_without_a_total_is_refused_by_name(header):
         "Valor total da quantidade",
         "Total (Qtde x R$)",
         "Custo total por quantidade",
+        "Quantidade total (R$)",
+        "Qtd total (valor)",
         "Total",
     ],
 )
@@ -258,6 +260,42 @@ def test_one_title_over_several_quantities_is_refused():
     # The advice of the message works.
     rows[0] = ("Descrição", "Und", "", "", "Quantidade total")
     assert _rows("a.xlsx", xlsx(rows))[0].quantity == "30"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Qtd. mínima por pedido",
+        "Quantidade por caixa",
+        "Quantidade já entregue",
+        "Qtd. em estoque",
+        "Quantidade de parcelas",
+    ],
+)
+def test_another_kind_of_quantity_is_never_read(title):
+    rows = [("Descrição", "Und", "SEMED", "SEMSA", "Total", title), ("Papel", "UN", 10, 20, 30, 5)]
+
+    with pytest.raises(SpreadsheetRefused, match="não parece ser a quantidade pedida") as refused:
+        read_item_spreadsheet("a.xlsx", xlsx(rows))
+    assert title in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "title", ["Quantidade estimada", "Qtde. solicitada", "Quantidade a licitar", "QUANT."]
+)
+def test_the_usual_names_of_the_requested_quantity_are_read(title):
+    rows = [("Descrição", "Und", title), ("Papel", "UN", 10)]
+
+    assert _rows("a.xlsx", xlsx(rows))[0].quantity == "10"
+
+
+def test_a_merged_title_over_departments_is_refused_even_when_most_cells_are_blank():
+    header = ("Descrição", "Und", "Quantidade", "", "", "Observação")
+    items = [(f"Item {n}", "UN", 10, "", "", "") for n in range(1, 6)]
+    items[3] = ("Item 4", "UN", 10, "", 7, "")
+
+    with pytest.raises(SpreadsheetRefused, match="continua em colunas sem título"):
+        read_item_spreadsheet("a.xlsx", xlsx([header, *items]))
 
 
 def test_a_loose_note_beside_the_quantity_is_no_problem():
