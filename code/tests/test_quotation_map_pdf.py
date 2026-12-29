@@ -747,6 +747,16 @@ def test_the_document_names_the_system_that_issued_it(issuer, monkeypatch, setti
     assert f"Emitido pelo sistema Nome Fictício. Versão 1. SHA-256 {digest}" in captured[-1]
 
 
+def test_the_first_page_has_the_brand_beside_the_title(issuer, monkeypatch, settings):
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    before_the_process = captured[-1].split("<strong>Processo:</strong>", 1)[0]
+    assert f'aria-label="{settings.SYSTEM_NAME}"' in before_the_process
+    assert captured[-1].count("<svg") == 1
+
+
 def test_an_item_without_a_criterion_band_says_that_it_does_not_apply(issuer, monkeypatch):
     captured = _capture_html(monkeypatch)
     procurement = closed_procurement(prices=("27.8000", "28.0000"))

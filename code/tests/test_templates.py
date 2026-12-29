@@ -91,3 +91,34 @@ def test_app_css_includes_s8_1_layout_contrast_and_print_rules():
     assert "min-width: 254px;" in css
     assert "@media print" in css
     assert "attr(href)" in css
+
+
+# The brand
+
+BRAND = Path(settings.BASE_DIR, "templates", "brand", "wordmark.svg")
+ICON = Path(settings.BASE_DIR, "static", "brand", "icon.svg")
+
+
+def test_the_header_shows_the_brand_with_the_name_for_who_does_not_see_it():
+    rendered = _render_base()
+
+    (link,) = re.findall(r'<a href="[^"]*" class="brand">.*?</a>', rendered, re.DOTALL)
+    assert f'<svg role="img" aria-label="{settings.SYSTEM_NAME}"' in link
+
+
+def test_the_word_that_was_drawn_is_the_name_of_the_system():
+    """The letters are outlines: with another name in the settings, they have to be drawn again."""
+    assert f'data-word="{settings.SYSTEM_NAME}"' in BRAND.read_text()
+
+
+def test_the_icon_of_the_tab_is_the_same_mark():
+    rendered = _render_base()
+    assert re.search(
+        r'<link rel="icon" href="[^"]*brand/icon[^"]*\.svg" type="image/svg\+xml">', rendered
+    )
+
+    marks = [
+        re.findall(r'data-part="(\w+)" d="([^"]+)"', path.read_text()) for path in (BRAND, ICON)
+    ]
+    assert marks[0] == marks[1]
+    assert [part for part, _drawing in marks[0]] == ["stem", "equals"]
