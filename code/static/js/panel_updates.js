@@ -74,9 +74,18 @@
         }
     });
 
+    /* HTMX stops the whole line at a waiting button that left the page. This happens when the answer
+       of a price was lost, the person clicks it again, and the answer of another price brings its
+       stamp. The answer of that click will repaint the price. Repainting a stamp removes no button. */
+    function isWaitingButton(target) {
+        var form = target.closest("form.is-waiting");
+        return target.tagName === "BUTTON" && form && !form.querySelector(".htmx-request");
+    }
+
     document.addEventListener("htmx:oobBeforeSwap", function (event) {
         /* The description belongs only to the price of this answer, so no newer one replaces it. */
-        if (stale && !event.detail.target.id.endsWith("-description")) {
+        var older = stale && !event.detail.target.id.endsWith("-description");
+        if (older || isWaitingButton(event.detail.target)) {
             event.detail.shouldSwap = false;
         }
     });

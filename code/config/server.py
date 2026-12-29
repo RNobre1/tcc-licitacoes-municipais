@@ -1,4 +1,5 @@
 import os
+import sys
 
 import waitress
 
@@ -37,12 +38,28 @@ def build_waitress_options(env=None, debug=None) -> dict:
     }
 
 
+def run_first_search() -> None:
+    """Search once before answering: the first search loads the model and takes some 15 seconds.
+
+    The server starts even when it fails, because the other pages do not need the search.
+    """
+    from pricing import views
+
+    try:
+        views.search_function(
+            query="papel sulfite A4", date_window=views.get_screening_date_window(), limit=1
+        )
+    except Exception as error:
+        print(f"The first search failed: {type(error).__name__}", file=sys.stderr)
+
+
 def main() -> None:
     from django.conf import settings
 
     from config.wsgi import application
 
     options = build_waitress_options(debug=settings.DEBUG)
+    run_first_search()
     waitress.serve(application, **options)
 
 

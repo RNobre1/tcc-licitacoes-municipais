@@ -225,3 +225,35 @@ def test_waitress_rejects_oversized_request_body():
 
         server.trigger.pull_trigger(_stop_server)
         thread.join(timeout=2)
+
+
+def _started_server(monkeypatch, search):
+    """Run `main` with the search and Waitress replaced; return the calls in order."""
+    import waitress
+
+    from config import server
+
+    calls = []
+
+    def recorded_search(*args, **kwargs):
+        calls.append("search")
+        return search()
+
+    monkeypatch.setattr(pricing_views, "search_function", recorded_search)
+    monkeypatch.setattr(waitress, "serve", lambda *args, **kwargs: calls.append("serve"))
+    with override_settings(DEBUG=False):
+        server.main()
+    return calls
+
+
+def test_the_server_answers_only_after_the_first_search(monkeypatch):
+    """The first search loads the model and takes some 15 seconds: nobody should wait for it."""
+    assert _started_server(monkeypatch, lambda: []) == ["search", "serve"]
+
+
+def test_the_server_starts_even_when_the_first_search_fails(monkeypatch, capsys):
+    def broken():
+        raise ConnectionError("qdrant is down")
+
+    assert _started_server(monkeypatch, broken) == ["search", "serve"]
+    assert "ConnectionError" in capsys.readouterr().err

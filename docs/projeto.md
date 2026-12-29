@@ -251,9 +251,10 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 27/12/2026, só para orientar a leitura:
+O caminho crítico em 28/12/2026, só para orientar a leitura:
 
-1. Fazer a sessão do R3 em 29/12, com o ensaio do autor em 28/12. As telas
+1. Configurar o notebook da servidora e fazer o ensaio do autor em 29/12. A
+   sessão do R3 vem depois do ensaio aprovado, em 29 ou 30/12. As telas
    definitivas entram antes dela, e a versão congela até o fim do campo (C47).
    A página de cronômetro, o sorteio dos palpites (C33) e a tela de cadastro dos itens
    (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os

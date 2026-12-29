@@ -688,6 +688,26 @@ def test_a_repeated_click_on_a_waiting_price_does_not_stop_the_line(client, monk
     assert "form.is-waiting button" in Path(finders.find("css/app.css")).read_text()
 
 
+def test_a_waiting_button_is_not_replaced_by_the_answer_of_another_price(client, monkeypatch):
+    """The answer of an accepted price was lost, so the page still shows its button. The person
+    clicks it again, and the answer of another price brings its stamp while the click waits its
+    turn. HTMX stops the whole line at a waiting button that is no longer on the page."""
+    item = _make_item()
+    _serve(monkeypatch, [])
+
+    html = _get(client, "pricing:screening", item.id)
+
+    assert "js/panel_updates.js" in html
+    script = Path(finders.find("js/panel_updates.js")).read_text()
+    handler = _between(script, '"htmx:oobBeforeSwap"', "htmx:oobAfterSwap")
+    assert "isWaitingButton(event.detail.target)" in handler
+    assert 'closest("form.is-waiting")' in script
+    # A stamp still follows the calculation: if the waiting click fails, nothing else repaints it.
+    assert 'target.tagName === "BUTTON"' in script
+    # A click already sent has its own answer on the way, and that one may be the older of the two.
+    assert '!form.querySelector(".htmx-request")' in script
+
+
 def test_a_button_works_from_the_moment_it_is_painted(client, monkeypatch):
     """HTMX waits 20 ms by default before it takes over the new buttons. A click in between sent the
     form the plain way, and the browser left the page for the bare answer of the decision."""

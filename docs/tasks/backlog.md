@@ -6,7 +6,7 @@ As pendências **não** são repetidas em `docs/projeto.md` nem na especificaç�
 requisitos: os dois apontam para cá. Lista duplicada envelhece em um dos lados e
 ninguém descobre qual.
 
-Última revisão: 27/12/2026.
+Última revisão: 28/12/2026.
 
 **Prazo e prioridade, pelo autor em 08/12.** O TCC I terminou no fim de 2026.2:
 não tem entrega formal, e a orientação lança a nota no sistema acadêmico
@@ -43,8 +43,9 @@ A orientação devolve o PDF inteiro, com retorno, até 02/01/2027. A próxima
 reunião é em 12/01/2027. A meta do autor é o sistema fechar a pesquisa (C37)
 até 12/01, para a servidora começar o teste de campo em meados de janeiro.
 
-**Sessão do R3 marcada para 29/12, pelo autor em 27/12**, com o ensaio dele em
-28/12. A servidora já usa nela as telas definitivas, e a versão congela até o fim
+**Ensaio do autor e notebook da servidora em 29/12, pelo autor em 28/12.** A
+sessão do R3, marcada antes para 29/12, vem depois do ensaio aprovado: no mesmo
+dia ou em 30/12, a confirmar pelo autor. A servidora já usa nela as telas definitivas, e a versão congela até o fim
 do teste de campo (C47).
 
 ## Como ler

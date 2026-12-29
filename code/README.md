@@ -59,6 +59,15 @@ make serve         # runs check-deploy, collectstatic --noinput, and starts Wait
 
 The public URL points at the loopback port of `make serve`. Never use `manage.py runserver` when exposed, because it logs the full request line with the query string (and runs without the production WSGI configuration). Note that the login throttle checks and updates the backoff counter around password verification without serializing concurrent login requests across Waitress's worker threads (default `4`), so up to ~4 concurrent guesses can pass one throttle window.
 
+### Two files to double-click
+
+For a session with the user, two files in `deploy/` do the setup, with messages in Portuguese:
+
+- `start-system.command`, on the Mac: starts the two containers, connects Tailscale and publishes the port with `tailscale serve`, runs `make serve` and tests the address. Its menu opens the rehearsal stopwatch and creates the account of the user. Leaving it turns off only what it turned on: a container or a connection that was already on stays on. It refuses to start while the price base is being updated, and a second window does not open while the first one starts. The server log goes to `~/Library/Logs/tcc-system.log`.
+- `setup-notebook.bat`, on the Windows notebook: installs Tailscale from the official site after checking its signature, joins the private network with the approval of the owner's phone, finds the Mac, creates a desktop shortcut with a browser profile of its own, and keeps the notebook awake on power. It holds no address and no key, and it can run again at any time.
+
+The server runs one search before it answers, because the first one loads the model.
+
 ## Public Data Ingestion
 
 Fetch one window of procurement data from the public PNCP API, then measure it:
@@ -362,7 +371,7 @@ Every colour of the pages is a variable at the top of `static/css/app.css`. The 
 
 Two small scripts serve the layout, and the pages work without them: `static/js/band_height.js` tells the stylesheet how tall the item band is, and `static/js/open_linked_details.js` opens the "Adicionar item" form when a link points to it.
 
-Three others keep the screening page truthful. `static/js/panel_updates.js` ignores an answer older than the one already on the panel (each carries the instant its data was read, in `X-Read-At`) and keeps the text typed in the panel when a decision repaints it. `static/js/failed_action.js` covers a dropped connection: a click that gets no answer in 20 seconds, or an error, shows a notice instead of looking like nothing happened. `static/js/one_decision_per_price.js` takes one click per price until its answer arrives, because a repeated click on a waiting price stopped the HTMX queue and lost the decisions behind it. Refused actions (`pricing/refusal.html`) and the 403, 404 and 500 pages are in Portuguese and link back to the process or to the list.
+Three others keep the screening page truthful. `static/js/panel_updates.js` ignores an answer older than the one already on the panel (each carries the instant its data was read, in `X-Read-At`) and keeps the text typed in the panel when a decision repaints it. `static/js/failed_action.js` covers a dropped connection: a click that gets no answer in 20 seconds, or an error, shows a notice instead of looking like nothing happened. `static/js/one_decision_per_price.js` takes one click per price until its answer arrives, because a repeated click on a waiting price stopped the HTMX queue and lost the decisions behind it. For the same reason, `panel_updates.js` never lets the answer of another price replace a button that waits its turn. Refused actions (`pricing/refusal.html`) and the 403, 404 and 500 pages are in Portuguese and link back to the process or to the list.
 
 The selection criterion was a self-contained stylesheet with no CDN dependency, rather than simply avoiding a frontend build step. The federal government design system (`@govbr-ds/core`) can load without a build step, but its intended appearance depends on Rawline fonts and Font Awesome assets loaded from a CDN. Vendoring those assets would make govbr-ds a viable option later.
 
