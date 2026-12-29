@@ -120,6 +120,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Limiar do R3 (C32) | Razão das médias geométricas do tempo por item abaixo de 0,80 no intervalo de 95%, com a regra de três desfechos do R1; o "sem preço" entra com o tempo até a desistência |
 | Intervalo, blocos e amostra do R3 (C42) | Intervalo t sobre o logaritmo do tempo, com a variância de dentro de cada relatório e condição; blocos de até três itens; 40 itens sorteados em proporção aos relatórios. Decidido em 22/12 |
 | Ordem dos blocos do R3 (C43) | Uma moeda só para a sessão inteira: os blocos se alternam sempre, com no máximo três itens seguidos da mesma condição. Decidido em 23/12 |
+| Cadastro dos itens no R3 (C48) | Fora do tempo nas duas ferramentas: os itens já estão cadastrados quando a contagem começa; a busca é livre nas duas. Decidido em 29/12, antes da sessão |
 | Limites das faixas de comparabilidade (C15) | 0,80 e 0,60, como escolha de projeto: o ajuste não distingue nenhum dos 25 pares testados. Decidido em 23/12 |
 | Registro da triagem (D33) | A lista mostrada, na ordem, e o histórico de cada decisão, com quem decidiu e com o preço esperado, só no banco do Mac. Decidido em 23/12 |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
