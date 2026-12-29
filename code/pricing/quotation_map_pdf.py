@@ -102,7 +102,7 @@ _METHOD_SOURCE_WORDING: Mapping[EstimationMethodSource, str] = {
 _SUPPLIER_WORDING: Mapping[SupplierKind, str] = {
     SupplierKind.COMPANY: "",
     SupplierKind.NATURAL_PERSON: "Pessoa física, identificada no registro do PNCP",
-    SupplierKind.FOREIGN: "Fornecedor estrangeiro",
+    SupplierKind.FOREIGN: "Fornecedor estrangeiro, identificado no registro do PNCP",
     SupplierKind.NOT_INFORMED: "não informado no registro",
 }
 # The canonical form stores Portuguese slugs; these tables are read from the same enums.
@@ -193,7 +193,7 @@ def _wording(value: str | None, table: Mapping[str, str]) -> str:
 
 
 def _cnpj(digits: str) -> str:
-    if len(digits) != 14 or not digits.isdigit():
+    if len(digits) != 14 or not digits.isalnum():
         return digits
     return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"
 

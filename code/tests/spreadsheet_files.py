@@ -18,7 +18,7 @@ def _column(index: int) -> str:
     return name
 
 
-def _sheet(rows, shared: list[str] | None) -> str:
+def _sheet(rows, shared: list[str] | None, hidden_rows=()) -> str:
     body = []
     for number, row in enumerate(rows, start=1):
         cells = []
@@ -34,16 +34,23 @@ def _sheet(rows, shared: list[str] | None) -> str:
                 if value not in shared:
                     shared.append(value)
                 cells.append(f'<c r="{ref}" t="s"><v>{shared.index(value)}</v></c>')
-        body.append(f'<row r="{number}">{"".join(cells)}</row>')
+        hidden = ' hidden="1"' if number in hidden_rows else ""
+        body.append(f'<row r="{number}"{hidden}>{"".join(cells)}</row>')
     return f'<worksheet xmlns="{_MAIN}"><sheetData>{"".join(body)}</sheetData></worksheet>'
 
 
-def xlsx(*sheets, shared_strings: bool = True) -> bytes:
-    """A workbook with the given sheets; Excel keeps the texts in a shared table by default."""
+def xlsx(*sheets, shared_strings: bool = True, names=(), hidden=(), hidden_rows=()) -> bytes:
+    """A workbook with the given sheets; Excel keeps the texts in a shared table by default.
+
+    `names` titles the sheets in order; `hidden` holds the numbers of the hidden ones.
+    """
     shared: list[str] | None = [] if shared_strings else None
-    pages = [_sheet(rows, shared) for rows in sheets]
-    names = "".join(
-        f'<sheet name="Plan{n}" sheetId="{n}" r:id="rId{n}"/>' for n in range(1, len(pages) + 1)
+    pages = [_sheet(rows, shared, hidden_rows) for rows in sheets]
+    titles = dict(enumerate(names, start=1))
+    entries = "".join(
+        f'<sheet name="{titles.get(n, f"Plan{n}")}" sheetId="{n}" r:id="rId{n}"'
+        f"{' state="hidden"' if n in hidden else ''}/>"
+        for n in range(1, len(pages) + 1)
     )
     links = "".join(
         f'<Relationship Id="rId{n}" Type="{_REL}/worksheet" Target="worksheets/sheet{n}.xml"/>'
@@ -53,7 +60,7 @@ def xlsx(*sheets, shared_strings: bool = True) -> bytes:
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "xl/workbook.xml",
-            f'<workbook xmlns="{_MAIN}" xmlns:r="{_REL}"><sheets>{names}</sheets></workbook>',
+            f'<workbook xmlns="{_MAIN}" xmlns:r="{_REL}"><sheets>{entries}</sheets></workbook>',
         )
         archive.writestr(
             "xl/_rels/workbook.xml.rels",

@@ -140,6 +140,31 @@ def test_a_second_click_on_import_does_not_save_twice(client, procurement):
     assert len(_saved(procurement)) == 2
 
 
+def test_an_item_typed_meanwhile_is_not_taken_for_the_import(client, procurement):
+    """The number of items matches what an import that already happened would give."""
+    payload = _payload(_upload(client, procurement, PAPER).content.decode())
+    RequestedItem.objects.create(
+        procurement=procurement, description="Outro", quantity=1, unit="CAT:UN"
+    )
+
+    html = _confirm(client, procurement, payload).content.decode()
+
+    assert "mudaram enquanto" in html
+    assert "pode já estar na lista" in html
+    assert len(_saved(procurement)) == 1
+
+
+def test_a_second_tab_with_another_file_of_the_same_size_is_not_lost(client, procurement):
+    first = _payload(_upload(client, procurement, PAPER).content.decode())
+    second = _payload(_upload(client, procurement, PEN).content.decode())
+
+    _confirm(client, procurement, first)
+    response = _confirm(client, procurement, second)
+
+    assert response.status_code == 200
+    assert "mudaram enquanto" in response.content.decode()
+
+
 def test_items_added_meanwhile_ask_for_a_new_check(client, procurement):
     payload = _payload(_upload(client, procurement, PAPER).content.decode())
     for _ in range(2):
@@ -189,6 +214,20 @@ def test_a_row_can_be_left_out(client, procurement):
     assert len(_saved(procurement)) == 1
 
 
+def test_a_row_left_out_stays_out_while_another_is_fixed(client, procurement):
+    html = _upload(client, procurement, PAPER, NO_QUANTITY, WRONG_UNIT).content.decode()
+
+    html = _submit(
+        client, procurement, html, **{"row-3-quantity": "5", "row-3-skip": "on"}
+    ).content.decode()
+    assert "1 linha precisa de correção" in html
+    assert re.search(r'name="row-3-skip"[^>]* checked', html)
+
+    response = _submit(client, procurement, html, **{"row-4-unit": "CAT:UN"})
+    assert response.status_code == 302
+    assert [row[0] for row in _saved(procurement)] == ["Papel A4", "Lápis"]
+
+
 def test_leaving_every_row_out_imports_nothing_and_says_so(client, procurement):
     payload = _payload(_upload(client, procurement, NO_QUANTITY).content.decode())
 
@@ -205,6 +244,10 @@ def test_a_file_that_cannot_be_read_says_why_on_the_process_page(client, procure
     section = re.search(r'<details id="import-items".*?</details>', html, re.S).group(0)
     assert "Salve a planilha como Excel (.xlsx) ou CSV" in section
     assert re.match(r'<details id="import-items"[^>]* open', section)
+    # The page opens at its top, so the answer has to land on the section.
+    address = reverse("procurement:item_import", args=[procurement.id])
+    assert f'action="{address}#import-items"' in section
+    assert 'role="alert"' in section
     assert _saved(procurement) == []
 
 
@@ -263,6 +306,27 @@ def test_importing_after_the_research_was_closed_follows_the_rule_of_a_new_item(
     assert _confirm(client, procurement, payload).status_code == 302
     html = client.get(reverse("procurement:detail", args=[procurement.id])).content.decode()
     assert "a pesquisar" in html
+
+
+def test_a_whole_list_with_an_unknown_unit_can_be_fixed_at_once(client, procurement):
+    rows = [("", "", f"Item {n}", "", f"Descrição {n}", n, "Fardinho") for n in range(1, 401)]
+    html = _upload(client, procurement, *rows).content.decode()
+
+    response = _submit(
+        client, procurement, html, **{f"row-{line}-unit": "CAT:UN" for line in range(2, 402)}
+    )
+
+    assert response.status_code == 302
+    assert len(_saved(procurement)) == 400
+
+
+def test_the_page_says_which_sheet_was_read_and_that_rows_were_hidden(client, procurement):
+    content = xlsx([PRICE_DATABASE_HEADER, PAPER, PEN], names=("Itens da SEMED",), hidden_rows=(3,))
+
+    html = _upload(client, procurement, content=content).content.decode()
+
+    assert "aba “Itens da SEMED”" in html
+    assert "1 linha estava oculta na planilha" in html
 
 
 def test_five_hundred_items_fit_in_one_import(client, procurement):

@@ -72,6 +72,57 @@ def test_the_first_sheet_with_the_columns_is_used():
     assert len(_rows("a.xlsx", content)) == 1
 
 
+def test_a_hidden_sheet_is_not_read():
+    draft = [PRICE_DATABASE_HEADER, ("", "", "Rascunho", "", "Rascunho", 999, "UN")]
+
+    read = read_item_spreadsheet(
+        "a.xlsx", xlsx(draft, [PRICE_DATABASE_HEADER, PAPER], hidden=(1,), names=("Velho", "Novo"))
+    )
+
+    assert [row.name for row in read.rows] == ["Papel A4"]
+    assert read.sheet == "Novo"
+
+
+def test_items_in_more_than_one_sheet_are_refused_by_name():
+    content = xlsx(
+        [PRICE_DATABASE_HEADER, PAPER], [PRICE_DATABASE_HEADER, PEN], names=("Lote 1", "Lote 2")
+    )
+
+    with pytest.raises(SpreadsheetRefused, match="“Lote 1”, “Lote 2”"):
+        read_item_spreadsheet("a.xlsx", content)
+
+
+def test_an_empty_model_before_the_items_is_skipped():
+    content = xlsx([PRICE_DATABASE_HEADER], [PRICE_DATABASE_HEADER, PAPER])
+
+    assert [row.name for row in _rows("a.xlsx", content)] == ["Papel A4"]
+
+
+def test_hidden_rows_are_read_and_counted():
+    """A filter left on would take items away in silence; the page says they were hidden."""
+    read = read_item_spreadsheet(
+        "a.xlsx", xlsx([PRICE_DATABASE_HEADER, PAPER, PEN, (), PAPER], hidden_rows=(3, 4))
+    )
+
+    assert len(read.rows) == 3
+    assert read.hidden_rows == 1
+
+
+def test_a_true_or_false_cell_is_not_a_number():
+    good = xlsx([("Descrição", "Quantidade", "Unidade"), ("Papel", 1, "UN")])
+    source = zipfile.ZipFile(io.BytesIO(good)).read("xl/worksheets/sheet1.xml")
+    content = _with_part(
+        good, "xl/worksheets/sheet1.xml", source.replace(b'<c r="B2">', b'<c r="B2" t="b">')
+    )
+
+    assert _rows("a.xlsx", content)[0].quantity == "VERDADEIRO"
+
+
+def test_a_csv_without_a_column_is_not_blamed_on_its_quotes():
+    with pytest.raises(SpreadsheetRefused, match="não achei as colunas"):
+        read_item_spreadsheet("a.csv", 'Descrição,Unidade\n"Papel, branco",UN\n'.encode())
+
+
 def test_a_description_that_is_missing_falls_back_to_the_shorter_one_and_then_to_the_name():
     rows = [
         PRICE_DATABASE_HEADER,
@@ -270,6 +321,9 @@ def test_one_title_over_several_quantities_is_refused():
         "Quantidade já entregue",
         "Qtd. em estoque",
         "Quantidade de parcelas",
+        "Quantidade (SEMED)",
+        "Quantidade (por caixa)",
+        "Qtd (entregue)",
     ],
 )
 def test_another_kind_of_quantity_is_never_read(title):

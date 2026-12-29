@@ -524,6 +524,35 @@ def test_a_natural_person_is_only_pointed_to_the_registry(issuer, monkeypatch):
     assert "123.456.789-01" not in rows
 
 
+def test_a_cnpj_with_letters_is_printed_with_its_marks():
+    assert quotation_map_pdf._cnpj("12ABC34501DE35") == "12.ABC.345/01DE-35"
+
+
+def test_a_high_price_stays_inside_its_column(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+    _issue_real(closed_procurement(prices=("850000.00", "851234.56", "1250000.00")), issuer)
+    document = HTML(
+        string=captured[-1], url_fetcher=BundledFontFetcher(quotation_map_pdf.FONT_DIR)
+    ).render()
+
+    checked = 0
+    stack = [(page._page_box, None) for page in document.pages]
+    while stack:
+        box, cell = stack.pop()
+        if type(box).__name__ == "TableCellBox":
+            cell = box
+        text = getattr(box, "text", None)
+        if (
+            cell is not None
+            and isinstance(text, str)
+            and text in ("R$ 850.000,00", "R$ 1.250.000,00")
+        ):
+            assert box.position_x + box.width <= cell.position_x + cell.border_width(), text
+            checked += 1
+        stack.extend((child, cell) for child in getattr(box, "children", ()))
+    assert checked >= 2
+
+
 def test_a_price_without_supplier_says_so(issuer, monkeypatch):
     rows = _price_rows_html(issuer, monkeypatch, niFornecedor=None, nomeRazaoSocialFornecedor=None)
 

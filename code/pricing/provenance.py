@@ -51,7 +51,14 @@ PNCP_MODALITY_NAMES: dict[int, str] = {
 
 DISCARD_CANDIDATE_ACTION_HINT = "Ação: descartar o candidato na triagem."
 # The registered name of an individual entrepreneur may carry the CPF of the owner.
-_CPF_IN_NAME_RE = re.compile(r"(?<![\d.])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
+# People type it in many ways, with dots, spaces, dashes or the word "CPF" before it.
+_CPF_IN_NAME_RE = re.compile(
+    r"(?:\bC\.?P\.?F\.?[\s:.\-–]*)?"
+    r"(?<!\d)\d{3}[\s.]*\d{3}[\s.]*\d{3}[\s./\-–]*\d{2}(?!\d)",
+    re.IGNORECASE,
+)
+# Fourteen characters; since July 2026 the first twelve may be letters.
+_CNPJ_RE = re.compile(r"[0-9A-Z]{12}[0-9]{2}")
 
 
 class SupplierKind(StrEnum):
@@ -63,7 +70,7 @@ class SupplierKind(StrEnum):
 
 @dataclass(frozen=True)
 class Supplier:
-    """Who won the item. Only a company has a CNPJ; a natural person is never named."""
+    """Who won the item. Only a company is named; anyone who may be a natural person is not."""
 
     kind: SupplierKind
     name: str = ""
@@ -201,8 +208,9 @@ def _resolve_modality_name(pub_obj: dict[str, Any], fallback_modality: int) -> s
 
 
 def _supplier_name(value: Any) -> str:
-    name = _CPF_IN_NAME_RE.sub(" ", str(value or ""))
-    return " ".join(name.split()).strip(" -–")
+    name = " ".join(str(value or "").split())
+    without_cpf, cut = _CPF_IN_NAME_RE.subn(" ", name)
+    return " ".join(without_cpf.split()).strip(" .:-–") if cut else name
 
 
 def resolve_supplier(result: dict[str, Any]) -> Supplier:
@@ -212,15 +220,15 @@ def resolve_supplier(result: dict[str, Any]) -> Supplier:
     registry link identifies them. Either sign of a natural person is enough to hide them.
     """
     kind = str(result.get("tipoPessoa") or "").strip().upper()
-    raw_document = str(result.get("niFornecedor") or "")
-    digits = re.sub(r"\D", "", raw_document)
-    name = _supplier_name(result.get("nomeRazaoSocialFornecedor"))
-    if kind == "PF" or (len(digits) == 11 and kind != "PE"):
+    document = re.sub(r"[^0-9A-Z]", "", str(result.get("niFornecedor") or "").upper())
+    if kind == "PF" or re.fullmatch(r"\d{11}", document):
         return Supplier(SupplierKind.NATURAL_PERSON)
     if kind == "PE":
-        return Supplier(SupplierKind.FOREIGN, name)
-    if len(digits) == 14:
-        return Supplier(SupplierKind.COMPANY, name, digits)
+        # The PNCP does not say whether a foreign supplier is a company or a person.
+        return Supplier(SupplierKind.FOREIGN)
+    if _CNPJ_RE.fullmatch(document):
+        name = _supplier_name(result.get("nomeRazaoSocialFornecedor"))
+        return Supplier(SupplierKind.COMPANY, name, document)
     return Supplier(SupplierKind.NOT_INFORMED)
 
 

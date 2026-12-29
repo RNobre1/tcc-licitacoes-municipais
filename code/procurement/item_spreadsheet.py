@@ -58,9 +58,10 @@ _HEADERS: dict[str, tuple[str, ...]] = {
 # A title with one of these is about money, even when it also says "quantidade".
 _MONEY_WORDS = frozenset({"valor", "vlr", "vl", "preco", "custo", "unitario", "unit", "r"})
 _QUANTITY_WORDS = frozenset(_HEADERS["quantity"])
-# What may stand beside them in the title of the requested quantity.
+# What may stand beside them, in parentheses or not, in the title of the requested quantity.
 _QUANTITY_COMPANIONS = frozenset(
     {"total", "geral", "de", "a", "ser", "licitar", "licitada", "estimada", "solicitada", "pedida"}
+    | {"un", "und", "unid", "unidades"}
 )
 _FIELD_NAMES = {
     "name": "nome",
@@ -91,10 +92,19 @@ class SpreadsheetRow:
 
 @dataclass(frozen=True)
 class ItemSpreadsheet:
-    """The items and, for each field, the title of the column they came from."""
+    """The items, the title of the column each field came from, and what the file had hidden."""
 
     rows: list[SpreadsheetRow]
     titles: dict[str, str]
+    sheet: str = ""
+    hidden_rows: int = 0
+
+
+@dataclass(frozen=True)
+class _Sheet:
+    name: str
+    rows: list[tuple[int, list[str]]]
+    hidden_lines: frozenset[int] = frozenset()
 
 
 _BROKEN_QUOTES = (
@@ -149,7 +159,8 @@ class _Workbook:
             raise SpreadsheetRefused(_UNREADABLE)
         return ElementTree.fromstring(data)
 
-    def sheets(self) -> Iterator[list[tuple[int, list[str]]]]:
+    def sheets(self) -> Iterator[_Sheet]:
+        """The sheets a person sees when the file is open, in order."""
         workbook = self._part("workbook.xml")
         targets = {
             link.get("Id"): link.get("Target", "") for link in self._part("_rels/workbook.xml.rels")
@@ -159,20 +170,25 @@ class _Workbook:
             shared = [_text(entry) for entry in self._part("sharedStrings.xml")]
         for group in _children(workbook, "sheets"):
             for sheet in group:
+                if sheet.get("state", "visible") != "visible":
+                    continue
                 link = next(value for key, value in sheet.items() if key.endswith("}id"))
-                yield list(self._rows(targets[link], shared))
+                yield self._sheet(sheet.get("name", ""), targets[link], shared)
 
-    def _rows(self, target: str, shared: Sequence[str]) -> Iterator[tuple[int, list[str]]]:
-        line = 0
+    def _sheet(self, name: str, target: str, shared: Sequence[str]) -> _Sheet:
+        rows, hidden, line = [], set(), 0
         for data in _children(self._part(target), "sheetData"):
             for row in _children(data, "row"):
                 line = int(row.get("r") or line + 1)
+                if row.get("hidden") in ("1", "true"):
+                    hidden.add(line)
                 cells: list[str] = []
                 for cell in _children(row, "c"):
                     column = _column_index(cell.get("r"), default=len(cells))
                     cells.extend([""] * (column - len(cells) + 1))
                     cells[column] = _cell_text(cell, shared)
-                yield line, cells
+                rows.append((line, cells))
+        return _Sheet(name, rows, frozenset(hidden))
 
 
 def _column_index(reference: str | None, *, default: int) -> int:
@@ -192,6 +208,8 @@ def _cell_text(cell: ElementTree.Element, shared: Sequence[str]) -> str:
     value = next((child.text or "" for child in _children(cell, "v")), "")
     if kind == "s":
         return shared[int(value)]
+    if kind == "b":
+        return "VERDADEIRO" if value == "1" else "FALSO"
     if kind == "n" and value:
         return _brazilian(value)
     return value
@@ -206,7 +224,7 @@ def _brazilian(number: str) -> str:
     return text.rstrip("0").rstrip(".").replace(".", ",")
 
 
-def _csv_rows(content: bytes) -> list[tuple[int, list[str]]]:
+def _csv_sheet(content: bytes) -> _Sheet:
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -220,13 +238,15 @@ def _csv_rows(content: bytes) -> list[tuple[int, list[str]]]:
         try:
             rows = list(enumerate(reader, start=1))
         except csv.Error:
-            broken = True
+            # Only the separator of this file tells whether the quotes are wrong.
+            lines = text.splitlines()[:_HEADER_SEARCH_ROWS]
+            broken = broken or any(_has_the_columns(line.split(separator)) for line in lines)
             continue
         if any(_has_the_columns(cells) for _line, cells in rows[:_HEADER_SEARCH_ROWS]):
-            return rows
+            return _Sheet("", rows)
     if broken:
         raise SpreadsheetRefused(_BROKEN_QUOTES)
-    return rows
+    return _Sheet("", rows)
 
 
 def _titled(titles: Sequence[str], field: str) -> list[int]:
@@ -243,12 +263,9 @@ def _quantity_words(title: str) -> set[str] | None:
 
     The list is closed: "quantidade por caixa" and "quantidade entregue" are other quantities.
     """
-    notes = set(_plain(title, notes=True).split())
-    if notes & _MONEY_WORDS:
-        return None
-    for words in (set(_plain(title).split()), notes):
-        if words & _QUANTITY_WORDS and words <= _QUANTITY_WORDS | _QUANTITY_COMPANIONS:
-            return words
+    words = set(_plain(title, notes=True).split())
+    if words & _QUANTITY_WORDS and words <= _QUANTITY_WORDS | _QUANTITY_COMPANIONS:
+        return words
     return None
 
 
@@ -320,8 +337,9 @@ def _choose_columns(
     return chosen
 
 
-def _read_sheet(rows: Sequence[tuple[int, list[str]]]) -> ItemSpreadsheet | None:
+def _read_sheet(sheet: _Sheet) -> ItemSpreadsheet | None:
     """Items below the header of one sheet; None when the sheet has no such header."""
+    rows = sheet.rows
     header = next(
         (
             position
@@ -365,19 +383,21 @@ def _read_sheet(rows: Sequence[tuple[int, list[str]]]) -> ItemSpreadsheet | None
     if "description" in columns and "short_description" in columns:
         columns.setdefault("name", columns.pop("short_description"))
     return ItemSpreadsheet(
-        items, {field: " ".join(titles[column].split()) for field, column in columns.items()}
+        rows=items,
+        titles={field: " ".join(titles[column].split()) for field, column in columns.items()},
+        sheet=sheet.name,
+        hidden_rows=sum(item.line in sheet.hidden_lines for item in items),
     )
 
 
 def read_item_spreadsheet(file_name: str, content: bytes) -> ItemSpreadsheet:
-    """Items of the first sheet that has the needed columns, or `SpreadsheetRefused`."""
+    """Items of the only sheet that has the needed columns, or `SpreadsheetRefused`."""
     kind = file_name.rpartition(".")[2].casefold()
     if kind not in ("csv", "xlsx"):
         raise SpreadsheetRefused(_WRONG_KIND)
     try:
-        return _read_first_with_items(
-            iter([_csv_rows(content)]) if kind == "csv" else _Workbook(content).sheets()
-        )
+        sheets = [_csv_sheet(content)] if kind == "csv" else list(_Workbook(content).sheets())
+        return _only_with_items(sheets)
     except SpreadsheetRefused:
         raise
     except Exception as error:  # A file from outside may break any of the readers in its own way.
@@ -385,19 +405,20 @@ def read_item_spreadsheet(file_name: str, content: bytes) -> ItemSpreadsheet:
         raise SpreadsheetRefused(_UNREADABLE) from error
 
 
-def _read_first_with_items(
-    sheets: Iterator[list[tuple[int, list[str]]]],
-) -> ItemSpreadsheet:
-    has_rows = False
-    for rows in sheets:
-        has_rows = has_rows or any(any(cells) for _line, cells in rows)
-        read = _read_sheet(rows)
-        if read is None:
-            continue
-        if not read.rows:
-            raise SpreadsheetRefused("a planilha não tem nenhum item abaixo do cabeçalho.")
-        return read
-    if not has_rows:
+def _only_with_items(sheets: Sequence[_Sheet]) -> ItemSpreadsheet:
+    read = [items for items in map(_read_sheet, sheets) if items is not None]
+    filled = [items for items in read if items.rows]
+    if len(filled) == 1:
+        return filled[0]
+    if filled:
+        names = ", ".join(f"“{items.sheet}”" for items in filled)
+        raise SpreadsheetRefused(
+            f"a planilha tem itens em mais de uma aba: {names}. Deixe uma aba por arquivo e "
+            "importe um de cada vez."
+        )
+    if read:
+        raise SpreadsheetRefused("a planilha não tem nenhum item abaixo do cabeçalho.")
+    if not any(any(cells) for sheet in sheets for _line, cells in sheet.rows):
         raise SpreadsheetRefused("a planilha não tem nenhuma linha preenchida.")
     raise SpreadsheetRefused(
         "não achei as colunas de descrição, quantidade e unidade. "

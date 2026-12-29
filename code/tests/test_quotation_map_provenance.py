@@ -128,6 +128,13 @@ def test_a_natural_person_is_never_named(fields):
         "DEMO-Fulano de Tal 123.456.789-01",
         "DEMO-Fulano de Tal - 12345678901",
         "12345678901 DEMO-Fulano de Tal",
+        "DEMO-Fulano de Tal CPF.12345678901",
+        "DEMO-Fulano de Tal .12345678901",
+        "DEMO-Fulano de Tal C.P.F.123.456.789-01",
+        "DEMO-Fulano de Tal CPF: 123.456.789 - 01",
+        "DEMO-Fulano de Tal 123.456.789/01",
+        "DEMO-Fulano de Tal 123 456 789 01",
+        "DEMO-Fulano de Tal 123.456.789–01",
     ],
 )
 def test_the_cpf_inside_the_name_of_an_individual_company_is_cut(name):
@@ -143,18 +150,29 @@ def test_a_name_with_other_numbers_keeps_them():
     supplier = _supplier(
         niFornecedor="11222333000181",
         tipoPessoa="PJ",
-        nomeRazaoSocialFornecedor="12.345.678 DEMO-Comercial 2000 Ltda",
+        nomeRazaoSocialFornecedor="12.345.678 DEMO-Comercial 2000 Ltda.",
     )
 
-    assert supplier.name == "12.345.678 DEMO-Comercial 2000 Ltda"
+    assert supplier.name == "12.345.678 DEMO-Comercial 2000 Ltda."
 
 
-def test_a_foreign_supplier_is_named_without_a_document():
+def test_a_foreign_supplier_is_not_named_because_it_may_be_a_person():
     supplier = _supplier(
-        niFornecedor="US-998877", tipoPessoa="PE", nomeRazaoSocialFornecedor="DEMO-Supplies Inc."
+        niFornecedor="US-998877", tipoPessoa="PE", nomeRazaoSocialFornecedor="DEMO-John Doe"
     )
 
-    assert supplier == Supplier(SupplierKind.FOREIGN, "DEMO-Supplies Inc.")
+    assert supplier == Supplier(SupplierKind.FOREIGN)
+
+
+def test_a_company_with_letters_in_its_cnpj_is_named():
+    """New registrations may have letters since July 2026."""
+    supplier = _supplier(
+        niFornecedor="12.ABC.345/01DE-35",
+        tipoPessoa="PJ",
+        nomeRazaoSocialFornecedor="DEMO-Nova Ltda",
+    )
+
+    assert supplier == Supplier(SupplierKind.COMPANY, "DEMO-Nova Ltda", "12ABC34501DE35")
 
 
 @pytest.mark.parametrize("fields", [{}, {"niFornecedor": "", "nomeRazaoSocialFornecedor": None}])

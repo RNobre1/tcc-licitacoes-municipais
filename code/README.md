@@ -205,7 +205,7 @@ If no run has been recorded yet, catch-up has no first day to start from: it doe
 
 ## Importing the Items from a Spreadsheet
 
-The process page reads an `.xlsx` or `.csv` file (RF15). It looks for the header in the first 30 rows of each sheet and needs three columns: description, quantity and unit. `procurement/item_spreadsheet.py` lists the accepted titles, which cover the spreadsheet of the commercial price database, as the user described it, and the one of the court of accounts. Nothing is saved until the person checks the items on the screen, where the rows with a problem open as fields. The reader uses only the standard library.
+The process page reads an `.xlsx` or `.csv` file (RF15). It looks for the header in the first 30 rows of each sheet and needs three columns: description, quantity and unit. `procurement/item_spreadsheet.py` lists the accepted titles, which cover the spreadsheet of the commercial price database, as the user described it, and the one of the court of accounts. Nothing is saved until the person checks the items on the screen, where the rows with a problem open as fields. The page says which sheet and which columns were read. The reader refuses instead of guessing: two quantities without a total, items in two sheets, or a quantity title it does not know. It uses only the standard library.
 
 ## Quotation Map PDF and Timestamp
 

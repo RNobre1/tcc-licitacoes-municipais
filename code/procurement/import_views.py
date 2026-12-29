@@ -30,8 +30,8 @@ _SIGNING_SALT = "procurement.item-import"
 _NO_FILE = "Escolha o arquivo da planilha antes de enviar."
 _READ_AGAIN = "Não dá mais para usar essa conferência. Envie a planilha de novo."
 _ITEMS_CHANGED = (
-    "Os itens deste processo mudaram enquanto você conferia a planilha. "
-    "Confira de novo antes de importar."
+    "Os itens deste processo mudaram enquanto você conferia a planilha, e parte dela pode já "
+    "estar na lista. Veja o processo antes de importar."
 )
 _COLUMN_LABELS = (
     ("name", "Nome"),
@@ -107,17 +107,20 @@ def _render_check(
     procurement: Procurement,
     rows: Sequence[_ImportRow],
     titles: Mapping[str, str],
+    source: Mapping[str, str | int],
     *,
     notice: str = "",
 ):
     existing = procurement.requested_items.count()
-    problems = [row for row in rows if not row.form.is_valid()]
+    # A row left out keeps its box on the page, or the next submit would bring it back.
+    problems = [row for row in rows if row.skipped or not row.form.is_valid()]
     payload = signing.dumps(
         {
             "procurement": procurement.pk,
             "existing": existing,
             "rows": [asdict(row.current) for row in rows],
             "titles": titles,
+            "source": source,
         },
         salt=_SIGNING_SALT,
         compress=True,
@@ -127,16 +130,28 @@ def _render_check(
         "procurement/item_import.html",
         {
             "procurement": procurement,
-            "rows": [row for row in rows if row.form.is_valid()],
+            "rows": [row for row in rows if row.form.is_valid() and not row.skipped],
             "problems": problems,
+            "to_fix": sum(not row.skipped for row in problems),
             "total": len(rows),
             "existing": existing,
             "payload": payload,
+            "source": source,
             "columns": [
                 (label, titles[field]) for field, label in _COLUMN_LABELS if field in titles
             ],
             "notice": notice,
         },
+    )
+
+
+def _content(item: RequestedItem) -> tuple:
+    return (
+        item.short_description,
+        item.description,
+        item.quantity,
+        item.unit,
+        item.requesting_department,
     )
 
 
@@ -167,7 +182,8 @@ def item_import(request, procurement_id: int):
             request, procurement, import_error=message[:1].upper() + message[1:]
         )
     rows = [_check(source, {}) for source in spreadsheet.rows]
-    return _render_check(request, procurement, rows, spreadsheet.titles)
+    source = {"sheet": spreadsheet.sheet, "hidden_rows": spreadsheet.hidden_rows}
+    return _render_check(request, procurement, rows, spreadsheet.titles, source)
 
 
 def item_import_confirm(request, procurement_id: int):
@@ -184,20 +200,24 @@ def item_import_confirm(request, procurement_id: int):
     rows = [_check(SpreadsheetRow(**source), request.POST) for source in read["rows"]]
     chosen = [row for row in rows if not row.skipped]
     if not chosen:
-        return _render_check(request, procurement, rows, read["titles"], notice=_NOTHING_TO_IMPORT)
+        return _render_check(
+            request, procurement, rows, read["titles"], read["source"], notice=_NOTHING_TO_IMPORT
+        )
     if not all(row.form.is_valid() for row in chosen):
-        return _render_check(request, procurement, rows, read["titles"])
+        return _render_check(request, procurement, rows, read["titles"], read["source"])
 
     with transaction.atomic():
         # One import at a time: a double click waits here and then finds the items already saved.
         Procurement.objects.select_for_update(no_key=True).get(pk=procurement.pk)
         lock_price_survey_for_item_writes(procurement.pk)
-        existing = procurement.requested_items.count()
-        if existing == read["existing"]:
-            items = [row.form.save(commit=False) for row in chosen]
+        items = [row.form.save(commit=False) for row in chosen]
+        added = list(procurement.requested_items.order_by("id"))[read["existing"] :]
+        if procurement.requested_items.count() == read["existing"]:
             for item in items:
                 item.procurement = procurement
             RequestedItem.objects.bulk_create(items)
-        elif existing != read["existing"] + len(chosen):
-            return _render_check(request, procurement, rows, read["titles"], notice=_ITEMS_CHANGED)
+        elif [_content(item) for item in added] != [_content(item) for item in items]:
+            return _render_check(
+                request, procurement, rows, read["titles"], read["source"], notice=_ITEMS_CHANGED
+            )
     return redirect(procurement_detail_url(procurement.id, "items"))

@@ -12,20 +12,20 @@
         <p class="band-facts">{{ total }} {{ total|pluralize:"item lido,itens lidos" }}. Nada foi gravado ainda.{% if existing %} O processo já tem {{ existing }} {{ existing|pluralize:"item,itens" }}, e os novos entram depois {{ existing|pluralize:"dele,deles" }}.{% endif %}</p>
     </div>
     <div class="band-actions">
-        <button type="submit" form="import-form" class="btn-primary">Importar {{ total }} {{ total|pluralize:"item,itens" }}</button>
+        <button type="submit" form="import-form" class="btn-primary">Importar{% if not problems %} {{ total }} {{ total|pluralize:"item,itens" }}{% endif %}</button>
     </div>
 </div>
 {% endblock %}
 
 {% block content %}
 {% if notice %}<p class="notice notice-warning" role="alert">{{ notice }}</p>{% endif %}
-<p class="corpus-note import-columns">Lido da planilha. {% for label, title in columns %}{{ label }}: coluna “{{ title }}”{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
+<p class="corpus-note import-columns">Lido da {% if source.sheet %}aba “{{ source.sheet }}”{% else %}planilha{% endif %}. {% for label, title in columns %}{{ label }}: coluna “{{ title }}”{% if not forloop.last %}; {% endif %}{% endfor %}.{% if source.hidden_rows %} {{ source.hidden_rows }} {{ source.hidden_rows|pluralize:"linha estava oculta,linhas estavam ocultas" }} na planilha e {{ source.hidden_rows|pluralize:"aparece,aparecem" }} aqui também.{% endif %}</p>
 <form id="import-form" method="post" action="{% url 'procurement:item_import_confirm' procurement.id %}" novalidate>
     {% csrf_token %}
     <input type="hidden" name="payload" value="{{ payload }}">
     {% if problems %}
     <section class="import-problems" aria-labelledby="import-problems-title">
-        <h2 id="import-problems-title">{{ problems|length }} {{ problems|length|pluralize:"linha precisa,linhas precisam" }} de correção</h2>
+        <h2 id="import-problems-title">{% if to_fix %}{{ to_fix }} {{ to_fix|pluralize:"linha precisa,linhas precisam" }} de correção{% else %}Linhas que ficam de fora{% endif %}</h2>
         {% for row in problems %}
         <section class="paper-card" aria-labelledby="{{ row.prefix }}-title">
             <h3 id="{{ row.prefix }}-title">Linha {{ row.source.line }} da planilha{% if row.source.unit_text and not row.source.unit %}: unidade “{{ row.source.unit_text }}” não reconhecida{% endif %}</h3>
@@ -66,7 +66,7 @@
     </div>
     {% endif %}
     <div class="form-actions">
-        <button type="submit" class="btn-primary">Importar {{ total }} {{ total|pluralize:"item,itens" }}</button>
+        <button type="submit" class="btn-primary">Importar{% if not problems %} {{ total }} {{ total|pluralize:"item,itens" }}{% endif %}</button>
         <a href="{% url 'procurement:detail' procurement.id %}" class="btn-outline">Cancelar</a>
     </div>
 </form>
