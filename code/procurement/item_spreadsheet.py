@@ -100,8 +100,13 @@ class _Workbook:
         self._archive = zipfile.ZipFile(io.BytesIO(content))
         self._left = _MAX_UNPACKED_BYTES
 
-    def _part(self, name: str) -> ElementTree.Element:
-        with self._archive.open(name) as part:
+    @staticmethod
+    def _path(target: str) -> str:
+        """Address inside the zip; a link is relative to the "xl" folder, or absolute."""
+        return posixpath.normpath(posixpath.join("/xl", target)).removeprefix("/")
+
+    def _part(self, target: str) -> ElementTree.Element:
+        with self._archive.open(self._path(target)) as part:
             data = part.read(self._left + 1)
         self._left -= len(data)
         if self._left < 0:
@@ -111,22 +116,21 @@ class _Workbook:
         return ElementTree.fromstring(data)
 
     def sheets(self) -> Iterator[list[tuple[int, list[str]]]]:
-        workbook = self._part("xl/workbook.xml")
+        workbook = self._part("workbook.xml")
         targets = {
-            link.get("Id"): link.get("Target", "")
-            for link in self._part("xl/_rels/workbook.xml.rels")
+            link.get("Id"): link.get("Target", "") for link in self._part("_rels/workbook.xml.rels")
         }
         shared: list[str] = []
-        if "xl/sharedStrings.xml" in self._archive.namelist():
-            shared = [_text(entry) for entry in self._part("xl/sharedStrings.xml")]
+        if self._path("sharedStrings.xml") in self._archive.namelist():
+            shared = [_text(entry) for entry in self._part("sharedStrings.xml")]
         for group in _children(workbook, "sheets"):
             for sheet in group:
                 link = next(value for key, value in sheet.items() if key.endswith("}id"))
-                yield list(self._rows(posixpath.join("/xl", targets[link])[1:], shared))
+                yield list(self._rows(targets[link], shared))
 
-    def _rows(self, name: str, shared: Sequence[str]) -> Iterator[tuple[int, list[str]]]:
+    def _rows(self, target: str, shared: Sequence[str]) -> Iterator[tuple[int, list[str]]]:
         line = 0
-        for data in _children(self._part(name), "sheetData"):
+        for data in _children(self._part(target), "sheetData"):
             for row in _children(data, "row"):
                 line = int(row.get("r") or line + 1)
                 cells: list[str] = []
@@ -164,8 +168,8 @@ def _brazilian(number: str) -> str:
 
     Excel stores 0.3 as 0.30000000000000004, so what is beyond ten decimals is noise.
     """
-    text = format(round(float(number), 10), ".10f").rstrip("0").rstrip(".")
-    return text.replace(".", ",")
+    text = f"{float(number):.10f}"  # rounding-exempt: float noise of a cell, never money
+    return text.rstrip("0").rstrip(".").replace(".", ",")
 
 
 def _csv_rows(content: bytes) -> list[tuple[int, list[str]]]:
