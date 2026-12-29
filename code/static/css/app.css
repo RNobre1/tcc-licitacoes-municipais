@@ -365,6 +365,17 @@ main.page {
     color: #2A2100;
 }
 
+.band .btn-outline {
+    background-color: transparent;
+    border-color: #FFFFFF;
+    color: #FFFFFF;
+}
+
+.band .btn-outline:hover {
+    background-color: #FFFFFF;
+    color: var(--petrol-dark);
+}
+
 .band-search {
     flex: 0 1 430px;
     min-width: 0;
@@ -495,6 +506,34 @@ main.page {
     background-color: var(--no);
     border-color: var(--no);
     color: #FFFFFF;
+}
+
+input[type="file"] {
+    padding-left: 0;
+}
+
+input[type="file"]::file-selector-button {
+    background-color: var(--sheet);
+    border: 1px solid var(--petrol);
+    color: var(--petrol);
+    font-weight: 600;
+}
+
+.import-problems h2 {
+    margin-bottom: 0.65rem;
+}
+
+.import-problems .paper-card {
+    margin-bottom: 0.9rem;
+}
+
+.import-problems h3 {
+    margin-bottom: 0.65rem;
+    font-size: 15px;
+}
+
+.import-skip {
+    margin: 0.65rem 0 0;
 }
 
 /* Pico stretches every submit button to the width of its box. */

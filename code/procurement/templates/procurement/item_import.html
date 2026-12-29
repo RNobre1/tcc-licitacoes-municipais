@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% load static %}
+{% load pricing_extras %}
+
+{% block title %}Conferir planilha — {{ block.super }}{% endblock %}
+
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}">Voltar para o processo</a><span>{{ procurement.title }}</span></p>
+        <h1>Conferir planilha</h1>
+        <p class="band-facts">{{ total }} {{ total|pluralize:"item lido,itens lidos" }}. Nada foi gravado ainda.{% if existing %} O processo já tem {{ existing }} {{ existing|pluralize:"item,itens" }}, e os novos entram depois {{ existing|pluralize:"dele,deles" }}.{% endif %}</p>
+    </div>
+    <div class="band-actions">
+        <button type="submit" form="import-form" class="btn-primary">Importar {{ total }} {{ total|pluralize:"item,itens" }}</button>
+    </div>
+</div>
+{% endblock %}
+
+{% block content %}
+{% if notice %}<p class="notice notice-warning" role="alert">{{ notice }}</p>{% endif %}
+<form id="import-form" method="post" action="{% url 'procurement:item_import_confirm' procurement.id %}" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="payload" value="{{ payload }}">
+    {% if problems %}
+    <section class="import-problems" aria-labelledby="import-problems-title">
+        <h2 id="import-problems-title">{{ problems|length }} {{ problems|length|pluralize:"linha precisa,linhas precisam" }} de correção</h2>
+        {% for row in problems %}
+        <section class="paper-card" aria-labelledby="{{ row.prefix }}-title">
+            <h3 id="{{ row.prefix }}-title">Linha {{ row.source.line }} da planilha{% if row.source.unit_text and not row.source.unit %}: unidade “{{ row.source.unit_text }}” não reconhecida{% endif %}</h3>
+            {% include "procurement/_item_fields.html" with form=row.form %}
+            <label class="import-skip"><input type="checkbox" name="{{ row.prefix }}-skip"{% if row.skipped %} checked{% endif %}> Deixar esta linha de fora</label>
+        </section>
+        {% endfor %}
+    </section>
+    {% endif %}
+    {% if rows %}
+    <div class="paper-sheet items-sheet">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Linha</th>
+                    <th scope="col">Item</th>
+                    <th scope="col" class="col-quantity">Quantidade</th>
+                    <th scope="col">Unidade</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                {% with item=row.form.cleaned_data %}
+                <tr>
+                    <td>{{ row.source.line }}</td>
+                    <td class="item-cell" title="{{ item.description }}">
+                        {% if item.short_description %}<strong class="item-name">{{ item.short_description }}</strong>{% endif %}
+                        <span class="item-description{% if not item.short_description %} item-description-only{% endif %}">{{ item.description }}</span>
+                        {% if item.requesting_department %}<span class="item-department">{{ item.requesting_department }}</span>{% endif %}
+                    </td>
+                    <td class="col-quantity">{{ item.quantity|grouped_decimal }}</td>
+                    <td>{{ item.unit|unit_display }}{% if row.unit_differs %} <span class="item-unit">na planilha: {{ row.source.unit_text }}</span>{% endif %}</td>
+                </tr>
+                {% endwith %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+    <div class="form-actions">
+        <button type="submit" class="btn-primary">Importar {{ total }} {{ total|pluralize:"item,itens" }}</button>
+        <a href="{% url 'procurement:detail' procurement.id %}" class="btn-outline">Cancelar</a>
+    </div>
+</form>
+<script src="{% static 'js/long_description_warning.js' %}" defer></script>
+{% endblock %}

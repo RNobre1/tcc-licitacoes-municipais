@@ -14,6 +14,7 @@
     </div>
     {% if item_form %}
     <div class="band-actions">
+        <a href="#import-items" class="btn-outline">Importar planilha</a>
         <a href="#add-item" class="btn-primary">Adicionar item</a>
     </div>
     {% endif %}
@@ -86,6 +87,21 @@
         {% include "procurement/_item_fields.html" with form=item_form %}
         <div class="form-actions">
             <button type="submit" class="btn-primary">Adicionar item</button>
+        </div>
+    </form>
+</details>
+<details id="import-items" class="paper-card add-item"{% if import_error %} open{% endif %}>
+    <summary><h2>Importar planilha</h2></summary>
+    <form method="post" action="{% url 'procurement:item_import' procurement.id %}" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+        <div class="form-field">
+            <label for="id_spreadsheet">Arquivo Excel (.xlsx) ou CSV</label>
+            <input type="file" id="id_spreadsheet" name="spreadsheet" accept=".xlsx,.csv">
+            {% if import_error %}<p class="notice notice-error field-error"><small>{{ import_error }}</small></p>{% endif %}
+            <small class="field-help">Precisa das colunas de descrição, quantidade e unidade. Nome e secretaria são opcionais. Nada é gravado antes de você conferir.</small>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn-primary">Ler planilha</button>
         </div>
     </form>
 </details>
