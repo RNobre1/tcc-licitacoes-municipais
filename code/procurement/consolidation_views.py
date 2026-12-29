@@ -9,6 +9,7 @@ from .links import procurement_detail_url
 from .views import demo_read_only_response
 
 _NOTHING_MARKED = "Marque pelo menos um item para juntar."
+_ITEMS_CHANGED = "Os itens mudaram enquanto você conferia. Veja a soma de novo antes de juntar."
 
 
 def item_consolidation(request, procurement_id: int):
@@ -18,10 +19,14 @@ def item_consolidation(request, procurement_id: int):
     if procurement.is_demo:
         return demo_read_only_response()
 
-    marked = {int(key) for key in request.POST.getlist("group") if key.isdecimal()}
+    marked = set(request.POST.getlist("group"))
+    notice = _NOTHING_MARKED if request.method == "POST" else ""
     if marked:
-        join_groups(procurement, marked)
-    groups = [] if marked else find_joinable_groups(procurement)
+        if join_groups(procurement, marked):
+            return redirect(procurement_detail_url(procurement.id, "items"))
+        procurement = repository.get_procurement(procurement_id)
+        notice = _ITEMS_CHANGED
+    groups = find_joinable_groups(procurement)
     if not groups:
         return redirect(procurement_detail_url(procurement.id, "items"))
     return render(
@@ -31,6 +36,6 @@ def item_consolidation(request, procurement_id: int):
             "procurement": procurement,
             "groups": groups,
             "joinable_count": sum(not group.blocked for group in groups),
-            "notice": _NOTHING_MARKED if request.method == "POST" else "",
+            "notice": notice,
         },
     )

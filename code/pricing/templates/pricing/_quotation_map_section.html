@@ -37,7 +37,8 @@
       </span>
       <small>{{ version.stamp_label|capfirst }}. Resumo SHA-256 começa em <code>{{ version.digest_prefix }}</code></small>
       {% if version.signed_url %}
-      <p class="map-signed"><span class="stamp stamp-accepted">Assinado</span> <span>PDF assinado guardado em {{ version.signed_at }}.</span> <a href="{{ version.signed_url }}">Baixar PDF assinado</a></p>
+      <p class="map-signed"><strong>PDF assinado, guardado em {{ version.signed_at }}.</strong> <a href="{{ version.signed_url }}">Baixar PDF assinado</a><br>
+      <small>Para conferir a assinatura, envie o arquivo em <a href="https://validar.iti.gov.br" target="_blank" rel="noopener noreferrer">validar.iti.gov.br</a>.</small></p>
       {% endif %}
       {% if version.sign_url %}{% include "pricing/_sign_map.html" %}{% endif %}
     </li>

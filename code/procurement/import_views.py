@@ -8,7 +8,8 @@ fields on the screen.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import hashlib
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 
 from django.core import signing
@@ -111,13 +112,14 @@ def _render_check(
     *,
     notice: str = "",
 ):
-    existing = RequestedItem.objects.filter(procurement_id=procurement.pk).count()
+    existing = RequestedItem.objects.filter(procurement_id=procurement.pk).order_by("id")
     # A row left out keeps its box on the page, or the next submit would bring it back.
     problems = [row for row in rows if row.skipped or not row.form.is_valid()]
     payload = signing.dumps(
         {
             "procurement": procurement.pk,
-            "existing": existing,
+            "existing": len(existing),
+            "state": _state(existing),
             "rows": [asdict(row.current) for row in rows],
             "titles": titles,
             "source": source,
@@ -134,7 +136,7 @@ def _render_check(
             "problems": problems,
             "to_fix": sum(not row.skipped for row in problems),
             "total": len(rows),
-            "existing": existing,
+            "existing": len(existing),
             "payload": payload,
             "source": source,
             "columns": [
@@ -143,6 +145,13 @@ def _render_check(
             "notice": notice,
         },
     )
+
+
+def _state(items: Iterable[RequestedItem]) -> str:
+    """Which rows the process has, and how much of each. The number of rows is not enough: joining
+    rows after an import brings it back to what it was before."""
+    rows = [f"{item.pk}:{item.quantity:f}" for item in items]
+    return hashlib.sha256(" ".join(rows).encode()).hexdigest()
 
 
 def _content(item: RequestedItem) -> tuple:
@@ -214,7 +223,7 @@ def item_import_confirm(request, procurement_id: int):
         # Read again under the lock: `procurement` came with its items, from before the wait.
         current = list(RequestedItem.objects.filter(procurement_id=procurement.pk).order_by("id"))
         added = current[read["existing"] :]
-        if len(current) == read["existing"]:
+        if _state(current) == read["state"]:
             for item in items:
                 item.procurement = procurement
             RequestedItem.objects.bulk_create(items)

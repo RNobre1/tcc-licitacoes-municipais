@@ -2,16 +2,19 @@
 
 A signing program never touches the bytes it signs: it appends the signature to the file. So the
 signed file has to start with the issued one, and the signature has to carry the digest of what
-is there. Who signed, and whether the certificate is valid, is not checked here: that is what
-validar.iti.gov.br does, and the document says so.
+is there. Who signed, whether the certificate is valid and what else was added to the file are not
+checked here: the page and the document send the reader to validar.iti.gov.br for that.
 """
 
 from __future__ import annotations
 
 import hashlib
+import itertools
 import re
 
-_RANGE_RE = re.compile(rb"/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]")
+_RANGE_RE = re.compile(rb"/ByteRange\s*\[\s*(\d{1,10})\s+(\d{1,10})\s+(\d{1,10})\s+(\d{1,10})\s*\]")
+# A process has one or two signatures; the ceiling keeps a forged file from holding the server.
+_MOST_SIGNATURES = 20
 _ALGORITHMS = ("sha256", "sha512", "sha384", "sha1")
 
 NO_FILE = "Escolha o PDF assinado antes de enviar."
@@ -51,8 +54,9 @@ def check_signed_map(signed: bytes, issued: bytes) -> None:
         raise SignedMapRefused(NOT_A_PDF)
     if not signed.startswith(issued):
         raise SignedMapRefused(ANOTHER_FILE)
-    signatures = _RANGE_RE.findall(signed, len(issued))
+    found = itertools.islice(_RANGE_RE.finditer(signed, len(issued)), _MOST_SIGNATURES)
+    signatures = [tuple(map(int, match.groups())) for match in found]
     if not signatures:
         raise SignedMapRefused(NOT_SIGNED)
-    if not any(_covers(signed, len(issued), tuple(map(int, found))) for found in signatures):
+    if not any(_covers(signed, len(issued), numbers) for numbers in signatures):
         raise SignedMapRefused(BROKEN)

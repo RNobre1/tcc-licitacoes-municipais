@@ -19,6 +19,10 @@ def department_label(name: str) -> str:
     return name or "Sem secretaria informada"
 
 
+# The first quantity that does not fit max_digits=24 with four decimals.
+QUANTITY_LIMIT = Decimal(10) ** 20
+
+
 class Procurement(models.Model):
     title = models.CharField(max_length=500)
     is_demo = models.BooleanField(default=False)

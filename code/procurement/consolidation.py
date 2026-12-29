@@ -17,7 +17,13 @@ from django.db import transaction
 from pricing.models import ScreeningDecision, lock_price_survey_for_item_writes
 
 from . import repository
-from .models import DepartmentQuantity, Procurement, RequestedItem, department_label
+from .models import (
+    QUANTITY_LIMIT,
+    DepartmentQuantity,
+    Procurement,
+    RequestedItem,
+    department_label,
+)
 
 
 @dataclass(frozen=True)
@@ -30,8 +36,9 @@ class JoinableGroup:
     priced: tuple[int, ...]
 
     @property
-    def key(self) -> int:
-        return self.items[0].id
+    def key(self) -> str:
+        """The rows and the sum the person sees: with another row or sum, it is another key."""
+        return f"{'-'.join(str(item.id) for item in self.items)}:{self.total.normalize():f}"
 
     @property
     def total(self) -> Decimal:
@@ -92,11 +99,21 @@ def find_joinable_groups(procurement: Procurement) -> list[JoinableGroup]:
         )
         for group in repeated
     ]
-    return [group for group in groups if len(group.shares) > 1]
+    return [group for group in groups if len(group.shares) > 1 and group.total < QUANTITY_LIMIT]
 
 
-def join_groups(procurement: Procurement, chosen: Collection[int]) -> None:
-    """Join the chosen groups, each named by its first row; one that is gone is left alone."""
+def _row_ids(key: str) -> set[str]:
+    return set(key.partition(":")[0].split("-"))
+
+
+def join_groups(procurement: Procurement, chosen: Collection[str]) -> bool:
+    """Join the chosen groups, each as the person saw it, and tell whether all of them were.
+
+    A group that changed after the page was opened is left for the person to see again. One that
+    is gone was joined by another click, and that is not a change.
+    """
+    seen_rows = set().union(*map(_row_ids, chosen))
+    all_joined = True
     with transaction.atomic():
         # One write at a time: a double click waits here and then finds the rows already joined.
         Procurement.objects.select_for_update(no_key=True).get(pk=procurement.pk)
@@ -105,6 +122,8 @@ def join_groups(procurement: Procurement, chosen: Collection[int]) -> None:
         current = repository.get_procurement(procurement.pk)
         for group in find_joinable_groups(current):
             if group.key not in chosen or group.blocked:
+                if seen_rows & _row_ids(group.key):
+                    all_joined = False
                 continue
             item = group.survivor
             RequestedItem.objects.filter(
@@ -118,3 +137,4 @@ def join_groups(procurement: Procurement, chosen: Collection[int]) -> None:
             item.quantity = group.total
             item.requesting_department = ""
             item.save(update_fields=["quantity", "requesting_department"])
+    return all_joined

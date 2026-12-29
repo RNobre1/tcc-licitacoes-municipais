@@ -1,14 +1,17 @@
 """Joining the same item asked by several departments (RF03): one row, with the sum of all."""
 
 import json
+import re
 import threading
 from decimal import Decimal
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import Client
 from django.urls import reverse
 from quotation_map_factories import closed_procurement
+from spreadsheet_files import xlsx
 
 from pricing import canonical_form, issuance, quotation_map_pdf, views
 from pricing.models import ScreeningDecision
@@ -51,11 +54,23 @@ def _shares(item) -> list[tuple[str, Decimal]]:
     return [(share.department, share.quantity) for share in item.department_quantities.all()]
 
 
+def _keys(client, procurement) -> list[str]:
+    """What the page sends for each group, as it is on the screen now."""
+    url = reverse("procurement:item_consolidation", args=[procurement.id])
+    page = client.get(url, follow=True).content.decode()
+    return re.findall(r'name="group" value="([^"]+)" checked', page)
+
+
+def _post(client, procurement, keys):
+    url = reverse("procurement:item_consolidation", args=[procurement.id])
+    return client.post(url, {"group": keys})
+
+
 def _join(client, procurement, *items):
-    return client.post(
-        reverse("procurement:item_consolidation", args=[procurement.id]),
-        {"group": [str(item.id) for item in items]},
-    )
+    """Open the page and join the groups that start with these items."""
+    firsts = {str(item.id) for item in items}
+    keys = [key for key in _keys(client, procurement) if key.split("-")[0] in firsts]
+    return _post(client, procurement, keys)
 
 
 # What can be joined
@@ -213,7 +228,7 @@ def test_two_rows_with_prices_are_not_joined_and_the_page_says_why(client, procu
     _join(client, procurement, first)
 
     assert "Os itens 1 e 2 já têm preços escolhidos" in page
-    assert f'value="{first.id}"' not in page
+    assert 'name="group"' not in page
     assert procurement.requested_items.count() == 2
 
 
@@ -239,6 +254,80 @@ def test_a_demonstration_is_never_changed(client, procurement):
     assert procurement.requested_items.count() == 2
 
 
+def test_a_row_that_arrived_after_the_page_was_opened_is_not_joined_unseen(client, procurement):
+    _add(procurement, "120", EDUCATION)
+    _add(procurement, "50", HEALTH)
+    keys = _keys(client, procurement)
+    _add(procurement, "1000", WORKS)
+
+    response = _post(client, procurement, keys)
+
+    assert response.status_code == 200
+    assert "Os itens mudaram enquanto você conferia" in response.content.decode()
+    assert procurement.requested_items.count() == 3
+
+
+def test_a_quantity_changed_after_the_page_was_opened_is_not_joined_unseen(client, procurement):
+    first = _add(procurement, "120", EDUCATION)
+    _add(procurement, "50", HEALTH)
+    keys = _keys(client, procurement)
+    RequestedItem.objects.filter(pk=first.pk).update(quantity=Decimal("999"))
+
+    assert _post(client, procurement, keys).status_code == 200
+    assert procurement.requested_items.count() == 2
+
+
+def test_the_second_of_two_clicks_does_not_say_that_the_items_changed(client, procurement):
+    first = _add(procurement, "120", EDUCATION)
+    _add(procurement, "50", HEALTH)
+    pen = {"short_description": "Caneta", "description": "Caneta azul", "unit": "CAT:CX"}
+    _add(procurement, "20", EDUCATION, **pen)
+    _add(procurement, "12", HEALTH, **pen)
+    keys = [key for key in _keys(client, procurement) if key.startswith(f"{first.id}-")]
+
+    for _ in range(2):
+        assert _post(client, procurement, keys).status_code == 302
+
+    assert procurement.requested_items.count() == 3
+
+
+def test_a_forged_group_is_only_ignored(client, procurement):
+    _add(procurement, "120", EDUCATION)
+    _add(procurement, "50", HEALTH)
+
+    assert _post(client, procurement, ["9" * 5000]).status_code == 302
+    assert procurement.requested_items.count() == 2
+
+
+def test_a_sum_that_does_not_fit_the_field_is_not_offered(procurement):
+    _add(procurement, "60000000000000000000", EDUCATION)
+    _add(procurement, "60000000000000000000", HEALTH)
+
+    assert find_joinable_groups(procurement) == []
+
+
+def test_an_import_confirmed_again_after_joining_does_not_come_in_twice(client, procurement):
+    """The old page still has the button; the row count is the same as before the import."""
+    first = _add(procurement, "10", EDUCATION)
+    header = ("Nome", "Descrição", "Quantidade", "Unidade", "Secretaria")
+    row = (first.short_description, first.description, 5, "Resma", HEALTH)
+    read = client.post(
+        reverse("procurement:item_import", args=[procurement.id]),
+        {"spreadsheet": SimpleUploadedFile("itens.xlsx", xlsx([header, row]))},
+    )
+    payload = re.search(r'name="payload" value="([^"]+)"', read.content.decode()).group(1)
+    confirm = reverse("procurement:item_import_confirm", args=[procurement.id])
+    assert client.post(confirm, {"payload": payload}).status_code == 302
+    _join(client, procurement, first)
+
+    response = client.post(confirm, {"payload": payload})
+
+    assert "mudaram enquanto" in response.content.decode()
+    first.refresh_from_db()
+    assert first.quantity == Decimal("15")
+    assert procurement.requested_items.count() == 1
+
+
 # What the person sees
 
 
@@ -261,14 +350,14 @@ def test_the_process_page_offers_the_sum_only_when_there_is_one_to_make(client, 
 
 
 def test_the_page_shows_each_quantity_and_the_sum_before_anything_changes(client, procurement):
-    first = _add(procurement, "1200", EDUCATION)
+    _add(procurement, "1200", EDUCATION)
     _add(procurement, "50", "")
 
     page = client.get(
         reverse("procurement:item_consolidation", args=[procurement.id])
     ).content.decode()
 
-    assert f'name="group" value="{first.id}" checked' in page
+    assert page.count('name="group"') == page.count("checked") == 1
     assert "Secretaria de Educação: 1.200" in page
     assert "Sem secretaria informada: 50" in page
     assert "1.250" in page
@@ -348,6 +437,21 @@ def test_a_wrong_quantity_of_one_department_changes_nothing(client, joined):
     assert _shares(joined) == [(EDUCATION, Decimal("120")), (HEALTH, Decimal("50"))]
 
 
+def test_quantities_whose_sum_does_not_fit_are_refused_on_the_form(client, joined):
+    first, second = joined.department_quantities.all()
+    huge = "9" * 20
+
+    response = client.post(
+        reverse("procurement:item_edit", args=[joined.id]),
+        _edit_data(joined, **{f"share_{first.id}": huge, f"share_{second.id}": huge}),
+    )
+
+    assert response.status_code == 200
+    assert "A soma das quantidades excede o limite" in response.content.decode()
+    joined.refresh_from_db()
+    assert joined.quantity == Decimal("170")
+
+
 # Two clicks at the same time
 
 
@@ -356,6 +460,7 @@ def test_two_clicks_at_the_same_time_sum_only_once(client, procurement, django_u
     user = django_user_model.objects.create(username="servidora-ficticia")
     first = _add(procurement, "120", EDUCATION)
     _add(procurement, "50", HEALTH)
+    keys = _keys(client, procurement)
     barrier = threading.Barrier(2)
     statuses = []
 
@@ -364,7 +469,7 @@ def test_two_clicks_at_the_same_time_sum_only_once(client, procurement, django_u
         browser.force_login(user)
         barrier.wait(timeout=10)
         try:
-            statuses.append(_join(browser, procurement, first).status_code)
+            statuses.append(_post(browser, procurement, keys).status_code)
         finally:
             connection.close()
 

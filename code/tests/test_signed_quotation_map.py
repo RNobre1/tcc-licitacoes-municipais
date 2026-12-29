@@ -1,5 +1,7 @@
 """The map signed with the certificate of the person: kept beside the version it belongs to."""
 
+import time
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import ProgrammingError, transaction
@@ -45,6 +47,18 @@ def test_a_second_signature_or_a_time_stamp_after_it_is_accepted():
 def test_any_other_file_is_refused_with_the_reason(content, reason):
     with pytest.raises(SignedMapRefused, match=reason):
         check_signed_map(content, PDF)
+
+
+def test_a_forged_file_is_refused_without_trouble():
+    number = b"9" * 5000
+    huge = PDF + b"/ByteRange [0 " + number + b" 1 1]"
+    many = PDF + b"/ByteRange [0 100 200 300]\n" * 20000
+
+    for content in (huge, many):
+        started = time.perf_counter()
+        with pytest.raises(SignedMapRefused):
+            check_signed_map(content, PDF)
+        assert time.perf_counter() - started < 1
 
 
 def test_a_signature_that_leaves_part_of_the_map_out_is_refused():
@@ -101,7 +115,10 @@ def test_the_signed_file_is_kept_and_can_be_downloaded_as_it_came(logged_in_clie
     assert (kept.issued_map, bytes(kept.pdf_bytes)) == (issued, signed)
     page = _page(logged_in_client, issued)
     assert f'<a href="{url}"' in page
-    assert "Assinado" in page
+    # The system does not check who signed, nor what else the file has: the page says where to.
+    assert "PDF assinado, guardado em" in page
+    assert "Para conferir a assinatura" in page
+    assert 'href="https://validar.iti.gov.br"' in page
     download = logged_in_client.get(url)
     assert download.content == signed
     assert download["Content-Type"] == "application/pdf"

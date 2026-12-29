@@ -7,7 +7,7 @@ from config.numbers import BRAZILIAN_NUMBER_HINT, parse_brazilian_decimal
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import unit_label_sort_key
 from pricing.formatting import format_decimal
-from procurement.models import Procurement, RequestedItem
+from procurement.models import QUANTITY_LIMIT, Procurement, RequestedItem
 
 # Derived from the maximum item description length in the evaluation set's ground truth,
 # rounded up to the next multiple of 100. Advises without blocking submission.
@@ -151,6 +151,13 @@ class RequestedItemForm(forms.ModelForm):
                 self.fields[name] = PtBrQuantityField(
                     label=f"Quantidade, {share.label}", initial=share.quantity
                 )
+
+    def clean(self) -> dict:
+        cleaned = super().clean()
+        quantities = [cleaned.get(name) for name in self._shares]
+        if quantities and None not in quantities and sum(quantities) >= QUANTITY_LIMIT:
+            self.add_error(next(iter(self._shares)), "A soma das quantidades excede o limite.")
+        return cleaned
 
     def save(self, commit: bool = True) -> RequestedItem:
         for name, share in self._shares.items():
