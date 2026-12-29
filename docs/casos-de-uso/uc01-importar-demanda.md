@@ -3,16 +3,16 @@
 | | |
 |---|---|
 | **Ator** | Operador, o servidor do setor de licitações |
-| **Requisitos** | RF42, implementado; RF01, RF15 e RF39, ainda não |
+| **Requisitos** | RF42 e RF15, implementados; RF01 e RF39, ainda não |
 | **Regras de negócio** | RN16, unidade de fornecimento de vocabulário fechado |
 | **Decisões** | Formato dos números digitados (D12, 15/12/2026); remoção de item guarda as consultas (15/12/2026) |
 
 O caso de uso traz para o sistema os itens de um processo de contratação. Há
 três caminhos previstos: importar os documentos de formalização de demanda
 (RF01, com a correção do RF39), importar uma planilha (RF15) e digitar na tela
-(RF42). Este documento descreve o terceiro, que é o implementado. É por ele que
-os itens reais entram para a sessão de medição do tempo de triagem e para o
-teste de campo. Os outros dois ganham fluxo aqui quando forem implementados.
+(RF42). Este documento descreve os dois últimos, que são os implementados. É por
+eles que os itens reais entram para o teste de campo. O primeiro ganha fluxo aqui
+quando for implementado.
 
 ## Pré-condição
 
@@ -68,9 +68,18 @@ carregados com o sistema e são só de leitura. Neles não aparece o formulário
 item, nem as ações de editar e remover, e qualquer tentativa de alterar é
 recusada. A triagem dos itens continua disponível.
 
+**A7. Importar uma planilha.** No lugar do passo 4, o operador abre **Importar
+planilha**, escolhe um arquivo Excel (`.xlsx`) ou CSV e escolhe **Ler planilha**. A
+planilha precisa das colunas de descrição, quantidade e unidade; nome e secretaria
+são opcionais. O sistema mostra todos os itens lidos e não grava nada ainda. A linha
+com problema, como uma unidade que ele não reconhece, abre em campos para corrigir na
+tela ou ficar de fora. Ao escolher **Importar**, todos os itens entram juntos, na ordem
+do arquivo, com as mesmas regras do cadastro à mão. Um segundo clique não grava duas
+vezes.
+
 ## O que este caso de uso não faz
 
-- Não lê documento de demanda nem planilha. São os caminhos do RF01 e do RF15.
+- Não lê documento de demanda. É o caminho do RF01.
 - Não valida a descrição contra item composto ou descrição insuficiente, nem
   confere a coerência com a dotação orçamentária. Isso é o UC02.
 - Não une itens iguais vindos de secretarias diferentes. Isso é o UC03.
