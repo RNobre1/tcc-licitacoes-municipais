@@ -63,7 +63,7 @@ que UC04 e UC05 aconteçam.
 | Recuperar candidatos por significado · Triar candidatos e decidir | UC04 |
 | Calcular valor e gerar mapa de cotação | UC05 |
 | Gerar estudo final e termo de referência | UC07, UC08 |
-| Revisar e assinar as peças | UC09; a assinatura acontece fora do sistema |
+| Revisar e assinar as peças | UC09; o mapa de cotação é assinado pelo sistema, no UC05, e as demais peças, fora dele |
 
 Formalizar a demanda e alinhar a descrição com as secretarias também acontecem
 fora do sistema, e por isso não aparecem como caso de uso.

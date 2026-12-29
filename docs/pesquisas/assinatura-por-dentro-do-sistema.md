@@ -1,7 +1,7 @@
 ---
 tipo: pesquisa
 titulo: "Como a servidora assina o mapa de cotação com o certificado do trabalho, por dentro do sistema"
-status: aguarda teste com o certificado dela
+status: botão pronto; aguarda teste com o certificado dela
 criado: 2026-12-29
 relacionado:
   - docs/tasks/backlog.md (D28 e D38)
@@ -26,13 +26,23 @@ relacionado:
 Consequência: o certificado e a senha **não saem do notebook dela**. O sistema manda o
 documento e recebe a assinatura.
 
+## O que o exemplo oficial de PDF acrescentou, em 29/12
+
+O exemplo minimalista do Serpro [5] tem uma página só para PDF. O comando é
+`{"command": "sign", "type": "pdf", "inputData": "<PDF em base64>"}`, e a resposta traz em
+`signature` o PDF já assinado, também em base64. Não é preciso biblioteca nova no sistema.
+
+Com um certificado de teste e um assinador independente (`pdfsig`, da Poppler), a assinatura
+do mapa ficou válida e cobriu o documento inteiro, e o arquivo de dados anexado saiu idêntico.
+
 ## O que não se sabe
 
 1. Se o certificado do trabalho é **ICP-Brasil**. Se não for, nem o VALIDAR nem o
    Assinador Serpro servem.
 2. Se é A1, em arquivo, ou A3, em token ou cartão.
 3. Com que programa ela assina PDF hoje, se assina.
-4. Se a assinatura preserva o arquivo de dados anexado ao mapa (D28).
+4. Se o PDF que o Assinador Serpro devolve preserva o arquivo emitido, como o do assinador de
+   teste preservou.
 
 ## Alternativas
 
@@ -64,3 +74,5 @@ Lidas em 29/12/2026.
    Windows, assinatura de PDF, tipos de certificado e integração.
 4. Página de teste de conexão indicada no manual:
    <https://www.frameworkdemoiselle.gov.br/v3/signer/demoNovo/>. Código lido, sem executar.
+5. Serpro, *Exemplo minimalista*, página de assinatura de PDF e tutorial de integração:
+   <https://www.assinadorserpro.estaleiro.serpro.gov.br/minimalista/pdf.html>. Código lido.
