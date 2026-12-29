@@ -18,6 +18,7 @@ $ProgressPreference = 'SilentlyContinue'
 
 function Say($text) { Write-Host ''; Write-Host $text -ForegroundColor Cyan }
 function Stop-Setup($text) { Write-Host ''; Write-Host "PAREI: $text" -ForegroundColor Yellow; exit 1 }
+trap { Stop-Setup "aconteceu algo que este arquivo não esperava. Tire uma foto desta janela e abra o arquivo de novo. Detalhe: $_" }
 
 $exe = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
 function Get-Network {
@@ -73,7 +74,9 @@ Write-Host 'Conectado. A ligação volta sozinha quando o notebook reiniciar.'
 
 Say '3 de 5: encontrar o Mac'
 $macs = @($network.Peer.PSObject.Properties | ForEach-Object { $_.Value } | Where-Object { $_.OS -eq 'macOS' })
-if ($macs.Count -ne 1) { Stop-Setup "encontrei $($macs.Count) Macs na rede, e tinha de ser 1. O notebook entrou na conta certa?" }
+if ($macs.Count -gt 1) { $macs = @($macs | Where-Object { $_.Online }) }
+if ($macs.Count -eq 0) { Stop-Setup 'nenhum Mac ligado na rede privada. Ligue o sistema no Mac, confira se o QR code foi aprovado na mesma conta e abra este arquivo de novo.' }
+if ($macs.Count -gt 1) { Stop-Setup "há mais de um Mac ligado na rede privada: $(($macs | ForEach-Object { $_.HostName }) -join ', '). Desligue a Tailscale no que não tem o sistema e abra este arquivo de novo." }
 $address = 'https://' + $macs[0].DNSName.TrimEnd('.')
 Write-Host $address
 
@@ -102,7 +105,7 @@ if (-not $changed) {
     try { $changed = (Start-Process cmd.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList "/c $awake").ExitCode -eq 0 } catch { }
 }
 if ($changed) {
-    Write-Host 'Na tomada, o notebook não dorme mais.'
+    Write-Host 'Na tomada, o notebook não dorme mais. Para voltar atrás: Configurações, Sistema, Energia.'
 } else {
     Write-Host 'Falta uma coisa à mão: em Configurações, Sistema, Energia, escolha Nunca suspender na tomada.' -ForegroundColor Yellow
 }

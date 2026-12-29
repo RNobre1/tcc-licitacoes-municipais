@@ -18,12 +18,16 @@ ADDRESS = "https://mac.example.ts.net"
 
 # Every program the Mac file calls, replaced by one that only writes down how it was called.
 FAKES = {
-    "docker": 'case "$1" in inspect) echo healthy;; info) [ ! -e "$BOX/no-docker" ];; esac',
-    "tailscale": '[ "$1" != up ] || [ ! -e "$BOX/no-network" ]',
+    "docker": 'case "$*" in *State.Running*) [ -e "$BOX/database-was-on" ] && echo true;; '
+    "inspect*) echo healthy;; esac",
+    "tailscale": 'case "$*" in up) [ ! -e "$BOX/no-network" ];; '
+    'status) [ -e "$BOX/was-connected" ];; "serve status") [ ! -e "$BOX/was-published" ] '
+    '|| echo "|-- / proxy http://127.0.0.1:8000";; esac',
     "open": "",
     "caffeinate": "",
     "pgrep": '[ -e "$BOX/collecting" ]',
-    "make": 'if [ -e "$BOX/broken-server" ]; then echo "porta ocupada"; exit 1; fi\n'
+    "make": 'if [ -e "$BOX/someone-else" ]; then touch "$BOX/serving"; fi\n'
+    'if [ -e "$BOX/broken-server" ]; then echo "porta ocupada"; exit 1; fi\n'
     'touch "$BOX/serving"; trap \'rm -f "$BOX/serving"; exit 0\' TERM\n'
     "while :; do sleep 0.05; done",
     "curl": 'case "$*" in *127.0.0.1*) [ -e "$BOX/serving" ];; *) [ ! -e "$BOX/no-https" ];; esac',
@@ -95,7 +99,7 @@ def test_it_turns_on_the_database_the_network_and_the_server_and_opens_the_stopw
 
     assert code == 0, output
     order = [
-        f"docker start {CONTAINERS}",
+        *(f"docker start {name}" for name in CONTAINERS.split()),
         "tailscale up",
         "tailscale serve --bg 8000",
         "make serve",
@@ -120,6 +124,62 @@ def test_leaving_stops_the_server_and_only_the_two_containers_of_this_project(ma
     assert all(CONTAINERS.split()[0] in c or "qdrant-1" in c or c == "docker info" for c in docker)
 
 
+def test_leaving_turns_off_the_network_it_turned_on(mac):
+    """A published port left behind would show whatever listens on it next."""
+    code, output, calls = mac("s\n")
+
+    assert calls.index("make serve") < calls.index("tailscale serve --https=443 off")
+    assert calls.index("tailscale serve --https=443 off") < calls.index("tailscale down")
+
+
+def test_leaving_keeps_what_was_already_on(mac):
+    """A collection or another terminal may be using the database at that moment."""
+    code, output, calls = mac("s\n", faults=["database-was-on", "was-connected", "was-published"])
+
+    assert code == 0, output
+    assert not (mac.box / "serving").exists()
+    assert not [call for call in calls if call.startswith("docker stop")]
+    assert "tailscale down" not in calls
+    assert "tailscale serve --https=443 off" not in calls
+    assert "continua ligado" in output
+
+
+def test_a_second_window_does_not_open_while_the_first_one_starts(mac, tmp_path):
+    first = subprocess.Popen(["/bin/bash", "-c", "sleep 30; true # start-system.command"])
+    lock = tmp_path / "Library/Logs/tcc-system.pid"
+    lock.parent.mkdir(parents=True)
+    lock.write_text(f"{first.pid}\n")
+    try:
+        code, output, calls = mac("\n")
+    finally:
+        first.kill()
+
+    assert code == 0
+    assert "outra janela" in output
+    assert "make serve" not in calls
+    assert lock.read_text() == f"{first.pid}\n"
+
+
+def test_a_lock_left_by_a_window_that_is_gone_is_ignored(mac, tmp_path):
+    lock = tmp_path / "Library/Logs/tcc-system.pid"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("999999\n")
+
+    code, output, calls = mac("s\n")
+
+    assert code == 0, output
+    assert "make serve" in calls
+    assert not lock.exists()
+
+
+def test_the_answer_of_someone_else_is_not_taken_for_its_own_server(mac):
+    code, output, calls = mac("\n", faults=["broken-server", "someone-else"])
+
+    assert code == 1
+    assert "Tudo no ar" not in output
+    assert "porta ocupada" in output
+
+
 def test_closing_the_window_also_stops_everything(mac):
     code, output, calls = mac(interrupt=True)
 
@@ -133,6 +193,7 @@ def test_it_refuses_to_start_while_the_price_base_is_being_updated(mac):
     assert code == 1
     assert "atualizada" in output
     assert "make serve" not in calls
+    assert "continua ligado" not in output
     # The collection is using the database.
     assert not [call for call in calls if call.startswith("docker stop")]
 
@@ -204,3 +265,5 @@ def test_the_windows_file_carries_no_address_no_key_and_checks_who_signed_the_in
     assert "Get-AuthenticodeSignature" in text
     assert "Tailscale Inc." in text
     assert "--unattended" in text
+    # An unexpected error also ends in Portuguese and says what to do.
+    assert re.search(r"^trap \{ Stop-Setup", text, re.M)

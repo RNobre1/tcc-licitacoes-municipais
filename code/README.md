@@ -63,7 +63,7 @@ The public URL points at the loopback port of `make serve`. Never use `manage.py
 
 For a session with the user, two files in `deploy/` do the setup, with messages in Portuguese:
 
-- `start-system.command`, on the Mac: starts the two containers, connects Tailscale and publishes the port with `tailscale serve`, runs `make serve` and tests the address. Its menu opens the rehearsal stopwatch and creates the account of the user. Leaving it stops the server and the two containers, and nothing else in Docker. It refuses to start while the price base is being updated. The server log goes to `~/Library/Logs/tcc-system.log`.
+- `start-system.command`, on the Mac: starts the two containers, connects Tailscale and publishes the port with `tailscale serve`, runs `make serve` and tests the address. Its menu opens the rehearsal stopwatch and creates the account of the user. Leaving it turns off only what it turned on: a container or a connection that was already on stays on. It refuses to start while the price base is being updated, and a second window does not open while the first one starts. The server log goes to `~/Library/Logs/tcc-system.log`.
 - `setup-notebook.bat`, on the Windows notebook: installs Tailscale from the official site after checking its signature, joins the private network with the approval of the owner's phone, finds the Mac, creates a desktop shortcut with a browser profile of its own, and keeps the notebook awake on power. It holds no address and no key, and it can run again at any time.
 
 The server runs one search before it answers, because the first one loads the model.
