@@ -21,13 +21,14 @@ contratação.
 
 ## Fluxo principal
 
-1. Na página do processo, o operador escolhe **Triagem** na linha do item.
+1. Na página do processo, o operador escolhe **Escolher preços** na linha do item.
 2. O sistema faz a primeira busca com o texto do item: o nome, quando houver,
    seguido da descrição completa, quando o nome ainda não aparece nela (C22).
    Esse texto nunca é cortado. A consulta usada fica registrada no item.
 3. A busca vale só para contratações dos últimos doze meses (RN07), e a tela
    informa o período buscado.
-4. O sistema mostra até 20 candidatos. Cada linha traz:
+4. O sistema mostra os 20 candidatos mais parecidos, e o operador pode passar às
+   páginas seguintes, de 20 em 20, até 100. Cada linha traz:
    - a descrição integral do item contratado;
    - o órgão, a data e o link para o edital no Portal Nacional de Contratações
      Públicas;
@@ -45,7 +46,7 @@ contratação.
 ## Fluxos alternativos
 
 **A1. Reescrever a consulta (RF43).** Quando o texto do item não encontra bons
-candidatos, o operador edita a **Consulta da busca** e escolhe **Buscar**. A
+candidatos, o operador edita as **Palavras da busca** e escolhe **Buscar**. A
 nova consulta é registrada no item, e só é registrada outra vez quando muda.
 Uma consulta reescrita é limitada a 500 caracteres, e a tela avisa quando isso
 acontece. **Voltar ao texto do item** refaz a busca com o texto original.
@@ -57,8 +58,10 @@ proximidade de valor: quantas vezes o preço do candidato está acima ou abaixo
 do esperado, contadas em escala logarítmica para que o dobro e a metade fiquem à
 mesma distância. Cada linha mostra essa razão, como em "1,25× acima". As duas
 dimensões aparecem separadas e não viram um escore único. Um preço esperado fora
-do formato é ignorado, com aviso. O valor pode ser sigiloso (Lei 14.133/2021,
-art. 24) e não é gravado no banco: ele vive só no endereço da página.
+do formato é ignorado, com aviso. A ordem por preço vale dentro de cada página:
+as páginas continuam sendo formadas pela semelhança. O valor pode ser sigiloso
+(Lei 14.133/2021, art. 24) e fica só no banco do computador que hospeda o sistema,
+no registro da lista mostrada (D33).
 
 **A3. Aceito que não entra no cálculo.** Um candidato aceito fica **fora do
 cálculo**, com o motivo na linha, quando a unidade é diferente da do item
@@ -72,16 +75,24 @@ decisão. A decisão nova substitui a anterior.
 não à sessão do navegador. Depois de sair, de a sessão expirar ou de entrar por
 outro navegador, a triagem reabre com os carimbos e o painel como estavam.
 
-**A6. Aceito fora da lista atual.** Depois de uma consulta reescrita, um
-candidato aceito antes pode não aparecer mais entre os 20. Ele continua no
-cálculo, e a tela o mostra num bloco próprio, "Aceitos em outra busca", com o
-órgão, o preço, a unidade, a data, o edital e os botões para manter ou descartar.
+**A6. Aceito fora da lista atual.** Depois de uma consulta reescrita, em outra
+página ou com o filtro ligado, um candidato aceito antes pode não estar na lista.
+Ele continua no cálculo, e a tela o mostra num bloco próprio, "Aceitos fora desta
+lista", com o órgão, o preço, a unidade, a data, o edital e os botões para manter ou
+descartar.
 
 **A7. Busca sem resultado ou com falha.** Sem candidatos, a tela diz por quê: a
 descrição está vazia, o índice está vazio, o período buscado não está coberto
 pelo índice, o modelo ou o índice semântico estão indisponíveis, ou nenhum item
 foi encontrado. Quando o preço homologado de algum candidato não pôde ser
 consultado no portal a tempo, a tela avisa.
+
+**A8. Ver só preços homologados.** O operador marca **Somente preços homologados**,
+que vem desmarcado, e a lista passa a trazer só candidatos com esse preço. Para
+formá-la, o sistema percorre até 200 candidatos, na ordem da semelhança. O resultado
+de muitos deles ainda não foi consultado no portal, e a tela consulta quantos couber
+em três segundos. Quando sobra algum, ela diz quantos faltam, e atualizar a página
+continua a consulta.
 
 ## O que este caso de uso ainda não faz
 
@@ -91,8 +102,5 @@ consultado no portal a tempo, a tela avisa.
 - Não distingue produto de serviço (RF18).
 - Não aponta as especificações do item que a descrição do candidato não permite
   verificar (RF21).
-- Guarda o último estado de cada decisão, com o momento em que foi tomada e o
-  da última mudança. Ainda não guarda quem decidiu nem o histórico das mudanças,
-  que a trilha de auditoria pede (RF32).
 - O cálculo do valor estimado pelo critério escolhido e o mapa de cotação são o
   UC05.
