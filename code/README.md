@@ -59,6 +59,15 @@ make serve         # runs check-deploy, collectstatic --noinput, and starts Wait
 
 The public URL points at the loopback port of `make serve`. Never use `manage.py runserver` when exposed, because it logs the full request line with the query string (and runs without the production WSGI configuration). Note that the login throttle checks and updates the backoff counter around password verification without serializing concurrent login requests across Waitress's worker threads (default `4`), so up to ~4 concurrent guesses can pass one throttle window.
 
+### Two files to double-click
+
+For a session with the user, two files in `deploy/` do the setup, with messages in Portuguese:
+
+- `start-system.command`, on the Mac: starts the two containers, connects Tailscale and publishes the port with `tailscale serve`, runs `make serve` and tests the address. Its menu opens the rehearsal stopwatch and creates the account of the user. Leaving it stops the server and the two containers, and nothing else in Docker. It refuses to start while the price base is being updated. The server log goes to `~/Library/Logs/tcc-system.log`.
+- `setup-notebook.bat`, on the Windows notebook: installs Tailscale from the official site after checking its signature, joins the private network with the approval of the owner's phone, finds the Mac, creates a desktop shortcut with a browser profile of its own, and keeps the notebook awake on power. It holds no address and no key, and it can run again at any time.
+
+The server runs one search before it answers, because the first one loads the model.
+
 ## Public Data Ingestion
 
 Fetch one window of procurement data from the public PNCP API, then measure it:
