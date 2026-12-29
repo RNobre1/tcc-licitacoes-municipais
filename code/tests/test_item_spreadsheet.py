@@ -183,7 +183,17 @@ def test_too_many_items_are_refused_instead_of_cut():
         _rows("itens.csv", "\n".join(lines).encode())
 
 
-@pytest.mark.parametrize("total", ["Qtd Total", "Quantidade Total", "QUANT. TOTAL", "Total (Qtd)"])
+@pytest.mark.parametrize(
+    "total",
+    [
+        "Qtd Total",
+        "Quantidade Total",
+        "QUANT. TOTAL",
+        "Total (Qtd)",
+        "Quantidade total (un)",
+        "Total de quantidade",
+    ],
+)
 def test_the_total_is_used_when_each_department_has_its_own_quantity(total):
     rows = [
         ("Descrição", "Und", "Qtd (SEMED)", "Qtd (SEMSA)", total),
@@ -201,8 +211,9 @@ def test_the_total_is_used_when_each_department_has_its_own_quantity(total):
     [
         ("Descrição", "Und", "Qtd (SEMED)", "Qtd (SEMSA)", "Valor"),
         ("Descrição", "Und", "Quantidade", "Qtd", "Valor"),
-        # One title over several columns: only the first of them has the text.
-        ("Descrição", "Und", "Quantidade", "", ""),
+        # A bare total may be money, so it does not decide.
+        ("Descrição", "Und", "Quantidade (SEMED)", "Qtd SEMSA", "Total"),
+        ("Descrição", "Und", "Quantidade mínima", "Quantidade máxima", "Valor"),
     ],
 )
 def test_more_than_one_quantity_without_a_total_is_refused_by_name(header):
@@ -212,6 +223,49 @@ def test_more_than_one_quantity_without_a_total_is_refused_by_name(header):
     with pytest.raises(SpreadsheetRefused, match="mais de uma coluna de quantidade") as refused:
         read_item_spreadsheet("a.xlsx", xlsx(rows))
     assert header[2] in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "VALOR TOTAL (QTD x VLR UNIT)",
+        "Preço total (Quant. x Unit.)",
+        "Valor total da quantidade",
+        "Total (Qtde x R$)",
+        "Custo total por quantidade",
+        "Total",
+    ],
+)
+def test_a_total_in_money_is_never_the_quantity(title):
+    rows = [
+        ("Descrição", "Unidade", "Quantidade", "Valor unitário", title),
+        ("Papel", "UN", 10, 2.5, 25),
+    ]
+
+    read = read_item_spreadsheet("a.xlsx", xlsx(rows))
+
+    assert read.rows[0].quantity == "10"
+    assert read.titles["quantity"] == "Quantidade"
+
+
+def test_one_title_over_several_quantities_is_refused():
+    """The merged title stays in the first column, and the next ones have numbers and no title."""
+    rows = [("Descrição", "Und", "Quantidade", "", ""), ("Papel", "UN", 10, 20, 30)]
+
+    with pytest.raises(SpreadsheetRefused, match="“Quantidade” continua em colunas sem título"):
+        read_item_spreadsheet("a.xlsx", xlsx(rows))
+
+    # The advice of the message works.
+    rows[0] = ("Descrição", "Und", "", "", "Quantidade total")
+    assert _rows("a.xlsx", xlsx(rows))[0].quantity == "30"
+
+
+def test_a_loose_note_beside_the_quantity_is_no_problem():
+    header = ("Descrição", "Und", "Quantidade", "")
+    items = [(f"Item {n}", "UN", n, "") for n in range(1, 6)]
+    items[2] = ("Item 3", "UN", 3, "conferir com a SEMED")
+
+    assert [row.quantity for row in _rows("a.xlsx", xlsx([header, *items]))] == list("12345")
 
 
 @pytest.mark.parametrize("title", ["Unidade", "Descrição"])

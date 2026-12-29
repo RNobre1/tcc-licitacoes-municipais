@@ -55,6 +55,8 @@ _HEADERS: dict[str, tuple[str, ...]] = {
 }
 
 
+# A title with one of these is about money, even when it also says "quantidade".
+_MONEY_WORDS = frozenset({"valor", "vlr", "vl", "preco", "custo", "unitario", "unit", "r"})
 _FIELD_NAMES = {
     "name": "nome",
     "description": "descrição",
@@ -231,16 +233,44 @@ def _titled(titles: Sequence[str], field: str) -> list[int]:
     return []
 
 
+def _is_total_quantity(title: str) -> bool:
+    """A quantity word, "total" and nothing else: "Valor total (qtd x unit.)" is money."""
+    quantity = set(_HEADERS["quantity"])
+    for words in (set(_plain(title).split()), set(_plain(title, notes=True).split())):
+        if "total" in words and words & quantity and words <= quantity | {"total", "geral", "de"}:
+            return True
+    return False
+
+
 def _quantity_columns(titles: Sequence[str]) -> list[int]:
-    """The column with the total, when there is one, or every column that is a quantity.
+    """The column with the total quantity, when there is one, or every column with a quantity.
 
     A list gathered from several departments has one quantity for each of them, all with nearly the
     same title. Reading the first would save the part of one department in silence.
     """
-    names = set(_HEADERS["quantity"])
+    totals = [column for column, title in enumerate(titles) if _is_total_quantity(title)]
+    if totals:
+        return totals
+    quantity = set(_HEADERS["quantity"])
     words = [set(_plain(title, notes=True).split()) for title in titles]
-    totals = [column for column, own in enumerate(words) if "total" in own and own & names]
-    return totals or [column for column, title in enumerate(titles) if _plain(title) in names]
+    return [c for c, own in enumerate(words) if own & quantity and not own & _MONEY_WORDS]
+
+
+def _continues_without_title(
+    titles: Sequence[str], column: int, below: Sequence[tuple[int, list[str]]]
+) -> bool:
+    """Whether one title covers several columns of numbers, as a merged title does.
+
+    Only the first of them has the text. A loose note beside the quantity does not count.
+    """
+
+    def numbers(index: int) -> int:
+        cells = (cells[index].strip() for _line, cells in below if index < len(cells))
+        return sum(cell.replace(".", "").replace(",", "").isdigit() for cell in cells)
+
+    following = column + 1
+    untitled = following >= len(titles) or not titles[following].strip()
+    return untitled and numbers(following) * 2 >= max(numbers(column), 1)
 
 
 def _has_the_columns(titles: Sequence[str]) -> bool:
@@ -255,21 +285,8 @@ def _choose_columns(
     chosen = {}
     for field in _HEADERS:
         columns = _quantity_columns(titles) if field == "quantity" else _titled(titles, field)
-        if field == "quantity":
-            # One title over several columns leaves the next ones without a title, but with data.
-            for column in range(
-                columns[0] + 1, max(len(cells) for _line, cells in below or [(0, [])])
-            ):
-                if column < len(titles) and titles[column].strip():
-                    break
-                if any(column < len(cells) and cells[column].strip() for _line, cells in below):
-                    columns.append(column)
         if len(columns) > 1:
-            names = ", ".join(
-                f"“{titles[column]}”"
-                for column in columns
-                if column < len(titles) and titles[column].strip()
-            )
+            names = ", ".join(f"“{titles[column]}”" for column in columns)
             advice = (
                 " Deixe só uma, ou dê a uma delas o título “Quantidade total”."
                 if field == "quantity"
@@ -280,6 +297,14 @@ def _choose_columns(
             )
         if columns:
             chosen[field] = columns[0]
+    title = titles[chosen["quantity"]]
+    if not _is_total_quantity(title) and _continues_without_title(
+        titles, chosen["quantity"], below
+    ):
+        raise SpreadsheetRefused(
+            f"a coluna “{title}” continua em colunas sem título ao lado, com números. Dê o título "
+            "“Quantidade total” à que vale, ou apague as outras."
+        )
     return chosen
 
 
