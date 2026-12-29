@@ -17,10 +17,18 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("procurement_ids", nargs="+", type=int, metavar="procurement_id")
+        parser.add_argument(
+            "--every-page",
+            action="store_true",
+            help=(
+                "Also cover the next pages and the awarded-only filter. It looks up about a "
+                "hundred candidates for each item instead of twenty, so run it beforehand."
+            ),
+        )
 
     def handle(self, *args, **options):
         try:
-            self._warm(options["procurement_ids"])
+            self._warm(options["procurement_ids"], every_page=options["every_page"])
         except KeyboardInterrupt:
             # Ctrl+C stops the run with one line and no traceback; a rerun resumes it.
             self.stderr.write(
@@ -28,7 +36,7 @@ class Command(BaseCommand):
             )
             raise SystemExit(128 + signal.SIGINT) from None
 
-    def _warm(self, requested_ids):
+    def _warm(self, requested_ids, *, every_page):
         procurement_ids = list(dict.fromkeys(requested_ids))
         existing = set(
             Procurement.objects.filter(id__in=procurement_ids).values_list("id", flat=True)
@@ -46,7 +54,7 @@ class Command(BaseCommand):
             for procurement_id in procurement_ids
             for item in RequestedItem.objects.filter(procurement_id=procurement_id).order_by("id")
         ]
-        report = screening_warmup.warm_items(items)
+        report = screening_warmup.warm_items(items, every_page=every_page)
         for line in report.lines:
             suffix = "  search failed" if line.search_failed else ""
             self.stdout.write(

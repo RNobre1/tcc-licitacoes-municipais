@@ -10,6 +10,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 from django.urls import reverse
 
+from pricing import views
 from pricing.templatetags.pricing_extras import lookup
 from tests.oob_test_helpers import assert_leading_td_oob_forms_wrapped_in_template
 
@@ -456,7 +457,9 @@ def test_expected_price_fields_that_come_back_through_the_form_carry_no_thousand
     )
     assert '<input type="hidden" name="expected_price" value="1267,50">' in rendered
     assert 'name="expected_price" value="1267,50" autocomplete="off"' in rendered
-    assert "?expected_price=1267,50" in rendered
+    # The links of the page are built in one place, with the same rule.
+    link = views._build_screening_url(7, expected_price=Decimal("1267.5"), page=2)
+    assert link.endswith("?expected_price=1267,50&page=2")
 
 
 def test_screening_renders_ignored_expected_price_notice_when_input_was_unusable():

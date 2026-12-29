@@ -440,9 +440,11 @@ main.page {
     color: var(--river-text);
 }
 
+/* The box of the browser itself: Pico draws its own, which disappears on the dark band. */
 .band-search .filter-toggle input[type="checkbox"] {
-    width: auto;
-    height: auto;
+    appearance: auto;
+    width: 17px;
+    height: 17px;
     margin: 0;
     accent-color: var(--ipe);
     cursor: pointer;

@@ -132,6 +132,35 @@ def test_warm_searches_each_item_with_the_query_window_and_limit_of_the_screen(m
     ]
 
 
+def test_warm_every_page_covers_the_next_pages_and_the_awarded_filter(monkeypatch):
+    """What the screen can show without the option is the first page only."""
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel", description="Papel A4 branco")
+    pool = [_make_public_item(7000 + n, pending=True) for n in range(30)]
+    limits = []
+
+    def search(*, query, date_window, limit):
+        limits.append(limit)
+        return [ScoredPublicItem(item=item, score=0.9) for item in pool[:limit]]
+
+    monkeypatch.setattr(views, "search_function", search)
+    looked_up = []
+
+    def fetch(public_item, timeout=None, fetch_fn=None):
+        looked_up.append(public_item.pk)
+        return _awarded_result(10.0)
+
+    monkeypatch.setattr(candidates, "fetch_item_results_network", fetch)
+    out = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), "--every-page", stdout=out)
+
+    assert limits == [views.MAX_SCREENING_CANDIDATES, views.AWARDED_FILTER_SCAN_CAP]
+    assert looked_up == [item.pk for item in pool]
+    # A candidate that both searches bring counts once.
+    assert "candidates 30  already priced 0  fetched now 30" in out.getvalue()
+
+
 def test_warm_visits_the_procurements_in_the_order_given(monkeypatch):
     first_procurement = _make_procurement("Processo A")
     second_procurement = _make_procurement("Processo B")

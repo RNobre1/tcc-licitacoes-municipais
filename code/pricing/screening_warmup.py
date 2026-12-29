@@ -75,7 +75,8 @@ def _attempt(lookup: _Lookup) -> None:
 
 
 class _Warmup:
-    def __init__(self) -> None:
+    def __init__(self, *, every_page: bool) -> None:
+        self._every_page = every_page
         self._first_seen: dict[Any, Any] = {}
         self._priced_before: dict[Any, bool] = {}
         self._pending: dict[Any, bool] = {}
@@ -88,15 +89,26 @@ class _Warmup:
         search_failed = False
         if query:
             try:
-                results = views.screening_pairs(views.search_screening_results(query))
+                results = self._search(query)
             except Exception:
                 # The item keeps its line and the command fails at the end; the other items go on.
                 search_failed = True
                 results = []
             for public_item, _score in results:
-                keys.append(public_item.pk)
-                self._see(public_item)
+                # The first page and the wider search bring the same candidates.
+                if public_item.pk not in keys:
+                    keys.append(public_item.pk)
+                    self._see(public_item)
         self._rows.append((item, keys, search_failed))
+
+    def _search(self, query: str) -> list[tuple[Any, Any]]:
+        results = views.screening_pairs(views.search_screening_results(query))
+        if self._every_page:
+            cap = views.AWARDED_FILTER_SCAN_CAP
+            results += views.screening_pairs(
+                views.search_screening_results(query, limit=cap, max_limit=cap)
+            )
+        return results
 
     def _see(self, public_item: Any) -> None:
         key = public_item.pk
@@ -154,8 +166,9 @@ class _Warmup:
         )
 
 
-def warm_items(items: list[Any]) -> WarmupReport:
-    warmup = _Warmup()
+def warm_items(items: list[Any], *, every_page: bool = False) -> WarmupReport:
+    """Warm the first page of each item, or all that the pages and the awarded filter can show."""
+    warmup = _Warmup(every_page=every_page)
     for item in items:
         warmup.visit_item(item)
     warmup.retry_failed()

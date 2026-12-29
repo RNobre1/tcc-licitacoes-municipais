@@ -471,8 +471,7 @@ def search_screening_results(
     """
     fn = search_fn or search_function
     date_window = get_screening_date_window()
-    effective_cap = max(0, max_limit)
-    limit = max(0, min(limit, effective_cap))
+    limit = max(0, min(limit, max_limit))
     return list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
 
 
@@ -487,6 +486,27 @@ def screening_pairs(raw_results: list[Any]) -> list[tuple[Any, Any]]:
         else:
             extracted.append((res, None))
     return extracted
+
+
+def _search_pages_after_the_first(
+    query: str, *, search_fn: Any, page_size: int
+) -> list[tuple[Any, Any]]:
+    """Every page in one list: the first page as it was shown, and then the rest of a wider search.
+
+    Equal descriptions have equal scores, and the index orders a tie differently for each limit.
+    With one limit for each page, a price could show up on two pages or on none.
+    """
+    first = screening_pairs(search_screening_results(query, search_fn=search_fn, limit=page_size))
+    if len(first) < page_size:
+        return first
+    last_page_limit = MAX_SCREENING_PAGES * page_size + 1
+    wider = screening_pairs(
+        search_screening_results(
+            query, search_fn=search_fn, limit=last_page_limit, max_limit=last_page_limit
+        )
+    )
+    on_first_page = {public_item.id for public_item, _ in first}
+    return first + [pair for pair in wider if pair[0].id not in on_first_page]
 
 
 def _is_awarded_candidate(candidate: Any) -> bool:
@@ -653,29 +673,24 @@ def run_screening_search(
     page = max(1, min(page, MAX_SCREENING_PAGES))
     page_size = max(0, min(limit, MAX_SCREENING_CANDIDATES))
     offset = (page - 1) * page_size
-    probe = 1 if page < MAX_SCREENING_PAGES else 0
 
     try:
         if awarded_only:
-            raw_results = search_screening_results(
-                query,
-                search_fn=search_fn,
-                limit=AWARDED_FILTER_SCAN_CAP,
-                max_limit=AWARDED_FILTER_SCAN_CAP,
+            extracted = screening_pairs(
+                search_screening_results(
+                    query,
+                    search_fn=search_fn,
+                    limit=AWARDED_FILTER_SCAN_CAP,
+                    max_limit=AWARDED_FILTER_SCAN_CAP,
+                )
             )
         elif page == 1:
-            raw_results = search_screening_results(
-                query,
-                search_fn=search_fn,
-                limit=page_size,
-                max_limit=MAX_SCREENING_CANDIDATES,
+            extracted = screening_pairs(
+                search_screening_results(query, search_fn=search_fn, limit=page_size)
             )
         else:
-            raw_results = search_screening_results(
-                query,
-                search_fn=search_fn,
-                limit=offset + page_size + probe,
-                max_limit=MAX_SCREENING_PAGES * MAX_SCREENING_CANDIDATES + 1,
+            extracted = _search_pages_after_the_first(
+                query, search_fn=search_fn, page_size=page_size
             )
     except Exception as exc:
         logger.warning(
@@ -690,7 +705,6 @@ def run_screening_search(
             pncp_failure_count=0,
         )
 
-    extracted = screening_pairs(raw_results)
     had_raw_matches = bool(extracted)
     deadline = time.monotonic() + PAGE_FETCH_BUDGET_SECONDS
 
@@ -705,7 +719,8 @@ def run_screening_search(
         pncp_failed_keys = _prefetch_and_fetch_pending_prices(page_slice, deadline=deadline)
         candidates = _materialize_candidates(page_slice, item_id=item.id)
     else:
-        needed_awarded = offset + page_size + probe
+        # One more than the page needs, to know whether there is a next one.
+        needed_awarded = offset + page_size + 1
         awarded_pool: list[Any] = []
         pncp_failed_keys = set()
         chunk_size = max(1, page_size)
@@ -1546,7 +1561,9 @@ def screening(request, item_id):
             outcome_message = NO_MORE_PAGE_RESULTS_MESSAGE
         elif awarded_only:
             outcome_message = NO_AWARDED_MATCH_MESSAGE
-    pncp_notice = format_pncp_failure_notice(search_result.pncp_failure_count)
+    pncp_notice = format_pncp_failure_notice(
+        search_result.pncp_failure_count, awarded_only=awarded_only
+    )
     show_partial_corpus_note = bool(
         corpus_info
         and corpus_info.is_partial
