@@ -139,6 +139,7 @@ def quotation_map_change_notice(
         price_survey=price_survey,
         items=summary.items,
         item_summaries=summary.item_summaries,
+        form_version=latest.canonical_form_version,
     )
     if fingerprint == latest.calculation_fingerprint:
         return None

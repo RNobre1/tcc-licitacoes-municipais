@@ -749,6 +749,17 @@ form.htmx-request button {
     color: var(--support);
 }
 
+.items-sheet > table .department-share {
+    display: block;
+}
+
+.consolidation-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
 .items-sheet > table .num {
     white-space: nowrap;
     font-size: 17px;
@@ -1278,7 +1289,8 @@ td[id$="-decision"] button[value="reject"]:hover,
 @media (min-width: 720px) {
     .item-fields .field-quantity,
     .item-fields .field-unit,
-    .item-fields .field-requesting_department {
+    .item-fields .field-requesting_department,
+    .item-fields [class*="field-share_"] {
         grid-column: span 2;
     }
 }

@@ -119,7 +119,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 <div class="item">
   <h2>3.{{ item.number }} Item {{ item.number }}: {{ item.name }}</h2>
   <p>{{ item.description }}</p>
-  <p class="muted">Quantidade {{ item.quantity }} {{ item.unit }}. Valor unitário estimado {{ item.estimated_unit_value }}; valor total {{ item.total_value }}.</p>
+  <p class="muted">Quantidade {{ item.quantity }} {{ item.unit }}. Valor unitário estimado {{ item.estimated_unit_value }}; valor total {{ item.total_value }}.{% if item.department_shares %} Quantidade de cada secretaria: {{ item.department_shares }}.{% endif %}</p>
 
   <h3>Preços do cálculo</h3>
   <table class="prices">

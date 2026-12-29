@@ -50,6 +50,7 @@ from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
 from pricing.money import format_estimated_money
 from pricing.provenance import SupplierKind
+from procurement.models import department_label
 
 ATTACHMENT_NAME = "dados-da-pesquisa.json"
 PDF_VARIANT = "pdf/a-3u"
@@ -279,6 +280,10 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "description": item[k.DESCRICAO_COMPLETA],
         "quantity": _number(item[k.QUANTIDADE]),
         "unit": item[k.UNIDADE],
+        "department_shares": "; ".join(
+            f"{department_label(share[k.SECRETARIA])}: {_number(share[k.QUANTIDADE])}"
+            for share in item.get(k.QUANTIDADES_POR_SECRETARIA, ())
+        ),
         "estimated_unit_value": _estimated_money(item[k.VALOR_UNITARIO_ESTIMADO]),
         "total_value": _estimated_money(item[k.VALOR_TOTAL]),
         "prices": [_price_row(entry) for entry in item[k.PRECOS]],

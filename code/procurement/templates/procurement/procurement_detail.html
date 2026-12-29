@@ -26,6 +26,9 @@
 <p class="notice"><small>Processo de demonstração (itens somente leitura).</small></p>
 {% endif %}
 
+{% if joinable_group_count %}
+<p class="notice consolidation-offer"><span>{{ joinable_group_count }} {{ joinable_group_count|pluralize:"item foi pedido,itens foram pedidos" }} por mais de uma secretaria.</span> <a href="{% url 'procurement:item_consolidation' procurement.id %}" class="btn-outline">Juntar e somar</a></p>
+{% endif %}
 <div class="paper-sheet items-sheet">
     <table id="items">
         <thead>
@@ -52,7 +55,7 @@
                                 <span class="item-description item-description-only">{{ item.description }}</span>
                             {% endif %}
                         {% endwith %}
-                        {% if item.requesting_department %}<span class="item-department">{{ item.requesting_department }}</span>{% endif %}
+                        {% if item.requesting_department or item.department_shares %}<span class="item-department">{% include "procurement/_department_shares.html" %}</span>{% endif %}
                     </td>
                     <td class="col-quantity">{{ item.quantity|grouped_decimal }} <span class="item-unit">{{ item.unit|unit_display }}</span></td>
                     <td class="col-value num">{% if summary and summary.estimated_value is not None %}R$ {{ summary.estimated_value|estimated_money }}{% elif summary.price_count %}<span class="to-research">{{ summary.price_count }} preço{{ summary.price_count|pluralize }} no cálculo</span>{% else %}<span class="to-research">a pesquisar</span>{% endif %}</td>

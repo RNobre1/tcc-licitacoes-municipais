@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load pricing_extras %}
+
+{% block title %}Juntar itens iguais — {{ block.super }}{% endblock %}
+
+{% block band %}
+<div class="band page">
+    <div class="band-item">
+        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}#items">Voltar para o processo</a><span>{{ procurement.title }}</span></p>
+        <h1>Juntar itens iguais</h1>
+        <p class="band-facts">As linhas do mesmo item viram uma só, com a soma. A quantidade de cada secretaria continua registrada. Nada mudou ainda.</p>
+    </div>
+    {% if joinable_count %}
+    <div class="band-actions">
+        <button type="submit" form="consolidation-form" class="btn-primary">Juntar os marcados</button>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+{% if notice %}<p class="notice notice-warning" role="alert">{{ notice }}</p>{% endif %}
+<form id="consolidation-form" method="post" action="{% url 'procurement:item_consolidation' procurement.id %}">
+    {% csrf_token %}
+    <div class="paper-sheet items-sheet">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Juntar</th>
+                    <th scope="col">Item</th>
+                    <th scope="col">Quantidade de cada secretaria</th>
+                    <th scope="col" class="col-quantity">Soma</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for group in groups %}
+                {% with item=group.items.0 %}
+                <tr>
+                    <td>{% if not group.blocked %}<input type="checkbox" name="group" value="{{ group.key }}" checked aria-label="Juntar {{ item }}">{% endif %}</td>
+                    <td class="item-cell">
+                        {% if item.short_description %}<strong class="item-name">{{ item.short_description }}</strong>{% endif %}
+                        <span class="item-description{% if not item.short_description %} item-description-only{% endif %}">{{ item.description }}</span>
+                        <span class="item-department">Itens {% for number in group.numbers %}{{ number }}{% if forloop.revcounter == 2 %} e {% elif not forloop.last %}, {% endif %}{% endfor %} do processo</span>
+                        {% if group.blocked %}<p class="notice notice-warning"><small>Os itens {% for number in group.priced %}{{ number }}{% if forloop.revcounter == 2 %} e {% elif not forloop.last %}, {% endif %}{% endfor %} já têm preços escolhidos. Para juntar, deixe os preços em um só e descarte os do outro.</small></p>{% endif %}
+                    </td>
+                    <td>{% for name, quantity in group.labelled_shares %}<span class="department-share">{{ name }}: {{ quantity|grouped_decimal }}</span>{% endfor %}</td>
+                    <td class="col-quantity">{{ group.total|grouped_decimal }} <span class="item-unit">{{ item.unit|unit_display }}</span></td>
+                </tr>
+                {% endwith %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="form-actions">
+        {% if joinable_count %}<button type="submit" class="btn-primary">Juntar os marcados</button>{% endif %}
+        <a href="{% url 'procurement:detail' procurement.id %}#items" class="btn-outline">Cancelar</a>
+    </div>
+</form>
+{% endblock %}

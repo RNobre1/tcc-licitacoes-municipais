@@ -63,6 +63,7 @@ the code, not about interface text.
 | --- | --- | --- |
 | consolidação de demandas | `consolidation` | Merging the same item requested by more than one department |
 | descrição de consenso | `consensus_description` | The single description agreed for a consolidated item |
+| quantidade de cada secretaria | `DepartmentQuantity` | How much of a consolidated item one department asked for; the item has the sum |
 
 ### Documents
 

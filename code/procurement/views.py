@@ -13,6 +13,7 @@ from pricing.survey_situation import survey_situations
 from pricing.views import can_close_price_survey, summarize_procurement_estimation
 
 from . import repository
+from .consolidation import find_joinable_groups
 from .forms import ProcurementForm, RequestedItemForm
 from .links import procurement_detail_url
 
@@ -105,6 +106,9 @@ def render_procurement_detail(
             "item_form_open": not import_error
             and (not research_started or getattr(item_form, "is_bound", False)),
             "import_error": import_error,
+            "joinable_group_count": (
+                0 if procurement.is_demo else len(find_joinable_groups(procurement))
+            ),
             "priced_item_count": sum(
                 summary.price_count > 0 for summary in item_summaries.values()
             ),

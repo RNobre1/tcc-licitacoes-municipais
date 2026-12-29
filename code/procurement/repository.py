@@ -6,7 +6,11 @@ def list_procurements() -> list[Procurement]:
 
 
 def get_procurement(procurement_id: int) -> Procurement | None:
-    return Procurement.objects.prefetch_related("requested_items").filter(id=procurement_id).first()
+    return (
+        Procurement.objects.prefetch_related("requested_items__department_quantities")
+        .filter(id=procurement_id)
+        .first()
+    )
 
 
 def get_item(item_id: int) -> RequestedItem | None:

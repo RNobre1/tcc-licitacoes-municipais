@@ -986,7 +986,9 @@ def load_estimation_rows(procurement, *, lock: bool = False) -> EstimationRows:
     requested items, item estimations, screening decisions, public items."""
     from ingestion.models import PublicItem
 
-    items_query = procurement.requested_items.order_by("id")
+    items_query = procurement.requested_items.order_by("id").prefetch_related(
+        "department_quantities"
+    )
     items = list(items_query.select_for_update() if lock else items_query)
     if not items:
         return EstimationRows(
