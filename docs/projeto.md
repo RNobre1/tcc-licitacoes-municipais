@@ -133,7 +133,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Importação por planilha e fornecedor no mapa (C49) | Entram antes da sessão do R3 e valem até o fim do campo: não mexem na triagem. O mapa mostra a empresa vencedora com CNPJ, e nunca identifica pessoa física. Decidido em 29/12 |
 | Soma de demandas, assinatura no sistema e nome (C51) | Entram antes da sessão do R3: junta só linhas iguais de secretarias diferentes, com confirmação; o mapa é assinado com o certificado do trabalho da servidora, pelo Assinador Serpro; o sistema se chama Equipara. Decidido em 29/12 |
 | Preço de contratação antiga (C46) | Aviso no candidato e na página do processo quando a contratação foi concluída há mais de um ano, sem bloquear: a norma aceita a que ainda está em execução. Decidido em 27/12 |
-| Resumo do teste de campo (C40) | Média geométrica do tempo por item em cada condição e a razão entre as duas, ao lado dos pontos de cada cotação; só descreve, sem limiar. Decidido em 22/12 |
+| Tempo em janeiro (C52) | Dois fins de semana controlados, 20 itens cada, cada item nas duas ferramentas, com metade começando em cada uma; a regra da análise foi fixada antes da sessão do R3, que continua decidindo sozinha. Substitui a C40. Decidido em 29/12 |
 | Documento da pesquisa (D27 e D28) | O PDF congela os dados do cálculo na emissão e nunca muda; mudança posterior gera versão nova. Gerado pela WeasyPrint, com os dados anexados. Decidido em 22/12 |
 | Hospedagem do teste de campo (A8) | O Mac do autor, a R$ 0, publicado pelo Tailscale Serve só na rede privada, onde entra o notebook da servidora: nenhum endereço público, e o orçamento sigiloso não sai do Mac. O Funnel saiu em 21/12 |
 
