@@ -216,6 +216,8 @@ The quotation map PDF is rendered by WeasyPrint 70.0, which needs Pango and Harf
 
 Each price names the company that won the item, with its CNPJ. A natural person is never named: the document goes to a public process, and the PNCP link identifies them. The canonical form is at version 2 since this field exists; a map already issued keeps its file.
 
+Each issued version also gives the spreadsheet that the court of accounts imports (RF41), written from the frozen data of that version, so its values are the ones of the PDF. A unit the court does not have is kept and named on the page. The expense code stays empty: only the person knows it.
+
 Issuing a map stamps it with OpenTimestamps. Only the SHA-256 of the canonical data file is sent, to the four public aggregators of the official client; the proof is stored once at least two of them answer. Set `QUOTATION_MAP_STAMPING_ENABLED=false` to make no network call from issuance or from the command below. Bitcoin confirmation comes later, so run this periodically:
 
 ```bash

@@ -718,6 +718,25 @@ def test_item_with_four_decimal_prices_shows_its_figures_with_four_decimals(issu
     assert item["estimated_unit_value"] == "R$ 27,92"
 
 
+def test_the_simple_check_comes_before_the_technical_one(issuer, monkeypatch):
+    """Who receives the document wants to know who signed it and where each price came from."""
+    captured = _capture_html(monkeypatch)
+
+    _issue_real(closed_procurement(), issuer)
+
+    section = captured[-1].split("<h2>4. Como conferir este documento</h2>", 1)[1]
+    order = [
+        section.index('href="https://validar.iti.gov.br"'),
+        section.index("ICP-Brasil"),
+        section.index("De onde veio cada preço"),
+        section.index("Para auditoria técnica"),
+        section.index("SHA-256"),
+    ]
+    assert order == sorted(order)
+    # The system issues the file without a signature, so the text cannot say that there is one.
+    assert "Se este arquivo estiver assinado" in section
+
+
 def test_pdf_tells_how_to_verify_the_stamp_with_the_name_it_is_downloaded_under(
     issuer, monkeypatch
 ):

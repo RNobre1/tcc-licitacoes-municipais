@@ -156,6 +156,7 @@ the code, not about interface text.
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
 | procedência do preço | `PriceProvenance` | Resolved PNCP provenance record for one calculation price (`agency`, control number, item number, result sequence, source item fields, portal and API URLs, and lookup timestamp), or `ProvenanceFailure` when unresolved |
 | fornecedor vencedor | `Supplier` | Who won the item in the public purchase, as the document may show it: a company with name and CNPJ, a foreign supplier with the name, or only the fact that it is a natural person (`SupplierKind`) |
+| planilha do tribunal | `court_spreadsheet` | The .xlsx with the columns and the closed list of units that the court of accounts imports, written from one issued quotation map |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |
 | contrato vigente | `active_contract` | A contract still in force. Like a price registration record, it skips the survey |
 | trilha de auditoria | `audit_trail` | Who decided what, when, and based on what |

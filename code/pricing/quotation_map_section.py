@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from django.urls import reverse
 
+from pricing.court_spreadsheet import units_outside_the_court_list
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, PendingRequirement
 from pricing.formatting import format_survey_instant
 from pricing.issuance import IssueBlocker, find_issue_blockers, quotation_map_change_notice
@@ -24,6 +26,7 @@ class QuotationMapVersion:
     digest_prefix: str
     pdf_url: str
     data_url: str
+    court_url: str
     stamp_label: str
     stamp_url: str | None
 
@@ -43,6 +46,7 @@ class QuotationMapSection:
     default_responsible: str
     change_notice: str | None
     versions: tuple[QuotationMapVersion, ...]
+    court_unit_notice: str = ""
 
 
 def _stamp(record: IssuedQuotationMap) -> tuple[str, str | None]:
@@ -70,9 +74,26 @@ def _version_row(record: IssuedQuotationMap) -> QuotationMapVersion:
         data_url=reverse(
             "pricing:quotation_map_download", args=[procurement_id, record.version, "dados"]
         ),
+        court_url=reverse(
+            "pricing:quotation_map_download", args=[procurement_id, record.version, "tribunal"]
+        ),
         stamp_label=stamp_label,
         stamp_url=stamp_url,
     )
+
+
+def _court_unit_notice(latest: IssuedQuotationMap | None) -> str:
+    """Units of the latest version that the court of accounts does not have, with their items."""
+    if latest is None:
+        return ""
+    outside = units_outside_the_court_list(json.loads(latest.canonical_text))
+    parts = [
+        f"{unit} ({'item' if len(numbers) == 1 else 'itens'} {', '.join(map(str, numbers))})"
+        for unit, numbers in outside
+    ]
+    if not parts:
+        return ""
+    return f"Fora da lista de unidades do tribunal: {'; '.join(parts)}. Ajuste na planilha."
 
 
 def _missing_requirements(
@@ -122,4 +143,5 @@ def build_quotation_map_section(
             latest=latest,
         ),
         versions=tuple(_version_row(record) for record in records),
+        court_unit_notice=_court_unit_notice(latest),
     )

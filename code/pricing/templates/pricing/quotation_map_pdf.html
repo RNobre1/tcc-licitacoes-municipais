@@ -182,16 +182,17 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 {% endfor %}
 
 <h2>4. Como conferir este documento</h2>
-<p><strong>Forma:</strong> {{ form }}, versão {{ form_version }}.</p>
-<p class="keep"><strong>Resumo SHA-256 (inteiro) do arquivo {{ attachment_name }}:</strong></p>
-<p class="keep">{{ sha256 }}</p>
+<p><strong>Quem assinou e se algo mudou depois.</strong> Se este arquivo estiver assinado, envie-o em <a href="https://validar.iti.gov.br">https://validar.iti.gov.br</a>, o validador do Instituto Nacional de Tecnologia da Informação. Ele reconhece a assinatura feita com certificado digital ICP-Brasil, mostra quem assinou e avisa se o arquivo mudou depois da assinatura.</p>
+<p><strong>De onde veio cada preço.</strong> Abra o endereço do PNCP que está na linha do preço. A página do portal mostra a compra e o resultado.</p>
+<div class="muted">
+<h3>Para auditoria técnica</h3>
+<p>Os dados da pesquisa vão anexados a este PDF, no arquivo <strong>{{ attachment_name }}</strong> (forma {{ form }}, versão {{ form_version }}). O número abaixo é a impressão digital desse arquivo: qualquer mudança nos dados dá outro número.</p>
+<p class="keep"><strong>Resumo SHA-256:</strong> {{ sha256 }}</p>
 <ol>
-  <li>Extraia o anexo <strong>{{ attachment_name }}</strong> deste PDF.</li>
-  <li>Calcule o SHA-256 do arquivo extraído.</li>
-  <li>Compare o resultado com o resumo impresso acima. Os dois precisam ser idênticos.</li>
-  <li>Confira a assinatura digital do documento, feita fora deste sistema com o certificado do responsável.</li>
-  <li>Confira o carimbo de tempo com o arquivo <strong>{{ stamp_name }}</strong>, baixado no sistema, por exemplo com <code>ots verify -f {{ attachment_name }} {{ stamp_name }}</code>. O carimbo se confirma algumas horas depois da emissão.</li>
+  <li>Extraia o anexo e calcule o SHA-256 dele. O resultado tem de ser idêntico ao número acima.</li>
+  <li>Para provar a data, use o carimbo de tempo <strong>{{ stamp_name }}</strong>, baixado no sistema, por exemplo com <code>ots verify -f {{ attachment_name }} {{ stamp_name }}</code>. Ele se confirma algumas horas depois da emissão.</li>
 </ol>
+</div>
 
 </body>
 </html>
