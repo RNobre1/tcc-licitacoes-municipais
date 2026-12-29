@@ -56,8 +56,8 @@ seguida acontece a cotação. Por fim a minuta é retomada e a seção de estima
 
 A comparação entre a minuta e a versão final de um mesmo processo confirma o
 mecanismo: das doze seções numeradas, onze são idênticas, e apenas a estimativa
-de valor difere. É dado de projeto, e não só de diagnóstico, porque descreve
-exatamente a transformação que o sistema precisa reproduzir.
+de valor difere. Além de diagnóstico, isso é dado de projeto: descreve a
+transformação que o sistema precisa reproduzir.
 
 As figuras~\ref{fig:processo-bpmn-1} e~\ref{fig:processo-bpmn-2} apresentam
 esse percurso em \emph{Business Process Model and Notation}
@@ -68,8 +68,8 @@ que esse público emprega, e expressar o trabalho nele torna o desenho legível
 para quem decide sobre a contratação.
 
 As raias são verticais e o fluxo desce a página. A notação admite as duas
-orientações --- a raia se estende por toda a extensão da piscina na vertical
-ou na horizontal ---, e \citaautor{trilha2018compras} adotam a vertical ao
+orientações, com a raia estendida por toda a piscina na vertical ou na
+horizontal, e \citaautor{trilha2018compras} adotam a vertical ao
 mapear um processo de compras numa universidade federal. A razão é de
 proporção: catorze etapas dispostas lado a lado produzem figura larga demais
 para a coluna de texto, e o que não cabe na largura cabe na altura. Pelo mesmo
@@ -80,11 +80,10 @@ Duas decisões exclusivas aparecem no modelo, e são as mesmas etapas condiciona
 já discutidas. A consolidação só ocorre quando mais de uma secretaria pede o
 mesmo item; e a pesquisa de preços é pulada quando o preço provém de ata de
 registro ou contrato vigente. O alinhamento com as secretarias está na raia do
-setor de licitações, e não na da secretaria demandante nem na do sistema:
-quem telefona às secretarias para fechar a descrição é o servidor do setor. Na
-segunda parte a raia da secretaria demandante aparece vazia, e isso é
-informação e não desperdício --- do recebimento da minuta em diante a
-secretaria não executa etapa alguma.
+setor de licitações, porque quem telefona às secretarias para fechar a descrição
+é o servidor do setor. Na
+segunda parte a raia da secretaria demandante aparece vazia porque, do
+recebimento da minuta em diante, a secretaria não executa etapa alguma.
 
 % As duas figuras vêm DEPOIS dos parágrafos que as explicam, e não antes, e
 % entram com a mesma colocação fixa do resto do documento. Com colocação
@@ -134,8 +133,8 @@ O município já utiliza um banco de preços comercial, o Banco de Preços, que
 agrega bases públicas e privadas. Esse serviço resolve a coleta dos preços,
 calcula a média, gera memória de cálculo, monta o mapa comparativo, registra a
 procedência de cada preço e emite relatório com mecanismo de verificação de
-autenticidade. A coleta, portanto, é problema resolvido, e qualquer proposta que
-se apresente como solução para ela chega tarde.
+autenticidade. A coleta é problema resolvido, e não é nela que
+este trabalho pretende contribuir.
 
 O que esse serviço não faz é interpretar o item. A busca é por palavra: o
 operador digita um termo e o sistema devolve todo registro cuja descrição o
@@ -193,7 +192,8 @@ vinte itens levou nove dias corridos entre a abertura da pesquisa e o relatório
 final; outro, de cento e cinquenta itens, levou vinte e oito. A conformidade
 formal, por outro lado, é alta: a exigência de três preços por item foi atendida
 com folga mínima, e a totalidade dos preços datados estava dentro da janela de
-doze meses. Ou seja, o resultado sai correto, e caro.
+doze meses. O resultado é correto, e o custo está nos dias que ele
+consome.
 
 \pendente{Acrescentar o número de preços conferidos e a margem mais apertada de
 validade quando a seção de avaliação definir como a medição será reportada. Os
@@ -251,10 +251,10 @@ Duas delas têm evidência direta nos documentos e merecem nota.
 
 A regra RN16 é a que mais restringe a automação. Entre os seis documentos de
 demanda analisados, a mesma unidade de fornecimento aparece escrita de quatro formas
-diferentes. Não se trata de preciosismo de redação: o sistema de prestação de
+diferentes. A diferença tem consequência: o sistema de prestação de
 contas do tribunal de contas competente aceita um conjunto fechado de unidades e
-recusa o que estiver fora dele. Qualquer filtro automático por unidade esbarra
-nisso antes de esbarrar em qualquer outra coisa.
+recusa o que estiver fora dele. Esse é o primeiro obstáculo de
+qualquer filtro automático por unidade.
 
 A regra RN13, combinada com a anterior, delimita o teto de qualidade da
 correspondência entre itens. Em um dos processos analisados, o item demandado
@@ -270,13 +270,14 @@ implementação.
 % As contagens vêm da especificação: scripts/gerar_contagem_requisitos.py.
 \input{requisitos-contagem}
 
-A especificação completa reúne \TotalRegrasDeNegocio{} regras de negócio,
+O sistema recebeu o nome de Equipara. A especificação completa reúne
+\TotalRegrasDeNegocio{} regras de negócio,
 \TotalRequisitosFuncionais{} requisitos funcionais e
 \TotalRequisitosNaoFuncionais{} não funcionais, com critérios de aceitação, método
 de verificação e matriz de rastreabilidade ligando cada requisito à evidência que
 o originou. Reproduzi-la aqui ocuparia o artigo inteiro, e por isso esta
 subseção descreve o que o sistema faz e tabula apenas os requisitos
-classificados como essenciais --- \EssenciaisFuncionais{} funcionais e
+classificados como essenciais, \EssenciaisFuncionais{} funcionais e
 \EssenciaisNaoFuncionais{} não funcionais.
 
 O sistema tem um único perfil de usuário: o servidor do setor de licitações, que
@@ -350,7 +351,7 @@ em formato editável.
     RF21 & Sinalizar quais especificações exigidas pelo item demandado não podem
       ser verificadas na descrição disponível \\
     RF23 & Aceitar estimativa de preço esperado e ordenar os candidatos pelas
-      duas dimensões — comparabilidade e proximidade de valor —, exibidas
+      duas dimensões, comparabilidade e proximidade de valor, exibidas
       separadamente \\
     RF25 & Calcular o valor estimado pelo critério escolhido, produzindo memória
       de cálculo exportável \\
@@ -489,9 +490,9 @@ montado por planilha de custos sobre tabela de referência, que é mecanismo
 distinto da pesquisa de preços tratada aqui. Adesões a ata e contratações diretas
 também não percorrem o caminho inteiro.
 
-O recorte se justifica pelo tempo, não pela contagem: um processo consolidado de
+O recorte se justifica pelo tempo: um processo consolidado de
 cento e cinquenta itens consumiu vinte e oito dias corridos, enquanto uma adesão
-a ata não tem cotação alguma. A escolha é atacar onde o esforço se concentra.
+a ata não tem cotação alguma. O trabalho se dirige ao primeiro caso.
 
 Registra-se, porém, uma limitação ainda não resolvida: a proporção entre os tipos
 de processo não foi medida. Enquanto ela for desconhecida, qualquer ganho que
@@ -516,7 +517,7 @@ não sobrevive ao primeiro incremento de implementação.
 \begin{figure}[H]
   \centering
   \includegraphics[width=\textwidth]{figuras/arquitetura-nivel1-contexto.pdf}
-  \caption{Nível 1 --- contexto: quem usa o sistema e com que mundo externo ele
+  \caption{Nível 1, contexto: quem usa o sistema e com que mundo externo ele
     conversa}
   \label{fig:nivel1-contexto}
   \fonte{Elaborado pelo autor.}
@@ -536,7 +537,7 @@ tem esse recurso, e é justamente onde o apoio faz mais falta.
 \begin{figure}[H]
   \centering
   \includegraphics[width=\textwidth]{figuras/arquitetura-nivel2-conteineres.pdf}
-  \caption{Nível 2 --- contêineres: o que existe dentro do sistema, e por que
+  \caption{Nível 2, contêineres: o que existe dentro do sistema, e por que
     cada parte é separada}
   \label{fig:nivel2-conteineres}
   \fonte{Elaborado pelo autor.}
@@ -546,8 +547,7 @@ No segundo nível, detalhado na Figura~\ref{fig:nivel2-conteineres}, abrem-se os
 contêineres internos da solução em quatro partes: a aplicação web, no arcabouço
 Django e com as telas atualizadas pela biblioteca HTMX; um serviço de ingestão;
 o banco relacional, PostgreSQL; e o índice semântico, no banco vetorial Qdrant.
-Duas separações estruturam o
-desenho, e cada uma tem motivo declarado.
+Duas separações estruturam o desenho.
 
 A ingestão fica apartada da aplicação porque percorrer e indexar a base pública é
 operação de horas, que não cabe no tempo de resposta de uma requisição. Se
@@ -570,7 +570,7 @@ revisada por pares.
 A condição que torna essa medição pertinente é que a busca de preço é sempre
 filtrada. Procura-se dentro de uma categoria, numa faixa geográfica e numa janela
 de doze meses, por força das regras RN07 e RN17. O cenário medido é o caso
-normal de uso deste sistema, e não uma exceção construída.
+normal de uso deste sistema.
 
 \begin{figure}[H]
   \centering
@@ -588,14 +588,14 @@ consolidação só acontece quando mais de uma secretaria pede o mesmo item. E a
 pesquisa de preços é pulada quando o preço já vem de ata de registro ou contrato
 vigente, caso em que o fluxo segue direto para a emissão das peças.
 
-Uma entrada do fluxo não é etapa do sistema e merece registro: o preço esperado,
-informado pelo operador. Observou-se, na demonstração de tela, que a servidora
+O fluxo recebe ainda uma entrada do operador, o preço esperado. Observou-se, na
+demonstração de tela, que a servidora
 descarta candidatos antes mesmo de ler a descrição, apenas por implausibilidade
 de valor, e que a origem desse número varia entre conhecimento de consumo
 cotidiano, cotação pedida a fornecedor local e consulta a mecanismo de busca
-comum. A consequência para o desenho é que o ranqueamento tem duas dimensões e
-não uma: semelhança do item e proximidade do preço esperado. Elas são exibidas
-separadas, e não fundidas em escore único, para que o operador saiba qual das
+comum. A consequência para o desenho é que o ranqueamento tem duas dimensões, a
+semelhança do item e a proximidade do preço esperado. Elas são exibidas
+separadas, sem escore único, para que o operador saiba qual das
 duas puxou cada candidato para cima.
 
 O requisito RF23 (Tabela~\ref{tab:rf-essenciais}) manda ordenar pelas duas
@@ -735,7 +735,7 @@ PostgreSQL, e o vetorial, Qdrant:
 \code{fetch\_pncp} grava a página bruta em \code{RawRecord} antes de
 \code{build\_public\_items} consolidar a cópia mais recente em \code{PublicItem};
 em seguida, \code{index\_public\_items} publica no Qdrant o vetor ligado ao identificador
-relacional. As duas frentes --- preparação dos dados e uso na tela --- só se
+relacional. As duas frentes, a preparação dos dados e o uso na tela, só se
 encontram nos bancos de dados.
 
 \begin{figure}[H]
@@ -748,8 +748,8 @@ encontram nos bancos de dados.
 \end{figure}
 
 Na Figura~\ref{fig:sequencia-triagem}, a triagem lê os dois bancos quando o
-operador abre um item --- aplicando no Qdrant o filtro obrigatório da janela de
-doze meses (RN07) --- e só recorre à API do PNCP para buscar o preço homologado
+operador abre um item, com o filtro obrigatório da janela de doze meses (RN07)
+aplicado no Qdrant, e só recorre à API do PNCP para buscar o preço homologado
 que falta, grava-o de volta no PostgreSQL, ordena os candidatos pelo RF23 e
 calcula o painel de estimativa só com preços homologados.
 
@@ -775,6 +775,22 @@ os dois bancos dispensa chave estrangeira e se resume ao identificador: o ponto
 vetorial grava a chave de \code{PublicItem} (\code{point.id = PublicItem.id}),
 permitindo hidratar diretamente no banco relacional os candidatos recuperados.
 
+\subsubsection{Lista de itens e soma das demandas}
+\label{subsec:lista-itens}
+
+A lista de itens entra por planilha (RF15) ou é digitada na tela (RF42), dois
+requisitos da Tabela~\ref{tab:rf-essenciais}. Na planilha, o sistema mostra cada
+linha para conferência e só grava depois da confirmação. Se mais de uma coluna
+puder ser a da quantidade, ele recusa o arquivo e diz o que corrigir. Unidade fora
+do vocabulário fechado da regra RN16 volta para o operador escolher.
+
+Quando o mesmo item vem de mais de uma secretaria, o operador pode juntar as
+linhas e somar as quantidades (RF03). O sistema só oferece a soma entre linhas com
+o mesmo nome, a mesma especificação e a mesma unidade, e mostra o total antes de
+gravar. A quantidade de cada secretaria continua registrada e sai no mapa de
+cotação. Descrições escritas de forma diferente continuam em linhas separadas,
+porque a proposta de uma descrição de consenso (RF36) ainda não foi implementada.
+
 \subsubsection{Valor estimado e mapa de cotação}
 \label{subsec:fechamento}
 
@@ -789,8 +805,8 @@ autenticidade e as datas da pesquisa.
 O valor estimado de um item é a média, a mediana ou o menor dos preços aceitos,
 os três métodos que a instrução normativa nomeia \cite[art.~6º]{brasil2021in65}.
 O operador escolhe um método para a pesquisa inteira e pode trocá-lo num item,
-com justificativa própria. Nenhum vem marcado, porque um método marcado de
-antemão seria escolha do sistema, e não de quem responde pelo processo. As
+com justificativa própria. Nenhum vem marcado, porque a escolha é de quem
+responde pelo processo. As
 justificativas também são texto do operador. O sistema registra os fatos:
 quantos preços entraram, quais saíram e por qual critério.
 
@@ -829,7 +845,9 @@ de controle da contratação no PNCP, o item e o resultado, a descrição origin
 o endereço do registro e o momento da consulta. Se um único preço não tiver a
 procedência completa, o mapa inteiro é recusado. O documento traz ainda as duas
 datas da pesquisa. O início é a primeira busca e não muda; alterar um preço ou o
-método depois do encerramento move o encerramento.
+método depois do encerramento move o encerramento. A mesma emissão gera a
+planilha que o tribunal de contas importa, com a unidade de cada item escrita como
+na lista fechada dele, e avisa quando a unidade não está nessa lista.
 
 O mapa emitido não muda. A emissão congela uma cópia dos dados do cálculo, e uma
 alteração posterior só aparece numa versão nova, com data própria, enquanto a
@@ -849,10 +867,15 @@ nenhuma depende do computador do autor:
   \item \textbf{o conteúdo}: os dados do cálculo vão anexados ao PDF, e o
     documento imprime o resumo criptográfico SHA-256 do anexo. Quem recalcula o
     resumo do arquivo extraído sabe se os dados são os que foram emitidos;
-  \item \textbf{a autoria}: a servidora assina o PDF com o seu certificado
-    digital, da Infraestrutura de Chaves Públicas Brasileira (ICP-Brasil), que a
-    lei admite no processo licitatório
-    \cite[art.~12, § 2º]{brasil2021lei14133};
+  \item \textbf{a autoria}: a servidora assina o PDF com o certificado digital
+    do trabalho, da Infraestrutura de Chaves Públicas Brasileira (ICP-Brasil), que
+    a lei admite no processo licitatório
+    \cite[art.~12, § 2º]{brasil2021lei14133}. O sistema entrega o PDF ao programa
+    gratuito de assinatura do Serviço Federal de Processamento de Dados (Serpro),
+    instalado no computador
+    dela\footnote{\url{https://www.assinadorserpro.estaleiro.serpro.gov.br/}}, e
+    guarda o arquivo assinado ao lado da versão emitida. O certificado e a senha não
+    saem desse programa;
   \item \textbf{a data}: o resumo é registrado na cadeia de blocos do Bitcoin
     pelo OpenTimestamps, serviço público e
     gratuito\footnote{\url{https://opentimestamps.org/}}, o que prova que ele já
@@ -864,10 +887,12 @@ tentativa, testando valores estimados até um deles coincidir, e por isso os
 dados levam um número aleatório que acompanha apenas o documento. Num ensaio com
 dados fictícios, a emissão completa, com o carimbo de data, levou 4,3\,s. Um
 carimbo de teste entrou num bloco gerado menos de uma hora depois do envio, e a
-raiz desse bloco conferiu com a de um explorador público.
+raiz desse bloco conferiu com a de um explorador público. Noutro ensaio, com um
+certificado de teste e um assinador independente, a assinatura cobriu o documento
+inteiro, e o arquivo anexado saiu idêntico ao emitido.
 
-\pendente{Antes do teste de campo: provar que a assinatura com o certificado da
-servidora preserva o arquivo anexado (D28) e fixar a regra de arredondamento do
+\pendente{Antes do teste de campo: provar a assinatura pelo programa do Serpro
+com o certificado da servidora (D38) e fixar a regra de arredondamento do
 valor estimado, que a instrução normativa não traz (D14). Hoje o mapa mostra a
 média e a mediana arredondadas, e o valor exato fica no arquivo anexado.}
 
@@ -884,14 +909,13 @@ pública de contratações é aninhada e muda de forma entre versões da interfa
 é preciso guardá-la como veio e ainda assim consultar campos dentro dela. A
 segunda é o tipo de intervalo temporal com restrição de exclusão por
 sobreposição, que resolve no próprio banco o versionamento exigido pela regra
-RN08 --- reproduzir uma pesquisa de preços exatamente como ela era numa data.
+RN08, a de reproduzir uma pesquisa de preços como ela era numa data.
 
 \subsubsection{Decisões ainda abertas}
 \label{subsec:decisoes-abertas}
 
-A decisão a seguir está aberta por falta de informação, e não por omissão.
-Registrá-la como aberta é preferível a fechá-la cedo e descobrir depois que a
-escolha não se sustentava.
+A decisão a seguir está aberta por falta de informação. Fechá-la cedo traria o
+risco de descobrir depois que a escolha não se sustentava.
 
 \begin{table}[H]
   \centering
