@@ -99,6 +99,7 @@ def test_the_process_page_offers_the_import(client, procurement):
     assert 'enctype="multipart/form-data"' in form
     assert 'accept=".xlsx,.csv"' in form
     assert reverse("procurement:item_import", args=[procurement.id]) in form
+    assert "Preencha o primeiro abaixo ou importe uma planilha." in html
 
 
 def test_reading_the_file_saves_nothing_and_shows_every_item(client, procurement):

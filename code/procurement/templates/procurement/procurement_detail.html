@@ -73,7 +73,7 @@
                 </tr>
                 {% endwith %}
             {% empty %}
-                <tr><td colspan="6" class="empty-state">Nenhum item cadastrado. Preencha o primeiro abaixo.</td></tr>
+                <tr><td colspan="6" class="empty-state">Nenhum item cadastrado. Preencha o primeiro abaixo{% if item_form %} ou importe uma planilha{% endif %}.</td></tr>
             {% endfor %}
         </tbody>
     </table>
