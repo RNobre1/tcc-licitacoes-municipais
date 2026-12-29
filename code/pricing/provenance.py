@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from enum import StrEnum
 from typing import Any
 
 from django.db import connection
@@ -49,11 +50,36 @@ PNCP_MODALITY_NAMES: dict[int, str] = {
 }
 
 DISCARD_CANDIDATE_ACTION_HINT = "Ação: descartar o candidato na triagem."
+# The registered name of an individual entrepreneur may carry the CPF of the owner.
+# People type it in many ways, with dots, spaces, dashes or the word "CPF" before it.
+_CPF_IN_NAME_RE = re.compile(
+    r"(?:\bC\.?P\.?F\.?[\s:.\-–]*(?:N[º°o.]*[\s:.]*)?)?"
+    r"(?<!\d)\d{3}[\s.\-–]*\d{3}[\s.\-–]*\d{3}[\s./\-–]*\d{2}(?!\d)",
+    re.IGNORECASE,
+)
+# Fourteen characters; since July 2026 the first twelve may be letters.
+_CNPJ_RE = re.compile(r"[0-9A-Z]{12}[0-9]{2}")
+
+
+class SupplierKind(StrEnum):
+    COMPANY = "company"
+    NATURAL_PERSON = "natural_person"
+    FOREIGN = "foreign"
+    NOT_INFORMED = "not_informed"
+
+
+@dataclass(frozen=True)
+class Supplier:
+    """Who won the item. Only a company is named; anyone who may be a natural person is not."""
+
+    kind: SupplierKind
+    name: str = ""
+    cnpj: str = ""
 
 
 @dataclass(frozen=True)
 class PriceProvenance:
-    """Resolved PNCP provenance metadata for a single quoted price (excludes supplier)."""
+    """Resolved PNCP provenance metadata for a single quoted price."""
 
     agency_name: str
     agency_cnpj: str
@@ -73,6 +99,7 @@ class PriceProvenance:
     portal_url: str
     result_api_url: str
     fetched_at: datetime.datetime
+    supplier: Supplier
 
 
 @dataclass(frozen=True)
@@ -178,6 +205,31 @@ def _resolve_modality_name(pub_obj: dict[str, Any], fallback_modality: int) -> s
     if mod_id > 0:
         return f"Modalidade {mod_id}"
     return "Não informada"
+
+
+def _supplier_name(value: Any) -> str:
+    name = " ".join(str(value or "").split())
+    without_cpf, cut = _CPF_IN_NAME_RE.subn(" ", name)
+    return " ".join(without_cpf.split()).strip(" .:-–") if cut else name
+
+
+def resolve_supplier(result: dict[str, Any]) -> Supplier:
+    """The winner as the document may show it.
+
+    The document goes to a public process, so a natural person gets neither name nor CPF: the
+    registry link identifies them. Either sign of a natural person is enough to hide them.
+    """
+    kind = str(result.get("tipoPessoa") or "").strip().upper()
+    document = re.sub(r"[^0-9A-Z]", "", str(result.get("niFornecedor") or "").upper())
+    if kind == "PF" or re.fullmatch(r"\d{11}", document):
+        return Supplier(SupplierKind.NATURAL_PERSON)
+    if kind == "PE":
+        # The PNCP does not say whether a foreign supplier is a company or a person.
+        return Supplier(SupplierKind.FOREIGN)
+    if _CNPJ_RE.fullmatch(document):
+        name = _supplier_name(result.get("nomeRazaoSocialFornecedor"))
+        return Supplier(SupplierKind.COMPANY, name, document)
+    return Supplier(SupplierKind.NOT_INFORMED)
 
 
 def _build_api_url(endpoint: str) -> str:
@@ -428,7 +480,7 @@ def _resolve_single_item(
             "Registro do item (/itens) no PNCP não encontrado.",
         )
 
-    # Extract provenance fields (strictly excluding supplier fields).
+    # Extract provenance fields.
     agency_info = pub_obj.get("orgaoEntidade") or {}
     if not isinstance(agency_info, dict):
         agency_info = {}
@@ -471,6 +523,7 @@ def _resolve_single_item(
         portal_url=build_provenance_url(pi.cnpj, pi.year, pi.purchase_sequence),
         result_api_url=_build_api_url(matched_endpoint),
         fetched_at=matched_fetched_at,
+        supplier=resolve_supplier(matched_result),
     )
     return ProvenanceResolution(ok=True, provenance=provenance, failure=None)
 

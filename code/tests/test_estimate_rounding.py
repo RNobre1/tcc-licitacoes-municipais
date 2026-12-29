@@ -2,6 +2,7 @@
 
 import ast
 import datetime
+import hashlib
 import json
 import re
 from decimal import ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_UP, Decimal
@@ -19,7 +20,7 @@ from pricing.candidates import Candidate
 from pricing.canonical_form import build_canonical_document, compute_calculation_fingerprint
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, EstimationMethod, PendingRequirement
 from pricing.models import ItemEstimation, PriceSurvey, ScreeningDecision
-from pricing.provenance import PriceProvenance
+from pricing.provenance import PriceProvenance, Supplier, SupplierKind
 from pricing.quotation_map_pdf import render_quotation_map_pdf
 from pricing.views import (
     _compute_item_estimate_panel,
@@ -329,6 +330,7 @@ def _make_provenance(cid: int, price_str: str) -> PriceProvenance:
         "https://pncp.gov.br/app/editais/00000000000000/2026/1",
         "https://pncp.gov.br/api/pncp/v1/x",
         datetime.datetime(2026, 11, 2, 13, 30, tzinfo=datetime.UTC),
+        Supplier(SupplierKind.NOT_INFORMED),
     )
 
 
@@ -351,10 +353,12 @@ def test_money_module_exposes_single_rounding_rule_and_centavo_helpers():
     assert tpl.render(Context({"val": None})) == "—"
 
 
-def test_equivalence_with_prior_code_for_synthetic_maps():
-    from pricing import money
+def test_equivalence_with_prior_code_for_synthetic_maps(monkeypatch):
+    from pricing import canonical_form, money
 
     assert money.ESTIMATE_ROUNDING == ROUND_HALF_UP
+    # Form 2 only added the supplier: without it, the document is the one of the prior code.
+    monkeypatch.setattr(canonical_form, "CANONICAL_FORM_VERSION", 1)
 
     cases = [
         ("half_centavo", [("1", "10.00"), ("2", "10.01")], Decimal("3")),
@@ -448,7 +452,10 @@ def test_equivalence_with_prior_code_for_synthetic_maps():
         request=RequestFactory().get("/procurements/42/"),
     )
 
-    assert doc.canonical_sha256 == BASELINE_0BEE89D["canonical_sha256"]
+    prices = [price for item in doc.payload["itens"] for price in item["precos"]]
+    assert all(price["procedencia"].pop("fornecedor") for price in prices)
+    without_supplier = canonical_form.serialize_canonical_json(doc.payload)
+    assert hashlib.sha256(without_supplier).hexdigest() == BASELINE_0BEE89D["canonical_sha256"]
     assert fp == BASELINE_0BEE89D["calculation_fingerprint"]
     assert doc.map_total == BASELINE_0BEE89D["map_total"]
     assert doc.item_totals == BASELINE_0BEE89D["item_totals"]

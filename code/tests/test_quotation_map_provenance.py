@@ -11,6 +11,8 @@ from ingestion.models import PublicItem, RawRecord
 from pricing.canonical_form import CANONICAL_KEYS, _serialize_provenance
 from pricing.provenance import (
     ProvenanceRequest,
+    Supplier,
+    SupplierKind,
     resolve_price_provenance,
     resolve_prices_provenance,
 )
@@ -39,7 +41,7 @@ def test_source_quantity_is_null_when_source_record_has_none_and_never_falls_bac
     assert _serialize_provenance(resolution.provenance)[CANONICAL_KEYS.QUANTIDADE_ORIGEM] is None
 
 
-def test_resolve_provenance_from_listing_publication_and_excludes_supplier():
+def test_resolve_provenance_from_listing_publication_and_hides_a_natural_person():
     t_res = datetime.datetime(2026, 11, 2, 13, 45, tzinfo=datetime.UTC)
     pi = create_public_item_with_records(results_fetched_at=t_res)
 
@@ -74,7 +76,112 @@ def test_resolve_provenance_from_listing_publication_and_excludes_supplier():
     serialized = str(asdict(prov))
     assert "99999999999" not in serialized
     assert "DEMO-Pessoa Física Sigilosa" not in serialized
-    assert "Fornecedor" not in serialized
+    assert prov.supplier == Supplier(SupplierKind.NATURAL_PERSON)
+
+
+def _supplier(**fields) -> Supplier:
+    result = {
+        "numeroItem": 1,
+        "sequencialResultado": 2,
+        "dataResultado": "2026-10-28",
+        "numeroControlePNCPCompra": "00000000000000-1-000001/2026",
+        "valorUnitarioHomologado": 27.8,
+        "situacaoCompraItemResultadoNome": "Informado",
+        "dataCancelamento": None,
+        **fields,
+    }
+    pi = create_public_item_with_records(results_payload=[result])
+    resolution = resolve_price_provenance(pi, Decimal("27.8000"))
+    assert resolution.ok is True
+    return resolution.provenance.supplier
+
+
+def test_a_company_is_named_with_its_cnpj():
+    assert _supplier(
+        niFornecedor="11.222.333/0001-81",
+        tipoPessoa="PJ",
+        nomeRazaoSocialFornecedor="  DEMO-Papelaria   Fictícia Ltda ",
+    ) == Supplier(SupplierKind.COMPANY, "DEMO-Papelaria Fictícia Ltda", "11222333000181")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"niFornecedor": "12345678901", "tipoPessoa": "PF"},
+        {"niFornecedor": "123.456.789-01"},
+        {"niFornecedor": "***456789**", "tipoPessoa": "PF"},
+        # The kind the PNCP declares wins over the length of the document, and the other way round.
+        {"niFornecedor": "11222333000181", "tipoPessoa": "PF"},
+        {"niFornecedor": "12345678901", "tipoPessoa": "PJ"},
+    ],
+)
+def test_a_natural_person_is_never_named(fields):
+    supplier = _supplier(nomeRazaoSocialFornecedor="DEMO-Fulano de Tal", **fields)
+
+    assert supplier == Supplier(SupplierKind.NATURAL_PERSON)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "DEMO-Fulano de Tal 12345678901",
+        "DEMO-Fulano de Tal 123.456.789-01",
+        "DEMO-Fulano de Tal - 12345678901",
+        "12345678901 DEMO-Fulano de Tal",
+        "DEMO-Fulano de Tal CPF.12345678901",
+        "DEMO-Fulano de Tal .12345678901",
+        "DEMO-Fulano de Tal C.P.F.123.456.789-01",
+        "DEMO-Fulano de Tal CPF: 123.456.789 - 01",
+        "DEMO-Fulano de Tal 123.456.789/01",
+        "DEMO-Fulano de Tal 123 456 789 01",
+        "DEMO-Fulano de Tal 123-456-789-01",
+        "DEMO-Fulano de Tal CPF nº 12345678901",
+        "DEMO-Fulano de Tal CPF N. 123.456.789-01",
+        "DEMO-Fulano de Tal 123.456.789–01",
+    ],
+)
+def test_the_cpf_inside_the_name_of_an_individual_company_is_cut(name):
+    """The registered name of an individual entrepreneur may end with the CPF of the owner."""
+    supplier = _supplier(
+        niFornecedor="11222333000181", tipoPessoa="PJ", nomeRazaoSocialFornecedor=name
+    )
+
+    assert supplier == Supplier(SupplierKind.COMPANY, "DEMO-Fulano de Tal", "11222333000181")
+
+
+def test_a_name_with_other_numbers_keeps_them():
+    supplier = _supplier(
+        niFornecedor="11222333000181",
+        tipoPessoa="PJ",
+        nomeRazaoSocialFornecedor="12.345.678 DEMO-Comercial 2000 Ltda.",
+    )
+
+    assert supplier.name == "12.345.678 DEMO-Comercial 2000 Ltda."
+
+
+def test_a_foreign_supplier_is_not_named_because_it_may_be_a_person():
+    supplier = _supplier(
+        niFornecedor="US-998877", tipoPessoa="PE", nomeRazaoSocialFornecedor="DEMO-John Doe"
+    )
+
+    assert supplier == Supplier(SupplierKind.FOREIGN)
+
+
+def test_a_company_with_letters_in_its_cnpj_is_named():
+    """New registrations may have letters since July 2026."""
+    supplier = _supplier(
+        niFornecedor="12.ABC.345/01DE-35",
+        tipoPessoa="PJ",
+        nomeRazaoSocialFornecedor="DEMO-Nova Ltda",
+    )
+
+    assert supplier == Supplier(SupplierKind.COMPANY, "DEMO-Nova Ltda", "12ABC34501DE35")
+
+
+@pytest.mark.parametrize("fields", [{}, {"niFornecedor": "", "nomeRazaoSocialFornecedor": None}])
+def test_a_result_without_supplier_keeps_the_price(fields):
+    """The price is still proven by the result record: a missing name does not refuse it."""
+    assert _supplier(**fields) == Supplier(SupplierKind.NOT_INFORMED)
 
 
 def test_resolve_provenance_from_single_purchase_record():

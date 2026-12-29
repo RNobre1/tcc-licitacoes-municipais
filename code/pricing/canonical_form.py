@@ -31,12 +31,14 @@ from pricing.estimation import (
     MadScaleSource,
 )
 from pricing.money import round_centavo
+from pricing.provenance import SupplierKind
 
 if TYPE_CHECKING:
     from pricing.provenance import PriceProvenance
 
 CANONICAL_FORM_NAME = "mapa-de-cotacao"
-CANONICAL_FORM_VERSION = 1
+# 2: the winning supplier of each price.
+CANONICAL_FORM_VERSION = 2
 PNCP_SOURCE_TEXT = (
     "contratações públicas similares registradas no Portal Nacional de "
     "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
@@ -138,6 +140,9 @@ class CanonicalKeys:
     ENDERECO_PORTAL = "endereco_portal"
     ENDERECO_API_RESULTADO = "endereco_api_resultado"
     CONSULTADO_EM = "consultado_em"
+    FORNECEDOR = "fornecedor"
+    TIPO = "tipo"
+    CNPJ = "cnpj"
 
 
 CANONICAL_KEYS = CanonicalKeys
@@ -163,6 +168,12 @@ PT_METHOD_SOURCE: Mapping[EstimationMethodSource, str] = {
 PT_SCALE_SOURCE: Mapping[MadScaleSource, str] = {
     MadScaleSource.MAD: "desvio-absoluto-mediano",
     MadScaleSource.FLOOR: "piso",
+}
+PT_SUPPLIER_KIND: Mapping[SupplierKind, str] = {
+    SupplierKind.COMPANY: "empresa",
+    SupplierKind.NATURAL_PERSON: "pessoa-fisica",
+    SupplierKind.FOREIGN: "estrangeiro",
+    SupplierKind.NOT_INFORMED: "nao-informado",
 }
 
 
@@ -348,6 +359,11 @@ def _serialize_provenance(prov: PriceProvenance) -> dict[str, Any]:
         k.ENDERECO_PORTAL: prov.portal_url,
         k.ENDERECO_API_RESULTADO: prov.result_api_url,
         k.CONSULTADO_EM: _format_utc_z(prov.fetched_at),
+        k.FORNECEDOR: {
+            k.TIPO: PT_SUPPLIER_KIND[prov.supplier.kind],
+            k.NOME: prov.supplier.name,
+            k.CNPJ: prov.supplier.cnpj,
+        },
     }
 
 

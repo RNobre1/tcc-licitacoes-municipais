@@ -34,6 +34,7 @@ the code, not about interface text.
 | setor de licitações | `ProcurementOffice` | The office that runs the procurement. Its staff are the users of this system |
 | documento de formalização de demanda | `DemandRequest` | The document in which a department formalizes a need |
 | item demandado | `RequestedItem` | Something a department asks for: optional `short_description`, required `description`, positive `quantity`, canonical `unit`, and optional `requesting_department` |
+| importação por planilha | `item_import` | Bringing the requested items of a process from an .xlsx or .csv file; each line read is a `SpreadsheetRow`, checked on the screen before it is saved |
 | descrição completa | `description` | Full item specification on a `RequestedItem` (or `PublicItem`), combined with `short_description` to form `query_text` |
 | quantidade | `quantity` | Positive decimal quantity requested for a `RequestedItem` (or published on a `PublicItem`) |
 | unidade de fornecimento | `unit` | The unit in which an item is supplied — stored on `RequestedItem` as a `canonical_unit_key` from `unit_manifest`, and on `PublicItem` as a free-text `unit_spelling` |
@@ -154,6 +155,7 @@ the code, not about interface text.
 | responsável pela pesquisa | `research_responsible` | Required name and role (`nome e cargo`) of the public servant responsible for the price survey recorded on `IssuedQuotationMap` |
 | procedência | `provenance` | Where a price comes from, resolved down to the original record |
 | procedência do preço | `PriceProvenance` | Resolved PNCP provenance record for one calculation price (`agency`, control number, item number, result sequence, source item fields, portal and API URLs, and lookup timestamp), or `ProvenanceFailure` when unresolved |
+| fornecedor vencedor | `Supplier` | Who won the item in the public purchase, as the document may show it: a company with name and CNPJ, a foreign supplier with the name, or only the fact that it is a natural person (`SupplierKind`) |
 | ata de registro de preços | `PriceRegistrationRecord` | A standing price agreement. A price taken from one skips the price survey |
 | contrato vigente | `active_contract` | A contract still in force. Like a price registration record, it skips the survey |
 | trilha de auditoria | `audit_trail` | Who decided what, when, and based on what |

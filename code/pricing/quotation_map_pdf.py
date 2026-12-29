@@ -32,6 +32,7 @@ from pricing.canonical_form import (
     PT_METHOD,
     PT_METHOD_SOURCE,
     PT_PRICE_STATUS,
+    PT_SUPPLIER_KIND,
     CanonicalDocument,
 )
 from pricing.estimation import (
@@ -48,6 +49,7 @@ from pricing.formatting import (
 from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
 from pricing.money import format_estimated_money
+from pricing.provenance import SupplierKind
 
 ATTACHMENT_NAME = "dados-da-pesquisa.json"
 PDF_VARIANT = "pdf/a-3u"
@@ -96,6 +98,13 @@ _METHOD_SOURCE_WORDING: Mapping[EstimationMethodSource, str] = {
     EstimationMethodSource.SURVEY: "método da pesquisa",
     EstimationMethodSource.ITEM: "método deste item",
 }
+# What the supplier cell says when there is no company to name.
+_SUPPLIER_WORDING: Mapping[SupplierKind, str] = {
+    SupplierKind.COMPANY: "",
+    SupplierKind.NATURAL_PERSON: "Pessoa física, identificada no registro do PNCP",
+    SupplierKind.FOREIGN: "Fornecedor estrangeiro, identificado no registro do PNCP",
+    SupplierKind.NOT_INFORMED: "não informado no registro",
+}
 # The canonical form stores Portuguese slugs; these tables are read from the same enums.
 _SITUATION_BY_SLUG = {PT_PRICE_STATUS[status]: text for status, text in _SITUATION_WORDING.items()}
 _METHOD_BY_SLUG = {
@@ -104,6 +113,7 @@ _METHOD_BY_SLUG = {
 _METHOD_SOURCE_BY_SLUG = {
     PT_METHOD_SOURCE[source]: text for source, text in _METHOD_SOURCE_WORDING.items()
 }
+_SUPPLIER_NOTE_BY_SLUG = {PT_SUPPLIER_KIND[kind]: text for kind, text in _SUPPLIER_WORDING.items()}
 
 
 # WeasyPrint logs through one shared logger, which this module changes for each render. Two renders
@@ -183,7 +193,7 @@ def _wording(value: str | None, table: Mapping[str, str]) -> str:
 
 
 def _cnpj(digits: str) -> str:
-    if len(digits) != 14 or not digits.isdigit():
+    if len(digits) != 14 or not digits.isalnum():
         return digits
     return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"
 
@@ -233,12 +243,16 @@ def _criterion_sentence(criterion: dict[str, Any]) -> str:
 def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
     k = CANONICAL_KEYS
     prov = entry[k.PROCEDENCIA]
+    supplier = prov[k.FORNECEDOR]
     return {
         "agency": prov[k.ORGAO],
         "agency_cnpj": _cnpj(prov[k.CNPJ_ORGAO]),
         "buying_unit": prov[k.UNIDADE_COMPRADORA],
         "municipality": prov[k.MUNICIPIO],
         "state": prov[k.UF],
+        "supplier_name": supplier[k.NOME],
+        "supplier_cnpj": _cnpj(supplier[k.CNPJ]),
+        "supplier_note": _SUPPLIER_NOTE_BY_SLUG[supplier[k.TIPO]],
         "control_number": prov[k.NUMERO_CONTROLE_PNCP],
         "item_number": prov[k.NUMERO_ITEM],
         "result_sequence": prov[k.SEQUENCIAL_RESULTADO],

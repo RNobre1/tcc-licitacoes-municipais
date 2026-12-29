@@ -83,7 +83,7 @@ def test_build_waitress_options_enforces_loopback_proxy_and_non_debug():
     assert opts["trusted_proxy_count"] == 1
     assert set(opts["trusted_proxy_headers"]) == {"x-forwarded-for", "x-forwarded-proto"}
     assert opts["clear_untrusted_proxy_headers"] is True
-    assert opts["max_request_body_size"] == 1048576
+    assert opts["max_request_body_size"] == 4194304
 
     custom_port = build_waitress_options({"APP_PORT": "9001"}, debug=False)
     assert custom_port["port"] == 9001
@@ -198,7 +198,7 @@ def test_waitress_rejects_oversized_request_body():
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
-        oversized = 1048576 + 1
+        oversized = 4194304 + 1
         with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
             headers = (
                 f"POST / HTTP/1.1\r\n"

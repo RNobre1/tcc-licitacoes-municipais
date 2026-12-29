@@ -22,7 +22,7 @@ _DEMO_READ_ONLY_MESSAGE = (
 )
 
 
-def _demo_read_only_response():
+def demo_read_only_response():
     return HttpResponseForbidden(_DEMO_READ_ONLY_MESSAGE, content_type="text/plain; charset=utf-8")
 
 
@@ -60,7 +60,7 @@ def procurement_detail(request, procurement_id: int):
 
     if procurement.is_demo:
         if request.method == "POST":
-            return _demo_read_only_response()
+            return demo_read_only_response()
         item_form = None
     elif request.method == "POST":
         item_form = RequestedItemForm(request.POST)
@@ -74,7 +74,15 @@ def procurement_detail(request, procurement_id: int):
         item_form.focus_first_error()
     else:
         item_form = RequestedItemForm()
+    return render_procurement_detail(request, procurement, item_form=item_form)
 
+
+def render_procurement_detail(
+    request, procurement, *, item_form: RequestedItemForm | None = None, import_error: str = ""
+):
+    """The page of one process; a refused spreadsheet comes back here with its reason."""
+    if item_form is None and not procurement.is_demo:
+        item_form = RequestedItemForm()
     price_survey = PriceSurvey.objects.filter(procurement=procurement).first()
     estimation_summary = summarize_procurement_estimation(procurement, price_survey=price_survey)
     old_contract_warnings = summarize_old_contract_warnings(
@@ -94,7 +102,9 @@ def procurement_detail(request, procurement_id: int):
             "procurement": procurement,
             "item_form": item_form,
             # Registering items comes first; once the research starts the form gets out of the way.
-            "item_form_open": not research_started or getattr(item_form, "is_bound", False),
+            "item_form_open": not import_error
+            and (not research_started or getattr(item_form, "is_bound", False)),
+            "import_error": import_error,
             "priced_item_count": sum(
                 summary.price_count > 0 for summary in item_summaries.values()
             ),
@@ -117,7 +127,7 @@ def item_edit(request, item_id: int):
         raise Http404
 
     if item.procurement.is_demo:
-        return _demo_read_only_response()
+        return demo_read_only_response()
 
     if request.method == "POST":
         form = RequestedItemForm(request.POST, instance=item)
@@ -144,7 +154,7 @@ def item_delete(request, item_id: int):
 
     procurement = item.procurement
     if procurement.is_demo:
-        return _demo_read_only_response()
+        return demo_read_only_response()
 
     if request.method == "POST":
         with transaction.atomic():

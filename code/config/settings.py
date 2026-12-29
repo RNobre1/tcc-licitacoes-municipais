@@ -204,6 +204,10 @@ SESSION_COOKIE_AGE = 4 * 60 * 60
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 
+# The check of an imported spreadsheet sends up to six fields for each of its thousand rows.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 8000
+DATA_UPLOAD_MAX_MEMORY_SIZE = 4 * 1024 * 1024
+
 # Security settings for public exposure behind a TLS-terminating reverse proxy.
 _security_settings = load_security_environment(debug=DEBUG)
 SESSION_COOKIE_SECURE = _security_settings["SESSION_COOKIE_SECURE"]

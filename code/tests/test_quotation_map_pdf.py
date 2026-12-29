@@ -194,6 +194,7 @@ def _provenance() -> dict:
         k.ENDERECO_PORTAL: "https://pncp.gov.br/app/editais/10000000000001/2026/1",
         k.ENDERECO_API_RESULTADO: "https://pncp.gov.br/api/pncp/v1/x",
         k.CONSULTADO_EM: "2026-11-02T10:10:00Z",
+        k.FORNECEDOR: {k.TIPO: "nao-informado", k.NOME: "", k.CNPJ: ""},
     }
 
 
@@ -465,7 +466,7 @@ def test_timezone_is_stated_once_in_the_header_and_not_after_each_date(issuer, m
     assert re.search(r"\d{2}/\d{2}/\d{4}, às \d{2}h\d{2}", html)
 
 
-def test_price_table_has_seven_groups_in_reading_order_and_keeps_identifiers_whole(
+def test_price_table_has_eight_groups_in_reading_order_and_keeps_identifiers_whole(
     issuer, monkeypatch
 ):
     captured = _capture_html(monkeypatch)
@@ -476,6 +477,7 @@ def test_price_table_has_seven_groups_in_reading_order_and_keeps_identifiers_who
     table = html.split('<table class="prices">', 1)[1].split("</thead>", 1)[0]
     assert re.findall(r"<th[^>]*>(.*?)</th>", table) == [
         "Contratação",
+        "Fornecedor",
         "Registro no PNCP",
         "Descrição de origem",
         "Unidade e quantidade",
@@ -486,6 +488,75 @@ def test_price_table_has_seven_groups_in_reading_order_and_keeps_identifiers_who
     assert re.search(r'<span class="nowrap">\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}</span>', html)
     assert re.search(r'<span class="nowrap">\d{14}-\d-\d{6}/\d{4}</span>', html)
     assert "Consultado em " in html
+
+
+def _price_rows_html(issuer, monkeypatch, **supplier) -> str:
+    captured = _capture_html(monkeypatch)
+    _issue_real(closed_procurement(supplier=supplier), issuer)
+    return captured[-1].split('<table class="prices">', 1)[1].split("</table>", 1)[0]
+
+
+def test_the_winning_company_is_printed_with_its_cnpj(issuer, monkeypatch):
+    rows = _price_rows_html(
+        issuer,
+        monkeypatch,
+        niFornecedor="11222333000181",
+        tipoPessoa="PJ",
+        nomeRazaoSocialFornecedor="DEMO-Papelaria Fictícia Ltda",
+    )
+
+    assert rows.count("DEMO-Papelaria Fictícia Ltda") == 3
+    assert rows.count('CNPJ <span class="nowrap">11.222.333/0001-81</span>') == 3
+
+
+def test_a_natural_person_is_only_pointed_to_the_registry(issuer, monkeypatch):
+    rows = _price_rows_html(
+        issuer,
+        monkeypatch,
+        niFornecedor="12345678901",
+        tipoPessoa="PF",
+        nomeRazaoSocialFornecedor="DEMO-Fulano de Tal",
+    )
+
+    assert rows.count("Pessoa física, identificada no registro do PNCP") == 3
+    assert "Fulano" not in rows
+    assert "12345678901" not in rows
+    assert "123.456.789-01" not in rows
+
+
+def test_a_cnpj_with_letters_is_printed_with_its_marks():
+    assert quotation_map_pdf._cnpj("12ABC34501DE35") == "12.ABC.345/01DE-35"
+
+
+def test_a_high_price_stays_inside_its_column(issuer, monkeypatch):
+    captured = _capture_html(monkeypatch)
+    _issue_real(closed_procurement(prices=("850000.00", "851234.56", "1250000.00")), issuer)
+    document = HTML(
+        string=captured[-1], url_fetcher=BundledFontFetcher(quotation_map_pdf.FONT_DIR)
+    ).render()
+
+    checked = 0
+    stack = [(page._page_box, None) for page in document.pages]
+    while stack:
+        box, cell = stack.pop()
+        if type(box).__name__ == "TableCellBox":
+            cell = box
+        text = getattr(box, "text", None)
+        if (
+            cell is not None
+            and isinstance(text, str)
+            and text in ("R$ 850.000,00", "R$ 1.250.000,00")
+        ):
+            assert box.position_x + box.width <= cell.position_x + cell.border_width(), text
+            checked += 1
+        stack.extend((child, cell) for child in getattr(box, "children", ()))
+    assert checked >= 2
+
+
+def test_a_price_without_supplier_says_so(issuer, monkeypatch):
+    rows = _price_rows_html(issuer, monkeypatch, niFornecedor=None, nomeRazaoSocialFornecedor=None)
+
+    assert rows.count("não informado no registro") == 3
 
 
 def test_numeric_headers_are_right_aligned_like_their_values(issuer, monkeypatch):
@@ -547,7 +618,7 @@ def test_disregarded_price_has_its_justification_in_a_row_kept_with_the_price(is
         if "Desconsiderado pela servidora" in chunk
     ).split("</tbody>", 1)[0]
     justification = (
-        '<tr class="disregard"><td colspan="7">'
+        '<tr class="disregard"><td colspan="8">'
         f"Justificativa da desconsideração: {DISREGARD_TEXT}</td></tr>"
     )
     assert justification in group
@@ -598,6 +669,25 @@ def test_price_and_its_justification_stay_on_the_same_page_when_the_table_breaks
         justification_pages = [i for i, text in enumerate(pages) if f"número {number} para" in text]
         price_pages = [i for i, text in enumerate(pages) if price in text]
         assert justification_pages == price_pages, (number, price, justification_pages, price_pages)
+
+
+def test_a_price_table_never_starts_at_the_foot_of_a_page_without_a_price(issuer, monkeypatch):
+    """A title and a header alone at the foot of the page would point to an empty table."""
+    captured = _capture_html(monkeypatch)
+    _issue_real(closed_procurement(), issuer)
+    one_item = (
+        '<div class="item">'
+        + captured[-1].split('<div class="item">', 1)[1].split("<h2>4. Como conferir", 1)[0]
+    )
+    before, after = captured[-1].split(one_item, 1)
+
+    for spacing in range(0, 170, 10):
+        spacer = f'<div style="height: {spacing}mm"></div>'
+        pages = _page_texts(before + one_item + spacer + one_item + after)
+        for page in pages:
+            # The texts of a page come in reverse order, so the last table of the page comes first.
+            below, title, _above = page.partition("Preços do cálculo")
+            assert not title or "Número de controle" in below, f"empty table with {spacing} mm"
 
 
 def test_mean_median_and_minimum_are_rounded_to_the_item_places_with_one_note(issuer, monkeypatch):
