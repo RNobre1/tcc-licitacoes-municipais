@@ -13,6 +13,7 @@ from pricing.canonical_form import (
     PT_METHOD_SOURCE,
     PT_PRICE_STATUS,
     PT_SCALE_SOURCE,
+    PT_SUPPLIER_KIND,
     _serialize_criterion_range,
     build_canonical_document,
     compute_calculation_fingerprint,
@@ -27,7 +28,7 @@ from pricing.estimation import (
     EstimationMethodSource,
     MadScaleSource,
 )
-from pricing.provenance import PriceProvenance
+from pricing.provenance import PriceProvenance, Supplier, SupplierKind
 
 
 def _make_provenance(
@@ -58,6 +59,7 @@ def _make_provenance(
         "https://pncp.gov.br/app/editais/00000000000000/2026/1",
         "https://pncp.gov.br/api/pncp/v1/orgaos/00000000000000/compras/2026/1/itens/1/resultados",
         datetime.datetime(2026, 11, 2, 13, 30, tzinfo=datetime.UTC),
+        Supplier(SupplierKind.COMPANY, "DEMO-Papelaria Fictícia Ltda", "11222333000181"),
     )
 
 
@@ -278,7 +280,7 @@ def test_canonical_document_rounding_all_four_statuses_and_no_floats():
     _assert_keys_ascii_no_accents(parsed)
 
     assert parsed["forma"] == CANONICAL_FORM_NAME == "mapa-de-cotacao"
-    assert parsed["versao_forma"] == CANONICAL_FORM_VERSION == 1
+    assert parsed["versao_forma"] == CANONICAL_FORM_VERSION == 2
     assert parsed["versao"] == 2
     assert re.fullmatch(r"[0-9a-f]{64}", parsed["sal"])
     assert parsed["sal"] != json.loads(doc2.canonical_bytes.decode("utf-8"))["sal"]
@@ -326,6 +328,11 @@ def _golden_procedencia(agency: str, price_text: str, sequence: int) -> dict:
             "https://pncp.gov.br/api/pncp/v1/orgaos/00000000000000/compras/2026/1/itens/1/resultados"
         ),
         "consultado_em": "2026-11-02T13:30:00Z",
+        "fornecedor": {
+            "tipo": "empresa",
+            "nome": "DEMO-Papelaria Fictícia Ltda",
+            "cnpj": "11222333000181",
+        },
     }
 
 
@@ -436,7 +443,7 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
 
     expected_obj = {
         "forma": "mapa-de-cotacao",
-        "versao_forma": 1,
+        "versao_forma": 2,
         "sal": "0123456789abcdef" * 4,
         "versao": 1,
         "emitido_em": "2026-11-01T13:00:00Z",
@@ -556,7 +563,7 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
 
     assert doc.canonical_bytes == expected_bytes
     assert (
-        doc.canonical_sha256 == "93be993c4a97703bfc1ea803aee7dce01ee5433639aa9d1d7a6003fd454104bb"
+        doc.canonical_sha256 == "722c6778fc17e63c927a9316764f68a888993f0fe0f661fb8b730fa7a1ad0529"
     )
 
 
@@ -567,6 +574,7 @@ def test_portuguese_values_cover_every_enum_member_and_are_accent_free():
         (EstimationMethod, PT_METHOD),
         (EstimationMethodSource, PT_METHOD_SOURCE),
         (MadScaleSource, PT_SCALE_SOURCE),
+        (SupplierKind, PT_SUPPLIER_KIND),
     )
     for enum_cls, mapping in value_maps:
         assert set(mapping) == set(enum_cls), enum_cls.__name__

@@ -146,7 +146,7 @@ PRICES = ("27.80", "27.90", "28.00")
 _SURVEY_NUMBERS = itertools.count(1)
 
 
-def results_payload(cnpj: str, seq: int, price: str) -> list[dict]:
+def results_payload(cnpj: str, seq: int, price: str, supplier: dict | None = None) -> list[dict]:
     return [
         {
             "numeroItem": 1,
@@ -158,6 +158,7 @@ def results_payload(cnpj: str, seq: int, price: str) -> list[dict]:
             "dataCancelamento": None,
             "niFornecedor": "99999999999",
             "nomeRazaoSocialFornecedor": "DEMO-Pessoa Física Sigilosa",
+            **(supplier or {}),
         }
     ]
 
@@ -169,10 +170,12 @@ def closed_procurement(
     demonstration: bool = False,
     disregards: dict[int, str] | None = None,
     estimation_method: str = EstimationMethod.MEAN.value,
+    supplier: dict | None = None,
 ) -> Procurement:
     """Closed synthetic survey: one item, accepted candidates with PNCP records.
 
     `incomplete_candidate` (1-based) drops that candidate's publication record.
+    `supplier` replaces the supplier fields of every result record.
     `disregards` (1-based) maps a candidate to the justification of its manual disregard.
     """
     proc = Procurement.objects.create(title="Processo fictício de emissão", is_demo=demonstration)
@@ -196,7 +199,7 @@ def closed_procurement(
             cnpj=cnpj,
             purchase_sequence=survey_number * 10 + index,
             awarded_price=Decimal(price),
-            results_payload=results_payload(cnpj, survey_number * 10 + index, price),
+            results_payload=results_payload(cnpj, survey_number * 10 + index, price, supplier),
             include_pub=index != incomplete_candidate,
         )
         ScreeningDecision.record(item=item, candidate_id=pi.id, decision="accept")

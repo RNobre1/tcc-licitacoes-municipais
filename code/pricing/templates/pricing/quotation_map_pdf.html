@@ -40,6 +40,8 @@ thead { display: table-header-group; }
 tr { break-inside: avoid; page-break-inside: avoid; }
 /* A price and its disregard justification are one group: they never split across pages. */
 tbody.price { break-inside: avoid; }
+/* Nor does the header stay at the foot of a page without the first price. */
+table.prices thead + tbody.price { break-before: avoid; }
 th, td {
   border: 0.5pt solid #000;
   padding: 2pt 3pt;
@@ -122,15 +124,14 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   <h3>Preços do cálculo</h3>
   <table class="prices">
     <colgroup>
-      <col style="width: 24%"><col style="width: 25%"><col style="width: 14%"><col style="width: 9%"><col style="width: 8%"><col style="width: 8%"><col style="width: 12%">
+      <col style="width: 16%"><col style="width: 13%"><col style="width: 18%"><col style="width: 23%"><col style="width: 7%"><col style="width: 7%"><col style="width: 7%"><col style="width: 9%">
     </colgroup>
     <thead>
       <tr>
-        <th>Contratação</th><th>Registro no PNCP</th><th>Descrição de origem</th>
+        <th>Contratação</th><th>Fornecedor</th><th>Registro no PNCP</th><th>Descrição de origem</th>
         <th>Unidade e quantidade</th><th class="num">Preço</th><th>Data do resultado</th><th>Situação</th>
       </tr>
     </thead>
-    <tbody>
     {% for p in item.prices %}
     <tbody class="price">
       <tr>
@@ -139,6 +140,11 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
           CNPJ <span class="nowrap">{{ p.agency_cnpj }}</span><br>
           {{ p.buying_unit }}<br>
           {{ p.municipality }}/{{ p.state }} · {{ p.modality }}
+        </td>
+        <td>
+          {% if p.supplier_name %}<strong>{{ p.supplier_name }}</strong>{% endif %}
+          {% if p.supplier_cnpj %}<br>CNPJ <span class="nowrap">{{ p.supplier_cnpj }}</span>{% endif %}
+          {% if p.supplier_note %}{% if p.supplier_name %}<br>{% endif %}{{ p.supplier_note }}{% endif %}
         </td>
         <td>
           Número de controle <span class="nowrap">{{ p.control_number }}</span><br>
@@ -155,11 +161,10 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
         </td>
       </tr>
       {% if p.disregard_justification %}
-      <tr class="disregard"><td colspan="7">Justificativa da desconsideração: {{ p.disregard_justification }}</td></tr>
+      <tr class="disregard"><td colspan="8">Justificativa da desconsideração: {{ p.disregard_justification }}</td></tr>
       {% endif %}
     </tbody>
     {% endfor %}
-    </tbody>
   </table>
 
   <h3>Memória do cálculo</h3>
