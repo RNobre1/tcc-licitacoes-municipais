@@ -700,8 +700,10 @@ def test_a_waiting_button_is_not_replaced_by_the_answer_of_another_price(client,
     assert "js/panel_updates.js" in html
     script = Path(finders.find("js/panel_updates.js")).read_text()
     handler = _between(script, '"htmx:oobBeforeSwap"', "htmx:oobAfterSwap")
-    assert "waitsItsTurn(event.detail.target)" in handler
+    assert "isWaitingButton(event.detail.target)" in handler
     assert 'closest("form.is-waiting")' in script
+    # A stamp still follows the calculation: if the waiting click fails, nothing else repaints it.
+    assert 'target.tagName === "BUTTON"' in script
     # A click already sent has its own answer on the way, and that one may be the older of the two.
     assert '!form.querySelector(".htmx-request")' in script
 
