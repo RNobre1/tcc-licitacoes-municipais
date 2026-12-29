@@ -716,3 +716,24 @@ def test_awarded_only_records_filtered_presentation_separately_from_unfiltered(
     assert len(presentations) == 2
     assert [c["candidate_id"] for c in presentations[0].candidates] == [awarded.pk, estimated.pk]
     assert [c["candidate_id"] for c in presentations[1].candidates] == [awarded.pk]
+    assert [presentation.awarded_only for presentation in presentations] == [False, True]
+
+
+def test_the_filter_is_recorded_even_when_it_hides_nothing(client, django_user_model, monkeypatch):
+    """With twenty awarded prices the two lists are equal, and only the record tells them apart."""
+    user = django_user_model.objects.create_user("servidora-igual", password="secret")
+    client.force_login(user)
+    item = _make_item()
+    scored = [
+        ScoredPublicItem(item=_make_public_item(70100 + i, awarded="20.00"), score=0.95 - i * 0.01)
+        for i in range(3)
+    ]
+    _stub_search(monkeypatch, scored)
+    url = reverse("pricing:screening", args=[item.id])
+
+    client.get(url)
+    client.get(url, {"awarded_only": "1"})
+    client.get(url, {"awarded_only": "1"})
+
+    presentations = ScreeningPresentation.objects.filter(item=item).order_by("id")
+    assert [presentation.awarded_only for presentation in presentations] == [False, True]
