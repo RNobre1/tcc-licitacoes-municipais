@@ -49,7 +49,7 @@ em `intervalo-do-r3.md`, com metade da variância vindo do item, ou mais.
 |---|---|---|---|---|
 | Sessão do R3: 40 itens, cada um numa ferramenta | 40 | 43% | 13% | × ou ÷ 1,37 |
 | Fim de semana: 20 itens, cada um nas duas | 40 | 69% a 89% | 21% a 32% | × ou ÷ 1,19 a 1,26 |
-| Fim de semana: 32 itens, cada um nas duas | 64 | 89% a 98% | 31% a 48% | × ou ÷ 1,15 a 1,19 |
+| Dois fins de semana: 40 itens, cada um nas duas | 80 | 95% a 100% | 38% a 58% | × ou ÷ 1,13 a 1,17 |
 
 Com o mesmo esforço dela, repetir o item mede melhor, porque compara cada item com ele
 mesmo. **O preço é o viés da segunda vez**, com razão real de 0,70:
@@ -63,16 +63,25 @@ mesmo. **O preço é o viés da segunda vez**, com razão real de 0,70:
 
 ## Recomendação
 
-**Tirar o cronômetro do dia a dia e medir num fim de semana controlado**, com uma lista de
-cerca de 20 itens dividida em duas metades sorteadas:
+**Tirar o cronômetro do dia a dia e medir em fins de semana controlados.** Em cada um, 20
+itens de um processo, divididos em duas metades sorteadas:
 
 | | Metade A | Metade B |
 |---|---|---|
 | Sábado | banco de preços | sistema |
 | Domingo | sistema | banco de preços |
 
-- **O que se mede:** o tempo ativo por item, com a página de cronômetro que já existe, e o
-  tempo de fechar cada metade, da importação ao documento pronto.
+- **O que se mede:** o tempo ativo por item, com a página de cronômetro que já existe. Fechar a
+  pesquisa e emitir o documento são observados, sem comparar tempo.
+- **Quantos fins de semana:** dois, com processos de materiais diferentes, para o resultado não
+  depender de um tipo só. O número é fixado antes, e não muda conforme o resultado. Um terceiro
+  fica só de reserva, para o caso de um dos dois não acontecer.
+- **Que processo:** o próximo que ela teria de cotar na semana seguinte, sem escolher o mais
+  fácil. Com mais de 20 itens, **sorteiam-se 20**: os primeiros da lista costumam ser do mesmo
+  tipo. O resto ela cota no banco durante a semana, na mesma cotação. Com menos de 20, entram
+  todos, e completa-se com o processo seguinte da fila.
+- **À distância:** o autor acompanha por chamada de vídeo e mostra a página do cronômetro na
+  tela compartilhada. Os itens já entram cadastrados nas duas ferramentas na véspera.
 - **O que mais sai daí:** a comparação do resultado nos mesmos itens (preços aceitos, itens
   com três ou mais, valor estimado) e um processo completo sob observação, que serve ao R6 e
   ao R7.
