@@ -1,6 +1,6 @@
 #!/bin/bash
 # Double-click on the Mac: turns on the database, the private network and the server, checks that the
-# address answers, and opens the rehearsal stopwatch. Leaving it turns off what it turned on, and only
+# address answers, and opens the stopwatch of the session. Leaving it turns off what it turned on, and only
 # that: a collection, a test or another terminal may be using what was already on.
 # The messages are in Portuguese because the person who runs it is not at a developer's prompt.
 
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 CONTAINERS="preparatory-phase-support-postgres-1 preparatory-phase-support-qdrant-1"
-REHEARSAL="$(cd .. && pwd)/dados-dominio/avaliacao/sessao-tempo/ensaio/ensaio.html"
+PAGES="$(cd .. && pwd)/dados-dominio/avaliacao/sessao-tempo"
 LOG="$HOME/Library/Logs/tcc-system.log"
 LOCK="$HOME/Library/Logs/tcc-system.pid"
 PORT=$(sed -n 's/^APP_PORT=//p' .env)
@@ -79,6 +79,14 @@ turn_off() {
         say "O sistema foi desligado. O banco já estava ligado antes e continua ligado. Pode fechar esta janela."
     fi
 }
+open_stopwatch() {
+    if [ -f "$PAGES/$1" ]; then
+        open -a "Google Chrome" "$PAGES/$1"
+    else
+        say "não encontrei a página do cronômetro: $PAGES/$1"
+    fi
+}
+
 create_account() {
     local name
     read -r -p "Nome de usuário dela: " name
@@ -94,7 +102,7 @@ if new:
     account.set_unusable_password()
     account.save()
 " || return
-    say "Agora é ela quem digita a senha, duas vezes: 12 caracteres ou mais. As letras não aparecem."
+    say "Agora é ela quem digita a senha, duas vezes: 8 caracteres ou mais. As letras não aparecem."
     uv run --env-file .env python manage.py changepassword "$name"
 }
 
@@ -159,13 +167,15 @@ fi
 printf '\n    %s\n' "$ADDRESS"
 
 while :; do
-    printf '\n  1  abrir o cronômetro do ensaio\n'
-    printf '  2  criar a conta dela, ou trocar a senha\n'
+    printf '\n  1  abrir o cronômetro da SESSÃO\n'
+    printf '  2  abrir o treino do cronômetro (página com a faixa ENSAIO)\n'
+    printf '  3  criar uma conta, ou trocar a senha\n'
     printf '  s  desligar tudo\n\n'
     read -r -p "Deixe esta janela aberta. Escolha: " choice || break
     case "$choice" in
-        1) open -a "Google Chrome" "$REHEARSAL" ;;
-        2) create_account ;;
+        1) open_stopwatch pagina-por-sessao/sessao.html ;;
+        2) open_stopwatch ensaio/ensaio.html ;;
+        3) create_account ;;
         s | S) break ;;
     esac
 done

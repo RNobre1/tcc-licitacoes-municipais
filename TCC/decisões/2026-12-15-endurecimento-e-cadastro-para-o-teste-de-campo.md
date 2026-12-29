@@ -57,7 +57,8 @@ Cada um desses pontos tinha mais de um caminho. O autor decidiu os oito em 15/12
   bloquear a servidora. O atraso crescente torna inviável adivinhar a senha sem
   dar esse poder a terceiros, e não exige pacote novo.
 - **Senha do autor.** É o caminho mais simples. A senha passa pelos validadores
-  de senha do Django.
+  de senha do Django. O tamanho mínimo, que era de 12 caracteres, passou a 8 em
+  29/12, pelo autor: desde 21/12 o endereço só existe na rede privada.
 - **4 h sem uso.** As decisões de aceitar ou descartar preço vivem na sessão:
   se ela expira, o trabalho em andamento se perde. Quatro horas equilibram isso
   com o risco do computador aberto.

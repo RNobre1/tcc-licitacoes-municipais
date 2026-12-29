@@ -41,9 +41,12 @@ def mac(tmp_path):
     """A copy of the checkout with the Mac file in it, and the fake programs first in PATH."""
     code = tmp_path / "repo with spaces" / "code"
     (code / "deploy").mkdir(parents=True)
-    page = code.parent / "dados-dominio/avaliacao/sessao-tempo/ensaio/ensaio.html"
-    page.parent.mkdir(parents=True)
-    page.write_text("")
+    pages = code.parent / "dados-dominio/avaliacao/sessao-tempo"
+    session = pages / "pagina-por-sessao/sessao.html"
+    practice = pages / "ensaio/ensaio.html"
+    for page in (session, practice):
+        page.parent.mkdir(parents=True)
+        page.write_text("")
     (code / ".env").write_text(f"SECRET_KEY=do-not-print\nCSRF_TRUSTED_ORIGINS={ADDRESS}\n")
     script = code / "deploy" / MAC.name
     script.write_bytes(MAC.read_bytes())
@@ -85,7 +88,8 @@ def mac(tmp_path):
         return process.returncode, output, calls
 
     run.box = box
-    run.page = page
+    run.session = session
+    run.practice = practice
     return run
 
 
@@ -104,12 +108,30 @@ def test_it_turns_on_the_database_the_network_and_the_server_and_opens_the_stopw
         "tailscale serve --bg 8000",
         "make serve",
         f"curl -fsS -o /dev/null --max-time 10 {ADDRESS}/accounts/login/",
-        f"open -a Google Chrome {mac.page}",
+        f"open -a Google Chrome {mac.session}",
     ]
     positions = [calls.index(call) for call in order]
     assert positions == sorted(positions)
     assert ADDRESS in output
     assert "do-not-print" not in output
+
+
+def test_the_practice_stopwatch_has_its_own_choice(mac):
+    """Opening the wrong page would record the practice as the session, or the other way round."""
+    code, output, calls = mac("2\ns\n")
+
+    assert [call for call in calls if call.startswith("open -a Google")] == [
+        f"open -a Google Chrome {mac.practice}"
+    ]
+
+
+def test_a_stopwatch_page_that_is_missing_is_not_opened(mac):
+    mac.session.unlink()
+
+    code, output, calls = mac("1\ns\n")
+
+    assert "não encontrei" in output
+    assert not [call for call in calls if call.startswith("open -a Google")]
 
 
 def test_leaving_stops_the_server_and_only_the_two_containers_of_this_project(mac):
@@ -232,10 +254,11 @@ def test_a_network_that_does_not_connect_stops_before_the_server(mac):
 
 
 def test_it_creates_the_account_and_the_password_is_typed_by_her(mac):
-    code, output, calls = mac("2\nMaria Silva\n2\nmaria\n\n")
+    code, output, calls = mac("3\nMaria Silva\n3\nmaria\n\n")
 
     assert code == 0, output
     assert "sem espaço" in output
+    assert "8 caracteres ou mais" in output
     account = [call for call in calls if call.startswith("uv ")]
     assert len([call for call in account if "changepassword" in call]) == 1
     assert account[-1].endswith("manage.py changepassword maria")
