@@ -4,9 +4,11 @@ None of these views logs the description, the price, or the responsible person: 
 gives the reason to the user, and the log is left out.
 """
 
+import hashlib
 import json
 import logging
 
+from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -24,6 +26,7 @@ from pricing.quotation_map_pdf import (
     render_quotation_map_pdf,
     stamp_file_name,
 )
+from pricing.signed_map import NO_FILE, SignedMapRefused, check_signed_map
 from pricing.views import render_refusal
 from procurement.models import Procurement
 
@@ -31,6 +34,7 @@ DOWNLOAD_KINDS = {
     "pdf": "application/pdf",
     "dados": "application/json",
     "carimbo": "application/octet-stream",
+    "assinado": "application/pdf",
     "tribunal": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
@@ -76,6 +80,39 @@ def issue_quotation_map(request, procurement_id: int):
     return redirect(reverse("procurement:detail", args=[procurement.id]) + "#quotation-map")
 
 
+@require_POST
+def signed_quotation_map(request, procurement_id: int, version: int):
+    """Keep the signed file beside its version, whichever program signed it."""
+    record = get_object_or_404(
+        IssuedQuotationMap.objects.select_related("procurement"),
+        procurement_id=procurement_id,
+        version=version,
+    )
+    upload = request.FILES.get("signed_pdf")
+    try:
+        if upload is None:
+            raise SignedMapRefused(NO_FILE)
+        content = upload.read()
+        check_signed_map(content, bytes(record.pdf_bytes))
+    except SignedMapRefused as refused:
+        return render_refusal(
+            request,
+            record.procurement,
+            heading="O PDF assinado não foi guardado",
+            reasons=[str(refused)],
+        )
+    digest = hashlib.sha256(content).hexdigest()
+    with transaction.atomic():
+        # A second click waits here and then finds the file of the first.
+        IssuedQuotationMap.objects.select_for_update().only("pk").get(pk=record.pk)
+        latest = record.signed_copies.defer("pdf_bytes").last()
+        if latest is None or latest.pdf_sha256 != digest:
+            record.signed_copies.create(
+                pdf_bytes=content, pdf_sha256=digest, received_by=request.user
+            )
+    return redirect(reverse("procurement:detail", args=[procurement_id]) + "#quotation-map")
+
+
 @require_GET
 def quotation_map_download(request, procurement_id: int, version: int, kind: str):
     k = CANONICAL_KEYS
@@ -88,6 +125,11 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
         body = bytes(record.pdf_bytes)
     elif kind == "dados":
         body = record.canonical_text.encode("utf-8")
+    elif kind == "assinado":
+        copy = record.signed_copies.last()
+        if copy is None:
+            raise Http404("Esta versão ainda não foi assinada.")
+        body = bytes(copy.pdf_bytes)
     elif kind == "tribunal":
         payload = json.loads(record.canonical_text)
         body = render_court_spreadsheet(payload)
@@ -101,6 +143,7 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
     response = HttpResponse(body, content_type=content_type)
     names = {
         "pdf": download_stem(procurement_id, version) + ".pdf",
+        "assinado": download_stem(procurement_id, version) + "-assinado.pdf",
         "dados": data_file_name(procurement_id, version),
         "carimbo": stamp_file_name(procurement_id, version),
         "tribunal": download_stem(procurement_id, version) + f"-tribunal{mark}.xlsx",

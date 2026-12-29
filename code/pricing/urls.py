@@ -28,6 +28,11 @@ urlpatterns: list[object] = [
         name="issue_quotation_map",
     ),
     path(
+        "procurements/<int:procurement_id>/quotation-map/<int:version>/signed/",
+        quotation_map_views.signed_quotation_map,
+        name="signed_quotation_map",
+    ),
+    path(
         "procurements/<int:procurement_id>/quotation-map/<int:version>/<str:kind>/",
         quotation_map_views.quotation_map_download,
         name="quotation_map_download",
