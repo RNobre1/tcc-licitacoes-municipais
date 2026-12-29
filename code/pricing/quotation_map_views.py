@@ -4,6 +4,7 @@ None of these views logs the description, the price, or the responsible person: 
 gives the reason to the user, and the log is left out.
 """
 
+import json
 import logging
 
 from django.http import Http404, HttpResponse
@@ -12,6 +13,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from pricing import issuance, quotation_map_stamp
+from pricing.court_spreadsheet import render_court_spreadsheet
 from pricing.formatting import format_grouped_price
 from pricing.issuance import QuotationMapIssuanceRefused
 from pricing.models import IssuedQuotationMap
@@ -28,6 +30,7 @@ DOWNLOAD_KINDS = {
     "pdf": "application/pdf",
     "dados": "application/json",
     "carimbo": "application/octet-stream",
+    "tribunal": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 logger = logging.getLogger(__name__)
@@ -82,6 +85,8 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
         body = bytes(record.pdf_bytes)
     elif kind == "dados":
         body = record.canonical_text.encode("utf-8")
+    elif kind == "tribunal":
+        body = render_court_spreadsheet(json.loads(record.canonical_text))
     else:
         row = getattr(record, "timestamp", None)
         if row is None:
@@ -92,6 +97,7 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
         "pdf": download_stem(procurement_id, version) + ".pdf",
         "dados": data_file_name(procurement_id, version),
         "carimbo": stamp_file_name(procurement_id, version),
+        "tribunal": download_stem(procurement_id, version) + "-tribunal.xlsx",
     }
     response["Content-Disposition"] = f'attachment; filename="{names[kind]}"'
     return response

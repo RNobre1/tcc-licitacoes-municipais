@@ -31,6 +31,7 @@
       <strong>Versão {{ version.version }}</strong>, emitida em {{ version.issued_at }}
       <span class="row-actions">
         <a href="{{ version.pdf_url }}">Baixar PDF</a>
+        <a href="{{ version.court_url }}">Baixar planilha do tribunal</a>
         <a href="{{ version.data_url }}">Baixar dados</a>
         {% if version.stamp_url %}<a href="{{ version.stamp_url }}">Baixar carimbo</a>{% endif %}
       </span>
@@ -38,6 +39,9 @@
     </li>
     {% endfor %}
   </ul>
+  {% if quotation_map.court_unit_notice %}
+  <p class="notice notice-warning"><small>{{ quotation_map.court_unit_notice }}</small></p>
+  {% endif %}
   {% else %}
   <p class="survey-status">Nenhuma versão emitida.</p>
   {% endif %}
