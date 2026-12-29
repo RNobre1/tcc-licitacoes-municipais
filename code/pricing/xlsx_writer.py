@@ -7,6 +7,7 @@ They are always texts, so a description that starts with "=" never becomes a for
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from collections.abc import Sequence
 from decimal import Decimal
@@ -17,10 +18,18 @@ _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _LINKS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PACKAGE = "http://schemas.openxmlformats.org/package/2006"
 _KIND = "application/vnd.openxmlformats-officedocument.spreadsheetml."
-_BOOK, _SHEET = "xl", "sheet1.xml"
+_BOOK, _SHEET = "xl", "/".join(("worksheets", "sheet1.xml"))
 _HEADER_STYLE, _NUMBER_STYLE = 1, 2
 
+# Characters that XML does not allow: with one of them, Excel refuses the whole file.
+_FORBIDDEN_RE = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+_LONGEST_TEXT = 32767
+
 Cell = str | int | Decimal | None
+
+
+def _clean(text: str) -> str:
+    return " ".join(_FORBIDDEN_RE.sub("", text).split())[:_LONGEST_TEXT]
 
 
 def _part(body: str) -> str:
@@ -29,13 +38,13 @@ def _part(body: str) -> str:
 
 def _content_types() -> str:
     parts = {
-        "workbook": "sheet.main",
-        "worksheets/sheet1": "worksheet",
-        "styles": "styles",
-        "sharedStrings": "sharedStrings",
+        "workbook.xml": "sheet.main",
+        _SHEET: "worksheet",
+        "styles.xml": "styles",
+        "sharedStrings.xml": "sharedStrings",
     }
     overrides = "".join(
-        f'<Override PartName="/xl/{name}.xml" ContentType="{_KIND}{kind}+xml"/>'
+        f'<Override PartName="/{_BOOK}/{name}" ContentType="{_KIND}{kind}+xml"/>'
         for name, kind in parts.items()
     )
     return (
@@ -89,7 +98,7 @@ def write_sheet(
         if isinstance(value, int):
             return f'<c r="{reference}"><v>{value}</v></c>'
         style = f' s="{_HEADER_STYLE}"' if line == 1 else ""
-        index = shared.setdefault(value, len(shared))
+        index = shared.setdefault(_clean(value), len(shared))
         return f'<c r="{reference}"{style} t="s"><v>{index}</v></c>'
 
     lines = "".join(
@@ -108,14 +117,14 @@ def write_sheet(
         ),
         "_rels/workbook.xml.rels": _relationships(
             {
-                "worksheet": f"worksheets/{_SHEET}",
+                "worksheet": _SHEET,
                 "styles": "styles.xml",
                 "sharedStrings": "sharedStrings.xml",
             }
         ),
         "styles.xml": _styles(),
         "sharedStrings.xml": f'<sst xmlns="{_MAIN}" uniqueCount="{len(shared)}">{texts}</sst>',
-        f"worksheets/{_SHEET}": (
+        _SHEET: (
             f'<worksheet xmlns="{_MAIN}"><cols>{columns}</cols>'
             f"<sheetData>{lines}</sheetData></worksheet>"
         ),

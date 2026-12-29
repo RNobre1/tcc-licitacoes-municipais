@@ -75,6 +75,22 @@ def test_numbers_are_numbers_with_four_decimals_and_texts_are_never_formulas():
     assert "=1+1 &lt;b&gt;&amp;" in archive.read("xl/sharedStrings.xml").decode()
 
 
+def test_characters_that_break_the_file_are_left_out():
+    """Texts pasted from other programs carry control characters, which XML does not allow."""
+    text = "Papel\x00 A4\x0b com\x1f marca\ufffe d\u2019\u00e1gua \U0001f4c4\r\nsegunda linha\ttab"
+    content = render_court_spreadsheet({"itens": [_item(nome="", descricao_completa=text)]})
+
+    assert _cells(content)[1][1] == (
+        "Papel A4 com marca d\u2019\u00e1gua \U0001f4c4 segunda linha tab"
+    )
+
+
+def test_a_description_longer_than_a_cell_is_cut_at_the_limit_of_excel():
+    content = render_court_spreadsheet({"itens": [_item(nome="", descricao_completa="x" * 40000)]})
+
+    assert len(_cells(content)[1][1]) == 32767
+
+
 def test_the_file_has_every_part_that_excel_asks_for():
     names = zipfile.ZipFile(io.BytesIO(render_court_spreadsheet({"itens": [_item()]}))).namelist()
 
