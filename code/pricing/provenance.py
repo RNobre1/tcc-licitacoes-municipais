@@ -53,8 +53,8 @@ DISCARD_CANDIDATE_ACTION_HINT = "Ação: descartar o candidato na triagem."
 # The registered name of an individual entrepreneur may carry the CPF of the owner.
 # People type it in many ways, with dots, spaces, dashes or the word "CPF" before it.
 _CPF_IN_NAME_RE = re.compile(
-    r"(?:\bC\.?P\.?F\.?[\s:.\-–]*)?"
-    r"(?<!\d)\d{3}[\s.]*\d{3}[\s.]*\d{3}[\s./\-–]*\d{2}(?!\d)",
+    r"(?:\bC\.?P\.?F\.?[\s:.\-–]*(?:N[º°o.]*[\s:.]*)?)?"
+    r"(?<!\d)\d{3}[\s.\-–]*\d{3}[\s.\-–]*\d{3}[\s./\-–]*\d{2}(?!\d)",
     re.IGNORECASE,
 )
 # Fourteen characters; since July 2026 the first twelve may be letters.

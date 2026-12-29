@@ -1,15 +1,19 @@
 """Importing the items of a process from a spreadsheet: read, check on the screen, then save."""
 
 import re
+import threading
 from decimal import Decimal
 from html.parser import HTMLParser
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test import Client
 from django.urls import reverse
 from spreadsheet_files import PRICE_DATABASE_HEADER, xlsx
 
 from pricing.models import PriceSurvey
+from procurement import import_views
 from procurement.models import Procurement, RequestedItem
 
 pytestmark = pytest.mark.django_db
@@ -137,6 +141,37 @@ def test_a_second_click_on_import_does_not_save_twice(client, procurement):
     again = _confirm(client, procurement, payload)
 
     assert again.status_code == 302
+    assert len(_saved(procurement)) == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_clicks_at_the_same_time_save_the_items_once(client, procurement, monkeypatch):
+    """Both requests read the process before either of them saves, as a fast double click does."""
+    payload = _payload(_upload(client, procurement, PAPER, PEN).content.decode())
+    both_have_read = threading.Barrier(2, timeout=10)
+    real = import_views.repository.get_procurement
+
+    def read_together(procurement_id):
+        found = real(procurement_id)
+        both_have_read.wait()
+        return found
+
+    monkeypatch.setattr(import_views.repository, "get_procurement", read_together)
+    codes = []
+
+    def click():
+        try:
+            codes.append(_confirm(Client(), procurement, payload).status_code)
+        finally:
+            connection.close()
+
+    clicks = [threading.Thread(target=click) for _ in range(2)]
+    for thread in clicks:
+        thread.start()
+    for thread in clicks:
+        thread.join(timeout=20)
+
+    assert codes == [302, 302]
     assert len(_saved(procurement)) == 2
 
 

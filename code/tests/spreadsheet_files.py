@@ -18,7 +18,7 @@ def _column(index: int) -> str:
     return name
 
 
-def _sheet(rows, shared: list[str] | None, hidden_rows=()) -> str:
+def _sheet(rows, shared: list[str] | None, hidden_rows=(), hidden_columns=()) -> str:
     body = []
     for number, row in enumerate(rows, start=1):
         cells = []
@@ -36,16 +36,19 @@ def _sheet(rows, shared: list[str] | None, hidden_rows=()) -> str:
                 cells.append(f'<c r="{ref}" t="s"><v>{shared.index(value)}</v></c>')
         hidden = ' hidden="1"' if number in hidden_rows else ""
         body.append(f'<row r="{number}"{hidden}>{"".join(cells)}</row>')
-    return f'<worksheet xmlns="{_MAIN}"><sheetData>{"".join(body)}</sheetData></worksheet>'
+    columns = "".join(f'<col min="{n}" max="{n}" hidden="1"/>' for n in hidden_columns)
+    columns = f"<cols>{columns}</cols>" if columns else ""
+    return f'<worksheet xmlns="{_MAIN}">{columns}<sheetData>{"".join(body)}</sheetData></worksheet>'
 
 
-def xlsx(*sheets, shared_strings: bool = True, names=(), hidden=(), hidden_rows=()) -> bytes:
+def xlsx(*sheets, shared_strings: bool = True, names=(), hidden=(), **hides) -> bytes:
     """A workbook with the given sheets; Excel keeps the texts in a shared table by default.
 
-    `names` titles the sheets in order; `hidden` holds the numbers of the hidden ones.
+    `names` titles the sheets in order; `hidden` holds the numbers of the hidden ones. `hides`
+    takes `hidden_rows` and `hidden_columns`, for every sheet.
     """
     shared: list[str] | None = [] if shared_strings else None
-    pages = [_sheet(rows, shared, hidden_rows) for rows in sheets]
+    pages = [_sheet(rows, shared, **hides) for rows in sheets]
     titles = dict(enumerate(names, start=1))
     entries = "".join(
         f'<sheet name="{titles.get(n, f"Plan{n}")}" sheetId="{n}" r:id="rId{n}"'

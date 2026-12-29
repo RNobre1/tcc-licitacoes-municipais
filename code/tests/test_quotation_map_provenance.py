@@ -134,6 +134,9 @@ def test_a_natural_person_is_never_named(fields):
         "DEMO-Fulano de Tal CPF: 123.456.789 - 01",
         "DEMO-Fulano de Tal 123.456.789/01",
         "DEMO-Fulano de Tal 123 456 789 01",
+        "DEMO-Fulano de Tal 123-456-789-01",
+        "DEMO-Fulano de Tal CPF nº 12345678901",
+        "DEMO-Fulano de Tal CPF N. 123.456.789-01",
         "DEMO-Fulano de Tal 123.456.789–01",
     ],
 )

@@ -108,6 +108,16 @@ def test_hidden_rows_are_read_and_counted():
     assert read.hidden_rows == 1
 
 
+def test_a_hidden_column_is_never_read_in_silence():
+    """A hidden total would win over the quantity that the person sees."""
+    rows = [("Descrição", "Und", "Quantidade", "Quantidade total"), ("Papel", "UN", 10, 99)]
+
+    with pytest.raises(SpreadsheetRefused, match="“Quantidade total” está oculta"):
+        read_item_spreadsheet("a.xlsx", xlsx(rows, hidden_columns=(4,)))
+    rows[0] = ("Descrição", "Und", "Quantidade", "Observação")
+    assert _rows("a.xlsx", xlsx(rows, hidden_columns=(4,)))[0].quantity == "10"
+
+
 def test_a_true_or_false_cell_is_not_a_number():
     good = xlsx([("Descrição", "Quantidade", "Unidade"), ("Papel", 1, "UN")])
     source = zipfile.ZipFile(io.BytesIO(good)).read("xl/worksheets/sheet1.xml")

@@ -111,7 +111,7 @@ def _render_check(
     *,
     notice: str = "",
 ):
-    existing = procurement.requested_items.count()
+    existing = RequestedItem.objects.filter(procurement_id=procurement.pk).count()
     # A row left out keeps its box on the page, or the next submit would bring it back.
     problems = [row for row in rows if row.skipped or not row.form.is_valid()]
     payload = signing.dumps(
@@ -211,8 +211,10 @@ def item_import_confirm(request, procurement_id: int):
         Procurement.objects.select_for_update(no_key=True).get(pk=procurement.pk)
         lock_price_survey_for_item_writes(procurement.pk)
         items = [row.form.save(commit=False) for row in chosen]
-        added = list(procurement.requested_items.order_by("id"))[read["existing"] :]
-        if procurement.requested_items.count() == read["existing"]:
+        # Read again under the lock: `procurement` came with its items, from before the wait.
+        current = list(RequestedItem.objects.filter(procurement_id=procurement.pk).order_by("id"))
+        added = current[read["existing"] :]
+        if len(current) == read["existing"]:
             for item in items:
                 item.procurement = procurement
             RequestedItem.objects.bulk_create(items)

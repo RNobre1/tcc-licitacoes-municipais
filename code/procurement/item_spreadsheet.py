@@ -105,6 +105,7 @@ class _Sheet:
     name: str
     rows: list[tuple[int, list[str]]]
     hidden_lines: frozenset[int] = frozenset()
+    hidden_columns: frozenset[int] = frozenset()
 
 
 _BROKEN_QUOTES = (
@@ -177,7 +178,15 @@ class _Workbook:
 
     def _sheet(self, name: str, target: str, shared: Sequence[str]) -> _Sheet:
         rows, hidden, line = [], set(), 0
-        for data in _children(self._part(target), "sheetData"):
+        root = self._part(target)
+        hidden_columns = {
+            index - 1
+            for columns in _children(root, "cols")
+            for column in columns
+            if column.get("hidden") in ("1", "true")
+            for index in range(int(column.get("min", 1)), int(column.get("max", 0)) + 1)
+        }
+        for data in _children(root, "sheetData"):
             for row in _children(data, "row"):
                 line = int(row.get("r") or line + 1)
                 if row.get("hidden") in ("1", "true"):
@@ -188,7 +197,7 @@ class _Workbook:
                     cells.extend([""] * (column - len(cells) + 1))
                     cells[column] = _cell_text(cell, shared)
                 rows.append((line, cells))
-        return _Sheet(name, rows, frozenset(hidden))
+        return _Sheet(name, rows, frozenset(hidden), frozenset(hidden_columns))
 
 
 def _column_index(reference: str | None, *, default: int) -> int:
@@ -352,6 +361,12 @@ def _read_sheet(sheet: _Sheet) -> ItemSpreadsheet | None:
         return None
     titles, below = rows[header][1], rows[header + 1 :]
     columns = _choose_columns(titles, below)
+    out_of_sight = next((c for c in columns.values() if c in sheet.hidden_columns), None)
+    if out_of_sight is not None:
+        raise SpreadsheetRefused(
+            f"a coluna “{titles[out_of_sight]}” está oculta na planilha. Mostre a coluna, ou "
+            "apague se ela não vale, e tente de novo."
+        )
 
     items = []
     for line, cells in below:
