@@ -100,6 +100,10 @@ TODAS: tuple[Sigla, ...] = (
         extenso="Portal Nacional de Contratações Públicas",
     ),
     Sigla(
+        sigla="Serpro",
+        extenso="Serviço Federal de Processamento de Dados",
+    ),
+    Sigla(
         sigla="TCC",
         extenso="Trabalho de Conclusão de Curso",
     ),

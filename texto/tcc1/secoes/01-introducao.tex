@@ -27,8 +27,8 @@ e licitação.}
 
 \subsection{Problema de pesquisa}
 
-No caso estudado neste trabalho --- o setor de licitações de uma prefeitura no
-oeste do Pará ---, a fase preparatória concentra a maior parte do tempo do
+No caso estudado neste trabalho, o setor de licitações de uma prefeitura no
+oeste do Pará, a fase preparatória concentra a maior parte do tempo do
 processo, e o esforço não está distribuído por igual entre suas etapas. A
 medição sobre processos encerrados, descrita na
 seção~\ref{sec:requisitos-arquitetura}, situa o custo na triagem dos preços
@@ -40,10 +40,10 @@ O município já dispõe de serviço comercial que coleta preços, calcula o val
 estimado e registra a procedência de cada parâmetro. O que esse serviço não faz
 é interpretar o item: sua busca é textual, de modo que uma consulta por um termo
 devolve todo registro cuja descrição o contenha, cabendo à pessoa decidir, um a
-um, se o que apareceu corresponde ao que foi pedido. O esforço do setor, portanto,
-está em decidir quais preços são comparáveis, e não em obtê-los.
+um, se o que apareceu corresponde ao que foi pedido. Obter os preços já está
+resolvido; o esforço do setor é decidir quais deles são comparáveis.
 
-Daí a pergunta que este trabalho persegue: em que medida a recuperação de preços
+A pergunta de pesquisa é: em que medida a recuperação de preços
 de referência por proximidade de significado, combinada à geração assistida das
 peças da fase preparatória a partir de dados públicos de contratações, reduz o
 esforço dessa fase em uma prefeitura de pequeno porte, sem comprometer a
@@ -86,17 +86,17 @@ projeto. Os demais pertencem à etapa de implementação e avaliação.
 
 A justificativa se apoia em três eixos.
 
-O primeiro é prático. O gargalo descrito não é hipótese de projeto: foi medido
+O primeiro é prático. O gargalo descrito foi medido
 sobre documentos de processos encerrados, e a servidora responsável pela etapa
 declarou que a supressão da pesquisa prévia de preços, prevista em lei, decorre
 exclusivamente do custo de executá-la manualmente duas vezes. Perguntada se
 voltaria a realizá-la caso a cotação passasse a custar cerca de uma hora,
-respondeu afirmativamente. O ganho pretendido, nesse caso, não é apenas de tempo:
-é de aderência ao rito que a norma estabelece.
+respondeu afirmativamente. Nesse caso, além de tempo, o ganho pretendido é de
+aderência ao rito que a norma estabelece.
 
 O segundo é acadêmico. A recuperação de itens por significado sob filtro
-estruturado obrigatório --- categoria, faixa geográfica e janela temporal, por
-força da norma --- é um cenário de recuperação de informação com restrições
+estruturado obrigatório (categoria, faixa geográfica e janela temporal, por
+força da norma) é um problema de recuperação de informação com restrições
 específicas, aplicado a um domínio documental pouco explorado. A exigência de
 reproduzir uma pesquisa de preços exatamente como ela era na data em que foi
 realizada acrescenta um requisito de versionamento e procedência que não é usual
@@ -111,9 +111,9 @@ observação, e não como lacuna comprovada.}
 O terceiro é de viabilidade. O trabalho conta com acesso continuado a servidora
 do setor de licitações como fonte de domínio, o que permitiu entrevista,
 validação da especificação e cessão de documentos de processos encerrados. As
-fontes de dados são públicas e dispõem de interface de programação. A avaliação
-ao fim do trabalho, portanto, pode ser feita contra material real do próprio
-município, e não contra cenário construído.
+fontes de dados são públicas e dispõem de interface de programação. Com isso, a
+avaliação ao fim do trabalho pode ser feita contra material real do próprio
+município.
 
 \subsection{Organização do trabalho}
 

@@ -48,9 +48,9 @@ significado.
 Os mesmos autores advertem que, nesse quadrante, não basta transpor a técnica:
 é preciso demonstrar que o novo campo apresenta dificuldades ausentes naquele
 onde ela já era aplicada. Duas o caracterizam. A primeira é que a busca é sempre
-submetida a filtro estruturado obrigatório --- categoria, abrangência geográfica
-e janela de doze meses, por força de norma ---, e não é o caso irrestrito em que
-a literatura costuma medir. A segunda é a natureza do texto: descrições de item
+submetida a filtro estruturado obrigatório (categoria, abrangência geográfica e
+janela de doze meses, por força de norma), enquanto a literatura costuma medir o
+caso irrestrito. A segunda é a natureza do texto: descrições de item
 de compra pública têm mediana de seis palavras e seguem gramática própria, o que
 as distancia das sentenças sobre as quais os modelos de representação são
 habitualmente avaliados.
@@ -73,7 +73,7 @@ O problema que esse protocolo trata é o seguinte. O conjunto de referência des
 trabalho é extraído de pesquisas de preço já realizadas, e os preços que o
 compõem foram escolhidos pela servidora dentro de uma ferramenta que busca por
 palavra. Os itens tidos como relevantes são, por construção, os que uma busca
-lexical alcança --- e um método semântico que encontre item comparável descrito
+lexical alcança, e um método semântico que encontre item comparável descrito
 com outras palavras é contado como erro. A literatura de avaliação documenta o
 efeito: conjuntos montados só com sistemas tradicionais, de base lexical,
 avaliaram mal os sistemas neurais e podem subestimá-los, enquanto os montados com
@@ -136,7 +136,7 @@ medição desses documentos, descrita adiante.
 A distinção entre as três importa e é mantida ao longo do texto. O que a
 servidora declarou aparece como declaração; o que os documentos mostram aparece
 como medida; e o que foi inferido de um pelo outro aparece como inferência,
-sempre identificada. A sessão de validação existiu precisamente para separar
+sempre identificada. A sessão de validação existiu para separar
 essas camadas, e derrubou três afirmações que até então figuravam como
 diagnóstico.
 
@@ -146,8 +146,8 @@ preliminar era assinado depois da cotação e ainda assim se referia a ela como
 evento futuro, o que foi lido como prova documental de inversão da ordem legal.
 A leitura estava errada: existe uma minuta assinada antes, e é dela que vem o
 tempo verbal futuro. O desvio real é outro e menor, e está descrito na
-subseção~\ref{subsec:processo-hoje}. Anomalia de documento só vira evidência
-depois de verificado quantas versões daquele documento existem.
+subseção~\ref{subsec:processo-hoje}. Por isso, antes de tratar uma divergência de data como evidência, é preciso saber
+quantas versões do documento existem.
 
 \pendente{Detalhar, quando a avaliação for desenhada por completo, o tamanho e o
 critério de seleção do conjunto de documentos analisados, e explicitar que ele é
@@ -166,11 +166,10 @@ a avaliação da solução.}
 
 \subsection{Desenho da solução}
 
-O desenho que resultou do levantamento --- requisitos, regras de negócio e
-arquitetura --- é apresentado na seção~\ref{sec:requisitos-arquitetura}, e não
-aqui. A separação tem motivo: ele é resultado do percurso metodológico e não
-etapa dele, e tratá-lo como procedimento esconderia que boa parte das escolhas
-foi determinada por evidência de campo, não por preferência técnica.
+O desenho que resultou do levantamento, com requisitos, regras de negócio e
+arquitetura, é apresentado na seção~\ref{sec:requisitos-arquitetura}. Ele é
+resultado do percurso metodológico, e tratá-lo aqui como procedimento esconderia
+que boa parte das escolhas foi determinada por evidência de campo.
 
 Duas escolhas, porém, pertencem à metodologia, porque dizem respeito à natureza
 da evidência que as sustenta.
@@ -192,9 +191,9 @@ são estruturados. Responder explicitamente, não por omissão.}
 
 A separação entre banco relacional e índice semântico, descrita na
 subseção~\ref{subsec:arquitetura}, apoia-se em medição realizada pelo autor em
-iniciação científica anterior a este trabalho, e não em literatura revisada por
-pares. O texto registra isso onde a medição é invocada, e a distinção é mantida
-deliberadamente: medição própria é evidência, com força menor que a de resultado
+iniciação científica anterior a este trabalho. O texto registra isso onde a
+medição é invocada, porque medição própria é evidência, com força menor que a de
+resultado
 publicado e submetido a revisão.
 
 \pendente{Descrever o protocolo daquela medição --- conjunto de dados,
@@ -283,7 +282,7 @@ Antes da medição do R1, uma bateria compara modelos de representação no
 subconjunto de ajuste e escolhe qual deles enfrenta a busca lexical. A
 orientação pediu a comparação do modelo provisório com dois ou três outros, e
 entraram três. O critério principal para escolhê-los foi a evidência de
-qualidade em português, e não a conveniência de execução, porque a comparação
+qualidade em português, porque a comparação
 entre os modelos é um dos resultados que o trabalho relata. Nenhuma das
 avaliações públicas consultadas usa descrição de item de compra, e por isso o
 desempenho nelas não substitui a comparação sobre os itens do próprio problema.
@@ -351,7 +350,8 @@ publicado.
 
 A busca dos modelos é exata, sobre um vetor por descrição distinta: cada item
 herda a pontuação da sua descrição, e itens de descrição igual empatam. Assim, a
-bateria compara os modelos, e não as aproximações de um índice vetorial. A base
+comparação entre os modelos não depende das aproximações de um índice vetorial.
+A base
 das modalidades consideradas na avaliação tem 16.407.848 itens, com 9.929.067
 descrições distintas. Os vetores das descrições públicas foram calculados numa
 placa gráfica em nuvem, no Google Colab, e só essas descrições subiram para lá.
@@ -381,12 +381,13 @@ idênticos em todas.
 A métrica que decide R1 é a precisão nos dez primeiros resultados (P@10),
 julgada às cegas: em cada item, a fração das dez primeiras posições ocupadas por
 um preço cuja descrição foi julgada o mesmo produto do item pedido, com média
-sobre os itens. A posição conta, e não a descrição distinta, porque cada preço
+sobre os itens. Conta-se a posição, mesmo quando a descrição se repete, porque
+cada preço
 na tela é uma observação que a pesquisa pode usar. O \textit{Recall}@10 é
-relatado como diagnóstico. O corte em dez
-foi fixado antes da medição, e não depois da observação de uso, descrita junto
-do critério de R3. Se ela mostrar que a servidora examina outro número de
-candidatos, isso será declarado como limitação, e não como mudança do corte.
+relatado como diagnóstico. O corte em dez foi fixado antes da medição e da
+observação de uso, descrita junto do critério de R3. Se ela mostrar que a
+servidora examina outro número de candidatos, o corte não muda, e a diferença
+será declarada como limitação.
 A ordem em que R1 conta as dez posições é a do escore de cada método, sem preço
 esperado. Nesse caso a ordenação do RF23 é a da semelhança, e a ordem por faixa
 e por proximidade de valor só se distingue dela no R2.
@@ -414,7 +415,7 @@ P@10 passar de 0,05, isto é, uma posição relevante a mais a cada vinte itens.
 não for aceito, R1 é refutado em dois casos: empate, quando o intervalo de 90\%
 cabe inteiro em $\pm$0,08, e perda, quando o intervalo de 95\% fica inteiro
 abaixo de zero. Em qualquer outro caso, o resultado é inconclusivo. Reportar o
-intervalo, e não só o p-valor, é o caminho recomendado para experimentos de
+intervalo, além do p-valor, é o caminho recomendado para experimentos de
 recuperação, e a reamostragem resolve os casos sem fórmula fechada para ele
 \cite{fuhr2017mistakes}. O intervalo vem de reamostragem dos itens, com semente
 fixa, e o p-valor por permutação pareada entra como conferência.
@@ -447,16 +448,16 @@ desconta o acordo esperado por acaso \cite{artstein2008intercoder}, com
 intervalo por reamostragem de itens. A tabela entra porque o ``não'' deve
 dominar as respostas, e, quando uma categoria domina, o kappa pode sair baixo
 mesmo com acordo alto. O kappa diz quanto confiar no julgamento dos pares que os
-dois julgaram, e não mede a confiabilidade do procedimento como um todo, que
+dois julgaram, mas não mede a confiabilidade do procedimento como um todo, que
 pediria mais julgadores independentes \cite{artstein2008intercoder}. A
 concordância indica quanto o julgamento do autor vale como o de quem faz a
 pesquisa de preços. A cegueira protege do viés mais direto, o de favorecer o
 próprio sistema, mas o autor não é a fonte de domínio, e isso fica declarado
 como limitação.
 
-A margem existe porque significância estatística não é importância prática: o
-teste diz se a diferença é provável, e não se ela é grande o bastante para
-importar a quem usa \cite{fuhr2017mistakes}. O valor de 0,05 é escolha do autor,
+A margem existe porque o teste estatístico diz se a diferença é provável, mas
+não diz se ela é grande o bastante para importar a quem usa
+\cite{fuhr2017mistakes}. O valor de 0,05 é escolha do autor,
 fixada antes da troca de métrica e mantida depois dela. Quando a métrica que
 decidia era o \textit{Recall}@10, empate ou perda não refutavam o sistema,
 porque o gabarito favorece a busca lexical. Na precisão julgada, esse viés
@@ -502,8 +503,8 @@ servidora fez na demonstração de tela, e nenhuma fonte consultada a mede. Ela
 leva a duas providências. A âncora derivada do próprio gabarito vira oráculo e
 infla a condição favorável, e a curva mostra o quanto esse ganho cai quando a
 âncora deixa de ser exata. E o nível de referência do ruído precisa vir de dado
-real, e não de suposição do autor. É o que a observação do banco de preços,
-descrita adiante junto do critério de R3, faz.
+real. A observação do banco de preços, descrita adiante junto do critério de R3,
+fornece esse dado.
 
 R2 é aceito se as três condições valerem: R1 aceito; com o nível de referência
 $\sigma = 0{,}25$, o sistema supera a linha de base só-preço, com o limite
@@ -656,8 +657,8 @@ preço. Candidato examinado é cada resultado que ela abre para ver o detalhe, o
 que marca ou desmarca. Se ela parar, o tempo parado sai da conta. Quem opera o
 cronômetro é o autor, numa página que mostra a especificação do item e em qual
 ferramenta pesquisar, e que exporta o registro no fim. O instrumento é o mesmo
-nas duas condições, para que a diferença medida venha da ferramenta, e não da
-medida. O registro das decisões de triagem do próprio sistema serve de
+nas duas condições, para que a diferença medida venha da ferramenta. O registro
+das decisões de triagem do próprio sistema serve de
 conferência. Registram-se também, por item, quantos preços ela escolheu e se
 chegou a três.
 
@@ -726,7 +727,7 @@ a 3\%, e o resultado sai inconclusivo em cerca de 97\%. O cálculo supõe itens
 independentes. Se itens seguidos demorarem de modo parecido, por cansaço ou
 embalo, com correlação de 0,2 a 0,6 entre vizinhos, o intervalo de 95\% passa a
 cobrir de 93\% a 95\%. Com a ordem sorteada par a par, cobriria de 90\% a 93\%, e
-foi essa diferença que decidiu pela alternância fixa. R3, portanto, só confirma
+foi essa diferença que decidiu pela alternância fixa. Com isso, R3 só confirma
 efeito grande, e o resultado provável é aceito ou inconclusivo. Um resultado
 inconclusivo com a razão pontual abaixo de 0,80 é lido como resultado que não refuta R3, com o
 ponto e o intervalo à vista, e não como aceitação. Nada disso muda depois de
@@ -835,7 +836,7 @@ servidora, as decisões de escopo, de arquitetura e de método, entre elas o
 protocolo de avaliação e os critérios de aceitação, o julgamento às cegas que
 decide o R1, a interpretação dos resultados e a aprovação de cada versão do
 texto e do código. Os modelos de representação avaliados no trabalho são objeto
-de estudo, e não assistentes, e por isso não entram nesta declaração.
+de estudo, e por isso não entram nesta declaração.
 
 O autor revisou o que foi produzido com apoio dessas ferramentas e responde
 integralmente pelo conteúdo, pela correção e pela autoria do trabalho. O

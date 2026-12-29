@@ -88,17 +88,16 @@ desenho adotado aqui. O primeiro é que o sinal lexical é forte nesse tipo de
 descrição, a ponto de uma heurística simples organizar a maior parte do conjunto:
 sem ela, de 43\% a 45\% dos itens ficam sem grupo. O segundo é que método simples
 fica próximo de modelo sofisticado, o que desaconselha fixar a representação
-antes de medir. A diferença de objetivo importa: agrupar é
-operação sobre o acervo inteiro, enquanto este trabalho precisa recuperar
+antes de medir. Agrupar é operação sobre o acervo inteiro, enquanto este
+trabalho precisa recuperar
 candidatos para um item específico, sob filtro, e com decisão humana ao fim.
 
 \citaautor{faria2025precos} são o correlato brasileiro mais próximo quanto ao
 preço. Desenvolvem software que calcula o preço de referência a partir das
 cotações já coletadas, criticando os três critérios usuais e selecionando entre
-tratamentos estatísticos alternativos. A diferença de escopo é o ponto: o
-trabalho deles começa onde as cotações já estão reunidas, e é exatamente a etapa
-anterior --- decidir, item por item, quais preços são comparáveis ao item
-demandado --- que concentra o esforço medido aqui.
+tratamentos estatísticos alternativos. O trabalho deles começa onde as cotações
+já estão reunidas. O esforço medido aqui está na etapa anterior, a de decidir,
+item por item, quais preços são comparáveis ao item demandado.
 
 Há ainda uma divergência de critério que precisa ser registrada, porque afeta a
 avaliação. Aquele trabalho mede sucesso pela proximidade entre o preço de
@@ -113,19 +112,18 @@ jurídico de uma prefeitura europeia, que recupera pareceres anteriores e
 legislação, gera minuta e a submete a revisão obrigatória de um jurista, que
 permanece autor do documento. É o precedente mais próximo quanto à geração
 assistida de peça administrativa em prefeitura, inclusive por trazer avaliação em
-uso real por seis meses, com medida de tempo e de aceitação. O domínio é outro
---- resposta a objeção de cidadão, não contratação ---, e não há tratamento de
+uso real por seis meses, com medida de tempo e de aceitação. O domínio é outro,
+o de resposta a objeção de cidadão, e não há tratamento de
 preço, mas a arquitetura de revisão obrigatória com autoria humana preservada é
 a mesma adotada aqui.
 
 \subsection{Sistemas em operação}
 \label{subsec:sistemas-em-operacao}
 
-Trabalho acadêmico não é o único ponto de comparação, e para um sistema que se
-propõe a apoiar uma rotina administrativa talvez nem seja o principal. Esta
-subseção examina ferramentas em uso, de governo e comerciais, cuja fonte é
-documentação do mantenedor, norma, tutorial oficial ou observação direta da
-interface pública --- e não literatura.
+Um sistema que se propõe a apoiar uma rotina administrativa precisa ser
+comparado também às ferramentas que já a atendem. Esta subseção examina
+ferramentas em uso, de governo e comerciais, a partir de documentação do
+mantenedor, norma, tutorial oficial ou observação direta da interface pública.
 
 \begin{table}[H]
   \centering
@@ -162,22 +160,21 @@ interface pública --- e não literatura.
     mantenedores e observação das interfaces públicas em outubro de 2026.}
 \end{table}
 
-Três constatações decorrem desse levantamento, e duas delas limitam o que este
-trabalho pode reivindicar.
+Desse levantamento decorrem três constatações. As duas primeiras limitam o que
+este trabalho pode reivindicar.
 
 Gerar as peças da fase preparatória com modelo de linguagem já é produto de
 prateleira. Há ao menos oito produtos comerciais que o anunciam. Nenhum deles
 publica método, modelo, base de recuperação ou avaliação, mas a ausência de
-publicação não torna a função inédita. A contribuição deste trabalho, portanto,
-não está em gerar o documento, e sim em que cada afirmação do documento gerado
-tenha origem declarada e conferível.
+publicação não torna a função inédita. O que este trabalho acrescenta à geração
+do documento é a origem declarada e conferível de cada afirmação.
 
 Filtro estruturado sobre item também já existe nas ferramentas federais, que
-filtram por unidade de medida, quantidade, localização e data. O diferencial não
-é o filtro: é combiná-lo com recuperação por significado e registrar a decisão de
+filtram por unidade de medida, quantidade, localização e data. O diferencial
+aqui é combiná-lo com recuperação por significado e registrar a decisão de
 quem escolheu.
 
-A terceira constatação abre espaço em vez de fechá-lo. Nenhuma das ferramentas
+A terceira constatação abre espaço. Nenhuma das ferramentas
 consultadas documenta guardar o candidato descartado com o motivo do descarte,
 nem reconstituir uma pesquisa tal como ela era em uma data. A norma federal de
 pesquisa de preços exige justificar a desconsideração de valores
