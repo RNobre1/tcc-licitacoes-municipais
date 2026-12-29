@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import posixpath
 import re
 import unicodedata
@@ -18,6 +19,8 @@ from dataclasses import dataclass
 from xml.etree import ElementTree
 
 from ingestion.units import canonicalize_unit
+
+logger = logging.getLogger(__name__)
 
 MAX_ROWS = 1000
 _MAX_UNPACKED_BYTES = 50 * 1024 * 1024
@@ -38,7 +41,7 @@ _HEADERS: dict[str, tuple[str, ...]] = {
         "especificacao tecnica",
     ),
     "short_description": ("descricao curta", "descricao resumida"),
-    "quantity": ("quantidade", "quantidade total", "qtd", "qtde", "quant"),
+    "quantity": ("quantidade", "qtd", "qtde", "quant"),
     "unit": (
         "unidade de medida",
         "unidade de fornecimento",
@@ -49,6 +52,16 @@ _HEADERS: dict[str, tuple[str, ...]] = {
         "medida",
     ),
     "department": ("secretaria demandante", "secretaria"),
+}
+
+
+_FIELD_NAMES = {
+    "name": "nome",
+    "description": "descrição",
+    "short_description": "descrição curta",
+    "quantity": "quantidade",
+    "unit": "unidade",
+    "department": "secretaria",
 }
 
 
@@ -69,12 +82,26 @@ class SpreadsheetRow:
     department: str = ""
 
 
+@dataclass(frozen=True)
+class ItemSpreadsheet:
+    """The items and, for each field, the title of the column they came from."""
+
+    rows: list[SpreadsheetRow]
+    titles: dict[str, str]
+
+
+_BROKEN_QUOTES = (
+    "as aspas do arquivo CSV não fecham direito, e itens poderiam se perder. "
+    "Salve a planilha como Excel (.xlsx) e tente outra vez."
+)
 _UNREADABLE = "não consegui abrir esse arquivo. Salve a planilha de novo e tente outra vez."
 _WRONG_KIND = "Salve a planilha como Excel (.xlsx) ou CSV e tente outra vez."
 
 
-def _plain(text: str) -> str:
-    text = re.sub(r"\(.*?\)", " ", text)
+def _plain(text: str, *, notes: bool = False) -> str:
+    """Words of a title without accents or case; what is in parentheses only counts as a note."""
+    if not notes:
+        text = re.sub(r"\(.*?\)", " ", text)
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text.casefold()).split())
 
@@ -178,45 +205,105 @@ def _csv_rows(content: bytes) -> list[tuple[int, list[str]]]:
     except UnicodeDecodeError:
         text = content.decode("cp1252", errors="replace")
     # Descriptions are full of commas, so the right separator is the one that shows the header.
+    # Strict reading: an open quote would swallow the next lines into one description.
     rows: list[tuple[int, list[str]]] = []
+    broken = False
     for separator in ";\t,":
-        reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator)
-        rows = list(enumerate(reader, start=1))
-        if any(_find_columns(cells) for _line, cells in rows[:_HEADER_SEARCH_ROWS]):
-            break
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True)
+        try:
+            rows = list(enumerate(reader, start=1))
+        except csv.Error:
+            broken = True
+            continue
+        if any(_has_the_columns(cells) for _line, cells in rows[:_HEADER_SEARCH_ROWS]):
+            return rows
+    if broken:
+        raise SpreadsheetRefused(_BROKEN_QUOTES)
     return rows
 
 
-def _find_columns(cells: Sequence[str]) -> dict[str, list[int]] | None:
-    """Columns of each field, in order of preference; None when this row is not the header."""
-    titles = [_plain(cell) for cell in cells]
-    columns = {
-        field: [titles.index(name) for name in names if name in titles]
-        for field, names in _HEADERS.items()
-    }
-    described = columns["description"] or columns["short_description"]
-    if described and columns["quantity"] and columns["unit"]:
-        return columns
-    return None
+def _titled(titles: Sequence[str], field: str) -> list[int]:
+    """Columns that may hold a field: every one with its most preferred title."""
+    for name in _HEADERS[field]:
+        columns = [column for column, title in enumerate(titles) if _plain(title) == name]
+        if columns:
+            return columns
+    return []
 
 
-def _items(rows: Sequence[tuple[int, list[str]]]) -> list[SpreadsheetRow] | None:
+def _quantity_columns(titles: Sequence[str]) -> list[int]:
+    """The column with the total, when there is one, or every column that is a quantity.
+
+    A list gathered from several departments has one quantity for each of them, all with nearly the
+    same title. Reading the first would save the part of one department in silence.
+    """
+    names = set(_HEADERS["quantity"])
+    words = [set(_plain(title, notes=True).split()) for title in titles]
+    totals = [column for column, own in enumerate(words) if "total" in own and own & names]
+    return totals or [column for column, title in enumerate(titles) if _plain(title) in names]
+
+
+def _has_the_columns(titles: Sequence[str]) -> bool:
+    described = _titled(titles, "description") or _titled(titles, "short_description")
+    return bool(described and _quantity_columns(titles) and _titled(titles, "unit"))
+
+
+def _choose_columns(
+    titles: Sequence[str], below: Sequence[tuple[int, list[str]]]
+) -> dict[str, int]:
+    """One column for each field that the header has; more than one is refused by name."""
+    chosen = {}
+    for field in _HEADERS:
+        columns = _quantity_columns(titles) if field == "quantity" else _titled(titles, field)
+        if field == "quantity":
+            # One title over several columns leaves the next ones without a title, but with data.
+            for column in range(
+                columns[0] + 1, max(len(cells) for _line, cells in below or [(0, [])])
+            ):
+                if column < len(titles) and titles[column].strip():
+                    break
+                if any(column < len(cells) and cells[column].strip() for _line, cells in below):
+                    columns.append(column)
+        if len(columns) > 1:
+            names = ", ".join(
+                f"“{titles[column]}”"
+                for column in columns
+                if column < len(titles) and titles[column].strip()
+            )
+            advice = (
+                " Deixe só uma, ou dê a uma delas o título “Quantidade total”."
+                if field == "quantity"
+                else " Deixe só a que vale."
+            )
+            raise SpreadsheetRefused(
+                f"a planilha tem mais de uma coluna de {_FIELD_NAMES[field]}: {names}.{advice}"
+            )
+        if columns:
+            chosen[field] = columns[0]
+    return chosen
+
+
+def _read_sheet(rows: Sequence[tuple[int, list[str]]]) -> ItemSpreadsheet | None:
     """Items below the header of one sheet; None when the sheet has no such header."""
-    headers = (
-        (position, columns)
-        for position, (_line, cells) in enumerate(rows[:_HEADER_SEARCH_ROWS])
-        if (columns := _find_columns(cells)) is not None
+    header = next(
+        (
+            position
+            for position, (_line, cells) in enumerate(rows[:_HEADER_SEARCH_ROWS])
+            if _has_the_columns(cells)
+        ),
+        None,
     )
-    position, columns = next(headers, (None, {}))
-    if position is None:
+    if header is None:
         return None
+    titles, below = rows[header][1], rows[header + 1 :]
+    columns = _choose_columns(titles, below)
 
     items = []
-    for line, cells in rows[position + 1 :]:
+    for line, cells in below:
 
         def value(field: str, cells: Sequence[str] = cells) -> str:
-            texts = (" ".join(cells[c].split()) for c in columns[field] if c < len(cells))
-            return next((text for text in texts if text), "")
+            column = columns.get(field)
+            return " ".join(cells[column].split()) if column in range(len(cells)) else ""
 
         name, short, full = value("name"), value("short_description"), value("description")
         quantity, unit_text = value("quantity"), value("unit")
@@ -238,46 +325,44 @@ def _items(rows: Sequence[tuple[int, list[str]]]) -> list[SpreadsheetRow] | None
             raise SpreadsheetRefused(
                 f"a planilha tem mais de {MAX_ROWS} itens. Divida em mais de um arquivo."
             )
-    return items
+    if "description" in columns and "short_description" in columns:
+        columns.setdefault("name", columns.pop("short_description"))
+    return ItemSpreadsheet(
+        items, {field: " ".join(titles[column].split()) for field, column in columns.items()}
+    )
 
 
-def read_item_spreadsheet(file_name: str, content: bytes) -> list[SpreadsheetRow]:
+def read_item_spreadsheet(file_name: str, content: bytes) -> ItemSpreadsheet:
     """Items of the first sheet that has the needed columns, or `SpreadsheetRefused`."""
     kind = file_name.rpartition(".")[2].casefold()
-    if kind == "csv":
-        sheets: Iterator[list[tuple[int, list[str]]]] = iter([_csv_rows(content)])
-    elif kind == "xlsx":
-        sheets = _xlsx_sheets(content)
-    else:
+    if kind not in ("csv", "xlsx"):
         raise SpreadsheetRefused(_WRONG_KIND)
+    try:
+        return _read_first_with_items(
+            iter([_csv_rows(content)]) if kind == "csv" else _Workbook(content).sheets()
+        )
+    except SpreadsheetRefused:
+        raise
+    except Exception as error:  # A file from outside may break any of the readers in its own way.
+        logger.warning("Spreadsheet not read: %s", type(error).__name__)
+        raise SpreadsheetRefused(_UNREADABLE) from error
 
+
+def _read_first_with_items(
+    sheets: Iterator[list[tuple[int, list[str]]]],
+) -> ItemSpreadsheet:
     has_rows = False
     for rows in sheets:
         has_rows = has_rows or any(any(cells) for _line, cells in rows)
-        items = _items(rows)
-        if items:
-            return items
-        if items is not None:
+        read = _read_sheet(rows)
+        if read is None:
+            continue
+        if not read.rows:
             raise SpreadsheetRefused("a planilha não tem nenhum item abaixo do cabeçalho.")
+        return read
     if not has_rows:
         raise SpreadsheetRefused("a planilha não tem nenhuma linha preenchida.")
     raise SpreadsheetRefused(
         "não achei as colunas de descrição, quantidade e unidade. "
         "Confira o nome delas na primeira linha."
     )
-
-
-def _xlsx_sheets(content: bytes) -> Iterator[list[tuple[int, list[str]]]]:
-    try:
-        yield from _Workbook(content).sheets()
-    except (
-        zipfile.BadZipFile,
-        ElementTree.ParseError,
-        KeyError,
-        IndexError,
-        ValueError,
-        StopIteration,
-        RuntimeError,
-        NotImplementedError,
-    ) as error:
-        raise SpreadsheetRefused(_UNREADABLE) from error

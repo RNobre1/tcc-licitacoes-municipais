@@ -19,6 +19,7 @@
 
 {% block content %}
 {% if notice %}<p class="notice notice-warning" role="alert">{{ notice }}</p>{% endif %}
+<p class="corpus-note import-columns">Lido da planilha. {% for label, title in columns %}{{ label }}: coluna “{{ title }}”{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
 <form id="import-form" method="post" action="{% url 'procurement:item_import_confirm' procurement.id %}" novalidate>
     {% csrf_token %}
     <input type="hidden" name="payload" value="{{ payload }}">

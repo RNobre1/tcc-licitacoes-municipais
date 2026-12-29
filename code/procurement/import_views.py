@@ -33,6 +33,14 @@ _ITEMS_CHANGED = (
     "Os itens deste processo mudaram enquanto você conferia a planilha. "
     "Confira de novo antes de importar."
 )
+_COLUMN_LABELS = (
+    ("name", "Nome"),
+    ("description", "Descrição"),
+    ("short_description", "Descrição"),
+    ("quantity", "Quantidade"),
+    ("unit", "Unidade"),
+    ("department", "Secretaria"),
+)
 _NOTHING_TO_IMPORT = "Nenhum item para importar: todas as linhas ficaram de fora."
 
 
@@ -98,6 +106,7 @@ def _render_check(
     request,
     procurement: Procurement,
     rows: Sequence[_ImportRow],
+    titles: Mapping[str, str],
     *,
     notice: str = "",
 ):
@@ -108,6 +117,7 @@ def _render_check(
             "procurement": procurement.pk,
             "existing": existing,
             "rows": [asdict(row.current) for row in rows],
+            "titles": titles,
         },
         salt=_SIGNING_SALT,
         compress=True,
@@ -122,6 +132,9 @@ def _render_check(
             "total": len(rows),
             "existing": existing,
             "payload": payload,
+            "columns": [
+                (label, titles[field]) for field, label in _COLUMN_LABELS if field in titles
+            ],
             "notice": notice,
         },
     )
@@ -147,13 +160,14 @@ def item_import(request, procurement_id: int):
     if upload is None:
         return render_procurement_detail(request, procurement, import_error=_NO_FILE)
     try:
-        sources = read_item_spreadsheet(upload.name, upload.read())
+        spreadsheet = read_item_spreadsheet(upload.name, upload.read())
     except SpreadsheetRefused as refused:
         message = str(refused)
         return render_procurement_detail(
             request, procurement, import_error=message[:1].upper() + message[1:]
         )
-    return _render_check(request, procurement, [_check(source, {}) for source in sources])
+    rows = [_check(source, {}) for source in spreadsheet.rows]
+    return _render_check(request, procurement, rows, spreadsheet.titles)
 
 
 def item_import_confirm(request, procurement_id: int):
@@ -170,9 +184,9 @@ def item_import_confirm(request, procurement_id: int):
     rows = [_check(SpreadsheetRow(**source), request.POST) for source in read["rows"]]
     chosen = [row for row in rows if not row.skipped]
     if not chosen:
-        return _render_check(request, procurement, rows, notice=_NOTHING_TO_IMPORT)
+        return _render_check(request, procurement, rows, read["titles"], notice=_NOTHING_TO_IMPORT)
     if not all(row.form.is_valid() for row in chosen):
-        return _render_check(request, procurement, rows)
+        return _render_check(request, procurement, rows, read["titles"])
 
     with transaction.atomic():
         # One import at a time: a double click waits here and then finds the items already saved.
@@ -185,5 +199,5 @@ def item_import_confirm(request, procurement_id: int):
                 item.procurement = procurement
             RequestedItem.objects.bulk_create(items)
         elif existing != read["existing"] + len(chosen):
-            return _render_check(request, procurement, rows, notice=_ITEMS_CHANGED)
+            return _render_check(request, procurement, rows, read["titles"], notice=_ITEMS_CHANGED)
     return redirect(procurement_detail_url(procurement.id, "items"))

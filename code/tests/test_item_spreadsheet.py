@@ -13,6 +13,11 @@ from procurement.item_spreadsheet import (
     read_item_spreadsheet,
 )
 
+
+def _rows(name: str, content: bytes) -> list[SpreadsheetRow]:
+    return read_item_spreadsheet(name, content).rows
+
+
 PAPER = ("", "", "Papel A4", "Papel A4 branco", "Papel A4 branco, 75 g/m²", 30000, "Pacotes")
 PEN = ("", "", "Caneta", "Caneta azul", "Caneta azul, ponta média", 1.5, "Cx")
 
@@ -21,7 +26,7 @@ PEN = ("", "", "Caneta", "Caneta azul", "Caneta azul, ponta média", 1.5, "Cx")
 def test_the_spreadsheet_of_the_price_database_is_read_whole(shared_strings):
     content = xlsx([PRICE_DATABASE_HEADER, PAPER, PEN], shared_strings=shared_strings)
 
-    assert read_item_spreadsheet("itens.xlsx", content) == [
+    assert _rows("itens.xlsx", content) == [
         SpreadsheetRow(2, "Papel A4", "Papel A4 branco, 75 g/m²", "30000", "CAT:PCT", "Pacotes"),
         SpreadsheetRow(3, "Caneta", "Caneta azul, ponta média", "1,5", "CAT:CX", "Cx"),
     ]
@@ -31,7 +36,7 @@ def test_the_spreadsheet_of_the_court_of_accounts_is_read_from_csv():
     text = ";".join(COURT_HEADER) + "\r\n1;ALFINETE: caixa com 100;470,0000;CAIXA;11,70;1;339\r\n"
 
     for encoding in ("utf-8", "utf-8-sig", "cp1252"):
-        assert read_item_spreadsheet("itens.csv", text.encode(encoding)) == [
+        assert _rows("itens.csv", text.encode(encoding)) == [
             SpreadsheetRow(2, "", "ALFINETE: caixa com 100", "470,0000", "CAT:CX", "CAIXA")
         ]
 
@@ -41,7 +46,7 @@ def test_a_csv_may_use_any_usual_separator(separator):
     lines = [("Descrição", "Qtde", "Und"), ('"Papel, branco"', "1.500", "RESMA")]
     content = "\n".join(separator.join(line) for line in lines).encode()
 
-    assert read_item_spreadsheet("x.CSV", content) == [
+    assert _rows("x.CSV", content) == [
         SpreadsheetRow(2, "", "Papel, branco", "1.500", "CAT:RES", "RESMA")
     ]
 
@@ -50,7 +55,7 @@ def test_the_separator_is_the_one_that_shows_the_columns():
     """Descriptions are full of commas, more than the semicolons between the columns."""
     content = "Lista, em ordem, por secretaria\nDescrição;Quantidade;Unidade\nA, b, c, d;1;UN\n"
 
-    read = read_item_spreadsheet("a.csv", content.encode())
+    read = _rows("a.csv", content.encode())
 
     assert read == [SpreadsheetRow(3, "", "A, b, c, d", "1", "CAT:UN", "UN")]
 
@@ -58,13 +63,13 @@ def test_the_separator_is_the_one_that_shows_the_columns():
 def test_a_title_above_the_header_and_blank_lines_are_skipped():
     rows = [("Secretaria de Educação",), (), PRICE_DATABASE_HEADER, PAPER, (), ("", "3"), PEN]
 
-    assert [row.line for row in read_item_spreadsheet("a.xlsx", xlsx(rows))] == [4, 7]
+    assert [row.line for row in _rows("a.xlsx", xlsx(rows))] == [4, 7]
 
 
 def test_the_first_sheet_with_the_columns_is_used():
     content = xlsx([("Instruções",), ("Preencha a outra aba",)], [PRICE_DATABASE_HEADER, PAPER])
 
-    assert len(read_item_spreadsheet("a.xlsx", content)) == 1
+    assert len(_rows("a.xlsx", content)) == 1
 
 
 def test_a_description_that_is_missing_falls_back_to_the_shorter_one_and_then_to_the_name():
@@ -75,7 +80,7 @@ def test_a_description_that_is_missing_falls_back_to_the_shorter_one_and_then_to
         ("", "", "", "Papel A4", "", 1, "UN"),
     ]
 
-    read = read_item_spreadsheet("a.xlsx", xlsx(rows))
+    read = _rows("a.xlsx", xlsx(rows))
 
     assert [(row.name, row.description) for row in read] == [
         ("Papel", "Papel A4"),
@@ -87,13 +92,16 @@ def test_a_description_that_is_missing_falls_back_to_the_shorter_one_and_then_to
 def test_a_short_description_is_the_name_when_there_is_no_name_column():
     rows = [("Descrição resumida", "Descrição", "Quant.", "Unid."), ("Papel", "Papel A4", 2, "UN")]
 
-    assert read_item_spreadsheet("a.xlsx", xlsx(rows))[0].name == "Papel"
+    read = read_item_spreadsheet("a.xlsx", xlsx(rows))
+
+    assert read.rows[0].name == "Papel"
+    assert read.titles["name"] == "Descrição resumida"
 
 
 def test_a_column_called_item_is_a_number_and_not_a_name():
     rows = [("Item", "Descrição", "Und.", "Qtd."), (1, "Papel A4", "UN", 2)]
 
-    assert read_item_spreadsheet("a.xlsx", xlsx(rows))[0].name == ""
+    assert _rows("a.xlsx", xlsx(rows))[0].name == ""
 
 
 @pytest.mark.parametrize(
@@ -112,7 +120,7 @@ def test_a_number_becomes_brazilian_text_and_a_text_is_left_for_the_form(number,
     """A numeric cell has no thousands dot to misread; 6.600 typed as text means 6600."""
     rows = [("Descrição", "Quantidade", "Unidade"), ("Papel", number, "UN")]
 
-    assert read_item_spreadsheet("a.xlsx", xlsx(rows))[0].quantity == text
+    assert _rows("a.xlsx", xlsx(rows))[0].quantity == text
 
 
 def test_a_number_in_scientific_notation_is_read():
@@ -122,13 +130,13 @@ def test_a_number_in_scientific_notation_is_read():
         for name in source.namelist():
             copy.writestr(name, source.read(name).replace(b"<v>1500</v>", b"<v>1.5E3</v>"))
 
-    assert read_item_spreadsheet("a.xlsx", target.getvalue())[0].quantity == "1500"
+    assert _rows("a.xlsx", target.getvalue())[0].quantity == "1500"
 
 
 def test_an_unknown_unit_is_kept_for_the_person_to_choose():
     rows = [("Descrição", "Quantidade", "Unidade"), ("Papel", 1, "Fardinho"), ("Lápis", 1, "")]
 
-    read = read_item_spreadsheet("a.xlsx", xlsx(rows))
+    read = _rows("a.xlsx", xlsx(rows))
 
     assert [(row.unit, row.unit_text) for row in read] == [("", "Fardinho"), ("", "")]
 
@@ -147,7 +155,7 @@ def test_an_unknown_unit_is_kept_for_the_person_to_choose():
 )
 def test_a_file_that_cannot_be_read_says_why(name, content, reason):
     with pytest.raises(SpreadsheetRefused, match=reason):
-        read_item_spreadsheet(name, content)
+        _rows(name, content)
 
 
 def test_a_zip_that_is_not_a_spreadsheet_is_refused():
@@ -156,7 +164,7 @@ def test_a_zip_that_is_not_a_spreadsheet_is_refused():
         archive.writestr("word/document.xml", "<w/>")
 
     with pytest.raises(SpreadsheetRefused, match="não consegui abrir"):
-        read_item_spreadsheet("itens.xlsx", buffer.getvalue())
+        _rows("itens.xlsx", buffer.getvalue())
 
 
 def test_a_file_that_grows_too_much_when_opened_is_refused():
@@ -165,11 +173,112 @@ def test_a_file_that_grows_too_much_when_opened_is_refused():
         archive.writestr("xl/workbook.xml", b" " * (60 * 1024 * 1024))
 
     with pytest.raises(SpreadsheetRefused, match="grande demais"):
-        read_item_spreadsheet("itens.xlsx", buffer.getvalue())
+        _rows("itens.xlsx", buffer.getvalue())
 
 
 def test_too_many_items_are_refused_instead_of_cut():
     lines = ["Descrição;Quantidade;Unidade", *["Papel;1;UN"] * (MAX_ROWS + 1)]
 
     with pytest.raises(SpreadsheetRefused, match=str(MAX_ROWS)):
-        read_item_spreadsheet("itens.csv", "\n".join(lines).encode())
+        _rows("itens.csv", "\n".join(lines).encode())
+
+
+@pytest.mark.parametrize("total", ["Qtd Total", "Quantidade Total", "QUANT. TOTAL", "Total (Qtd)"])
+def test_the_total_is_used_when_each_department_has_its_own_quantity(total):
+    rows = [
+        ("Descrição", "Und", "Qtd (SEMED)", "Qtd (SEMSA)", total),
+        ("Papel", "UN", 10, 20, 30),
+    ]
+
+    read = read_item_spreadsheet("a.xlsx", xlsx(rows))
+
+    assert read.rows[0].quantity == "30"
+    assert read.titles["quantity"] == total
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        ("Descrição", "Und", "Qtd (SEMED)", "Qtd (SEMSA)", "Valor"),
+        ("Descrição", "Und", "Quantidade", "Qtd", "Valor"),
+        # One title over several columns: only the first of them has the text.
+        ("Descrição", "Und", "Quantidade", "", ""),
+    ],
+)
+def test_more_than_one_quantity_without_a_total_is_refused_by_name(header):
+    """Reading the first one would save the quantity of a single department in silence."""
+    rows = [header, ("Papel", "UN", 10, 20, 30)]
+
+    with pytest.raises(SpreadsheetRefused, match="mais de uma coluna de quantidade") as refused:
+        read_item_spreadsheet("a.xlsx", xlsx(rows))
+    assert header[2] in str(refused.value)
+
+
+@pytest.mark.parametrize("title", ["Unidade", "Descrição"])
+def test_the_same_title_twice_is_refused(title):
+    rows = [("Descrição", "Quantidade", "Unidade", title), ("Papel", 1, "UN", "CX")]
+
+    with pytest.raises(SpreadsheetRefused, match="mais de uma coluna"):
+        read_item_spreadsheet("a.xlsx", xlsx(rows))
+
+
+def test_an_empty_column_after_the_quantity_is_no_problem():
+    rows = [("Descrição", "Unidade", "Quantidade", ""), ("Papel", "UN", 10, "")]
+
+    assert _rows("a.xlsx", xlsx(rows))[0].quantity == "10"
+
+
+def test_the_titles_of_the_columns_used_come_with_the_items():
+    read = read_item_spreadsheet("a.xlsx", xlsx([PRICE_DATABASE_HEADER, PAPER]))
+
+    assert read.titles == {
+        "name": "Nome",
+        "description": "Descrição completa",
+        "quantity": "Quantidade",
+        "unit": "Unidade de medida",
+    }
+
+
+@pytest.mark.parametrize(
+    "line",
+    ['"Papel sem fechar;1;UN', '"Papel" branco;1;UN', '"' + "x" * 200_000 + ";1;UN"],
+)
+def test_a_csv_with_broken_quotes_is_refused_instead_of_joining_lines(line):
+    """An open quote would swallow the next items into one description."""
+    content = f"Descrição;Quantidade;Unidade\n{line}\nCaneta;2;UN\n".encode()
+
+    with pytest.raises(SpreadsheetRefused, match="aspas"):
+        read_item_spreadsheet("a.csv", content)
+
+
+def test_a_quote_as_inches_in_the_middle_of_a_text_is_read():
+    content = 'Descrição;Quantidade;Unidade\nTubo 1/2" PVC;1;UN\nCaneta;2;UN\n'.encode()
+
+    assert [row.description for row in _rows("a.csv", content)] == ['Tubo 1/2" PVC', "Caneta"]
+
+
+def _with_part(content: bytes, name: str, data: bytes) -> bytes:
+    source, target = zipfile.ZipFile(io.BytesIO(content)), io.BytesIO()
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as copy:
+        for part in source.namelist():
+            copy.writestr(part, data if part == name else source.read(part))
+    return target.getvalue()
+
+
+def test_a_damaged_workbook_is_refused_whatever_breaks_inside_it():
+    good = xlsx([PRICE_DATABASE_HEADER, PAPER])
+    sheet = "xl/worksheets/sheet1.xml"
+    damaged = bytearray(good)
+    start = good.index(sheet.encode()) + len(sheet)
+    damaged[start + 5 : start + 40] = b"\xff" * 35
+
+    for content in (
+        bytes(damaged),
+        _with_part(good, sheet, b'<?xml version="1.0" encoding="nothing"?><worksheet/>'),
+        _with_part(good, sheet, b'<!DOCTYPE x [<!ENTITY a "b">]><worksheet>&a;</worksheet>'),
+        _with_part(good, "xl/workbook.xml", b"<workbook><sheets><sheet/></sheets></workbook>"),
+        _with_part(good, "xl/sharedStrings.xml", b"<sst/>"),
+        good[: len(good) // 2],
+    ):
+        with pytest.raises(SpreadsheetRefused, match="não consegui abrir"):
+            read_item_spreadsheet("a.xlsx", content)

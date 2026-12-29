@@ -112,6 +112,9 @@ def test_reading_the_file_saves_nothing_and_shows_every_item(client, procurement
     # The unit the system understood stands beside the one the spreadsheet has.
     assert "na planilha: Cx" in html
     assert "Importar 2 itens" in html
+    # Which column was read is said, because a spreadsheet may have several that look right.
+    assert "Quantidade: coluna “Quantidade”" in html
+    assert "Descrição: coluna “Descrição completa”" in html
 
 
 def test_confirming_saves_the_items_in_the_order_of_the_file(client, procurement):
