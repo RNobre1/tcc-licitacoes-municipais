@@ -129,9 +129,10 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação. Revista em 15/12: quantização binária de 1,5 bit com rescore, medida na coleção real com Recall\@10 de 0,9957 e 43 ms de mediana na consulta inédita |
 | Atualização da base no uso (A3) | Rotina diária no Mac: coleta as compras do dia anterior e indexa só essa fatia; a avaliação usa os vetores gravados e não muda |
 | Uso de IA | Declarado no texto, com a ferramenta, as finalidades e o que é do autor (Resolução CNE/CP nº 1/2026, art. 28); o repositório pode mencioná-lo, e os commits seguem com autoria única. Decidido em 21/12 |
-| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, o que a travar no treino (C44) e a regra de arredondamento (D14), registrados com data e motivo. Ampliada em 27/12 |
+| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, o que a travar no treino (C53) e a regra de arredondamento (D14), registrados com data e motivo. Ampliada em 27/12 |
 | Importação por planilha e fornecedor no mapa (C49) | Entram antes da sessão do R3 e valem até o fim do campo: não mexem na triagem. O mapa mostra a empresa vencedora com CNPJ, e nunca identifica pessoa física. Decidido em 29/12 |
 | Soma de demandas, assinatura no sistema e nome (C51) | Entram antes da sessão do R3: junta só linhas iguais de secretarias diferentes, com confirmação; o mapa é assinado com o certificado do trabalho da servidora, pelo Assinador Serpro; o sistema se chama Equipara. Decidido em 29/12 |
+| Treino antes da sessão do R3 (C53) | Um processo real de cerca de 32 itens, uma vez só, sem cronômetro, da importação ao mapa assinado; pronta depois de cinco itens seguidos sem ajuda; a sessão fica para outro dia. O R3 passa a valer para quem já conhece o sistema. Decidido em 29/12 |
 | Páginas e filtro na triagem (C54) | Páginas de 20 candidatos, até 100, e o filtro de só preços homologados, desligado de início. A primeira página é a mesma busca avaliada no R1 e no R2. Entram antes da sessão do R3. Decidido em 29/12 |
 | Preço de contratação antiga (C46) | Aviso no candidato e na página do processo quando a contratação foi concluída há mais de um ano, sem bloquear: a norma aceita a que ainda está em execução. Decidido em 27/12 |
 | Tempo em janeiro (C52) | Dois fins de semana controlados, 20 itens cada, cada item nas duas ferramentas, com metade começando em cada uma; a regra da análise foi fixada antes da sessão do R3, que continua decidindo sozinha. Substitui a C40. Decidido em 29/12 |
@@ -257,8 +258,8 @@ envelhece num deles, e quem lê não descobre qual.
 
 O caminho crítico em 29/12/2026, só para orientar a leitura:
 
-1. Configurar o notebook da servidora e fazer a sessão do R3, sem ensaio do
-   autor, dispensado por ele em 29/12. As telas definitivas já entraram, e a
+1. Configurar o notebook da servidora, fazer o treino com um processo real (C53) e,
+   em outro dia, a sessão do R3, sem ensaio do autor, dispensado por ele em 29/12. As telas definitivas já entraram, e a
    versão congela até o fim do campo (C47). A página de cronômetro, o sorteio
    dos palpites (C33) e a tela de cadastro dos itens (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os
    blocos de três itens, a ordem deles (C43) e o sorteio dos 40 itens

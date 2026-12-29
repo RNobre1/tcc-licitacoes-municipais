@@ -7,6 +7,9 @@ tags: [decisão-relevante, avaliação, r3, c19, esforço, caso-único, sessão,
 
 # O esforço é medido em duas partes: uma sessão que decide o R3 e um teste de campo que descreve
 
+> **Revista em parte em 29/12:** a servidora treina no sistema antes da sessão, que deixa de vir
+> antes de qualquer uso. Ver [[2026-12-29-treino-antes-da-sessao]].
+
 ## Contexto
 
 A Tabela 8 do TCC I define o R3 como "o tempo de decisão por item cai em relação ao processo atual". Ele é verificado por cronometragem pareada sobre os mesmos itens, com e sem o sistema, contando os candidatos examinados. Na reunião de 01/12 e em 06/12, o autor descreveu outra coisa: de 5 a 10 cotações em janeiro, com o tempo corrido entre o início e o fim, antes e depois do sistema, sem pausar o relógio.

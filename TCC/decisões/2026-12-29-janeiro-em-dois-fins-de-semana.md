@@ -91,6 +91,9 @@ sendo o do banco de preços.
 O processo de cerca de 32 itens que ela faz agora no banco entra no sistema depois da sessão do
 R3. Serve para testar a importação real e comparar o resultado (ponto 8), e não o tempo.
 
+> **Revisto no mesmo dia, antes da sessão:** ele vira o treino da servidora, antes da sessão, e
+> sai da comparação de resultado. Ver [[2026-12-29-treino-antes-da-sessao]].
+
 ## Consequência
 
 - A C40, a média geométrica do tempo corrido no campo, sai. A C19 fica só com a sessão.

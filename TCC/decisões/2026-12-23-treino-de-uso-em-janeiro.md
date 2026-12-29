@@ -7,6 +7,9 @@ tags: [decisão-relevante, c44, r7, usabilidade, sessão-do-r3]
 
 # O primeiro uso do sistema é observado em janeiro, no fim da sessão do R3 (C44, parte de janeiro)
 
+> **Revista em 29/12:** o treino passou para antes da sessão, com um processo real e com ajuda
+> no começo. Ver [[2026-12-29-treino-antes-da-sessao]].
+
 ## Contexto
 
 O R7 promete medir a usabilidade com uma tarefa completa sob observação e um
