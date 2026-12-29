@@ -36,6 +36,14 @@ outra. O tempo medido na sessão falaria de um sistema que deixou de existir.
 3. **Plano B:** a sessão só usa uma tela que tenha passado pelo ensaio do autor. Se
    a nova não for aprovada, o ensaio e a sessão usam a anterior.
 
+**Emenda de 29/12, pelo autor:** não haverá ensaio. O autor já conhece a página do
+cronômetro e as telas, e a sessão usa as telas novas. A condição 3 deixa de valer. No
+lugar do ensaio, a servidora faz dois itens de treino antes do primeiro item, um em cada
+ferramenta, fora da conta, na página marcada como ensaio. Os dois itens não têm parecido
+entre os 40 da sessão. O que se perde: nenhum uso das telas novas por uma pessoa antes do
+dia. O que cobre em parte: o robô que fez a tarefa inteira no navegador e a revisão
+independente.
+
 ## Justificativa
 
 O R3 mede o tempo por item com a ferramenta que a servidora usa. A condição "com o
@@ -61,7 +69,8 @@ C38 a congelar a versão durante o campo.
 
 ## Critério de revisão
 
-- O ensaio de 28/12 mostrar um problema na tela nova. Vale o plano B.
+- O treino de dois itens, antes do primeiro item, mostrar um problema na tela nova. A
+  sessão espera o conserto, que entra registrado.
 - O treino da C44 mostrar um passo em que ela trava. O conserto entra antes do campo,
   e o texto diz o que mudou entre a sessão e o campo.
 
