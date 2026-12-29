@@ -101,7 +101,7 @@ $dpi = (Get-ItemProperty 'HKCU:\Control Panel\Desktop\WindowMetrics' -ErrorActio
 if (-not $dpi) { $dpi = 96 }
 $pixels = (Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution } | Select-Object -First 1).CurrentHorizontalResolution
 # Below 1160 pixels, plus the scroll bar, the calculation leaves the side of the price list.
-if ($pixels -and $pixels * 96 / $dpi -lt 1180) {
+if ($dpi -gt 96 -and $pixels -and $pixels * 96 / $dpi -lt 1180) {
     $scale = [Math]::Max(100, 25 * [Math]::Floor($pixels * 4 / 1180))
     Write-Host "As letras do Windows estão grandes para a tela de preços. Em Configurações, Sistema, Tela, mude a Escala para $scale%." -ForegroundColor Yellow
 }
