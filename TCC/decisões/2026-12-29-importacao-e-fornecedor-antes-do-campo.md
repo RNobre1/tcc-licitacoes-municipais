@@ -39,6 +39,7 @@ revisão independente antes do primeiro item. Sem isso, a sessão usa a versão 
 - pessoa física: nem nome nem CPF, só o aviso de que ela está identificada no registro do
   PNCP, cujo endereço já está na linha;
 - razão social de empresário individual que traga o CPF no fim: o CPF é cortado;
+- fornecedor estrangeiro: sem nome, porque o PNCP não diz se é empresa ou pessoa;
 - fornecedor sem dado no registro: o preço continua valendo, e o mapa diz que não foi
   informado.
 
@@ -54,6 +55,11 @@ que a sessão mede continua igual. A regra da pessoa física mantém o motivo da
 - A tabela de preços do PDF ganhou uma coluna e larguras novas. No caminho saiu um defeito
   antigo: o cabeçalho da tabela podia ficar sozinho no pé da página.
 - O PNCP não traz o endereço do fornecedor. O relatório do banco traz.
+
+- A revisão independente achou, antes da integração, planilhas em que a importação leria a
+  coluna errada sem avisar: quantidade por secretaria, título de valor com a palavra
+  quantidade, aba oculta e mais de uma aba. O sistema passou a recusar e dizer o motivo, em
+  vez de adivinhar, e a mostrar de que aba e de que coluna leu.
 
 ## Critério de revisão
 
