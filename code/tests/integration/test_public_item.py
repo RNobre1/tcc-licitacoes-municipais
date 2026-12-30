@@ -935,8 +935,9 @@ def test_build_public_items_query_count_is_batched_per_purchase(django_assert_nu
         status_code=200,
     )
 
-    # 20 items previously did ~100 queries; batched streaming should take <= 10 queries total
-    with django_assert_num_queries(9):
+    # 20 items previously did ~100 queries; batched streaming should take <= 10 queries total.
+    # The tenth keeps the municipality of the purchase: one query per purchase, never per item.
+    with django_assert_num_queries(10):
         build_public_items(failed_purchases_file=None)
     assert PublicItem.objects.count() == 20
 
