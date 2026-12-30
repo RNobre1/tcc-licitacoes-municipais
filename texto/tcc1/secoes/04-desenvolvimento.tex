@@ -803,7 +803,8 @@ parte foi implementada em dezembro de 2026 e cobre os requisitos de RF25 a RF28
 autenticidade e as datas da pesquisa.
 
 O valor estimado de um item é a média, a mediana ou o menor dos preços aceitos,
-os três métodos que a instrução normativa nomeia \cite[art.~6º]{brasil2021in65}.
+os três métodos que a instrução normativa nomeia \cite[art.~6º]{brasil2021in65},
+ou a média saneada, que o setor passou a usar no banco de preços no fim de 2026.
 O operador escolhe um método para a pesquisa inteira e pode trocá-lo num item,
 com justificativa própria. Nenhum vem marcado, porque a escolha é de quem
 responde pelo processo. As
@@ -838,6 +839,19 @@ método usado em estatística oficial, o de Hidiroglou e Berthelot, aqui conheci
 pela descrição de \citaautor{dorazio2025outlier}, feita para painéis de dados
 maiores que uma pesquisa de preços \cite[p.~3]{dorazio2025outlier}.
 
+A média saneada tem critério próprio, e o do MAD não roda junto com ela. O relatório do
+banco de preços descreve a fórmula sem dizer quando o descarte começa, e o autor a
+reconstituiu testando regras contra 35 itens de relatórios que outros órgãos publicaram.
+A que reproduz 34 deles, com um centavo de diferença no outro, calcula o coeficiente de
+variação, o desvio-padrão da amostra dividido pela média. Até 25\%, o valor é a média
+de todos os preços. Acima disso, sai o preço mais distante da média, se estiver a mais de
+um desvio-padrão dela, e a conta se repete com os que ficaram. O descarte só aparece em
+quatro desses itens, e por isso a ordem de saída tem menos evidência que o limiar. Nos
+268 itens com três preços dos relatórios do conjunto de avaliação, calculados na época pela
+média simples, a troca de método mudaria o valor de 13. O valor
+unitário é arredondado ao centavo mais próximo, como o banco de preços faz nesses mesmos
+itens.
+
 Encerrada a pesquisa, o operador emite o mapa de cotação num arquivo
 \textit{Portable Document Format} (PDF). Cada preço traz
 a procedência até o registro de origem: o órgão e a unidade compradora, o número
@@ -848,6 +862,13 @@ datas da pesquisa. O início é a primeira busca e não muda; alterar um preço 
 método depois do encerramento move o encerramento. A mesma emissão gera a
 planilha que o tribunal de contas importa, com a unidade de cada item escrita como
 na lista fechada dele, e avisa quando a unidade não está nessa lista.
+
+O documento abre com a explicação do método, em texto corrido, e a memória do cálculo de
+cada item mostra as etapas da média saneada e os preços retirados. O operador escolhe
+outras partes, como o quadro-resumo, o fornecedor de cada preço e dois gráficos, e o sistema
+guarda a escolha para o mapa seguinte. O que a norma exige do documento não é opção: a
+fonte, os preços, o método, as justificativas e a memória do cálculo estão sempre lá
+\cite[art.~3º]{brasil2021in65}.
 
 O mapa emitido não muda. A emissão congela uma cópia dos dados do cálculo, e uma
 alteração posterior só aparece numa versão nova, com data própria, enquanto a
@@ -892,9 +913,7 @@ certificado de teste e um assinador independente, a assinatura cobriu o document
 inteiro, e o arquivo anexado saiu idêntico ao emitido.
 
 \pendente{Antes de janeiro: provar a assinatura pelo programa do Serpro
-com o certificado da servidora (D38) e fixar a regra de arredondamento do
-valor estimado, que a instrução normativa não traz (D14). Hoje o mapa mostra a
-média e a mediana arredondadas, e o valor exato fica no arquivo anexado.}
+com o certificado da servidora (D38).}
 
 \subsubsection{Pilha tecnológica}
 \label{subsec:pilha}
@@ -971,6 +990,13 @@ reordenam os candidatos encontrados. Nas 231 consultas do conjunto de avaliaçã
 configuração recuperou 99,6\% dos dez vizinhos da busca exata, o mesmo valor
 da precisão simples sozinha, e a mediana de uma consulta nova caiu para 43\,ms.
 A busca exata que mede o R1 não muda, porque roda fora do Qdrant.
+
+O filtro por localidade usa os dois bancos. O estado da compra está no índice, que o
+aplica junto com a data. O município não está, e por isso o PostgreSQL separa os itens da
+região pedida e passa a lista ao índice. No oeste do Pará, com 57 mil itens em doze
+meses, separar a lista levou cerca de 60\,ms, e a busca no índice, 49\,ms, mediana de oito
+consultas. Na região Norte inteira, com 733 mil, a busca levou 37\,ms. As regiões do estado seguem a divisão geográfica do Instituto Brasileiro de
+Geografia e Estatística (IBGE).
 
 A A8, onde o sistema roda para a servidora usá-lo à distância, fechou sem
 custo e foi revista em 21/12/2026. Ele roda no computador do autor, e fica publicado só dentro da rede privada Tailscale, pelo recurso

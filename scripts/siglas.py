@@ -62,6 +62,10 @@ TODAS: tuple[Sigla, ...] = (
         extenso="Inteligência artificial",
     ),
     Sigla(
+        sigla="IBGE",
+        extenso="Instituto Brasileiro de Geografia e Estatística",
+    ),
+    Sigla(
         sigla="ICP-Brasil",
         extenso="Infraestrutura de Chaves Públicas Brasileira",
     ),
