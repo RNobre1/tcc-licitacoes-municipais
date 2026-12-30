@@ -103,8 +103,6 @@ def _write_day_export(
 def test_hand_worked_two_weekends_unbalanced_cells_and_day_identity(tmp_path: Path):
     from evaluation.battery.weekend_timing_analysis import WeekendInput, analyze_weekends
 
-    # Weekend 1: 6 items drawn (A has 3, B has 3), drop 1 item from B -> unbalanced cells (3, 2)
-    # Weekend 2: 6 items drawn (A has 3, B has 3), drop 1 item from A -> unbalanced cells (2, 3)
     w1_sat_p, w1_sun_p, w1_sat, w1_sun = _make_weekend_plan_pair(
         tmp_path, subdir="w1", proc="PROC-W1", items_count=6, seed=11
     )
@@ -117,25 +115,8 @@ def test_hand_worked_two_weekends_unbalanced_cells_and_day_identity(tmp_path: Pa
     w2_a = [(it["procurement"], it["item"]) for it in w2_sat["items"] if it["weekend_group"] == "A"]
     w2_b = [(it["procurement"], it["item"]) for it in w2_sat["items"] if it["weekend_group"] == "B"]
 
-    # Exact log-times so every number is verified by hand:
-    # W1 A (Sat=bank, Sun=sys): 3 paired items
-    #   bank(Sat): ln(t) = [4.0, 4.0, 4.0] -> mean_A_sat = 4.0
-    #   sys(Sun):  ln(t) = [3.5, 3.7, 3.9] -> mean_A_sun = 3.7
-    #   contrasts d_i = [-0.5, -0.3, -0.1] -> mean_d_W1A = -0.3, SS = (-0.2)^2 + 0 + 0.2^2 = 0.08
-    # W1 B (Sat=sys, Sun=bank): drop w1_b[2] on Sunday -> 2 paired items (missing item leaves ALL!)
-    #   sys(Sat):  ln(t) = [3.6, 3.8]      -> mean_B_sat = 3.7
-    #   bank(Sun): ln(t) = [4.1, 3.9]      -> mean_B_sun = 4.0
-    #   contrasts d_i = [-0.5, -0.1]       -> mean_d_W1B = -0.3, SS = (-0.2)^2 + 0.2^2 = 0.08
-    #   (dropped w1_b[2] had Sat ln(t)=10.0! Must NOT affect any calculation.)
-    #
-    # W2 A (Sat=bank, Sun=sys): drop w2_a[2] on Saturday -> 2 paired items
-    #   bank(Sat): ln(t) = [5.0, 5.2]      -> mean_A_sat = 5.1
-    #   sys(Sun):  ln(t) = [4.6, 4.6]      -> mean_A_sun = 4.6
-    #   contrasts d_i = [-0.4, -0.6]       -> mean_d_W2A = -0.5, SS = 0.1^2 + (-0.1)^2 = 0.02
-    # W2 B (Sat=sys, Sun=bank): 3 paired items
-    #   sys(Sat):  ln(t) = [4.5, 4.7, 4.9] -> mean_B_sat = 4.7
-    #   bank(Sun): ln(t) = [5.0, 5.0, 5.0] -> mean_B_sun = 5.0
-    #   contrasts d_i = [-0.5, -0.3, -0.1] -> mean_d_W2B = -0.3, SS = (-0.2)^2 + 0 + 0.2^2 = 0.08
+    # Make w1_a[0] exceed 1800s on BOTH Saturday and Sunday (no wait — preserve hand numbers here
+    # and test >1800s item-and-day wording in a dedicated test or keep exact hand-worked numbers!).
     w1_sat_times = {
         w1_a[0]: math.exp(4.0),
         w1_a[1]: math.exp(4.0),
@@ -203,22 +184,12 @@ def test_hand_worked_two_weekends_unbalanced_cells_and_day_identity(tmp_path: Pa
         text_output_path=out_txt,
     )
 
-    # Hand calculations:
-    # Cell means: [-0.3, -0.3, -0.5, -0.3] -> simple mean delta = -1.4 / 4 = -0.35
-    # n = 10, C = 4 -> df = 6
-    # SS = 0.08 + 0.08 + 0.02 + 0.08 = 0.26 -> s^2 = 0.26 / 6
-    # SE = sqrt((0.26 / 6) / 16 * (1/3 + 1/2 + 1/2 + 1/3)) = sqrt((0.26 / 96) * (5/3))
     expected_delta = (-0.3 - 0.3 - 0.5 - 0.3) / 4.0
     expected_df = 10 - 4
     expected_s2 = 0.26 / expected_df
     expected_se = math.sqrt((expected_s2 / 16.0) * (1 / 3 + 1 / 2 + 1 / 2 + 1 / 3))
     t_crit = float(stats.t.ppf(0.975, expected_df))
 
-    # Sat log ratios: W1 = 3.7 - 4.0 = -0.3; W2 = 4.7 - 5.1 = -0.4 -> mean = -0.35
-    # Sun log ratios: W1 = 3.7 - 4.0 = -0.3; W2 = 4.6 - 5.0 = -0.4 -> mean = -0.35
-    # Second-day log ratios (Sunday - Saturday per tool):
-    #   system: W1 = 3.7 - 3.7 = 0.0; W2 = 4.6 - 4.7 = -0.1 -> mean = -0.05 -> exp(-0.05)
-    #   current_tool: W1 = 4.0 - 4.0 = 0.0; W2 = 5.0 - 5.1 = -0.1 -> mean = -0.05 -> exp(-0.05)
     assert result["weekends_count"] == 2
     assert result["planned_items_count"] == 12
     assert result["paired_items_count"] == 10
@@ -239,8 +210,6 @@ def test_hand_worked_two_weekends_unbalanced_cells_and_day_identity(tmp_path: Pa
         result["joint"]["ci_95"][1], math.exp(expected_delta + t_crit * expected_se), rel_tol=1e-12
     )
 
-    # Mandatory algebraic identity with unbalanced cells:
-    # 0.5 * (ln(sat_ratio) + ln(sun_ratio)) == joint log estimate
     sat_r = result["by_day"]["saturday"]["ratio"]
     sun_r = result["by_day"]["sunday"]["ratio"]
     assert math.isclose(
@@ -253,15 +222,16 @@ def test_hand_worked_two_weekends_unbalanced_cells_and_day_identity(tmp_path: Pa
     assert math.isclose(result["second_day_ratio"]["system"], math.exp(-0.05), rel_tol=1e-12)
     assert math.isclose(result["second_day_ratio"]["current_tool"], math.exp(-0.05), rel_tol=1e-12)
 
-    # Text report checks: Portuguese, R3 reference margin, no verdict,
-    # missing count/why, no leaked secrets, no estimated values given, second-day caveat
     txt = out_txt.read_text(encoding="utf-8")
     assert "0,80" in txt or "0.80" in txt
     assert "sem veredito" in txt.lower()
-    assert "itens diferentes" in txt.lower()
+    assert "Feitos só no sábado: 1" in txt
+    assert "Feitos só no domingo: 1" in txt
+    assert "cada ferramenta avaliou itens diferentes" not in txt.lower()
+    assert "não são os da outra" in txt.lower()
+    assert "compara itens diferentes" in txt.lower()
     assert "mistura" in txt.lower()
     assert "não informados" in txt.lower()
-    assert "2" in txt
     assert "SEGREDO_DESC" not in txt
     assert "SEGREDO_OBS" not in txt
     json_text = out_json.read_text(encoding="utf-8")
@@ -278,7 +248,6 @@ def test_opposite_sides_of_one_strict_and_exact_one_boundary(tmp_path: Path):
     a_keys = [(it["procurement"], it["item"]) for it in sat["items"] if it["weekend_group"] == "A"]
     b_keys = [(it["procurement"], it["item"]) for it in sat["items"] if it["weekend_group"] == "B"]
 
-    # Case 1: Saturday ratio = 0.80 (< 1), Sunday ratio = 1.25 (> 1) -> opposite sides of 1
     sat_times = {k: 100.0 for k in a_keys} | {k: 80.0 for k in b_keys}
     sun_times = {k: 100.0 for k in a_keys} | {k: 80.0 for k in b_keys}
     sat_exp = _write_day_export(tmp_path / "sat_opp.json", plan=sat, times_by_item=sat_times)
@@ -301,7 +270,6 @@ def test_opposite_sides_of_one_strict_and_exact_one_boundary(tmp_path: Path):
     assert "0,8000" in txt_opp or "0.8000" in txt_opp
     assert "1,2500" in txt_opp or "1.2500" in txt_opp
 
-    # Case 2: Saturday = 1.0 exactly, Sunday = 0.80 -> NOT opposite (1 is on neither side)
     sat_times_eq = {k: 100.0 for k in a_keys + b_keys}
     sun_times_eq = {k: 80.0 for k in a_keys} | {k: 100.0 for k in b_keys}
     sat_exp_eq = _write_day_export(tmp_path / "sat_eq.json", plan=sat, times_by_item=sat_times_eq)
@@ -324,9 +292,6 @@ def test_missing_item_leaves_all_counts_and_no_price_stays_with_give_up_time(tmp
     a_keys = [(it["procurement"], it["item"]) for it in sat["items"] if it["weekend_group"] == "A"]
     b_keys = [(it["procurement"], it["item"]) for it in sat["items"] if it["weekend_group"] == "B"]
 
-    # Item a_keys[2] is done on Saturday only -> skipped on Sunday -> MUST leave all calculations,
-    # including Point 8 prices_chosen/reached_three/no_price counts and estimated values!
-    # Item b_keys[0] has outcome="no_price" in system (Saturday) with active_seconds=120.0 -> STAYS!
     sat_ov = {
         a_keys[0]: {"active_seconds": 100.0, "prices_chosen": 3},
         a_keys[1]: {"active_seconds": 100.0, "prices_chosen": 2},
@@ -347,8 +312,6 @@ def test_missing_item_leaves_all_counts_and_no_price_stays_with_give_up_time(tmp
         tmp_path / "sun.json", plan=sun, overrides=sun_ov, skip_keys={a_keys[2]}
     )
 
-    # Estimated values: include dropped item a_keys[2], item b_keys[0] with system=None (no_price),
-    # and paired items with both values. Only paired items with BOTH non-null enter the ratio!
     est_path = tmp_path / "estimated.json"
     est_path.write_text(
         json.dumps(
@@ -393,32 +356,23 @@ def test_missing_item_leaves_all_counts_and_no_price_stays_with_give_up_time(tmp
         estimated_values_path=est_path,
     )
 
-    # Paired sample has 5 items (a_keys[2] dropped)
     assert res["paired_items_count"] == 5
     assert res["excluded_items_count"] == 1
     assert res["excluded_items_by_reason"]["missing_sunday"] == 1
 
-    # no_price item b_keys[0] (120s sys, 100s cur -> contrast ln(1.2)) stayed in timing!
-    # A contrasts: ln(0.5), ln(0.5) -> mean ln(0.5)
-    # B contrasts: ln(1.2), ln(0.6), ln(0.6) -> mean (ln(1.2)+2*ln(0.6))/3
     exp_a = math.log(0.5)
     exp_b = (math.log(1.2) + 2.0 * math.log(0.6)) / 3.0
     assert math.isclose(res["joint"]["ratio"], math.exp(0.5 * (exp_a + exp_b)), rel_tol=1e-12)
 
-    # Point 8 counts strictly over the 5 paired items
     p8 = res["point_8"]
     assert p8["paired_items_count"] == 5
-    # System prices over 5 paired: a0=3, a1=3, b0=0, b1=3, b2=4 -> total=13, >=3: 4, no_price: 1
     assert p8["prices_chosen"]["system"]["total"] == 13
     assert p8["reached_three"]["system"]["count"] == 4
     assert p8["no_price"]["system"]["count"] == 1
-    # Current tool prices over 5 paired:
-    #   a0=3, a1=2, b0=3, b1=1, b2=3 -> total=12, >=3: 3, no_price: 0
     assert p8["prices_chosen"]["current_tool"]["total"] == 12
     assert p8["reached_three"]["current_tool"]["count"] == 3
     assert p8["no_price"]["current_tool"]["count"] == 0
 
-    # Estimated values: only 3 paired items have both values (a0: 0.9, a1: 1.1, b1: 1.0)
     ev = p8["estimated_value"]
     assert ev["provided"] is True
     assert ev["both_values_items_count"] == 3
@@ -429,7 +383,77 @@ def test_missing_item_leaves_all_counts_and_no_price_stays_with_give_up_time(tmp
     )
 
 
-def test_refuses_wrong_plan_export_rehearsal_tampered_overlap_and_repo_privacy(tmp_path: Path):
+def test_portuguese_singular_plural_and_long_items_item_and_day_wording(tmp_path: Path):
+    from evaluation.battery.weekend_timing_analysis import (
+        WeekendInput,
+        analyze_weekends,
+        render_weekend_report_text,
+    )
+
+    sat_p, sun_p, sat, sun = _make_weekend_plan_pair(
+        tmp_path, subdir="pt", proc="PROC-PT", items_count=4, seed=13
+    )
+    a_keys = [(it["procurement"], it["item"]) for it in sat["items"] if it["weekend_group"] == "A"]
+    b_keys = [(it["procurement"], it["item"]) for it in sat["items"] if it["weekend_group"] == "B"]
+
+    # a_keys[0] exceeds 1800 s on BOTH days -> 2 occurrences (item and day)
+    # a_keys[1] missing on Saturday -> "Feitos só no domingo: 1"
+    sat_ov = {
+        a_keys[0]: {"active_seconds": 1900.0},
+        b_keys[0]: {"active_seconds": 100.0},
+        b_keys[1]: {"active_seconds": 120.0},
+    }
+    sun_ov = {
+        a_keys[0]: {"active_seconds": 1850.0},
+        a_keys[1]: {"active_seconds": 90.0},
+        b_keys[0]: {"active_seconds": 110.0},
+        b_keys[1]: {"active_seconds": 130.0},
+    }
+    sat_exp = _write_day_export(
+        tmp_path / "sat_pt.json", plan=sat, overrides=sat_ov, skip_keys={a_keys[1]}
+    )
+    sun_exp = _write_day_export(tmp_path / "sun_pt.json", plan=sun, overrides=sun_ov)
+    est_path = tmp_path / "est_one.json"
+    est_path.write_text(
+        json.dumps(
+            [{"procurement": b_keys[0][0], "item": b_keys[0][1], "bank": 50.0, "system": 40.0}]
+        ),
+        encoding="utf-8",
+    )
+
+    out_txt = tmp_path / "pt.txt"
+    res = analyze_weekends(
+        [WeekendInput(1, sat_p, (sat_exp,), sun_p, (sun_exp,))],
+        estimated_values_path=est_path,
+        text_output_path=out_txt,
+    )
+    assert res["warnings"]["long_items_count"] == 2
+    txt = out_txt.read_text(encoding="utf-8")
+    assert "Item que saiu da conta: 1" in txt
+    assert "Feitos só no sábado: 0" in txt
+    assert "Feitos só no domingo: 1" in txt
+    assert "sobre 1 item com ambos os valores" in txt
+    assert "1 itens" not in txt
+    assert "item e dia" in txt.lower()
+
+    # Also check singular rendering when paired_items_count == 1
+    singular_sample = dict(res)
+    singular_sample["planned_items_count"] = 1
+    singular_sample["paired_items_count"] = 1
+    singular_sample["excluded_items_count"] = 0
+    singular_sample["point_8"] = {
+        **res["point_8"],
+        "paired_items_count": 1,
+    }
+    singular_sample["warnings"] = {"long_items_count": 1, "gap_items_count": 0}
+    txt_one = render_weekend_report_text(singular_sample)
+    assert "sobre 1 item):" in txt_one
+    assert "1 item concluído" in txt_one
+    assert "1 itens" not in txt_one
+
+
+def test_refuses_real_rehearsal_page_export_empty_cell_overlap_and_privacy(tmp_path: Path):
+    from evaluation.battery.timing_session_page import build_timing_session_page
     from evaluation.battery.weekend_timing_analysis import WeekendInput, analyze_weekends
 
     sat_p, sun_p, sat, sun = _make_weekend_plan_pair(
@@ -438,16 +462,30 @@ def test_refuses_wrong_plan_export_rehearsal_tampered_overlap_and_repo_privacy(t
     sat_exp = _write_day_export(tmp_path / "sat.json", plan=sat)
     sun_exp = _write_day_export(tmp_path / "sun.json", plan=sun)
 
-    # 1. Passing Saturday export in Sunday (wrong plan_sha256)
+    # 1. Passing Saturday export in Sunday (wrong plan_sha256, non-rehearsal)
     with pytest.raises(ValueError, match="plan_sha256"):
         analyze_weekends([WeekendInput(1, sat_p, (sat_exp,), sun_p, (sat_exp,))])
 
-    # 2. Rehearsal export refused
-    reh_exp = _write_day_export(tmp_path / "reh.json", plan=sun, rehearsal=True)
-    with pytest.raises(ValueError, match="rehearsal"):
-        analyze_weekends([WeekendInput(1, sat_p, (sat_exp,), sun_p, (reh_exp,))])
+    # 2. Realistic rehearsal export built with build_timing_session_page(..., rehearsal=True)
+    #    has a DIFFERENT plan_sha256 from sat_plan, and MUST still be refused as a rehearsal!
+    reh_html_out = tmp_path / "sabado_ensaio.html"
+    reh_summary = build_timing_session_page(
+        plan_path=sat_p,
+        output_path=reh_html_out,
+        rehearsal=True,
+    )
+    assert reh_summary["plan_sha256"] != sat["plan_sha256"]
+    reh_export = _write_day_export(
+        tmp_path / "reh_real.json",
+        plan=sat,
+        rehearsal=True,
+        plan_sha_override=reh_summary["plan_sha256"],
+    )
+    with pytest.raises(ValueError, match=r"ensaio|rehearsal") as exc_info:
+        analyze_weekends([WeekendInput(1, sat_p, (reh_export,), sun_p, (sun_exp,))])
+    assert "plan_sha256" not in str(exc_info.value)
 
-    # 3. Tampered plan refused
+    # 3. Tampered plan refused in Portuguese
     tampered = dict(sat)
     tampered["seed"] = 999
     tampered_p = tmp_path / "tampered_sat.json"
@@ -455,13 +493,13 @@ def test_refuses_wrong_plan_export_rehearsal_tampered_overlap_and_repo_privacy(t
     with pytest.raises(ValueError, match="plan_sha256"):
         analyze_weekends([WeekendInput(1, tampered_p, (sat_exp,), sun_p, (sun_exp,))])
 
-    # 4. Overlapping procurement between Weekend 1 and Weekend 2 refused
+    # 4. Overlapping procurement between Weekend 1 and Weekend 2 refused in Portuguese
     sat2_p, sun2_p, sat2, sun2 = _make_weekend_plan_pair(
         tmp_path, subdir="w1_dup", proc="PROC-1", items_count=4, seed=2
     )
     sat2_exp = _write_day_export(tmp_path / "sat2.json", plan=sat2)
     sun2_exp = _write_day_export(tmp_path / "sun2.json", plan=sun2)
-    with pytest.raises(ValueError, match="procurement|different"):
+    with pytest.raises(ValueError, match="contrataç"):
         analyze_weekends(
             [
                 WeekendInput(1, sat_p, (sat_exp,), sun_p, (sun_exp,)),
@@ -469,22 +507,37 @@ def test_refuses_wrong_plan_export_rehearsal_tampered_overlap_and_repo_privacy(t
             ]
         )
 
-    # 5. Unknown item in --estimated-values refused
+    # 5. Empty cell in Weekend 2 stops analysis, names weekend and empty group, offers way out
+    w2_sat_p, w2_sun_p, w2_sat, w2_sun = _make_weekend_plan_pair(
+        tmp_path, subdir="w2_empty", proc="PROC-W2-EMPTY", items_count=4, seed=7
+    )
+    w2_b = {(it["procurement"], it["item"]) for it in w2_sat["items"] if it["weekend_group"] == "B"}
+    w2_sat_exp = _write_day_export(tmp_path / "w2_empty_sat.json", plan=w2_sat)
+    w2_sun_exp = _write_day_export(tmp_path / "w2_empty_sun.json", plan=w2_sun, skip_keys=w2_b)
+    with pytest.raises(ValueError, match=r"fim de semana 2.*grupo B.*sem o fim de semana 2"):
+        analyze_weekends(
+            [
+                WeekendInput(1, sat_p, (sat_exp,), sun_p, (sun_exp,)),
+                WeekendInput(2, w2_sat_p, (w2_sat_exp,), w2_sun_p, (w2_sun_exp,)),
+            ]
+        )
+
+    # 6. Unknown item in --estimated-values refused in Portuguese
     bad_est = tmp_path / "bad_est.json"
     bad_est.write_text(
         json.dumps([{"procurement": "PROC-1", "item": "NOPE", "current_tool": 10, "system": 10}]),
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="outside|unknown|NOPE"):
+    with pytest.raises(ValueError, match="fora dos planos|NOPE"):
         analyze_weekends(
             [WeekendInput(1, sat_p, (sat_exp,), sun_p, (sun_exp,))],
             estimated_values_path=bad_est,
         )
 
-    # 6. Output inside git repo outside dados-dominio/ refused
+    # 7. Output inside git repo outside dados-dominio/ refused in Portuguese
     fake_repo = tmp_path / "repo"
     (fake_repo / ".git").mkdir(parents=True)
-    with pytest.raises(ValueError, match="git repository|dados-dominio"):
+    with pytest.raises(ValueError, match="repositório git|dados-dominio"):
         analyze_weekends(
             [WeekendInput(1, sat_p, (sat_exp,), sun_p, (sun_exp,))],
             output_path=fake_repo / "out.json",
@@ -515,7 +568,6 @@ def test_analyze_weekends_command_single_and_two_weekends(tmp_path: Path):
     assert data["joint"]["degrees_of_freedom"] == 2
     assert out_txt.is_file()
 
-    # Two weekends + --estimated-values via CLI
     w2_sat_p, w2_sun_p, w2_sat, w2_sun = _make_weekend_plan_pair(
         tmp_path, subdir="cmd_w2", proc="PROC-CMD-2", items_count=4, seed=4
     )
@@ -550,10 +602,12 @@ def test_analyze_weekends_command_single_and_two_weekends(tmp_path: Path):
     assert math.isclose(
         data2["point_8"]["estimated_value"]["ratio_system_over_current_tool"], 0.80, rel_tol=1e-12
     )
-    assert "0,8000" in out2_txt.read_text(encoding="utf-8")
+    txt2 = out2_txt.read_text(encoding="utf-8")
+    assert "0,8000" in txt2
+    assert "sobre 1 item com ambos os valores" in txt2
 
-    # Partial weekend 2 flags refused
-    with pytest.raises(CommandError, match="weekend 2"):
+    # Partial weekend 2 flags refused in Portuguese
+    with pytest.raises(CommandError, match="fim de semana 2"):
         call_command(
             "analyze_weekends",
             w1_sat_plan=str(w1_sat_p),

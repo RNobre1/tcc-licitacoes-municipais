@@ -34,6 +34,92 @@ class WeekendInput:
     sunday_export_paths: Sequence[Path | str]
 
 
+def _validate_analysis_output_privacy(path: Path, *, label: str) -> None:
+    try:
+        validate_repo_output_privacy(path, label=label)
+    except ValueError as exc:
+        raise ValueError(
+            f"Recusado gravar {label} dentro do repositório git ({path.resolve()}); "
+            "grave fora do repositório ou dentro de dados-dominio/."
+        ) from exc
+
+
+def _load_weekend_plan(
+    plan_path: Path, *, weekend_number: int, day_label: str
+) -> tuple[dict[str, Any], dict[tuple[str, str], dict[str, Any]]]:
+    if not plan_path.is_file():
+        raise ValueError(
+            f"Arquivo de plano de {day_label} do fim de semana {weekend_number} "
+            f"não encontrado: {plan_path}"
+        )
+    try:
+        return _load_and_validate_plan(plan_path)
+    except ValueError as exc:
+        msg = str(exc)
+        if "plan_sha256" in msg and "integrity" in msg:
+            raise ValueError(
+                f"O plano de {day_label} ({plan_path.name}) do fim de semana {weekend_number} "
+                "falhou na verificação de integridade (plan_sha256 inválido)."
+            ) from exc
+        raise ValueError(
+            f"Plano de {day_label} inválido ({plan_path.name}) no fim de semana "
+            f"{weekend_number}: {msg}"
+        ) from exc
+
+
+def _precheck_day_exports_before_load(export_paths: Sequence[Path | str]) -> None:
+    """Validate rehearsal flag before shared loader so rehearsal never masks as SHA mismatch."""
+    if not export_paths:
+        raise ValueError("É obrigatório informar pelo menos um arquivo JSON de exportação.")
+    for raw_path in export_paths:
+        exp_path = Path(raw_path)
+        if not exp_path.is_file():
+            raise ValueError(f"Arquivo JSON de exportação não encontrado: {exp_path}")
+        try:
+            raw = json.loads(exp_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"JSON inválido no arquivo de exportação: {exp_path}") from exc
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"A exportação {exp_path.name!r} deve ser um objeto JSON.")
+        rehearsal_flag = raw.get("rehearsal")
+        if not isinstance(rehearsal_flag, bool):
+            raise ValueError(
+                f"Recusado: a exportação {exp_path.name!r} não possui o campo booleano 'rehearsal'."
+            )
+        if rehearsal_flag:
+            raise ValueError(
+                f"Recusado: a exportação {exp_path.name!r} é de ensaio (rehearsal=true) "
+                "e não pode entrar na análise."
+            )
+
+
+def _load_weekend_exports(
+    export_paths: Sequence[Path | str],
+    *,
+    plan_sha256: str,
+    plan_by_key: Mapping[tuple[str, str], Mapping[str, Any]],
+    weekend_number: int,
+    day_label: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    _precheck_day_exports_before_load(export_paths)
+    try:
+        return _load_and_merge_exports(
+            export_paths,
+            plan_sha256=plan_sha256,
+            plan_by_key=plan_by_key,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "plan_sha256" in msg and "differs" in msg:
+            raise ValueError(
+                f"Recusado em {day_label} do fim de semana {weekend_number}: a exportação tem "
+                f"plan_sha256 diferente do plano esperado ({msg})."
+            ) from exc
+        raise ValueError(
+            f"Exportação inválida em {day_label} do fim de semana {weekend_number}: {msg}"
+        ) from exc
+
+
 def _validate_weekend_plan_pair(
     sat_plan: Mapping[str, Any],
     sat_by_key: Mapping[tuple[str, str], Mapping[str, Any]],
@@ -43,31 +129,42 @@ def _validate_weekend_plan_pair(
     weekend_number: int,
 ) -> dict[tuple[str, str], str]:
     if sat_plan.get("rehearsal") is not False:
-        raise ValueError(f"Weekend {weekend_number} Saturday plan must have rehearsal=false")
+        raise ValueError(
+            f"Recusado: o plano de sábado do fim de semana {weekend_number} é de ensaio "
+            "(rehearsal=true)."
+        )
     if sun_plan.get("rehearsal") is not False:
-        raise ValueError(f"Weekend {weekend_number} Sunday plan must have rehearsal=false")
+        raise ValueError(
+            f"Recusado: o plano de domingo do fim de semana {weekend_number} é de ensaio "
+            "(rehearsal=true)."
+        )
 
     if sat_plan.get("weekend_day") != "saturday":
         raise ValueError(
-            f"Weekend {weekend_number} Saturday plan must have weekend_day='saturday', "
-            f"got {sat_plan.get('weekend_day')!r}"
+            f"O plano de sábado do fim de semana {weekend_number} deve ter "
+            f"weekend_day='saturday', recebido {sat_plan.get('weekend_day')!r}."
         )
     if sun_plan.get("weekend_day") != "sunday":
         raise ValueError(
-            f"Weekend {weekend_number} Sunday plan must have weekend_day='sunday', "
-            f"got {sun_plan.get('weekend_day')!r}"
+            f"O plano de domingo do fim de semana {weekend_number} deve ter "
+            f"weekend_day='sunday', recebido {sun_plan.get('weekend_day')!r}."
         )
 
     if sat_plan.get("input_sha256") != sun_plan.get("input_sha256"):
         raise ValueError(
-            f"Weekend {weekend_number} Saturday and Sunday plans have different input_sha256"
+            f"Os planos de sábado e domingo do fim de semana {weekend_number} têm "
+            "input_sha256 diferentes."
         )
     if sat_plan.get("seed") != sun_plan.get("seed"):
-        raise ValueError(f"Weekend {weekend_number} Saturday and Sunday plans have different seeds")
+        raise ValueError(
+            f"Os planos de sábado e domingo do fim de semana {weekend_number} têm "
+            "sementes diferentes."
+        )
 
     if set(sat_by_key) != set(sun_by_key):
         raise ValueError(
-            f"Weekend {weekend_number} Saturday and Sunday plans do not cover the same items"
+            f"Os planos de sábado e domingo do fim de semana {weekend_number} não cobrem "
+            "os mesmos itens."
         )
 
     group_by_key: dict[tuple[str, str], str] = {}
@@ -77,19 +174,20 @@ def _validate_weekend_plan_pair(
         grp_sun = sun_entry.get("weekend_group")
         if grp_sat not in ("A", "B") or grp_sat != grp_sun:
             raise ValueError(
-                f"Weekend {weekend_number} item {key!r} has invalid/mismatched weekend_group"
+                f"No fim de semana {weekend_number}, o item {key!r} tem weekend_group "
+                "inválido ou divergente entre os dois dias."
             )
         exp_sat_cond = "current_tool" if grp_sat == "A" else "system"
         exp_sun_cond = "system" if grp_sat == "A" else "current_tool"
         if sat_entry.get("condition") != exp_sat_cond:
             raise ValueError(
-                f"Weekend {weekend_number} Saturday item {key!r} has condition="
-                f"{sat_entry.get('condition')!r}, expected {exp_sat_cond!r}"
+                f"No sábado do fim de semana {weekend_number}, o item {key!r} tem "
+                f"condition={sat_entry.get('condition')!r}, esperado {exp_sat_cond!r}."
             )
         if sun_entry.get("condition") != exp_sun_cond:
             raise ValueError(
-                f"Weekend {weekend_number} Sunday item {key!r} has condition="
-                f"{sun_entry.get('condition')!r}, expected {exp_sun_cond!r}"
+                f"No domingo do fim de semana {weekend_number}, o item {key!r} tem "
+                f"condition={sun_entry.get('condition')!r}, esperado {exp_sun_cond!r}."
             )
         group_by_key[key] = grp_sat
 
@@ -100,11 +198,14 @@ def _parse_estimated_value(raw_val: Any, *, field: str, idx: int) -> float | Non
     if raw_val is None:
         return None
     if isinstance(raw_val, bool) or not isinstance(raw_val, int | float):
-        raise ValueError(f"Estimated values entry {idx} has invalid {field!r}: {raw_val!r}")
+        raise ValueError(
+            f"A entrada {idx} dos valores estimados tem {field!r} inválido: {raw_val!r}."
+        )
     val = float(raw_val)
     if not math.isfinite(val) or val <= 0.0:
         raise ValueError(
-            f"Estimated values entry {idx} must have positive finite {field!r}, got {val!r}"
+            f"A entrada {idx} dos valores estimados deve ter {field!r} positivo e finito, "
+            f"recebido {val!r}."
         )
     return val
 
@@ -116,15 +217,15 @@ def _load_estimated_values(
     paired_keys: set[tuple[str, str]],
 ) -> tuple[dict[str, Any], str]:
     if not path.is_file():
-        raise ValueError(f"Estimated values JSON file does not exist: {path}")
+        raise ValueError(f"Arquivo JSON de valores estimados não encontrado: {path}")
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Invalid JSON in estimated values file: {path}") from exc
+        raise ValueError(f"JSON inválido no arquivo de valores estimados: {path}") from exc
 
     entries = raw.get("items") if isinstance(raw, Mapping) else raw
     if not isinstance(entries, list):
-        raise ValueError("Estimated values JSON must be a list of item objects")
+        raise ValueError("O JSON de valores estimados deve ser uma lista de objetos por item.")
 
     by_item_id = {f"{proc}_{item}": (proc, item) for proc, item in all_planned_keys}
     by_unique_item: dict[str, list[tuple[str, str]]] = {}
@@ -140,22 +241,25 @@ def _load_estimated_values(
 
     for idx, row in enumerate(entries):
         if not isinstance(row, Mapping):
-            raise ValueError(f"Estimated values entry {idx} must be a JSON object")
+            raise ValueError(f"A entrada {idx} dos valores estimados deve ser um objeto JSON.")
 
         if "procurement" in row and "item" in row:
             proc = row.get("procurement")
             item = row.get("item")
             if not isinstance(proc, str) or not isinstance(item, str):
-                raise ValueError(f"Estimated values entry {idx} has invalid procurement/item")
+                raise ValueError(
+                    f"A entrada {idx} dos valores estimados tem 'procurement'/'item' inválidos."
+                )
             key = (proc, item)
             if key not in all_planned_keys:
                 raise ValueError(
-                    f"Estimated values entry {idx} item {key!r} is outside the weekend plans"
+                    f"A entrada {idx} dos valores estimados ({key!r}) está fora dos planos "
+                    "dos fins de semana."
                 )
         elif "item_id" in row:
             iid = row.get("item_id")
             if not isinstance(iid, str) or not iid.strip():
-                raise ValueError(f"Estimated values entry {idx} has invalid 'item_id'")
+                raise ValueError(f"A entrada {idx} dos valores estimados tem 'item_id' inválido.")
             if iid in by_item_id:
                 key = by_item_id[iid]
             else:
@@ -164,40 +268,45 @@ def _load_estimated_values(
                     key = matches[0]
                 elif len(matches) > 1:
                     raise ValueError(
-                        f"Estimated values entry {idx} item_id {iid!r} is ambiguous across plans"
+                        f"Na entrada {idx} dos valores estimados, o item_id {iid!r} é "
+                        "ambíguo entre contratações."
                     )
                 else:
                     raise ValueError(
-                        f"Estimated values entry {idx} item_id {iid!r} is outside the weekend plans"
+                        f"Na entrada {idx} dos valores estimados, o item_id {iid!r} está fora "
+                        "dos planos dos fins de semana."
                     )
         elif "item" in row:
             item = row.get("item")
             if not isinstance(item, str) or not item.strip():
-                raise ValueError(f"Estimated values entry {idx} has invalid 'item'")
+                raise ValueError(f"A entrada {idx} dos valores estimados tem 'item' inválido.")
             matches = by_unique_item.get(item, [])
             if len(matches) == 1:
                 key = matches[0]
             elif len(matches) > 1:
                 raise ValueError(
-                    f"Estimated values entry {idx} item {item!r} is ambiguous without procurement"
+                    f"Na entrada {idx} dos valores estimados, o item {item!r} é ambíguo "
+                    "sem informar 'procurement'."
                 )
             else:
                 raise ValueError(
-                    f"Estimated values entry {idx} item {item!r} is outside the weekend plans"
+                    f"Na entrada {idx} dos valores estimados, o item {item!r} está fora dos "
+                    "planos dos fins de semana."
                 )
         else:
             raise ValueError(
-                f"Estimated values entry {idx} must identify an item "
-                "('procurement'+'item' or 'item_id')"
+                f"A entrada {idx} dos valores estimados deve identificar o item "
+                "('procurement'+'item' ou 'item_id')."
             )
 
         if key in seen_keys:
-            raise ValueError(f"Duplicate item {key!r} in estimated values file")
+            raise ValueError(f"Item duplicado {key!r} no arquivo de valores estimados.")
         seen_keys.add(key)
 
         if "current_tool" in row and "bank" in row:
             raise ValueError(
-                f"Estimated values entry {idx} must not specify both 'current_tool' and 'bank'"
+                f"A entrada {idx} dos valores estimados não deve informar 'current_tool' e 'bank' "
+                "ao mesmo tempo."
             )
         if "current_tool" in row:
             cur_raw = row["current_tool"]
@@ -206,10 +315,12 @@ def _load_estimated_values(
             cur_raw = row["bank"]
             cur_field = "bank"
         else:
-            raise ValueError(f"Estimated values entry {idx} missing 'current_tool' (or 'bank')")
+            raise ValueError(
+                f"A entrada {idx} dos valores estimados não tem 'current_tool' (nem 'bank')."
+            )
 
         if "system" not in row:
-            raise ValueError(f"Estimated values entry {idx} missing 'system'")
+            raise ValueError(f"A entrada {idx} dos valores estimados não tem 'system'.")
 
         cur_val = _parse_estimated_value(cur_raw, field=cur_field, idx=idx)
         sys_val = _parse_estimated_value(row["system"], field="system", idx=idx)
@@ -324,15 +435,36 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
     planned = int(result["planned_items_count"])
     paired = int(result["paired_items_count"])
     excluded = int(result["excluded_items_count"])
-    lines.append(f"Amostra pareada: {paired} de {planned} itens concluídos nas duas ferramentas.")
+    if paired == 1:
+        sorteado_word = "sorteado" if planned == 1 else "sorteados"
+        lines.append(
+            f"Amostra pareada: 1 item concluído nas duas ferramentas "
+            f"(de {planned} {sorteado_word})."
+        )
+    else:
+        lines.append(
+            f"Amostra pareada: {paired} de {planned} itens concluídos nas duas ferramentas."
+        )
+
     if excluded > 0:
         reasons = result["excluded_items_by_reason"]
+        excl_head = (
+            "Item que saiu da conta: 1"
+            if excluded == 1
+            else f"Itens que saíram da conta: {excluded}"
+        )
+        both_cnt = int(reasons["missing_both"])
+        both_label = "faltou nos dois dias" if both_cnt == 1 else "faltaram nos dois dias"
+        tail = (
+            "Todos os números abaixo usam apenas esse item pareado."
+            if paired == 1
+            else "Todos os números abaixo usam apenas os itens pareados."
+        )
         lines.append(
-            f"Itens que saíram da conta: {excluded} "
-            f"(faltou sábado / só domingo: {reasons['missing_saturday']}; "
-            f"faltou domingo / só sábado: {reasons['missing_sunday']}; "
-            f"faltaram nos dois dias: {reasons['missing_both']}). "
-            "Todos os números abaixo usam apenas os itens pareados."
+            f"{excl_head} "
+            f"(Feitos só no sábado: {reasons['missing_sunday']}; "
+            f"Feitos só no domingo: {reasons['missing_saturday']}; "
+            f"{both_label}: {both_cnt}). {tail}"
         )
     else:
         lines.append("Nenhum item saiu da conta.")
@@ -385,8 +517,10 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
         f"banco de preços = {_fmt_pt_float(cur_sec)} ({_describe_second_day_change(cur_sec)})."
     )
     lines.append(
-        "Observação: nos dois dias cada ferramenta avaliou itens diferentes, "
-        "portanto esta razão mistura aprendizado e dificuldade dos itens (apenas descrição)."
+        "Observação: em cada dia, os itens de uma ferramenta não são os da outra, "
+        "portanto a razão de um único dia compara itens diferentes "
+        "(e a comparação domingo/sábado mistura aprendizado e dificuldade dos itens; "
+        "apenas descrição)."
     )
 
     lines.append("")
@@ -398,7 +532,9 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
     np_sys = p8["no_price"]["system"]
     np_cur = p8["no_price"]["current_tool"]
 
-    lines.append(f"Resultado (ponto 8, sobre os mesmos {p8['paired_items_count']} itens):")
+    p8_n = int(p8["paired_items_count"])
+    sobre_p8 = "sobre 1 item" if p8_n == 1 else f"sobre os mesmos {p8_n} itens"
+    lines.append(f"Resultado (ponto 8, {sobre_p8}):")
     lines.append(
         f"- Preços aceitos: sistema = {pc_sys['total']} (média {_fmt_pt_float(pc_sys['mean'], 2)}, "
         f"mediana {_fmt_pt_float(pc_sys['median'], 2)}); "
@@ -426,19 +562,30 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
             "- Valores estimados: arquivo informado, mas nenhum item pareado tem ambos os valores."
         )
     else:
+        ev_n = int(ev["both_values_items_count"])
+        ev_sobre = (
+            "sobre 1 item com ambos os valores"
+            if ev_n == 1
+            else f"sobre {ev_n} itens com ambos os valores"
+        )
         lines.append(
-            f"- Valores estimados (sistema / banco de preços, sobre "
-            f"{ev['both_values_items_count']} itens com ambos os valores): "
+            f"- Valores estimados (sistema / banco de preços, {ev_sobre}): "
             f"razão das médias geométricas = {_fmt_pt_float(ev['ratio_system_over_current_tool'])}."
         )
 
     warnings = result["warnings"]
-    if warnings["long_items_count"] > 0 or warnings["gap_items_count"] > 0:
+    long_n = int(warnings["long_items_count"])
+    gap_n = int(warnings["gap_items_count"])
+    if long_n > 0 or gap_n > 0:
+        long_lbl = (
+            "1 ocorrência (item e dia)" if long_n == 1 else f"{long_n} ocorrências (item e dia)"
+        )
+        gap_lbl = "1 ocorrência (item e dia)" if gap_n == 1 else f"{gap_n} ocorrências (item e dia)"
         lines.append("")
         lines.append(
-            f"Avisos operacionais (não alteram o cálculo): "
-            f"itens acima de 1.800 s = {warnings['long_items_count']}; "
-            f"itens com intervalo automático (> 60 s) = {warnings['gap_items_count']}."
+            "Avisos operacionais (não alteram o cálculo; contagem por item e dia — "
+            f"um mesmo item pode passar do limite nos dois dias): {long_lbl} acima de 1.800 s; "
+            f"{gap_lbl} com intervalo automático (> 60 s)."
         )
 
     return "\n".join(lines) + "\n"
@@ -453,12 +600,14 @@ def analyze_weekends(
 ) -> dict[str, Any]:
     """Analyze 1 or 2 controlled timing weekends according to C52 decision rules."""
     if not weekends or len(weekends) > 2:
-        raise ValueError(f"Expected 1 or 2 weekends, got {len(weekends)}")
+        raise ValueError(f"São esperados 1 ou 2 fins de semana, recebidos: {len(weekends)}.")
 
     if output_path is not None:
-        validate_repo_output_privacy(Path(output_path), label="weekend timing analysis")
+        _validate_analysis_output_privacy(Path(output_path), label="a análise dos fins de semana")
     if text_output_path is not None:
-        validate_repo_output_privacy(Path(text_output_path), label="weekend timing text report")
+        _validate_analysis_output_privacy(
+            Path(text_output_path), label="o relatório de texto dos fins de semana"
+        )
 
     seen_weekend_nums: set[int] = set()
     seen_procs: set[str] = set()
@@ -488,11 +637,19 @@ def analyze_weekends(
 
     for w_inp in sorted(weekends, key=lambda w: w.weekend_number):
         if w_inp.weekend_number in seen_weekend_nums:
-            raise ValueError(f"Duplicate weekend number: {w_inp.weekend_number}")
+            raise ValueError(f"Número de fim de semana duplicado: {w_inp.weekend_number}.")
         seen_weekend_nums.add(w_inp.weekend_number)
 
-        sat_plan, sat_by_key = _load_and_validate_plan(Path(w_inp.saturday_plan_path))
-        sun_plan, sun_by_key = _load_and_validate_plan(Path(w_inp.sunday_plan_path))
+        sat_plan, sat_by_key = _load_weekend_plan(
+            Path(w_inp.saturday_plan_path),
+            weekend_number=w_inp.weekend_number,
+            day_label="sábado",
+        )
+        sun_plan, sun_by_key = _load_weekend_plan(
+            Path(w_inp.sunday_plan_path),
+            weekend_number=w_inp.weekend_number,
+            day_label="domingo",
+        )
 
         group_by_key = _validate_weekend_plan_pair(
             sat_plan,
@@ -506,20 +663,25 @@ def analyze_weekends(
         overlap = seen_procs & w_procs
         if overlap:
             raise ValueError(
-                "Weekends must use different procurements; overlapping: "
+                "Os fins de semana devem usar contratações diferentes; repetidas: "
                 + ", ".join(sorted(overlap))
+                + "."
             )
         seen_procs.update(w_procs)
 
-        sat_records, sat_exp_prov = _load_and_merge_exports(
+        sat_records, sat_exp_prov = _load_weekend_exports(
             w_inp.saturday_export_paths,
             plan_sha256=str(sat_plan["plan_sha256"]),
             plan_by_key=sat_by_key,
+            weekend_number=w_inp.weekend_number,
+            day_label="sábado",
         )
-        sun_records, sun_exp_prov = _load_and_merge_exports(
+        sun_records, sun_exp_prov = _load_weekend_exports(
             w_inp.sunday_export_paths,
             plan_sha256=str(sun_plan["plan_sha256"]),
             plan_by_key=sun_by_key,
+            weekend_number=w_inp.weekend_number,
+            day_label="domingo",
         )
 
         sat_map = {(r["procurement"], r["item"]): r for r in sat_records}
@@ -569,10 +731,18 @@ def analyze_weekends(
                 paired_records_by_cond["system"].append(sat_rec)
                 paired_records_by_cond["current_tool"].append(sun_rec)
 
-        if not contrasts_a or not contrasts_b:
+        empty_groups: list[str] = []
+        if not contrasts_a:
+            empty_groups.append("grupo A")
+        if not contrasts_b:
+            empty_groups.append("grupo B")
+        if empty_groups:
+            groups_str = " e ".join(empty_groups)
             raise ValueError(
-                f"Weekend {w_inp.weekend_number} requires at least one paired item in both "
-                f"group A (got {len(contrasts_a)}) and group B (got {len(contrasts_b)})"
+                f"Não é possível calcular: no fim de semana {w_inp.weekend_number}, "
+                f"o {groups_str} ficou vazio (0 itens pareados; "
+                f"grupo A = {len(contrasts_a)}, grupo B = {len(contrasts_b)}). "
+                f"A análise pode rodar sem o fim de semana {w_inp.weekend_number}."
             )
 
         mean_a = math.fsum(contrasts_a) / len(contrasts_a)

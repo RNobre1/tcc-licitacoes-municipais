@@ -21,27 +21,31 @@ class Command(BaseCommand):
         parser.add_argument(
             "--w1-sat-plan",
             type=str,
-            required=True,
+            required=False,
+            default=None,
             help="Weekend 1 Saturday plan JSON path.",
         )
         parser.add_argument(
             "--w1-sat-exports",
             nargs="+",
             type=str,
-            required=True,
+            required=False,
+            default=None,
             help="Weekend 1 Saturday export JSON path(s).",
         )
         parser.add_argument(
             "--w1-sun-plan",
             type=str,
-            required=True,
+            required=False,
+            default=None,
             help="Weekend 1 Sunday plan JSON path.",
         )
         parser.add_argument(
             "--w1-sun-exports",
             nargs="+",
             type=str,
-            required=True,
+            required=False,
+            default=None,
             help="Weekend 1 Sunday export JSON path(s).",
         )
         parser.add_argument(
@@ -92,6 +96,18 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        w1_vals = [
+            options.get("w1_sat_plan"),
+            options.get("w1_sat_exports"),
+            options.get("w1_sun_plan"),
+            options.get("w1_sun_exports"),
+        ]
+        if not all(w1_vals):
+            raise CommandError(
+                "São obrigatórios os quatro argumentos do fim de semana 1 "
+                "(--w1-sat-plan, --w1-sat-exports, --w1-sun-plan, --w1-sun-exports)."
+            )
+
         w2_vals = [
             options.get("w2_sat_plan"),
             options.get("w2_sat_exports"),
@@ -100,8 +116,9 @@ class Command(BaseCommand):
         ]
         if any(w2_vals) and not all(w2_vals):
             raise CommandError(
-                "Pass all four weekend 2 arguments (--w2-sat-plan, --w2-sat-exports, "
-                "--w2-sun-plan, --w2-sun-exports) together, or omit all of them."
+                "Informe todos os quatro argumentos do fim de semana 2 "
+                "(--w2-sat-plan, --w2-sat-exports, --w2-sun-plan, --w2-sun-exports) "
+                "juntos, ou não informe nenhum deles."
             )
 
         weekends = [
@@ -146,4 +163,4 @@ class Command(BaseCommand):
 
         report_text = render_weekend_report_text(result)
         self.stdout.write(report_text)
-        self.stdout.write(f"Written JSON to {output_path} and text report to {text_output_path}.")
+        self.stdout.write(f"JSON gravado em {output_path} e relatório em {text_output_path}.")
