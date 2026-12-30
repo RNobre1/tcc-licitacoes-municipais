@@ -97,7 +97,7 @@ def test_procurement_detail_renders_price_survey_section_with_nothing_preselecte
     survey_block = re.search(r'<section[^>]*id="price-survey"[^>]*>.*?</section>', html, re.S)
     assert survey_block is not None
     radios = re.findall(r'<input[^>]*type="radio"[^>]*>', survey_block.group(0))
-    assert len(radios) == 3
+    assert len(radios) == len(EstimationMethod) == 4
     assert all("checked" not in radio for radio in radios)
 
     textarea_match = re.search(

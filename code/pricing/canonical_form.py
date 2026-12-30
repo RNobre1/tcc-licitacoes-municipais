@@ -5,7 +5,7 @@ import hashlib
 import json
 import math
 import secrets
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import (
     ROUND_HALF_EVEN,  # rounding-exempt: 6-decimal MAD scalars
@@ -25,6 +25,9 @@ from pricing.estimation import (
     MAD_MIN_SCREENING_COUNT,
     MAD_OUTLIER_THRESHOLD,
     MAD_SCALE_CONSTANT,
+    SANITIZED_MEAN_DEVIATIONS,
+    SANITIZED_MEAN_LABEL,
+    SANITIZED_MEAN_MAX_VARIATION,
     CalculationPriceStatus,
     EstimationMethod,
     EstimationMethodSource,
@@ -38,7 +41,8 @@ if TYPE_CHECKING:
 
 CANONICAL_FORM_NAME = "mapa-de-cotacao"
 # 2: the winning supplier of each price. 3: the quantity of each department of an item.
-CANONICAL_FORM_VERSION = 3
+# 4: the sanitized mean, with its steps; each criterion is there only when an item used it.
+CANONICAL_FORM_VERSION = 4
 PNCP_SOURCE_TEXT = (
     "contratações públicas similares registradas no Portal Nacional de "
     "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
@@ -80,6 +84,8 @@ class CanonicalKeys:
     PISO_ESCALA = "piso_escala"
     MINIMO_DESCARTE_AUTOMATICO = "minimo_descarte_automatico"
     MINIMO_TRIAGEM_DISCREPANCIA = "minimo_triagem_discrepancia"
+    CRITERIO_MEDIA_SANEADA = "criterio_media_saneada"
+    COEFICIENTE_VARIACAO_MAXIMO = "coeficiente_variacao_maximo"
 
     # Item keys
     NUMERO = "numero"
@@ -111,6 +117,13 @@ class CanonicalKeys:
     SUPERIOR = "superior"
     INFERIOR_EXIBICAO = "inferior_exibicao"
     SUPERIOR_EXIBICAO = "superior_exibicao"
+
+    # Sanitized mean keys
+    SANEAMENTO = "saneamento"
+    CONTAGEM_PRECOS = "contagem_precos"
+    DESVIO_PADRAO = "desvio_padrao"
+    COEFICIENTE_VARIACAO = "coeficiente_variacao"
+    ID_CANDIDATO_RETIRADO = "id_candidato_retirado"
 
     # Price entry keys
     ID_CANDIDATO = "id_candidato"
@@ -161,6 +174,7 @@ PT_METHOD: Mapping[EstimationMethod, str] = {
     EstimationMethod.MEAN: "media",
     EstimationMethod.MEDIAN: "mediana",
     EstimationMethod.MIN: "menor-valor",
+    EstimationMethod.SANITIZED_MEAN: "media-saneada",
 }
 PT_METHOD_SOURCE: Mapping[EstimationMethodSource, str] = {
     EstimationMethodSource.SURVEY: "pesquisa",
@@ -339,6 +353,45 @@ def _serialize_criterion_range(memo: Any) -> dict[str, Any] | None:
     }
 
 
+def _serialize_sanitization(memo: Any) -> list[dict[str, Any]]:
+    k = CANONICAL_KEYS
+    return [
+        {
+            k.CONTAGEM_PRECOS: int(step.count),
+            k.MEDIA: fixed_six_text(step.mean),
+            k.DESVIO_PADRAO: fixed_six_text(step.deviation),
+            k.COEFICIENTE_VARIACAO: fixed_six_text(step.variation),
+            k.ID_CANDIDATO_RETIRADO: step.removed_candidate_id,
+        }
+        for step in getattr(memo, "sanitization", ())
+    ]
+
+
+def _serialize_criteria(methods: Iterable[EstimationMethod | str | None]) -> dict[str, Any]:
+    """The criteria that the items used: the sanitized mean has its own, the others share one."""
+    k = CANONICAL_KEYS
+    sanitized = {method == EstimationMethod.SANITIZED_MEAN for method in methods}
+    criteria: dict[str, Any] = {}
+    if False in sanitized:
+        criteria[k.CRITERIO_DISCREPANCIA] = {
+            k.NOME: MAD_CRITERION_LABEL,
+            k.CONSTANTE_ESCALA: fixed_six_text(MAD_SCALE_CONSTANT),
+            k.LIMIAR_DESVIO: _decimal_to_simple_str(MAD_OUTLIER_THRESHOLD),
+            # Exact decimal text, outside the six-place rule: six places would print 0.000000.
+            k.TOLERANCIA_DISTANCIA: _decimal_to_simple_str(MAD_DISTANCE_TOLERANCE),
+            k.PISO_ESCALA: fixed_six_text(MAD_FLOOR),
+            k.MINIMO_DESCARTE_AUTOMATICO: int(MAD_MIN_AUTO_DISCARD_COUNT),
+            k.MINIMO_TRIAGEM_DISCREPANCIA: int(MAD_MIN_SCREENING_COUNT),
+        }
+    if True in sanitized:
+        criteria[k.CRITERIO_MEDIA_SANEADA] = {
+            k.NOME: SANITIZED_MEAN_LABEL,
+            k.COEFICIENTE_VARIACAO_MAXIMO: _decimal_to_simple_str(SANITIZED_MEAN_MAX_VARIATION),
+            k.LIMIAR_DESVIO: _decimal_to_simple_str(SANITIZED_MEAN_DEVIATIONS),
+        }
+    return criteria
+
+
 def _serialize_provenance(prov: PriceProvenance) -> dict[str, Any]:
     k = CANONICAL_KEYS
     return {
@@ -420,6 +473,7 @@ def _build_calculation_core(
             {k.SECRETARIA: share.department, k.QUANTIDADE: _decimal_to_simple_str(share.quantity)}
             for share in getattr(item, "department_shares", ())
         ]
+        sanitization = _serialize_sanitization(memo)
         serialized_items.append(
             {
                 k.NUMERO: index,
@@ -443,6 +497,7 @@ def _build_calculation_core(
                 k.MEDIANA: _decimal_to_simple_str(memo.median),
                 k.MENOR_VALOR: _decimal_to_simple_str(memo.min),
                 k.FAIXA_CRITERIO: _serialize_criterion_range(memo),
+                **({k.SANEAMENTO: sanitization} if sanitization else {}),
                 k.VALOR_UNITARIO_ESTIMADO: _centavo_str(rounded_unit),
                 k.VALOR_TOTAL: _centavo_str(item_total),
                 k.PRECOS: serialized_prices,
@@ -464,16 +519,9 @@ def _build_calculation_core(
             k.METODO: _pt_method(price_survey.estimation_method),
             k.JUSTIFICATIVA: str(price_survey.methodology_justification or ""),
             k.FONTE: PNCP_SOURCE_TEXT,
-            k.CRITERIO_DISCREPANCIA: {
-                k.NOME: MAD_CRITERION_LABEL,
-                k.CONSTANTE_ESCALA: fixed_six_text(MAD_SCALE_CONSTANT),
-                k.LIMIAR_DESVIO: _decimal_to_simple_str(MAD_OUTLIER_THRESHOLD),
-                # Exact decimal text, outside the six-place rule: six places would print 0.000000.
-                k.TOLERANCIA_DISTANCIA: _decimal_to_simple_str(MAD_DISTANCE_TOLERANCE),
-                k.PISO_ESCALA: fixed_six_text(MAD_FLOOR),
-                k.MINIMO_DESCARTE_AUTOMATICO: int(MAD_MIN_AUTO_DISCARD_COUNT),
-                k.MINIMO_TRIAGEM_DISCREPANCIA: int(MAD_MIN_SCREENING_COUNT),
-            },
+            **_serialize_criteria(
+                getattr(item_summaries[item.id], "effective_method", None) for item in items
+            ),
         },
         k.VALOR_TOTAL_MAPA: _centavo_str(map_total),
         k.ITENS: serialized_items,

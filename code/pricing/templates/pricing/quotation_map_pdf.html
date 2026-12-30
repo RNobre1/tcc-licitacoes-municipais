@@ -57,6 +57,8 @@ th, td {
 table.prices { table-layout: fixed; }
 table.prices th, table.prices td { padding: 1pt 2.5pt; font-size: 8pt; line-height: 1.2; }
 .nowrap { white-space: nowrap; }
+.method { border: 0.5pt solid #000; background: #F2EEE3; padding: 4pt 6pt; margin: 5pt 0 7pt 0; }
+table.steps { margin-top: 5pt; break-inside: avoid; }
 th { font-weight: 700; }
 th.num, td.num { text-align: right; }
 td.num { white-space: nowrap; }
@@ -84,15 +86,17 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 <p class="muted">{{ timezone_note }}</p>
 
 <h2>1. Metodologia</h2>
+<p>{{ legal_basis }}</p>
+<div class="method">
+{% for method in methods %}  <p><strong>{{ method.label }}:</strong> {{ method.name }}. {{ method.explanation }}</p>
+{% endfor %}  <p class="muted">Instrução Normativa SEGES/ME nº 65/2021, art. 3º, V: método estatístico aplicado para a definição do valor estimado.</p>
+</div>
 <dl>
-  <dt>Método</dt><dd>{{ method }}</dd>
   <dt>Justificativa</dt><dd>{{ justification }}</dd>
   <dt>Fonte consultada</dt><dd>{{ source }}</dd>
-  <dt>Critério de preço discrepante</dt><dd>{{ criterion_name }}</dd>
+  {% if criterion_explanation %}<dt>Preços discrepantes</dt><dd>{{ criterion_explanation }}</dd>{% endif %}
+  <dt>Arredondamento</dt><dd>{{ rounding_note }}</dd>
 </dl>
-<p>{{ criterion_explanation }}</p>
-<p>{{ rounding_note }}</p>
-<p class="muted">Parâmetros: limiar de desvio {{ criterion_threshold }}; constante de escala {{ criterion_constant }}; piso de escala {{ criterion_floor }}; tolerância de distância {{ criterion_tolerance }}; mínimo para descarte automático {{ criterion_min_auto_discard }}; mínimo para triagem {{ criterion_min_screening }}.</p>
 
 <h2>2. Quadro-resumo</h2>
 <table>
@@ -175,11 +179,19 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     <dt>Mediana</dt><dd>{{ item.median }}</dd>
     <dt>Menor valor</dt><dd>{{ item.min_value }}</dd>
     <dt>Método</dt><dd>{{ item.method }} ({{ item.method_source }})</dd>
-    <dt>Faixa do critério</dt><dd>{% if item.has_band %}de {{ item.band_lower }} a {{ item.band_upper }}{% else %}não se aplica{% endif %}</dd>
-    <dt>Preços contados</dt><dd>{{ item.count_screening }} na triagem; {{ item.count_calculation }} no cálculo</dd>
+    {% if not item.sanitized %}<dt>Faixa do critério</dt><dd>{% if item.has_band %}de {{ item.band_lower }} a {{ item.band_upper }}{% else %}não se aplica{% endif %}</dd>
+    {% endif %}    <dt>Preços contados</dt><dd>{{ item.count_screening }} na triagem; {{ item.count_calculation }} no cálculo</dd>
     <dt>Justificativa do método</dt><dd>{{ item.method_change_justification }}</dd>
     <dt>Justificativa do conjunto</dt><dd>{{ item.set_justification }}</dd>
   </dl>
+  {% if item.steps %}
+  <table class="steps">
+    <tr><th>Etapa</th><th class="num">Preços</th><th class="num">Média</th><th class="num">Desvio-padrão</th><th class="num">Coeficiente de variação</th><th>Limites</th><th class="num">Preço retirado</th></tr>
+    {% for step in item.steps %}
+    <tr><td>{{ step.number }}ª</td><td class="num">{{ step.count }}</td><td class="num">{{ step.mean }}</td><td class="num">{{ step.deviation }}</td><td class="num">{{ step.variation }}</td><td>{{ step.lower }} a {{ step.upper }}</td><td class="num">{{ step.removed }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
 </div>
 {% endfor %}
 

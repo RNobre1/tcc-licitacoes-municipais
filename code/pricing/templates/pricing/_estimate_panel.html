@@ -25,6 +25,9 @@
             <span class="num">{% if estimate.min is not None %}R$ {{ estimate.min|estimated_money }}{% else %}—{% endif %}</span>
         </p>
     </div>
+    {% if estimate.calculation_memo.sanitization %}
+        <p class="estimate-range"><small>Coeficiente de variação: {% for step in estimate.calculation_memo.sanitization %}{{ step.variation|percentage }} com {{ step.count }}{% if forloop.first %} preços{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}.</small></p>
+    {% endif %}
     {% if estimate.calculation_memo and estimate.calculation_memo.criterion_range %}
         <p class="estimate-range"><small>Faixa do critério: de R$ {{ estimate.calculation_memo.criterion_range.display_lower|grouped_price }} a R$ {{ estimate.calculation_memo.criterion_range.display_upper|grouped_price }}</small></p>
     {% endif %}
@@ -53,7 +56,7 @@
         {% if estimate.calculation_memo.discarded_entries or estimate.calculation_memo.flagged_entries or estimate.calculation_memo.manually_disregarded_entries %}
             <div class="estimate-outliers">
                 {% for entry in estimate.calculation_memo.discarded_entries %}
-                    <p class="notice notice-warning"><small><strong>{{ entry.agency }}</strong> <span class="notice-price">R$ {{ entry.price|grouped_price }}</span><br>Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º)</small></p>
+                    <p class="notice notice-warning"><small><strong>{{ entry.agency }}</strong> <span class="notice-price">R$ {{ entry.price|grouped_price }}</span><br>{% if estimate.calculation_memo.sanitization %}Retirado pela média saneada: os preços variam mais de {% sanitized_mean_limit %}, e este é o mais distante da média (IN 65/2021, art. 6º){% else %}Desconsiderado: fora da faixa do critério (IN 65/2021, art. 6º){% endif %}</small></p>
                 {% endfor %}
                 {% for entry in estimate.calculation_memo.flagged_entries %}
                     <div class="notice notice-warning">

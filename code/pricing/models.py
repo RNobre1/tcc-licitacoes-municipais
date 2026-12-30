@@ -13,6 +13,7 @@ from procurement.models import Procurement, RequestedItem
 from . import demo_data
 from .candidates import Candidate, as_candidate, candidate_from_public_item
 from .estimation import (
+    SANITIZED_MEAN_LABEL,
     EstimationMethod,
     candidate_calculation_price,
     resolve_estimation_method,
@@ -22,6 +23,7 @@ ESTIMATION_METHOD_CHOICES = [
     (EstimationMethod.MEAN.value, "Média"),
     (EstimationMethod.MEDIAN.value, "Mediana"),
     (EstimationMethod.MIN.value, "Menor valor"),
+    (EstimationMethod.SANITIZED_MEAN.value, SANITIZED_MEAN_LABEL),
 ]
 _VALID_ESTIMATION_METHOD_VALUES = ["", *(m.value for m in EstimationMethod)]
 

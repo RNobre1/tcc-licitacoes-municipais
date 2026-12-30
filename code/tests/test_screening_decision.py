@@ -696,6 +696,8 @@ def test_screening_rendered_estimate_matches_base_session_output(client, monkeyp
         '<label> <input type="radio" name="estimation_method" value="mean"> Média </label> '
         '<label> <input type="radio" name="estimation_method" value="median"> Mediana </label> '
         '<label> <input type="radio" name="estimation_method" value="min"> Menor valor </label> '
+        '<label> <input type="radio" name="estimation_method" value="sanitized_mean"> '
+        "Média saneada </label> "
         "</div> </div> "
         '<div class="form-field"> '
         '<label for="id_method_justification_1">Justificativa da troca de método</label> '

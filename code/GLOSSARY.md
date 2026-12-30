@@ -93,7 +93,7 @@ the code, not about interface text.
 | preço que entra no cálculo | `candidate_calculation_price` | Single pure predicate returning the price a candidate brings to an item's calculation (accepted, not `manually_disregarded`, matching unit, usable awarded price), or `None` |
 | registrar preço homologado do candidato | `record_candidate_awarded_price` | Model-layer method persisting an on-demand `awarded_unit_price` update and advancing `closed_at` on affected closed surveys when a candidate's calculation price changes |
 | estimação do item | `ItemEstimation` | Per-item estimation record (`item` nullable `SET_NULL` + snapshot copies): optional item-level `estimation_method` override, `method_justification`, `sample_justification`, `created_at`, and `updated_at` |
-| método do valor estimado | `EstimationMethod` | Closed vocabulary of regulated statistical estimation methods (`mean`, `median`, `min` — IN 65/2021, art. 6) |
+| método do valor estimado | `EstimationMethod` | Closed vocabulary of statistical estimation methods: `mean`, `median` and `min`, named in IN 65/2021, art. 6, and `sanitized_mean`, the mean after its own criterion takes discrepant prices out (RN09) |
 | origem do método | `EstimationMethodSource` | Origin of an item's effective `estimation_method` (`survey` for the procurement's `PriceSurvey`, `item` for an item-level override), stored as `method_source` |
 | preço candidato | `PriceCandidate` | A price found in public records that may be comparable to the requested item |
 | triagem | `screening` | The operator deciding, candidate by candidate, whether it is comparable |
@@ -118,7 +118,7 @@ the code, not about interface text.
 | preço esperado gravado | `ScreeningPresentation.expected_price` | Exact decimal the operator typed, as text in canonical form (no trailing zeros); null when none was given. Stored only in that table, never in any other table, session or log: it can be a sealed budget |
 | ordenação | `ranking` | Ordering candidates by the two dimensions above, **never merged into one score** |
 | valor estimado | `estimated_value` | Exact `Decimal` value the price survey produces for an item under its effective `estimation_method` when at least one price remains |
-| regra de arredondamento do valor estimado | `ESTIMATE_ROUNDING` | Single rounding rule constant in `pricing/money.py` (`ROUND_HALF_UP` initially) applied wherever `estimated_value` (or screening panel `mean`, `median`, `min`) is closed to centavos |
+| regra de arredondamento do valor estimado | `ESTIMATE_ROUNDING` | Single rounding rule constant in `pricing/money.py` (`ROUND_HALF_UP`, to the nearest centavo, as the commercial price database does; decision D14) applied wherever `estimated_value` (or screening panel `mean`, `median`, `min`) is closed to centavos |
 | fechar valor em centavos | `round_centavo` | Single function in `pricing/money.py` rounding a `Decimal` value to two decimal places under `ESTIMATE_ROUNDING` |
 | formatar valor estimado | `format_estimated_money` | Formatter (and `estimated_money` template filter) rounding a value via `round_centavo` and formatting it with Brazilian separators |
 | valor estimado abaixo de um centavo | `is_estimate_below_centavo` | Predicate returning `True` when exact `estimated_value > 0` rounds to zero centavos under `ESTIMATE_ROUNDING` (RN05) |
@@ -126,6 +126,10 @@ the code, not about interface text.
 | média | `mean` | The arithmetic mean of the prices. One of the three methods of art. 6 of IN 65/2021 |
 | mediana | `median` | The middle price; with an even count, the mean of the two middle prices. One of the three methods of art. 6 |
 | menor valor | `min` | The lowest of the prices. One of the three methods of art. 6 |
+| média saneada | `sanitized_mean` | The mean after the sanitization, the method of the commercial price database: while the sample coefficient of variation is above 25%, the price farthest from the mean leaves if it is beyond one standard deviation. Rebuilt in `docs/pesquisas/media-saneada-no-banco-de-precos.md` |
+| saneamento | `sanitization` | The steps of the sanitized mean, each a `SanitizationStep` with how many prices were in, their mean, `deviation`, `variation` and the removed price |
+| desvio-padrão | `deviation` | Sample standard deviation of the prices of a step, divided by n − 1 |
+| coeficiente de variação | `variation` | Standard deviation divided by the mean, shown as a percentage |
 | justificativa | `justification` | The written reason the process needs when the estimated value rests on fewer than three prices (RN06, IN 65/2021, art. 6, § 5) |
 | justificativa da metodologia | `methodology_justification` | Free-text justification written by the operator on `PriceSurvey` explaining the statistical methodology adopted for the procurement (IN 65/2021, art. 3, VI) |
 | justificativa da troca de método | `method_justification` | Free-text justification written by the operator on `ItemEstimation` when an item overrides the procurement's `PriceSurvey` estimation method |

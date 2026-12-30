@@ -396,9 +396,7 @@ def test_criterion_numbers_are_brazilian_and_keep_their_value(issuer, monkeypatc
     _issue_real(closed_procurement(), issuer)
 
     context = contexts[-1]
-    assert context["criterion_constant"] == "1,4826"
-    assert context["criterion_floor"] == "0,074381"
-    assert context["criterion_tolerance"] == "0,000000001"
+    assert "constante 1,4826, com piso de escala 0,074381" in context["criterion_explanation"]
     sentence = quotation_map_pdf._criterion_sentence(
         {
             CANONICAL_KEYS.LIMIAR_DESVIO: "3",
@@ -450,7 +448,9 @@ def test_method_and_its_source_are_written_in_portuguese_labels(issuer, monkeypa
     _issue_real(closed_procurement(), issuer)
 
     context = contexts[-1]
-    assert context["method"] == "Média"
+    (method,) = context["methods"]
+    assert method["label"] == "Método estatístico aplicado"
+    assert method["name"] == "média aritmética dos preços obtidos"
     assert context["items"][0]["method"] == "Média"
     assert context["items"][0]["method_source"] == "método da pesquisa"
 
@@ -700,7 +700,7 @@ def test_mean_median_and_minimum_are_rounded_to_the_item_places_with_one_note(is
     assert item["mean"] == "R$ 10,33"
     assert item["median"] == "R$ 10,00"
     assert item["min_value"] == "R$ 10,00"
-    note = "Média e mediana aparecem arredondadas; o valor exato está no arquivo de dados anexado."
+    note = "Média e mediana arredondadas ao centavo mais próximo."
     assert captured[-1].count(note) == 1
 
 

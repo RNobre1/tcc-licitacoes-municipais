@@ -134,6 +134,15 @@ def format_grouped_price(value: Any) -> str:
     return format_brazilian_decimal(number, min_places=2)
 
 
+def format_percentage(ratio: Decimal) -> str:
+    """A ratio as a Brazilian percentage with two decimals: 0.402993 becomes 40,30%."""
+    rounded = (ratio * 100).quantize(  # rounding-exempt: display of a coefficient, never money
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP,  # rounding-exempt: display of a coefficient, never money
+    )
+    return f"{format_brazilian_decimal(rounded, min_places=2)}%"
+
+
 def format_similarity(value: Any) -> str:
     """Format a semantic similarity score to two decimal places with Brazilian comma."""
     if value is None:

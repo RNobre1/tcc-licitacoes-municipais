@@ -4,7 +4,12 @@ from django import template
 
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import pricing_units_match
-from pricing.estimation import PENDING_REQUIREMENT_LABELS, PendingRequirement
+from pricing.estimation import (
+    PENDING_REQUIREMENT_LABELS,
+    SANITIZED_MEAN_MAX_VARIATION,
+    PendingRequirement,
+)
+from pricing.formatting import format_brazilian_decimal
 from pricing.formatting import (
     format_candidate_description as _format_candidate_description,
 )
@@ -14,6 +19,7 @@ from pricing.formatting import format_grouped_price as _format_grouped_price
 from pricing.formatting import (
     format_partial_corpus_note as _format_partial_corpus_note,
 )
+from pricing.formatting import format_percentage as _format_percentage
 from pricing.formatting import format_similarity as _format_similarity
 from pricing.formatting import format_survey_instant as _format_survey_instant
 from pricing.formatting import (
@@ -102,6 +108,12 @@ def estimated_money(value: Any) -> str:
 
 
 @register.filter
+def percentage(value: Any) -> str:
+    """Coefficient of variation of the sanitized mean, as a percentage."""
+    return _format_percentage(value)
+
+
+@register.filter
 def format_similarity(value: Any) -> str:
     return _format_similarity(value)
 
@@ -125,6 +137,12 @@ def partial_corpus_note(corpus_info: Any) -> str:
 def pending_requirement_label(key: str) -> str:
     """Return the canonical label for a PendingRequirement key."""
     return PENDING_REQUIREMENT_LABELS[PendingRequirement(key)]
+
+
+@register.simple_tag
+def sanitized_mean_limit() -> str:
+    """Coefficient of variation above which the sanitized mean takes a price out: 25%."""
+    return f"{format_brazilian_decimal(SANITIZED_MEAN_MAX_VARIATION * 100, min_places=0)}%"
 
 
 @register.simple_tag

@@ -250,7 +250,7 @@ def test_first_issue_stores_version_one_with_matching_digests_and_fields(issuer)
     assert record.issued_by == issuer
     assert record.research_responsible == RESPONSIBLE
     assert record.canonical_form_name == "mapa-de-cotacao"
-    assert record.canonical_form_version == 3
+    assert record.canonical_form_version == 4
     assert record.canonical_sha256 == hashlib.sha256(record.canonical_text.encode()).hexdigest()
     assert record.pdf_sha256 == hashlib.sha256(record.pdf_bytes).hexdigest()
     assert record.pdf_bytes.startswith(b"%PDF-1.7")

@@ -9,6 +9,7 @@ from decimal import (
     Decimal,
 )
 from enum import StrEnum
+from fractions import Fraction
 from typing import Any
 
 from ingestion.units import pricing_units_match
@@ -22,6 +23,13 @@ MAD_FLOOR = math.log(1.25) / MAD_OUTLIER_THRESHOLD
 MAD_MIN_AUTO_DISCARD_COUNT = 5
 MAD_MIN_SCREENING_COUNT = 3
 MAD_CRITERION_LABEL = "MAD sobre o logaritmo do preço"
+
+# The sanitized mean of the commercial price database, rebuilt from its published reports in
+# docs/pesquisas/media-saneada-no-banco-de-precos.md: above this coefficient of variation, the
+# price farthest from the mean leaves when it is beyond this many sample standard deviations.
+SANITIZED_MEAN_MAX_VARIATION = Decimal("0.25")
+SANITIZED_MEAN_DEVIATIONS = 1
+SANITIZED_MEAN_LABEL = "Média saneada"
 
 
 def decimal_places(value: Decimal) -> int:
@@ -61,6 +69,7 @@ class EstimationMethod(StrEnum):
     MEAN = "mean"
     MEDIAN = "median"
     MIN = "min"
+    SANITIZED_MEAN = "sanitized_mean"
 
 
 class EstimationMethodSource(StrEnum):
@@ -125,6 +134,25 @@ class CalculationMemoEntry:
 
 
 @dataclass(frozen=True)
+class SanitizationStep:
+    """One pass of the sanitized mean over the prices that were still in the calculation."""
+
+    count: int
+    mean: Decimal
+    deviation: Decimal
+    variation: Decimal
+    removed_candidate_id: int | None = None
+
+    @property
+    def lower(self) -> Decimal:
+        return self.mean - SANITIZED_MEAN_DEVIATIONS * self.deviation
+
+    @property
+    def upper(self) -> Decimal:
+        return self.mean + SANITIZED_MEAN_DEVIATIONS * self.deviation
+
+
+@dataclass(frozen=True)
 class CalculationMemo:
     entries: tuple[CalculationMemoEntry, ...]
     initial_count: int
@@ -138,6 +166,8 @@ class CalculationMemo:
     estimation_method: EstimationMethod | None = None
     method_source: EstimationMethodSource | None = None
     estimated_value: Decimal | None = None
+    # Steps of the sanitized mean; empty for the other methods and below two prices.
+    sanitization: tuple[SanitizationStep, ...] = ()
 
     @property
     def remaining_entries(self) -> tuple[CalculationMemoEntry, ...]:
@@ -244,6 +274,42 @@ def calculate_min(prices: Sequence[Decimal]) -> Decimal:
     return min(prices)
 
 
+def _to_decimal(value: Fraction) -> Decimal:
+    return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def sanitize_prices(prices: Iterable[tuple[int, Decimal]]) -> tuple[SanitizationStep, ...]:
+    """Steps of the sanitized mean over (candidate id, price) pairs; the last removes nothing.
+
+    One price leaves at a time, because the mean and the deviation change without it. Of two
+    prices equally far from the mean, the highest leaves. Every comparison is exact.
+    """
+    left = [(candidate_id, Fraction(price)) for candidate_id, price in prices]
+    steps: list[SanitizationStep] = []
+    while len(left) >= 2:
+        mean = sum(price for _, price in left) / Fraction(len(left))
+        variance = sum((price - mean) ** 2 for _, price in left) / (len(left) - 1)
+        removed = None
+        if variance > (Fraction(SANITIZED_MEAN_MAX_VARIATION) * mean) ** 2:
+            candidate_id, price = max(left, key=lambda pair: (abs(pair[1] - mean), pair[1]))
+            if (price - mean) ** 2 > SANITIZED_MEAN_DEVIATIONS**2 * variance:
+                removed = candidate_id
+        deviation = _to_decimal(variance).sqrt()
+        steps.append(
+            SanitizationStep(
+                count=len(left),
+                mean=_to_decimal(mean),
+                deviation=deviation,
+                variation=deviation / _to_decimal(mean),
+                removed_candidate_id=removed,
+            )
+        )
+        if removed is None:
+            break
+        left = [pair for pair in left if pair[0] != removed]
+    return tuple(steps)
+
+
 def requires_justification(prices: Sequence[Decimal]) -> bool:
     """Check whether estimation requires justification (IN 65/2021, Art. 6 § 5, RN06)."""
     return len(prices) < 3
@@ -256,13 +322,42 @@ def _select_estimated_value(
     median: Decimal | None,
     minimum: Decimal | None,
 ) -> Decimal | None:
-    if method == EstimationMethod.MEAN:
+    # The sanitized mean is the mean of what its own criterion left in the calculation.
+    if method in (EstimationMethod.MEAN, EstimationMethod.SANITIZED_MEAN):
         return mean
     if method == EstimationMethod.MEDIAN:
         return median
     if method == EstimationMethod.MIN:
         return minimum
     return None
+
+
+def _sanitized_entry(
+    candidate: Candidate,
+    price: Decimal,
+    steps: Sequence[SanitizationStep],
+    disregard_justification: str | None,
+) -> CalculationMemoEntry:
+    """Memo entry under the sanitized mean; only a removed price has a criterion to report."""
+    step = next((step for step in steps if step.removed_candidate_id == candidate.id), None)
+    if disregard_justification is not None:
+        status = CalculationPriceStatus.MANUALLY_DISREGARDED
+    elif step is not None:
+        status = CalculationPriceStatus.DISCARDED
+    else:
+        status = CalculationPriceStatus.USED
+    return CalculationMemoEntry(
+        candidate_id=candidate.id,
+        agency=candidate.agency,
+        date=candidate.date,
+        provenance=candidate.provenance,
+        price=price,
+        status=status,
+        criterion=SANITIZED_MEAN_LABEL if step else None,
+        threshold=SANITIZED_MEAN_DEVIATIONS if step else None,
+        distance=float(abs(price - step.mean) / step.deviation) if step else None,
+        disregard_justification=disregard_justification,
+    )
 
 
 def build_calculation_memo(
@@ -272,7 +367,11 @@ def build_calculation_memo(
     method_source: EstimationMethodSource | None = None,
     manual_disregards: Mapping[int, str] | None = None,
 ) -> CalculationMemo:
-    """Screen usable awarded prices with single-pass log-MAD and apply manual disregards."""
+    """Screen usable awarded prices by the criterion of the method and apply manual disregards.
+
+    The sanitized mean has its own criterion, applied to the prices that nobody disregarded. The
+    other methods use the single-pass log-MAD, computed over every usable price.
+    """
     cleaned_disregards: dict[int, str] = {}
     if manual_disregards:
         for cid, justification in manual_disregards.items():
@@ -309,7 +408,18 @@ def build_calculation_memo(
     scale_source: MadScaleSource | None = None
     scale: float | None = None
     criterion_range: CriterionRange | None = None
-    if initial_count < MAD_MIN_SCREENING_COUNT:
+    sanitization: tuple[SanitizationStep, ...] = ()
+    if estimation_method == EstimationMethod.SANITIZED_MEAN:
+        sanitization = sanitize_prices(
+            (candidate.id, price)
+            for candidate, price in usable
+            if candidate.id not in cleaned_disregards
+        )
+        entries.extend(
+            _sanitized_entry(candidate, price, sanitization, cleaned_disregards.get(candidate.id))
+            for candidate, price in usable
+        )
+    elif initial_count < MAD_MIN_SCREENING_COUNT:
         for candidate, price in usable:
             justification = cleaned_disregards.get(candidate.id)
             status = (
@@ -421,6 +531,7 @@ def build_calculation_memo(
             estimation_method=estimation_method,
             method_source=method_source,
             estimated_value=None,
+            sanitization=sanitization,
         )
 
     mean_val = calculate_mean(remaining_prices)
@@ -444,4 +555,5 @@ def build_calculation_memo(
             median=median_val,
             minimum=min_val,
         ),
+        sanitization=sanitization,
     )

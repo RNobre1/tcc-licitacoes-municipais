@@ -36,6 +36,7 @@ from pricing.canonical_form import (
     CanonicalDocument,
 )
 from pricing.estimation import (
+    SANITIZED_MEAN_DEVIATIONS,
     CalculationPriceStatus,
     EstimationMethod,
     EstimationMethodSource,
@@ -45,6 +46,7 @@ from pricing.formatting import (
     ORGANIZATION_TIMEZONE,
     ORGANIZATION_TIMEZONE_LABEL,
     format_brazilian_decimal,
+    format_percentage,
 )
 from pricing.issuance import PdfRendererUnavailable
 from pricing.models import ESTIMATION_METHOD_CHOICES
@@ -77,7 +79,13 @@ _ROUNDING_NOTE_BY_RULE: Mapping[str, str] = {
     ),
 }
 _DEFAULT_ROUNDING_NOTE = (
-    "Média e mediana aparecem arredondadas; o valor exato está no arquivo de dados anexado."
+    "Média e mediana arredondadas ao centavo mais próximo. O valor total do item é o valor "
+    "unitário arredondado multiplicado pela quantidade. Os valores exatos constam do arquivo de "
+    "dados anexado."
+)
+LEGAL_BASIS = (
+    "Pesquisa de preços realizada com base na Instrução Normativa SEGES/ME nº 65, de 7 de julho "
+    "de 2021, e na Lei nº 14.133, de 1º de abril de 2021."
 )
 
 
@@ -114,6 +122,37 @@ _METHOD_BY_SLUG = {
 _METHOD_SOURCE_BY_SLUG = {
     PT_METHOD_SOURCE[source]: text for source, text in _METHOD_SOURCE_WORDING.items()
 }
+# How the document names each method and says how the value is reached. A new method fails the
+# type check, and then the test of this file, until it gets its text here.
+_METHOD_NAME: Mapping[EstimationMethod, str] = {
+    EstimationMethod.MEAN: "média aritmética dos preços obtidos",
+    EstimationMethod.MEDIAN: "mediana dos preços obtidos",
+    EstimationMethod.MIN: "menor dos preços obtidos",
+    EstimationMethod.SANITIZED_MEAN: "média saneada dos preços obtidos",
+}
+_METHOD_EXPLANATION: Mapping[EstimationMethod, str] = {
+    EstimationMethod.MEAN: (
+        "O valor estimado é a soma dos preços do item dividida pela quantidade de preços."
+    ),
+    EstimationMethod.MEDIAN: (
+        "Os preços do item são postos em ordem crescente, e o valor estimado é o preço do meio "
+        "ou, com quantidade par de preços, a média dos dois do meio."
+    ),
+    EstimationMethod.MIN: "O valor estimado é o menor preço do item.",
+    # The two numbers come from the frozen criterion.
+    EstimationMethod.SANITIZED_MEAN: (
+        "Calculam-se a média aritmética dos preços do item, o desvio-padrão da amostra e o "
+        "coeficiente de variação, que é o desvio-padrão dividido pela média. Com coeficiente de "
+        "até {limit}%, a amostra é homogênea e o valor estimado é a média dos preços. Acima de "
+        "{limit}%, o limite superior é a média mais {deviations}, e o limite inferior é a média "
+        "menos {deviations}. O preço mais distante da média que estiver fora desses limites é "
+        "retirado, e o cálculo se repete com os preços restantes, até que o coeficiente fique em "
+        "{limit}% ou menos ou que nenhum preço esteja fora dos limites. A memória do cálculo de "
+        "cada item mostra as etapas e os preços retirados."
+    ),
+}
+_METHOD_BY_CANONICAL_SLUG = {slug: method for method, slug in PT_METHOD.items()}
+_SANITIZED_REMOVAL_WORDING = "Retirado: fora dos limites da média saneada"
 _SUPPLIER_NOTE_BY_SLUG = {PT_SUPPLIER_KIND[kind]: text for kind, text in _SUPPLIER_WORDING.items()}
 
 
@@ -230,18 +269,81 @@ def _criterion_number(value: Any) -> str:
 
 def _criterion_sentence(criterion: dict[str, Any]) -> str:
     k = CANONICAL_KEYS
+    enough = int(criterion[k.MINIMO_DESCARTE_AUTOMATICO])
     return (
-        "Preço discrepante é o que se afasta da mediana do item por mais de "
-        f"{_criterion_number(criterion[k.LIMIAR_DESVIO])} vezes o desvio absoluto mediano escalado "
-        f"(constante {_criterion_number(criterion[k.CONSTANTE_ESCALA])}, com piso de escala "
-        f"{_criterion_number(criterion[k.PISO_ESCALA])}). O descarte automático exige pelo menos "
-        f"{_criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO])} preços; "
-        "abaixo disso o preço fica "
-        "sinalizado para conferência."
+        "É discrepante o preço que se afasta da mediana do item mais de "
+        f"{_criterion_number(criterion[k.LIMIAR_DESVIO])} vezes o desvio absoluto mediano, medido "
+        f"no logaritmo dos preços (constante {_criterion_number(criterion[k.CONSTANTE_ESCALA])}, "
+        f"com piso de escala {_criterion_number(criterion[k.PISO_ESCALA])}). Com {enough} preços "
+        "ou mais, ele é retirado do cálculo. Com menos, é sinalizado, e a retirada depende de "
+        "justificativa do responsável pela pesquisa."
     )
 
 
-def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
+def _method_text(slug: str, methodology: dict[str, Any]) -> dict[str, str]:
+    """Name and explanation of a method, with the numbers of the criterion frozen in the map."""
+    k = CANONICAL_KEYS
+    method = _METHOD_BY_CANONICAL_SLUG[slug]
+    explanation = _METHOD_EXPLANATION[method]
+    if method == EstimationMethod.SANITIZED_MEAN:
+        criterion = methodology[k.CRITERIO_MEDIA_SANEADA]
+        count = int(criterion[k.LIMIAR_DESVIO])
+        explanation = explanation.format(
+            limit=_criterion_number(Decimal(criterion[k.COEFICIENTE_VARIACAO_MAXIMO]) * 100),
+            deviations="um desvio-padrão" if count == 1 else f"{count} desvios-padrão",
+        )
+    return {"name": _METHOD_NAME[method], "explanation": explanation}
+
+
+def _methods_used(payload: dict[str, Any]) -> list[dict[str, str]]:
+    """The method of the survey first, and then the ones that only some items use."""
+    k = CANONICAL_KEYS
+    methodology = payload[k.METODOLOGIA]
+    items_by_method: dict[str, list[str]] = {}
+    for item in payload[k.ITENS]:
+        items_by_method.setdefault(item[k.METODO_EFETIVO], []).append(str(item[k.NUMERO]))
+    texts = []
+    survey_slug = methodology[k.METODO]
+    if survey_slug in items_by_method:
+        items_by_method.pop(survey_slug)
+        texts.append(
+            {"label": "Método estatístico aplicado", **_method_text(survey_slug, methodology)}
+        )
+    for slug, numbers in items_by_method.items():
+        label = f"Item {numbers[0]}" if len(numbers) == 1 else f"Itens {_joined(numbers)}"
+        texts.append({"label": label, **_method_text(slug, methodology)})
+    return texts
+
+
+def _joined(words: list[str]) -> str:
+    return f"{', '.join(words[:-1])} e {words[-1]}"
+
+
+def _step_rows(item: dict[str, Any], places: int) -> list[dict[str, Any]]:
+    """The steps of the sanitized mean, one row each."""
+    k = CANONICAL_KEYS
+    price_by_id = {entry[k.ID_CANDIDATO]: entry[k.PRECO_CALCULO] for entry in item[k.PRECOS]}
+    rows = []
+    for number, step in enumerate(item.get(k.SANEAMENTO, ()), start=1):
+        mean, deviation = Decimal(step[k.MEDIA]), Decimal(step[k.DESVIO_PADRAO])
+        reach = SANITIZED_MEAN_DEVIATIONS * deviation
+        removed = step[k.ID_CANDIDATO_RETIRADO]
+        rows.append(
+            {
+                "number": number,
+                "count": step[k.CONTAGEM_PRECOS],
+                "mean": _money_at(str(mean), places),
+                "deviation": _money_at(str(deviation), places),
+                "variation": format_percentage(Decimal(step[k.COEFICIENTE_VARIACAO])),
+                "lower": _money_at(str(mean - reach), places),
+                "upper": _money_at(str(mean + reach), places),
+                "removed": "nenhum" if removed is None else _money(price_by_id[removed]),
+            }
+        )
+    return rows
+
+
+def _price_row(entry: dict[str, Any], *, sanitized: bool = False) -> dict[str, Any]:
     k = CANONICAL_KEYS
     prov = entry[k.PROCEDENCIA]
     supplier = prov[k.FORNECEDOR]
@@ -263,7 +365,9 @@ def _price_row(entry: dict[str, Any]) -> dict[str, Any]:
         "source_unit": prov[k.UNIDADE_ORIGEM],
         "source_quantity": _number(prov[k.QUANTIDADE_ORIGEM]),
         "price": _money(entry[k.PRECO_CALCULO]),
-        "situation": _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
+        "situation": _SANITIZED_REMOVAL_WORDING
+        if sanitized and entry[k.SITUACAO] == PT_PRICE_STATUS[CalculationPriceStatus.DISCARDED]
+        else _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
         "disregard_justification": entry[k.JUSTIFICATIVA_DESCONSIDERACAO] or None,
         "portal_address": prov[k.ENDERECO_PORTAL],
         "consulted_at": _instant_br(_parse_utc(prov[k.CONSULTADO_EM])),
@@ -274,6 +378,7 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
     k = CANONICAL_KEYS
     band = item[k.FAIXA_CRITERIO]
     places = item_display_places(Decimal(entry[k.PRECO_CALCULO]) for entry in item[k.PRECOS])
+    sanitized = item[k.METODO_EFETIVO] == PT_METHOD[EstimationMethod.SANITIZED_MEAN]
     return {
         "number": item[k.NUMERO],
         "name": item[k.NOME],
@@ -286,7 +391,9 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         ),
         "estimated_unit_value": _estimated_money(item[k.VALOR_UNITARIO_ESTIMADO]),
         "total_value": _estimated_money(item[k.VALOR_TOTAL]),
-        "prices": [_price_row(entry) for entry in item[k.PRECOS]],
+        "prices": [_price_row(entry, sanitized=sanitized) for entry in item[k.PRECOS]],
+        "sanitized": sanitized,
+        "steps": _step_rows(item, places),
         "count_screening": item[k.CONTAGEM_INICIAL],
         "count_calculation": item[k.CONTAGEM_RESTANTE],
         "mean": _money_at(item[k.MEDIA], places),
@@ -309,7 +416,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
     payload = document.payload
     procurement = payload[k.PROCESSO]
     methodology = payload[k.METODOLOGIA]
-    criterion = methodology[k.CRITERIO_DISCREPANCIA]
+    criterion = methodology.get(k.CRITERIO_DISCREPANCIA)
     version = payload[k.VERSAO]
     short_digest = document.canonical_sha256[:12]
     stamp_name = stamp_file_name(procurement[k.ID], version)
@@ -328,18 +435,12 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "survey_started_at": _instant_br(_parse_utc(payload[k.PESQUISA_INICIADA_EM])),
         "survey_closed_at": _instant_br(_parse_utc(payload[k.PESQUISA_ENCERRADA_EM])),
         "responsible": payload[k.RESPONSAVEL],
-        "method": _wording(methodology[k.METODO], _METHOD_BY_SLUG),
+        "legal_basis": LEGAL_BASIS,
+        "methods": _methods_used(payload),
         "justification": _text(methodology[k.JUSTIFICATIVA]),
         "source": _capitalized(methodology[k.FONTE]),
-        "criterion_name": criterion[k.NOME],
-        "criterion_explanation": _criterion_sentence(criterion),
+        "criterion_explanation": _criterion_sentence(criterion) if criterion else "",
         "rounding_note": rounding_note_for_rule(),
-        "criterion_threshold": _criterion_number(criterion[k.LIMIAR_DESVIO]),
-        "criterion_constant": _criterion_number(criterion[k.CONSTANTE_ESCALA]),
-        "criterion_tolerance": _criterion_number(criterion[k.TOLERANCIA_DISTANCIA]),
-        "criterion_floor": _criterion_number(criterion[k.PISO_ESCALA]),
-        "criterion_min_auto_discard": _criterion_number(criterion[k.MINIMO_DESCARTE_AUTOMATICO]),
-        "criterion_min_screening": _criterion_number(criterion[k.MINIMO_TRIAGEM_DISCREPANCIA]),
         "summary": [
             {
                 "number": item[k.NUMERO],
