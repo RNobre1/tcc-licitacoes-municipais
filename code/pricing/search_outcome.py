@@ -40,6 +40,16 @@ NO_AWARDED_MATCH_MESSAGE = (
     "Desmarque o filtro para ver os preços estimados."
 )
 
+NO_MATCH_IN_RANGE_MESSAGE = (
+    "Nenhum preço na faixa pedida entre os candidatos mais parecidos. "
+    "Aumente a faixa ou apague os valores."
+)
+
+NO_AWARDED_MATCH_IN_RANGE_MESSAGE = (
+    "Nenhum preço homologado na faixa pedida entre os candidatos mais parecidos. "
+    "Aumente a faixa ou desmarque o filtro de homologados."
+)
+
 PNCP_FAILURE_SINGULAR = (
     "Não foi possível consultar o preço homologado de 1 candidato no PNCP agora. "
     "Ele aparece com o preço estimado, que fica fora do cálculo. "
@@ -183,6 +193,8 @@ def format_searched_period(
     candidate_count: int = 0,
     start_position: int = 1,
     awarded_only: bool = False,
+    in_range: bool = False,
+    place_label: str = "",
 ) -> str:
     """One line with the days the list really covers: the search window inside the index range.
 
@@ -196,22 +208,25 @@ def format_searched_period(
     period = SEARCHED_PERIOD_TEMPLATE.format(
         first_day=f"{first_day:%d/%m/%Y}", last_day=f"{last_day:%d/%m/%Y}"
     )
+    if place_label:
+        period = f"{period} Localidade: {place_label}."
+    where = f"na faixa pedida, em {period}" if in_range else f"em {period}"
     if candidate_count == 0:
         return f"C{period[1:]}"
     if start_position > 1:
         end_position = start_position + candidate_count - 1
         if candidate_count == 1:
             noun = "Preço homologado" if awarded_only else "Preço"
-            return f"{noun} {start_position} mais parecido, em {period}"
+            return f"{noun} {start_position} mais parecido, {where}"
         noun = "Preços homologados" if awarded_only else "Preços"
-        return f"{noun} {start_position} a {end_position} mais parecidos, em {period}"
+        return f"{noun} {start_position} a {end_position} mais parecidos, {where}"
     if candidate_count == 1:
         if awarded_only:
-            return f"O preço homologado mais parecido, em {period}"
-        return f"O preço mais parecido, em {period}"
+            return f"O preço homologado mais parecido, {where}"
+        return f"O preço mais parecido, {where}"
     if awarded_only:
-        return f"Os {candidate_count} preços homologados mais parecidos, em {period}"
-    return f"Os {candidate_count} preços mais parecidos, em {period}"
+        return f"Os {candidate_count} preços homologados mais parecidos, {where}"
+    return f"Os {candidate_count} preços mais parecidos, {where}"
 
 
 def format_pncp_failure_notice(count: int, *, awarded_only: bool = False) -> str:

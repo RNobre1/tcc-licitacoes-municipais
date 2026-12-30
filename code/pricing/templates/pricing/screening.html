@@ -35,9 +35,33 @@
                 <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="opcional">
             </div>
             <button type="submit">Buscar</button>
+            <fieldset class="search-limits">
+                <legend class="sr-only">Filtros da busca</legend>
+                <div>
+                    <label for="place">Localidade da compra</label>
+                    <select id="place" name="place" data-submit-on-change>
+                        <option value="">Todo o Brasil</option>
+                        {% for group, places in place_groups %}
+                        <optgroup label="{{ group }}">
+                            {% for place in places %}
+                            <option value="{{ place.key }}"{% if filters.place.key == place.key %} selected{% endif %}>{{ place.label }}</option>
+                            {% endfor %}
+                        </optgroup>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="price_min">Preço de</label>
+                    <input type="text" id="price_min" name="price_min" value="{% if filters.price_min is not None %}{{ filters.price_min|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="R$">
+                </div>
+                <div>
+                    <label for="price_max">até</label>
+                    <input type="text" id="price_max" name="price_max" value="{% if filters.price_max is not None %}{{ filters.price_max|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="R$">
+                </div>
+            </fieldset>
             <div class="search-filter">
                 <label class="filter-toggle" for="awarded_only">
-                    <input type="checkbox" id="awarded_only" name="awarded_only" value="1"{% if awarded_only %} checked{% endif %}>
+                    <input type="checkbox" id="awarded_only" name="awarded_only" value="1" data-submit-on-change{% if awarded_only %} checked{% endif %}>
                     <span>Somente preços homologados</span>
                 </label>
             </div>
@@ -50,6 +74,9 @@
                 <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
             {% elif long_description_warning %}
                 <p class="notice notice-warning" data-long-description-warning><small>{{ long_description_warning }}</small></p>
+            {% endif %}
+            {% if price_range_problem %}
+                <p class="notice notice-warning"><small>Faixa de preço ignorada: {{ price_range_problem }}.</small></p>
             {% endif %}
             {% if expected_price_ignored %}
                 <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>

@@ -14,7 +14,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from ingestion.item_kind import map_item_kind
-from ingestion.models import PublicItem, RawRecord
+from ingestion.models import PublicItem, PurchaseMunicipality, RawRecord
+from ingestion.places import HOME_STATE
 from ingestion.raw_records import latest_copies
 from ingestion.results import select_valid_result
 from ingestion.units import normalize_unit
@@ -111,6 +112,14 @@ class _PubMetadata:
     modality: int
     raw_record_id: int
     fetched_at: datetime
+    municipality_code: int | None = None
+
+
+def _municipality_code(buying_unit: Any) -> int | None:
+    """IBGE code of the municipality of a buying unit, or None when the record has none."""
+    raw = buying_unit.get("codigoIbge") if isinstance(buying_unit, dict) else None
+    text = str(raw or "").strip()
+    return int(text) if text.isdigit() else None
 
 
 def _parse_date(val: date | str | None) -> date | None:
@@ -174,7 +183,14 @@ def _register_listing_publications(
         prev = pub_lookup.get(key)
         if prev is None or (fetched_at, rec_id) > (prev.fetched_at, prev.raw_record_id):
             pub_lookup[key] = _PubMetadata(
-                pub_date, agency_name, agency_cnpj, state, modality, rec_id, fetched_at
+                pub_date,
+                agency_name,
+                agency_cnpj,
+                state,
+                modality,
+                rec_id,
+                fetched_at,
+                _municipality_code(unidade),
             )
 
 
@@ -217,7 +233,14 @@ def _register_single_purchase_publication(
     prev = pub_lookup.get(key)
     if prev is None or (fetched_at, rec_id) > (prev.fetched_at, prev.raw_record_id):
         pub_lookup[key] = _PubMetadata(
-            pub_date, agency_name, agency_cnpj, state, modality, rec_id, fetched_at
+            pub_date,
+            agency_name,
+            agency_cnpj,
+            state,
+            modality,
+            rec_id,
+            fetched_at,
+            _municipality_code(unidade),
         )
 
 
@@ -391,6 +414,13 @@ def build_public_items(
                 return
 
             with transaction.atomic():
+                if pub.state == HOME_STATE and pub.municipality_code is not None:
+                    PurchaseMunicipality.objects.update_or_create(
+                        cnpj=cnpj,
+                        year=ano,
+                        purchase_sequence=seq,
+                        defaults={"municipality_code": pub.municipality_code},
+                    )
                 existing = {
                     it.item_number: it
                     for it in PublicItem.objects.filter(cnpj=cnpj, year=ano, purchase_sequence=seq)

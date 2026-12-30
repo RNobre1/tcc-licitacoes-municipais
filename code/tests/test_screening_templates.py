@@ -412,7 +412,8 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
     assert "Atualizar" not in form_html
 
 
-def test_screening_expected_price_input_disables_autocomplete_only():
+def test_only_the_price_inputs_disable_autocomplete():
+    """The browser must not offer an old price, which can tell a sealed budget."""
     flat = _flat(
         _render_screening(
             _make_item(id=3),
@@ -421,12 +422,14 @@ def test_screening_expected_price_input_disables_autocomplete_only():
         )
     )
     inputs = re.findall(r"<input\b[^>]*>", flat)
-    expected_price_inputs = [tag for tag in inputs if 'id="expected_price"' in tag]
-    assert len(expected_price_inputs) == 1
-    assert 'autocomplete="off"' in expected_price_inputs[0]
-    other_inputs = [tag for tag in inputs if 'id="expected_price"' not in tag]
-    assert other_inputs, "expected other <input> elements (query and candidate hidden fields)"
-    assert all("autocomplete=" not in tag for tag in other_inputs), other_inputs
+    price_ids = {"expected_price", "price_min", "price_max"}
+    without = {
+        match.group(1)
+        for tag in inputs
+        if 'autocomplete="off"' in tag and (match := re.search(r'\bid="([^"]+)"', tag))
+    }
+    assert without == price_ids
+    assert len(inputs) > len(price_ids), "expected the query and candidate hidden fields"
 
 
 def test_candidate_fragment_renders_hidden_expected_price_field():

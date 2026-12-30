@@ -155,7 +155,7 @@ def test_warm_every_page_covers_the_next_pages_and_the_awarded_filter(monkeypatc
 
     call_command("warm_screenings", str(procurement.id), "--every-page", stdout=out)
 
-    assert limits == [views.MAX_SCREENING_CANDIDATES, views.AWARDED_FILTER_SCAN_CAP]
+    assert limits == [views.MAX_SCREENING_CANDIDATES, views.FILTER_SCAN_CAP]
     assert looked_up == [item.pk for item in pool]
     # A candidate that both searches bring counts once.
     assert "candidates 30  already priced 0  fetched now 30" in out.getvalue()

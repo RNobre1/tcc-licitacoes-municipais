@@ -104,7 +104,7 @@ class _Warmup:
     def _search(self, query: str) -> list[tuple[Any, Any]]:
         results = views.screening_pairs(views.search_screening_results(query))
         if self._every_page:
-            cap = views.AWARDED_FILTER_SCAN_CAP
+            cap = views.FILTER_SCAN_CAP
             results += views.screening_pairs(
                 views.search_screening_results(query, limit=cap, max_limit=cap)
             )

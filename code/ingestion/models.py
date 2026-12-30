@@ -14,6 +14,32 @@ class RawRecord(models.Model):
         return f"{self.endpoint} at {self.fetched_at}"
 
 
+class PurchaseMunicipality(models.Model):
+    """Municipality of the buying unit of a purchase, by IBGE code.
+
+    Kept only for purchases of the state that the place filter divides into regions
+    (`ingestion.places.HOME_STATE`): the state of every item is already in `PublicItem.state`.
+    """
+
+    cnpj = models.CharField(max_length=14)
+    year = models.PositiveIntegerField()
+    purchase_sequence = models.PositiveIntegerField()
+    municipality_code = models.PositiveIntegerField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cnpj", "year", "purchase_sequence"], name="unique_purchase_municipality"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"PurchaseMunicipality {self.cnpj}/{self.year}/{self.purchase_sequence}: "
+            f"{self.municipality_code}"
+        )
+
+
 class PublicItem(models.Model):
     """Normalized public item from PNCP records."""
 

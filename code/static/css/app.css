@@ -425,6 +425,27 @@ main.page {
     grid-column: 1 / -1;
 }
 
+.search-limits {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 82px 82px;
+    gap: 0.65rem;
+    align-items: end;
+    margin: 0;
+}
+
+.band-search .search-limits input[type="text"],
+.band-search .search-limits select {
+    height: 38px;
+    margin: 0;
+}
+
+.band-search .search-limits select {
+    padding: 0 2rem 0 0.7rem;
+    border-color: var(--sheet);
+    font-size: 15px;
+}
+
 .search-filter {
     grid-column: 1 / -1;
     margin-top: 0.1rem;

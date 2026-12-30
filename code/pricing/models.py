@@ -642,6 +642,11 @@ class ScreeningPresentation(models.Model):
     `awarded_only` tells whether the filter was on. A row written before migration 0013 has no
     value there, because it was never stored. The page is in the positions of `candidates`.
 
+    `place` is the key of `ingestion.places.PLACES`, empty without that filter, and `price_min` and
+    `price_max` are exact decimals as text, null without that end. A row written before migration
+    0015 has null in the three. Like the expected price, the range can tell a sealed budget, and it
+    is stored only here.
+
     The rule for writing a row (only when the list differs from the user's last one for the item)
     lives in `pricing.screening_audit`; the database refuses UPDATE and DELETE.
     """
@@ -677,6 +682,9 @@ class ScreeningPresentation(models.Model):
     outcome = models.CharField(max_length=32)
     pncp_failure_count = models.PositiveIntegerField(default=0)
     awarded_only = models.BooleanField(null=True, blank=True)
+    place = models.CharField(max_length=32, null=True, blank=True)
+    price_min = models.TextField(null=True, blank=True)
+    price_max = models.TextField(null=True, blank=True)
     candidates = models.JSONField(default=list)
 
     class Meta:

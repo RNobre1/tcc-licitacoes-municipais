@@ -1,0 +1,423 @@
+"""Place and price range filters of the screening, from the manifest of places to the record."""
+
+import datetime
+import re
+from collections import Counter
+from decimal import Decimal
+from importlib import import_module
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from django.db import connection
+from django.urls import reverse
+from django.utils import timezone
+
+from ingestion.builder import build_public_items
+from ingestion.models import PublicItem, PurchaseMunicipality, RawRecord
+from ingestion.places import (
+    COUNTRY_REGIONS,
+    HOME_REGIONS,
+    HOME_STATE,
+    PLACE_GROUPS,
+    PLACES,
+    STATE_NAMES,
+)
+from pricing import views
+from pricing.models import ScreeningPresentation
+from semantic_index.search import StructuredFilter, semantic_search
+from tests.test_out_of_list_accepted import _assert_unique_ids_and_safe_html, _make_item
+from tests.test_screening_pagination_and_filter import (
+    _extract_pagination_links,
+    _make_candidates,
+    _stub_corpus,
+)
+
+pytestmark = pytest.mark.django_db
+
+PRAINHA = 1506005
+BELEM = 1501402
+WINDOW = (datetime.date(2026, 1, 1), datetime.date(2026, 12, 30))
+
+
+# ---- The manifest
+
+
+def test_every_state_is_in_one_region_and_offered_once():
+    assert len(STATE_NAMES) == 27
+    assert Counter(s for states in COUNTRY_REGIONS.values() for s in states) == Counter(
+        STATE_NAMES.keys()
+    )
+    single = [
+        p.states[0] for p in PLACES.values() if len(p.states) == 1 and not p.municipality_codes
+    ]
+    assert sorted(single) == sorted(STATE_NAMES)
+
+
+def test_the_regions_of_the_state_split_its_144_municipalities():
+    codes = [code for region in HOME_REGIONS.values() for code in region]
+
+    assert len(codes) == len(set(codes)) == 144
+    assert {str(code)[:2] for code in codes} == {"15"}  # the IBGE code of Pará
+    assert HOME_REGIONS["Santarém"][PRAINHA] == "Prainha"
+
+
+def test_the_west_joins_two_regions():
+    west = PLACES["pa-oeste"].municipality_codes
+
+    assert west == frozenset(HOME_REGIONS["Santarém"]) | frozenset(HOME_REGIONS["Altamira"])
+    assert BELEM not in west
+
+
+def test_the_keys_are_unique_and_plain():
+    keys = [place.key for _, places in PLACE_GROUPS for place in places]
+
+    assert len(keys) == len(set(keys)) == len(PLACES)
+    assert all(re.fullmatch(r"[a-z-]+", key) for key in keys)
+
+
+# ---- The municipality of each purchase
+
+
+def _publication(sequence: int, *, state=HOME_STATE, code: str | None = str(PRAINHA)) -> dict:
+    return {
+        "orgaoEntidade": {"cnpj": "11111111000111", "razaoSocial": "Prefeitura Fictícia"},
+        "anoCompra": 2026,
+        "sequencialCompra": sequence,
+        "dataPublicacaoPncp": "2026-11-01T08:30:00",
+        "modalidadeId": 6,
+        "unidadeOrgao": {"ufSigla": state, "codigoIbge": code, "municipioNome": "Fictício"},
+    }
+
+
+def _collect(*publications: dict, minutes: int = 0) -> None:
+    """Raw records of a listing page and of the items of each purchase in it."""
+    at = timezone.now() + datetime.timedelta(minutes=minutes)
+    RawRecord.objects.create(
+        endpoint="/api/consulta/v1/contratacoes/publicacao",
+        fetched_at=at,
+        payload={"data": list(publications)},
+        status_code=200,
+    )
+    for publication in publications:
+        RawRecord.objects.create(
+            endpoint=(
+                "/api/pncp/v1/orgaos/11111111000111/compras/2026/"
+                f"{publication['sequencialCompra']}/itens"
+            ),
+            fetched_at=at,
+            payload=[
+                {"numeroItem": 1, "descricao": "Item fictício", "unidadeMedida": "UN",
+                 "quantidade": 1, "valorUnitarioEstimado": 10}
+            ],
+            status_code=200,
+        )  # fmt: skip
+
+
+def _stored() -> dict[int, int]:
+    return dict(PurchaseMunicipality.objects.values_list("purchase_sequence", "municipality_code"))
+
+
+def test_building_the_items_keeps_the_municipality_of_the_state_only():
+    _collect(_publication(1), _publication(2, state="AM", code="1302603"), _publication(3, code=""))
+
+    build_public_items(failed_purchases_file=None)
+
+    assert PublicItem.objects.count() == 3
+    assert _stored() == {1: PRAINHA}
+
+
+def test_a_newer_record_corrects_the_municipality():
+    _collect(_publication(1, code=str(BELEM)))
+    build_public_items(failed_purchases_file=None)
+    _collect(_publication(1), minutes=5)
+
+    build_public_items(failed_purchases_file=None)
+
+    assert _stored() == {1: PRAINHA}
+
+
+def test_the_migration_fills_the_purchases_already_collected():
+    _collect(_publication(1, code=str(BELEM)), _publication(2, state="AM", code="1302603"))
+    _collect(_publication(1), _publication(3, code=""), minutes=5)
+    RawRecord.objects.create(
+        endpoint="/api/consulta/v1/orgaos/22222222000122/compras/2026/9",
+        fetched_at=timezone.now(),
+        payload={"unidadeOrgao": {"ufSigla": "PA", "codigoIbge": str(BELEM)}},
+        status_code=200,
+    )
+    for payload in ({"status": 404, "error": "x"}, {"data": None}, {"data": {}}):
+        RawRecord.objects.create(
+            endpoint="/api/consulta/v1/contratacoes/publicacao",
+            fetched_at=timezone.now(),
+            payload=payload,
+            status_code=404,
+        )
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            import_module(
+                "ingestion.migrations.0007_purchase_municipality"
+            ).FILL_FROM_COLLECTED_RECORDS
+        )
+
+    assert _stored() == {1: PRAINHA, 9: BELEM}
+
+
+# ---- The search
+
+
+def _search(**structured) -> tuple[list, MagicMock]:
+    client = MagicMock()
+    client.collection_exists.return_value = True
+    client.query_points.return_value = SimpleNamespace(points=[])
+    model = MagicMock(revision="r")
+    model.name = "modelo/ficticio"
+    model.embed_queries.return_value = [[0.1, 0.2]]
+    found = semantic_search(
+        model=model,
+        query="arroz",
+        structured_filter=StructuredFilter(date_window=WINDOW, **structured),
+        client=client,
+    )
+    return found, client
+
+
+def _conditions(client: MagicMock) -> list:
+    return client.query_points.call_args.kwargs["query_filter"].must
+
+
+def test_several_states_become_one_condition():
+    _found, client = _search(state=("PA", "AM"))
+
+    (_window, state) = _conditions(client)
+    assert (state.key, state.match.any) == ("state", ["PA", "AM"])
+
+
+def test_a_region_of_the_state_limits_the_search_to_its_items():
+    _collect(_publication(1), _publication(2, code=str(BELEM)))
+    build_public_items(failed_purchases_file=None)
+    inside = PublicItem.objects.get(purchase_sequence=1)
+
+    _found, client = _search(state=("PA",), municipality_codes=frozenset({PRAINHA}))
+
+    assert _conditions(client)[-1].has_id == [inside.pk]
+
+
+def test_items_outside_the_window_are_not_sent_to_the_index():
+    _collect(_publication(1))
+    build_public_items(failed_purchases_file=None)
+    PublicItem.objects.update(published_on=datetime.date(2024, 1, 1))
+
+    found, client = _search(state=("PA",), municipality_codes=frozenset({PRAINHA}))
+
+    assert found == []
+    client.query_points.assert_not_called()
+
+
+# ---- The screen
+
+
+@pytest.fixture
+def item():
+    return _make_item()
+
+
+@pytest.fixture
+def searches(monkeypatch):
+    """Every call to the search, and the pool that it answers from."""
+    calls: list[dict] = []
+    pool: list = []
+
+    def fake_search(**call):
+        calls.append(call)
+        return pool[: call["limit"]]
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    _stub_corpus(monkeypatch)
+    calls_and_pool = SimpleNamespace(calls=calls, pool=pool)
+    return calls_and_pool
+
+
+def _priced(item, *prices: str | None, start_id: int = 81000) -> list:
+    return [
+        _make_candidates(
+            1,
+            start_id=start_id + n,
+            awarded=Decimal(price) if price else None,
+            estimated=None,
+            item_id=item.id,
+        )[0]
+        for n, price in enumerate(prices)
+    ]
+
+
+def _page(client, item, **params):
+    return client.get(reverse("pricing:screening", args=[item.id]), params)
+
+
+def _shown(response) -> list[int]:
+    return sorted(candidate.id for candidate in response.context["candidates"])
+
+
+def test_without_filters_the_search_is_the_one_that_was_evaluated(client, item, searches):
+    _page(client, item)
+
+    (call,) = searches.calls
+    assert set(call) == {"query", "date_window", "limit"}
+    assert call["limit"] == views.MAX_SCREENING_CANDIDATES
+
+
+@pytest.mark.parametrize(
+    ("key", "states", "divided"),
+    [("pa", ("PA",), False), ("regiao-norte", COUNTRY_REGIONS["Norte"], False),
+     ("pa-oeste", ("PA",), True)],
+)  # fmt: skip
+def test_the_place_goes_to_the_search_and_stays_on_the_page(
+    client, item, searches, key, states, divided
+):
+    searches.pool.extend(_make_candidates(45, item_id=item.id))
+
+    response = _page(client, item, place=key)
+
+    place = searches.calls[-1]["place"]
+    assert place.states == states
+    assert bool(place.municipality_codes) is divided
+    html = response.content.decode()
+    assert re.search(rf'<option value="{key}" selected>', html)
+    assert place.label in html
+    for label, link in _extract_pagination_links(html).items():
+        assert parse_qs(urlparse(link).query)["place"] == [key], label
+
+
+@pytest.mark.parametrize("raw", ["", "narnia", "PA-OESTE<script>", "sp,pa"])
+def test_an_unknown_place_is_no_filter(client, item, searches, raw):
+    response = _page(client, item, place=raw)
+
+    assert "place" not in searches.calls[-1]
+    assert "<script>" not in response.content.decode().split("<main", 1)[-1].split("js/")[0]
+
+
+def test_the_range_keeps_both_ends_and_drops_what_has_no_price(client, item, searches):
+    searches.pool.extend(_priced(item, "4.99", "5.00", "7.50", "8.00", "8.01", None))
+
+    response = _page(client, item, price_min="5", price_max="8,00")
+
+    assert _shown(response) == [81001, 81002, 81003]
+
+
+@pytest.mark.parametrize(
+    ("limits", "expected"),
+    [
+        ({"price_min": "7,50"}, [81001, 81002]),
+        ({"price_max": "7,50"}, [81000, 81001]),
+        ({"price_min": "0", "price_max": "7,50"}, [81000, 81001]),
+    ],
+)
+def test_one_end_alone_is_enough(client, item, searches, limits, expected):
+    searches.pool.extend(_priced(item, "5.00", "7.50", "8.00"))
+
+    assert _shown(_page(client, item, **limits)) == expected
+
+
+def test_the_range_looks_beyond_the_first_page_and_keeps_its_pages_apart(client, item, searches):
+    searches.pool.extend(_priced(item, *(["3.00"] * 30 + ["6.00"] * 25)))
+
+    first = _page(client, item, price_min="5", price_max="7")
+    second = _page(client, item, price_min="5", price_max="7", page="2")
+
+    assert searches.calls[0]["limit"] == views.FILTER_SCAN_CAP
+    assert len(_shown(first)) == 20
+    assert len(_shown(second)) == 5
+    assert not set(_shown(first)) & set(_shown(second))
+    link = _extract_pagination_links(first.content.decode())["Próxima página"]
+    query = parse_qs(urlparse(link).query)
+    assert (query["price_min"], query["price_max"]) == (["5"], ["7"])
+
+
+@pytest.mark.parametrize(
+    ("limits", "notice"),
+    [
+        ({"price_min": "8", "price_max": "5"}, "o menor preço é maior que o maior"),
+        ({"price_min": "abc"}, "use vírgula para os centavos"),
+        ({"price_max": "1.5"}, "use vírgula para os centavos"),
+    ],
+)
+def test_a_range_that_makes_no_sense_is_ignored_and_the_page_says_so(
+    client, item, searches, limits, notice
+):
+    searches.pool.extend(_priced(item, "5.00", "9.00"))
+
+    response = _page(client, item, **limits)
+
+    assert _shown(response) == [81000, 81001]
+    html = response.content.decode()
+    assert "Faixa de preço ignorada" in html
+    assert notice in html
+
+
+def test_the_filters_work_together(client, item, searches):
+    searches.pool.extend(_priced(item, "4.00", "6.00"))
+    searches.pool.extend(
+        _make_candidates(1, start_id=81500, awarded=None, estimated=Decimal("6"), item_id=item.id)
+    )
+
+    response = _page(client, item, awarded_only="1", price_min="5", place="pa")
+
+    assert _shown(response) == [81001]
+    assert searches.calls[-1]["place"].key == "pa"
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"price_min": "50"}, "Nenhum preço na faixa pedida entre os candidatos mais parecidos."),
+        ({"place": "pa-oeste"}, "Nenhum preço candidato encontrado para este item"),
+        (
+            {"price_min": "50", "awarded_only": "1"},
+            "Nenhum preço homologado na faixa pedida entre os candidatos mais parecidos.",
+        ),
+    ],
+)
+def test_an_empty_list_says_which_filter_emptied_it(client, item, searches, params, message):
+    if "place" not in params:
+        searches.pool.extend(_priced(item, "5.00"))
+
+    assert message in _page(client, item, **params).content.decode()
+
+
+def test_the_line_above_the_list_names_the_place(client, item, searches):
+    searches.pool.extend(_priced(item, "5.00", "6.00"))
+
+    html = _page(client, item, place="pa-oeste", price_max="9").content.decode()
+
+    assert "Os 2 preços mais parecidos, na faixa pedida, em compras publicadas no PNCP" in html
+    assert "Localidade: Oeste do Pará (Santarém e Altamira)." in html
+
+
+def test_the_filters_survive_going_back_to_the_text_of_the_item(client, item, searches):
+    html = _page(
+        client, item, query="outra coisa", place="pa", price_min="5", price_max="8"
+    ).content.decode()
+
+    link = re.search(r'query-reset-link">\s*<a href="([^"]+)"', html).group(1)
+    assert parse_qs(urlparse(link.replace("&amp;", "&")).query) == {
+        "place": ["pa"], "price_min": ["5"], "price_max": ["8"],
+    }  # fmt: skip
+    _assert_unique_ids_and_safe_html(html)
+
+
+def test_the_record_of_the_list_says_which_filters_were_on(
+    client, django_user_model, item, searches
+):
+    client.force_login(django_user_model.objects.create_user("servidora-faixa", password="x"))
+    searches.pool.extend(_priced(item, "5.00"))
+
+    _page(client, item)
+    _page(client, item, place="pa-oeste", price_min="1", price_max="9,50")
+    _page(client, item, place="pa-oeste", price_min="1", price_max="9,50")
+
+    assert list(
+        ScreeningPresentation.objects.order_by("id").values_list("place", "price_min", "price_max")
+    ) == [("", None, None), ("pa-oeste", "1", "9.5")]

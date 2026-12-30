@@ -1,16 +1,14 @@
 (function () {
     "use strict";
 
-    var checkbox = document.getElementById("awarded_only");
-    if (!checkbox || !checkbox.form) {
-        return;
-    }
-
-    checkbox.addEventListener("change", function () {
-        if (typeof checkbox.form.requestSubmit === "function") {
-            checkbox.form.requestSubmit();
-        } else {
-            checkbox.form.submit();
-        }
+    // The filters "awarded_only" and "place" search again as soon as they change.
+    document.querySelectorAll("[data-submit-on-change]").forEach(function (field) {
+        field.addEventListener("change", function () {
+            if (typeof field.form.requestSubmit === "function") {
+                field.form.requestSubmit();
+            } else {
+                field.form.submit();
+            }
+        });
     });
 })();

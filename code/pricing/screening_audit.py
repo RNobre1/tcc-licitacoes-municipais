@@ -20,6 +20,7 @@ from pricing.models import (
     ScreeningPresentation,
 )
 from pricing.ranking import comparability_band
+from pricing.screening_filters import NO_FILTERS, ScreeningFilters
 
 
 def canonical_decimal_text(value: Decimal | None) -> str | None:
@@ -70,7 +71,7 @@ def build_presentation_content(
     proximities: dict[int, str],
     partial_corpus_warned: bool,
     start_position: int = 1,
-    awarded_only: bool = False,
+    filters: ScreeningFilters = NO_FILTERS,
 ) -> dict[str, Any]:
     """Return every stored field of a presentation except the instant, the item and the viewer.
 
@@ -99,7 +100,10 @@ def build_presentation_content(
         "corpus_partial_warned": partial_corpus_warned,
         "outcome": str(outcome),
         "pncp_failure_count": pncp_failure_count,
-        "awarded_only": awarded_only,
+        "awarded_only": filters.awarded_only,
+        "place": filters.place.key if filters.place else "",
+        "price_min": canonical_decimal_text(filters.price_min),
+        "price_max": canonical_decimal_text(filters.price_max),
         "candidates": [
             _candidate_entry(position, normalized, proximities[normalized.id])
             for position, normalized in enumerate(

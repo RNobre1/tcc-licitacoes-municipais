@@ -6,6 +6,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
+from django.db.models import Exists, OuterRef
 from qdrant_client import models
 
 from ingestion.units import normalize_unit
@@ -28,11 +29,13 @@ class StructuredFilter:
     """Structured filter for semantic search.
 
     The 12-month date window is mandatory (RN07, docs/requisitos/README.md).
-    State, unit, item_kind, and modality are optional.
+    State, municipality_codes, unit, item_kind, and modality are optional. The municipalities
+    are the ones kept in `PurchaseMunicipality`, so they go together with their state.
     """
 
     date_window: tuple[date, date]
-    state: str | None = None
+    state: str | tuple[str, ...] | None = None
+    municipality_codes: frozenset[int] | None = None
     unit: str | None = None
     item_kind: str | None = None
     modality: list[int | str] | tuple[int | str, ...] | set[int | str] | str | None = None
@@ -50,6 +53,23 @@ class ScoredPublicItem:
 
     def __getitem__(self, index: int) -> Any:
         return (self.item, self.score)[index]
+
+
+def _item_ids_in_municipalities(codes: frozenset[int], window: tuple[date, date]) -> list[int]:
+    """Items of the window bought by units of these municipalities, which the index lacks."""
+    from ingestion.models import PublicItem, PurchaseMunicipality
+
+    purchase = PurchaseMunicipality.objects.filter(
+        municipality_code__in=codes,
+        cnpj=OuterRef("cnpj"),
+        year=OuterRef("year"),
+        purchase_sequence=OuterRef("purchase_sequence"),
+    )
+    return list(
+        PublicItem.objects.filter(Exists(purchase), published_on__range=window).values_list(
+            "pk", flat=True
+        )
+    )
 
 
 def _ensure_modality_filter_supported(client: Any, collection_name: str) -> None:
@@ -113,12 +133,14 @@ def semantic_search(
     if isinstance(structured_filter, StructuredFilter):
         date_window = structured_filter.date_window
         state = structured_filter.state
+        municipality_codes = structured_filter.municipality_codes
         unit = structured_filter.unit
         item_kind = structured_filter.item_kind
         modality = structured_filter.modality
     elif isinstance(structured_filter, dict):
         date_window = structured_filter.get("date_window")
         state = structured_filter.get("state")
+        municipality_codes = structured_filter.get("municipality_codes")
         unit = structured_filter.get("unit")
         item_kind = structured_filter.get("item_kind")
         modality = structured_filter.get("modality")
@@ -184,7 +206,9 @@ def semantic_search(
         must_conditions.append(
             models.FieldCondition(
                 key="state",
-                match=models.MatchValue(value=str(state)),
+                match=models.MatchValue(value=state)
+                if isinstance(state, str)
+                else models.MatchAny(any=list(state)),
             )
         )
 
@@ -212,6 +236,12 @@ def semantic_search(
                 match=models.MatchAny(any=normalized_modality),
             )
         )
+
+    if municipality_codes:
+        item_ids = _item_ids_in_municipalities(municipality_codes, (start_date, end_date))
+        if not item_ids:
+            return []
+        must_conditions.append(models.HasIdCondition(has_id=item_ids))
 
     qdrant_filter = models.Filter(must=must_conditions)
 

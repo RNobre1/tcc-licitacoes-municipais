@@ -17,6 +17,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from ingestion.places import PLACE_GROUPS, Place
 from pricing.models import (
     ESTIMATION_METHOD_CHOICES,
     ItemEstimation,
@@ -63,8 +64,11 @@ from .money import is_estimate_below_centavo
 from .price_age import is_older_than_one_year, resolve_price_age_reference_date
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .screening_audit import change_screening_decision, record_screening_presentation
+from .screening_filters import NO_FILTERS, ScreeningFilters, read_filters
 from .search_outcome import (
+    NO_AWARDED_MATCH_IN_RANGE_MESSAGE,
     NO_AWARDED_MATCH_MESSAGE,
+    NO_MATCH_IN_RANGE_MESSAGE,
     NO_MORE_PAGE_RESULTS_MESSAGE,
     ModelUnavailableError,
     SearchOutcome,
@@ -80,7 +84,7 @@ DEFAULT_MODEL = SYSTEM_EMBEDDING_MODEL.name
 DEFAULT_REVISION = SYSTEM_EMBEDDING_MODEL.revision
 MAX_SCREENING_CANDIDATES = 20
 MAX_SCREENING_PAGES = 5
-AWARDED_FILTER_SCAN_CAP = 200
+FILTER_SCAN_CAP = 200
 MAX_SCREENING_QUERY_LENGTH = 500
 ON_DEMAND_FETCH_MAX_WORKERS = 2
 PAGE_FETCH_BUDGET_SECONDS = 3.0
@@ -128,6 +132,7 @@ def default_search_function(
     query: str,
     date_window: tuple[datetime.date, datetime.date],
     limit: int = MAX_SCREENING_CANDIDATES,
+    place: Place | None = None,
 ):
     """Execute semantic search against Qdrant and PostgreSQL under structured date window."""
     from semantic_index.search import StructuredFilter, semantic_search
@@ -136,7 +141,11 @@ def default_search_function(
         model = get_embedding_model()
     except OSError as exc:
         raise ModelUnavailableError(str(exc)) from exc
-    structured_filter = StructuredFilter(date_window=date_window)
+    structured_filter = StructuredFilter(
+        date_window=date_window,
+        state=place.states if place else None,
+        municipality_codes=place.municipality_codes if place else None,
+    )
     return semantic_search(
         model=model,
         query=query,
@@ -427,29 +436,23 @@ def parse_screening_page(raw_page: str | None) -> int:
     return max(1, min(parsed, MAX_SCREENING_PAGES))
 
 
-def parse_awarded_only(raw_value: str | None) -> bool:
-    """Return True when the awarded-only filter query parameter is enabled."""
-    return (raw_value or "").strip().lower() in {"1", "true", "on", "yes"}
-
-
 def _build_screening_url(
     item_id: int,
     *,
     query: str | None = None,
     is_item_text: bool = True,
     expected_price: Decimal | None = None,
-    awarded_only: bool = False,
+    filters: ScreeningFilters = NO_FILTERS,
     page: int = 1,
 ) -> str:
-    """Build a canonical screening URL preserving active query, price, filter and page."""
+    """Build a canonical screening URL preserving active query, price, filters and page."""
     base = reverse("pricing:screening", args=[item_id])
     params: list[tuple[str, str]] = []
     if query and not is_item_text:
         params.append(("query", query))
     if expected_price is not None:
         params.append(("expected_price", format_decimal(expected_price)))
-    if awarded_only:
-        params.append(("awarded_only", "1"))
+    params.extend(filters.url_params())
     if page > 1:
         params.append(("page", str(page)))
     if not params:
@@ -463,6 +466,7 @@ def search_screening_results(
     search_fn: Any = None,
     limit: int = MAX_SCREENING_CANDIDATES,
     max_limit: int = MAX_SCREENING_CANDIDATES,
+    place: Place | None = None,
 ) -> list[Any]:
     """Run the screening semantic search for a composed query under the mandatory date window.
 
@@ -472,7 +476,9 @@ def search_screening_results(
     fn = search_fn or search_function
     date_window = get_screening_date_window()
     limit = max(0, min(limit, max_limit))
-    return list(fn(query=query, date_window=date_window, limit=limit) or [])[:limit]
+    # Without a place the call is the one whose results were evaluated.
+    inside = {"place": place} if place is not None else {}
+    return list(fn(query=query, date_window=date_window, limit=limit, **inside) or [])[:limit]
 
 
 def screening_pairs(raw_results: list[Any]) -> list[tuple[Any, Any]]:
@@ -489,29 +495,30 @@ def screening_pairs(raw_results: list[Any]) -> list[tuple[Any, Any]]:
 
 
 def _search_pages_after_the_first(
-    query: str, *, search_fn: Any, page_size: int
+    query: str, *, search_fn: Any, page_size: int, place: Place | None
 ) -> list[tuple[Any, Any]]:
     """Every page in one list: the first page as it was shown, and then the rest of a wider search.
 
     Equal descriptions have equal scores, and the index orders a tie differently for each limit.
     With one limit for each page, a price could show up on two pages or on none.
     """
-    first = screening_pairs(search_screening_results(query, search_fn=search_fn, limit=page_size))
+    first = screening_pairs(
+        search_screening_results(query, search_fn=search_fn, limit=page_size, place=place)
+    )
     if len(first) < page_size:
         return first
     last_page_limit = MAX_SCREENING_PAGES * page_size + 1
     wider = screening_pairs(
         search_screening_results(
-            query, search_fn=search_fn, limit=last_page_limit, max_limit=last_page_limit
+            query,
+            search_fn=search_fn,
+            limit=last_page_limit,
+            max_limit=last_page_limit,
+            place=place,
         )
     )
     on_first_page = {public_item.id for public_item, _ in first}
     return first + [pair for pair in wider if pair[0].id not in on_first_page]
-
-
-def _is_awarded_candidate(candidate: Any) -> bool:
-    """Return True when the candidate carries a usable awarded unit price."""
-    return as_candidate(candidate).price_kind == "awarded"
 
 
 def _prefetch_and_fetch_pending_prices(
@@ -656,7 +663,7 @@ def run_screening_search(
     query_override: str | None = None,
     *,
     page: int = 1,
-    awarded_only: bool = False,
+    filters: ScreeningFilters = NO_FILTERS,
 ) -> ScreeningSearchResult:
     """Run screening semantic search, fetch pending PNCP prices, and classify the outcome."""
     if query_override is None:
@@ -675,22 +682,25 @@ def run_screening_search(
     offset = (page - 1) * page_size
 
     try:
-        if awarded_only:
+        if filters.needs_scan:
             extracted = screening_pairs(
                 search_screening_results(
                     query,
                     search_fn=search_fn,
-                    limit=AWARDED_FILTER_SCAN_CAP,
-                    max_limit=AWARDED_FILTER_SCAN_CAP,
+                    limit=FILTER_SCAN_CAP,
+                    max_limit=FILTER_SCAN_CAP,
+                    place=filters.place,
                 )
             )
         elif page == 1:
             extracted = screening_pairs(
-                search_screening_results(query, search_fn=search_fn, limit=page_size)
+                search_screening_results(
+                    query, search_fn=search_fn, limit=page_size, place=filters.place
+                )
             )
         else:
             extracted = _search_pages_after_the_first(
-                query, search_fn=search_fn, page_size=page_size
+                query, search_fn=search_fn, page_size=page_size, place=filters.place
             )
     except Exception as exc:
         logger.warning(
@@ -708,7 +718,7 @@ def run_screening_search(
     had_raw_matches = bool(extracted)
     deadline = time.monotonic() + PAGE_FETCH_BUDGET_SECONDS
 
-    if not awarded_only:
+    if not filters.needs_scan:
         page_slice = extracted[offset : offset + page_size]
         if page == 1:
             has_next_page = (
@@ -720,19 +730,19 @@ def run_screening_search(
         candidates = _materialize_candidates(page_slice, item_id=item.id)
     else:
         # One more than the page needs, to know whether there is a next one.
-        needed_awarded = offset + page_size + 1
-        awarded_pool: list[Any] = []
+        needed = offset + page_size + 1
+        kept: list[Any] = []
         pncp_failed_keys = set()
         chunk_size = max(1, page_size)
         for chunk_start in range(0, len(extracted), chunk_size):
             chunk = extracted[chunk_start : chunk_start + chunk_size]
             pncp_failed_keys.update(_prefetch_and_fetch_pending_prices(chunk, deadline=deadline))
             chunk_candidates = _materialize_candidates(chunk, item_id=item.id)
-            awarded_pool.extend(c for c in chunk_candidates if _is_awarded_candidate(c))
-            if len(awarded_pool) >= needed_awarded:
+            kept.extend(c for c in chunk_candidates if filters.keeps(c))
+            if len(kept) >= needed:
                 break
-        candidates = awarded_pool[offset : offset + page_size]
-        has_next_page = page < MAX_SCREENING_PAGES and len(awarded_pool) > offset + page_size
+        candidates = kept[offset : offset + page_size]
+        has_next_page = page < MAX_SCREENING_PAGES and len(kept) > offset + page_size
 
     ranked = rank_candidates(candidates, expected_price, item.unit)
     outcome = SearchOutcome.FOUND if ranked else SearchOutcome.NO_MATCH
@@ -1486,7 +1496,7 @@ def screening(request, item_id):
     )
 
     current_page = parse_screening_page(request.GET.get("page"))
-    awarded_only = parse_awarded_only(request.GET.get("awarded_only"))
+    filters, price_range_problem = read_filters(request.GET)
     start_position = (current_page - 1) * MAX_SCREENING_CANDIDATES + 1
 
     date_window = get_screening_date_window()
@@ -1498,7 +1508,7 @@ def screening(request, item_id):
         limit=MAX_SCREENING_CANDIDATES,
         query_override=current_query,
         page=current_page,
-        awarded_only=awarded_only,
+        filters=filters,
     )
     record_screening_query(item, current_query, is_item_text=is_item_text)
     candidates = search_result.candidates
@@ -1547,7 +1557,9 @@ def screening(request, item_id):
         index_range,
         candidate_count=len(candidates),
         start_position=start_position,
-        awarded_only=awarded_only,
+        awarded_only=filters.awarded_only,
+        in_range=filters.by_range,
+        place_label=filters.place.label if filters.place else "",
     )
     outcome_message = format_outcome_message(
         outcome,
@@ -1559,10 +1571,16 @@ def screening(request, item_id):
     if outcome == SearchOutcome.NO_MATCH and not candidates and search_result.had_raw_matches:
         if current_page > 1:
             outcome_message = NO_MORE_PAGE_RESULTS_MESSAGE
-        elif awarded_only:
+        elif filters.by_range:
+            outcome_message = (
+                NO_AWARDED_MATCH_IN_RANGE_MESSAGE
+                if filters.awarded_only
+                else NO_MATCH_IN_RANGE_MESSAGE
+            )
+        elif filters.awarded_only:
             outcome_message = NO_AWARDED_MATCH_MESSAGE
     pncp_notice = format_pncp_failure_notice(
-        search_result.pncp_failure_count, awarded_only=awarded_only
+        search_result.pncp_failure_count, awarded_only=filters.awarded_only
     )
     show_partial_corpus_note = bool(
         corpus_info
@@ -1588,7 +1606,7 @@ def screening(request, item_id):
         proximities=proximities,
         partial_corpus_warned=show_partial_corpus_note,
         start_position=start_position,
-        awarded_only=awarded_only,
+        filters=filters,
     )
 
     has_previous_page = current_page > 1
@@ -1599,7 +1617,7 @@ def screening(request, item_id):
             query=current_query,
             is_item_text=is_item_text,
             expected_price=expected_price,
-            awarded_only=awarded_only,
+            filters=filters,
             page=current_page - 1,
         )
         if has_previous_page
@@ -1611,7 +1629,7 @@ def screening(request, item_id):
             query=current_query,
             is_item_text=is_item_text,
             expected_price=expected_price,
-            awarded_only=awarded_only,
+            filters=filters,
             page=current_page + 1,
         )
         if has_next_page
@@ -1620,7 +1638,7 @@ def screening(request, item_id):
     query_reset_url = _build_screening_url(
         item.id,
         expected_price=expected_price,
-        awarded_only=awarded_only,
+        filters=filters,
     )
 
     item_ids = [sibling.id for sibling in procurement.items] if procurement is not None else []
@@ -1658,7 +1676,10 @@ def screening(request, item_id):
             "has_next_page": has_next_page,
             "previous_page_url": previous_page_url,
             "next_page_url": next_page_url,
-            "awarded_only": awarded_only,
+            "awarded_only": filters.awarded_only,
+            "filters": filters,
+            "place_groups": PLACE_GROUPS,
+            "price_range_problem": price_range_problem,
             "query_reset_url": query_reset_url,
         },
     )

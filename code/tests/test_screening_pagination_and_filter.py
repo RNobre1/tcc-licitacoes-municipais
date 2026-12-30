@@ -520,7 +520,7 @@ def test_awarded_only_scans_beyond_first_20_to_fill_page_and_paginates_cleanly(c
 
     res_p1 = client.get(reverse("pricing:screening", args=[item.id]), {"awarded_only": "1"})
     assert res_p1.status_code == 200
-    assert recorded_limits == [views.AWARDED_FILTER_SCAN_CAP]
+    assert recorded_limits == [views.FILTER_SCAN_CAP]
     assert [c.id for c in res_p1.context["candidates"]] == [c.id for c in awarded_25[:20]]
     assert res_p1.context["has_next_page"] is True
     assert res_p1.context["has_previous_page"] is False
