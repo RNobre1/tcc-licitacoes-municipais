@@ -50,6 +50,9 @@ NO_AWARDED_MATCH_IN_RANGE_MESSAGE = (
     "Aumente a faixa ou desmarque o filtro de homologados."
 )
 
+# Some prices are still unknown, so the page cannot say that the range has none.
+NO_KNOWN_MATCH_MESSAGE = "Nenhum dos preços já consultados atende ao filtro."
+
 PNCP_FAILURE_SINGULAR = (
     "Não foi possível consultar o preço homologado de 1 candidato no PNCP agora. "
     "Ele aparece com o preço estimado, que fica fora do cálculo. "

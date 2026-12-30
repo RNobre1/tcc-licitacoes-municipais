@@ -193,14 +193,24 @@ def test_the_migration_fills_the_purchases_already_collected():
             status_code=404,
         )
 
-    with connection.cursor() as cursor:
-        cursor.execute(
-            import_module(
-                "ingestion.migrations.0007_purchase_municipality"
-            ).FILL_FROM_COLLECTED_RECORDS
-        )
+    _fill_from_collected_records()
 
     assert _stored() == {1: PRAINHA, 9: BELEM}
+
+
+def test_the_migration_joins_the_same_purchase_written_in_two_ways():
+    _collect({**_publication(1, code=str(BELEM)), "sequencialCompra": "01"})
+    _collect(_publication(1), minutes=5)
+
+    _fill_from_collected_records()
+
+    assert _stored() == {1: PRAINHA}
+
+
+def _fill_from_collected_records() -> None:
+    migration = import_module("ingestion.migrations.0007_purchase_municipality")
+    with connection.cursor() as cursor:
+        cursor.execute(migration.FILL_FROM_COLLECTED_RECORDS)
 
 
 # ---- The search
@@ -429,6 +439,9 @@ def test_a_price_still_unknown_never_decides_the_range(client, item, searches, m
     assert _shown(response) == []  # the estimate is 28: inside one range and outside the other
     html = response.content.decode()
     assert "Falta consultar no PNCP o resultado de 3 candidatos." in html
+    # Nothing is known about them, so the page does not say that the range has no price.
+    assert "Nenhum dos preços já consultados atende ao filtro." in html
+    assert "Aumente a faixa" not in html
     assert "aparecem com o preço estimado" not in html
 
 

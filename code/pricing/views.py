@@ -68,6 +68,7 @@ from .screening_filters import NO_FILTERS, ScreeningFilters, read_filters
 from .search_outcome import (
     NO_AWARDED_MATCH_IN_RANGE_MESSAGE,
     NO_AWARDED_MATCH_MESSAGE,
+    NO_KNOWN_MATCH_MESSAGE,
     NO_MATCH_IN_RANGE_MESSAGE,
     NO_MORE_PAGE_RESULTS_MESSAGE,
     ModelUnavailableError,
@@ -743,7 +744,8 @@ def run_screening_search(
             chunk = extracted[chunk_start : chunk_start + chunk_size]
             unanswered = _prefetch_and_fetch_pending_prices(chunk, deadline=deadline)
             pncp_failed_keys.update(unanswered)
-            # The estimate of a purchase that has a result is not its price, so it decides nothing.
+            # While PNCP does not answer, the estimate of a purchase that has a result decides
+            # nothing. When it answers without a valid price, the estimate is the price shown.
             answered = [pair for pair in chunk if _pncp_item_key_or_none(pair[0]) not in unanswered]
             chunk_candidates = _materialize_candidates(answered, item_id=item.id)
             kept.extend(c for c in chunk_candidates if filters.keeps(c))
@@ -1579,6 +1581,8 @@ def screening(request, item_id):
     if outcome == SearchOutcome.NO_MATCH and not candidates and search_result.had_raw_matches:
         if current_page > 1:
             outcome_message = NO_MORE_PAGE_RESULTS_MESSAGE
+        elif filters.needs_scan and search_result.pncp_failure_count:
+            outcome_message = NO_KNOWN_MATCH_MESSAGE
         elif filters.by_range:
             outcome_message = (
                 NO_AWARDED_MATCH_IN_RANGE_MESSAGE

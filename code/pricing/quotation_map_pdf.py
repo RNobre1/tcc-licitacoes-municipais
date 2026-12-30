@@ -456,7 +456,7 @@ def _item_view(
         "steps": _step_rows(item, places),
         # The summary has a column for it; without the summary, it goes with the item.
         "share": _share(Decimal(item[k.VALOR_TOTAL]), total)
-        if MapOption.SHARE in options and MapOption.SUMMARY not in options
+        if total > 0 and MapOption.SHARE in options and MapOption.SUMMARY not in options
         else "",
         # Kept whole, an item that does not fit in a page would leave the one before it blank.
         "fits_in_a_page": len(item[k.PRECOS]) <= PRICES_IN_A_PAGE,

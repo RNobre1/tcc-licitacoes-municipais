@@ -242,8 +242,10 @@ def test_a_map_worth_zero_has_no_shares(issue):
     PriceSurvey.close(procurement)
 
     _data, page = issue(procurement, MapOption.SUMMARY, MapOption.SHARE)
+    _data, short = issue(procurement, MapOption.SHARE)
 
     assert re.findall(r'<td class="num share">([^<]+)</td>', page) == ["—"]
+    assert "do total)" not in short
 
 
 def test_a_share_too_small_to_show_is_not_shown_as_nothing(issue):
