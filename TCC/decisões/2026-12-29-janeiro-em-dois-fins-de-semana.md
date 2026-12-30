@@ -81,6 +81,21 @@ A pesquisa está em `docs/pesquisas/desenho-da-medicao-de-janeiro.md`.
    comparável e a razão entre os valores estimados, com o mesmo método nas duas ferramentas. Só
    descrição.
 
+> **Emenda de 30/12, antes do primeiro item da sessão do R3.** A revisão independente do código da
+> análise achou duas lacunas na regra, e o autor as fechou:
+>
+> - **Ponto 8.** A razão entre os valores estimados é a média geométrica das razões de cada item. É a
+>   mesma conta do tempo, e um item caro não decide sozinho. Ela não diz quanto muda o total do
+>   processo. As alternativas eram a razão entre as somas, em que um ou dois itens mandam, e as duas
+>   lado a lado.
+> - **Ponto 5.** Além do sábado e do domingo dos dois fins de semana juntos, o relatório mostra os
+>   quatro dias em separado, sem teste. A regra dos lados opostos de 1 não muda e continua olhando os
+>   dias juntos. Sem isso, um domingo destoante poderia ficar escondido na soma.
+>
+> **Sorteio com dois processos.** Quando o segundo processo completa os 20 itens, os grupos A e B são
+> sorteados dentro de cada processo, para que os dois grupos tenham itens de ambos. O segundo fim de
+> semana não repete processo do primeiro.
+
 ### No dia a dia
 
 Ela usa o sistema se quiser, sem relógio, e o que travar é anotado. O documento oficial continua
@@ -100,7 +115,7 @@ R3. Serve para testar a importação real e comparar o resultado (ponto 8), e n�
 - A C50 e o uso do Mac no horário de trabalho dela (A8) deixam de segurar janeiro.
 - A versão fica congelada até o fim do segundo fim de semana (C47).
 - O texto muda na metodologia e nos limites, e passa a dizer que nada foi medido na rotina.
-- Falta preparar a página do cronômetro para receber os grupos já sorteados, e a análise.
+- A página do cronômetro para os grupos sorteados e a análise foram escritas em 30/12.
 
 ## Critério de revisão
 
