@@ -50,7 +50,7 @@ from pricing.formatting import (
     format_percentage,
 )
 from pricing.issuance import PdfRendererUnavailable
-from pricing.map_charts import CHART_WIDTH, price_strip, share_bars
+from pricing.map_charts import CHART_SIDE, CHART_WIDTH, price_strip, share_bars
 from pricing.map_options import MapOption, read_options
 from pricing.models import ESTIMATION_METHOD_CHOICES
 from pricing.money import format_estimated_money
@@ -65,6 +65,7 @@ TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
 TITLE_LENGTH = 90
+PRICES_IN_A_PAGE = 3
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO: sem valor administrativo"
 _ROUNDING_NOTE = (
     "O valor unitário estimado é {how}, e o valor total do item é esse valor multiplicado pela "
@@ -395,13 +396,15 @@ def _title_of(item: dict[str, Any], options: frozenset[MapOption]) -> str:
 def _share(value: Decimal, total: Decimal) -> str:
     """Part of the total with one decimal; a part too small to show is said to be so."""
     if total <= 0:
-        return NOT_INFORMED
+        return "—"
     percentage = (value / total * 100).quantize(  # rounding-exempt: share of the total, not money
         Decimal("0.1"),
         rounding=ROUND_HALF_UP,  # rounding-exempt: share of the total, not money
     )
     if value > 0 and percentage == 0:
         return "menos de 0,1%"
+    if value < total and percentage == 100:
+        return "mais de 99,9%"
     return f"{format_brazilian_decimal(percentage, min_places=1)}%"
 
 
@@ -421,13 +424,17 @@ def _price_chart(item: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "strip": strip,
         "width": CHART_WIDTH,
+        "low_x": CHART_SIDE,
+        "high_x": CHART_WIDTH - CHART_SIDE,
         "lowest": _money(str(lowest)),
         "highest": _money(str(highest)),
         "some_left": any(not used for _, used in points),
     }
 
 
-def _item_view(item: dict[str, Any], options: frozenset[MapOption]) -> dict[str, Any]:
+def _item_view(
+    item: dict[str, Any], options: frozenset[MapOption], total: Decimal
+) -> dict[str, Any]:
     k = CANONICAL_KEYS
     band = item[k.FAIXA_CRITERIO]
     places = item_display_places(Decimal(entry[k.PRECO_CALCULO]) for entry in item[k.PRECOS])
@@ -447,6 +454,12 @@ def _item_view(item: dict[str, Any], options: frozenset[MapOption]) -> dict[str,
         "prices": [_price_row(entry, sanitized=sanitized) for entry in item[k.PRECOS]],
         "sanitized": sanitized,
         "steps": _step_rows(item, places),
+        # The summary has a column for it; without the summary, it goes with the item.
+        "share": _share(Decimal(item[k.VALOR_TOTAL]), total)
+        if MapOption.SHARE in options and MapOption.SUMMARY not in options
+        else "",
+        # Kept whole, an item that does not fit in a page would leave the one before it blank.
+        "fits_in_a_page": len(item[k.PRECOS]) <= PRICES_IN_A_PAGE,
         "price_chart": _price_chart(item) if MapOption.PRICE_CHART in options else None,
         "count_screening": item[k.CONTAGEM_INICIAL],
         "count_calculation": item[k.CONTAGEM_RESTANTE],
@@ -543,7 +556,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
             for item in payload[k.ITENS]
         ],
         "map_total": _estimated_money(payload[k.VALOR_TOTAL_MAPA]),
-        "items": [_item_view(item, options) for item in payload[k.ITENS]],
+        "items": [_item_view(item, options, total) for item in payload[k.ITENS]],
         "sha256": document.canonical_sha256,
         "form": payload[k.FORMA],
         "form_version": payload[k.VERSAO_FORMA],

@@ -6,11 +6,14 @@ from django.db import migrations, models
 FILL_FROM_COLLECTED_RECORDS = r"""
 INSERT INTO ingestion_purchasemunicipality (cnpj, year, purchase_sequence, municipality_code)
 SELECT DISTINCT ON (cnpj, year, purchase_sequence)
-       cnpj, year, purchase_sequence, municipality_code::integer
+       cnpj,
+       CASE WHEN year ~ '^[0-9]{4}$' THEN year::integer END,
+       CASE WHEN purchase_sequence ~ '^[0-9]{1,9}$' THEN purchase_sequence::integer END,
+       CASE WHEN municipality_code ~ '^[0-9]{7}$' THEN municipality_code::integer END
 FROM (
     SELECT purchase -> 'orgaoEntidade' ->> 'cnpj' AS cnpj,
-           (purchase ->> 'anoCompra')::integer AS year,
-           (purchase ->> 'sequencialCompra')::integer AS purchase_sequence,
+           purchase ->> 'anoCompra' AS year,
+           purchase ->> 'sequencialCompra' AS purchase_sequence,
            purchase -> 'unidadeOrgao' ->> 'codigoIbge' AS municipality_code,
            purchase -> 'unidadeOrgao' ->> 'ufSigla' AS state,
            record.fetched_at,
@@ -23,8 +26,8 @@ FROM (
     WHERE record.endpoint = '/api/consulta/v1/contratacoes/publicacao'
     UNION ALL
     SELECT split_part(record.endpoint, '/', 6),
-           split_part(record.endpoint, '/', 8)::integer,
-           split_part(record.endpoint, '/', 9)::integer,
+           split_part(record.endpoint, '/', 8),
+           split_part(record.endpoint, '/', 9),
            record.payload -> 'unidadeOrgao' ->> 'codigoIbge',
            record.payload -> 'unidadeOrgao' ->> 'ufSigla',
            record.fetched_at,
@@ -32,9 +35,13 @@ FROM (
     FROM ingestion_rawrecord AS record
     WHERE record.endpoint ~ '^/api/consulta/v1/orgaos/[0-9]+/compras/[0-9]+/[0-9]+$'
 ) AS found
+-- A strange record is left out instead of stopping the migration. The planner may run the casts
+-- before the filter, so the subquery keeps text and each cast below is guarded again.
 WHERE state = 'PA'
-  AND municipality_code ~ '^[0-9]{1,9}$'
-  AND cnpj IS NOT NULL AND year IS NOT NULL AND purchase_sequence IS NOT NULL
+  AND length(cnpj) <= 14
+  AND year ~ '^[0-9]{4}$'
+  AND purchase_sequence ~ '^[0-9]{1,9}$'
+  AND municipality_code ~ '^[0-9]{7}$'
 ORDER BY cnpj, year, purchase_sequence, fetched_at DESC, id DESC
 """
 

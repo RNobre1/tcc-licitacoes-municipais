@@ -129,6 +129,15 @@ def test_the_order_of_the_prices_does_not_change_the_result():
     }
 
 
+def test_the_limits_of_very_large_prices_can_be_shown():
+    prices = (Decimal("10000000000000"), Decimal("11000000000000"), Decimal("20000000000000"))
+    (first, *_rest) = sanitize_prices(list(enumerate(prices)))
+
+    lower, upper = first.display_limits(2)
+    assert Decimal("8159096119380") < lower < Decimal("8159096119390")
+    assert upper < prices[2]
+
+
 def test_each_step_keeps_what_the_document_has_to_show():
     first, last = sanitize_prices([(7, Decimal("10")), (8, Decimal("11")), (9, Decimal("20"))])
 

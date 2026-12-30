@@ -12,14 +12,14 @@ from decimal import Decimal
 
 ITEMS_IN_CHART = 10
 CHART_WIDTH = 700
-_SIDE = 40  # room for the labels of the first and last price
+CHART_SIDE = 64  # room for the labels of the first and last price
 
 
 @dataclass(frozen=True)
 class ShareBar:
     label: str
     value: Decimal
-    width: str  # percentage of the longest bar
+    width: str  # percentage of the longest bar; empty for the others together, which have no bar
 
 
 def _measure(length: Decimal) -> str:
@@ -28,17 +28,22 @@ def _measure(length: Decimal) -> str:
 
 
 def share_bars(items: Sequence[tuple[str, Decimal]]) -> list[ShareBar]:
-    """The items of highest value, longest first, and the others together at the end."""
+    """The items of highest value, longest first, and one line with what the others add up to.
+
+    The others have no bar: together they may be longer than any item and would shrink the rest.
+    """
     ordered = sorted(items, key=lambda item: item[1], reverse=True)
+    longest = ordered[0][1] if ordered else Decimal(0)
+    if len(ordered) < 2 or longest <= 0:
+        return []
     shown, rest = ordered[:ITEMS_IN_CHART], ordered[ITEMS_IN_CHART:]
     if len(rest) == 1:
         shown, rest = ordered, []
+    bars = [ShareBar(label, value, _measure(value / longest * 100)) for label, value in shown]
     if rest:
-        shown = [*shown, (f"Outros {len(rest)} itens", sum(value for _, value in rest))]
-    longest = max((value for _, value in shown), default=Decimal(0))
-    if len(ordered) < 2 or longest <= 0:
-        return []
-    return [ShareBar(label, value, _measure(value / longest * 100)) for label, value in shown]
+        together = sum((value for _, value in rest), Decimal(0))
+        bars.append(ShareBar(f"Outros {len(rest)} itens", together, ""))
+    return bars
 
 
 @dataclass(frozen=True)
@@ -64,7 +69,7 @@ def price_strip(prices: Sequence[tuple[Decimal, bool]], estimate: Decimal) -> Pr
     def x(value: Decimal) -> Decimal:
         # The estimate, rounded to the centavo, may fall a little beyond the prices.
         ratio = min(max((value - low) / (high - low), Decimal(0)), Decimal(1))
-        return _SIDE + ratio * (CHART_WIDTH - 2 * _SIDE)
+        return CHART_SIDE + ratio * (CHART_WIDTH - 2 * CHART_SIDE)
 
     return PriceStrip(
         points=tuple(PricePoint(_measure(x(price)), used) for price, used in sorted(prices)),

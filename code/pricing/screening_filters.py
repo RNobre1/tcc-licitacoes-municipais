@@ -11,14 +11,16 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from config.numbers import parse_brazilian_decimal
 from ingestion.places import PLACES, Place
 from pricing.candidates import as_candidate
 from pricing.formatting import format_decimal
-from pricing.ranking import parse_expected_price
 
 _ENABLED = frozenset({"1", "true", "on", "yes"})
 RANGE_NOT_READ = "use vírgula para os centavos e ponto só para milhar, como em 1.234,50"
 RANGE_INVERTED = "o menor preço é maior que o maior"
+RANGE_TOO_LARGE = "o valor é grande demais"
+_LARGEST_LIMIT = Decimal("1e15")
 
 
 @dataclass(frozen=True)
@@ -70,12 +72,12 @@ NO_FILTERS = ScreeningFilters()
 def read_filters(params: Mapping[str, str]) -> tuple[ScreeningFilters, str]:
     """Filters of a request, and why its price range was ignored, if it was."""
     raw_min, raw_max = (params.get(name, "").strip() for name in ("price_min", "price_max"))
-    if not raw_min.strip("0,"):
-        raw_min = ""  # "a partir de 0" is no limit
-    price_min, price_max = parse_expected_price(raw_min), parse_expected_price(raw_max)
+    price_min, price_max = parse_brazilian_decimal(raw_min), parse_brazilian_decimal(raw_max)
     problem = ""
     if (raw_min and price_min is None) or (raw_max and price_max is None):
         problem = RANGE_NOT_READ
+    elif any(limit is not None and limit > _LARGEST_LIMIT for limit in (price_min, price_max)):
+        problem = RANGE_TOO_LARGE
     elif price_min is not None and price_max is not None and price_min > price_max:
         problem = RANGE_INVERTED
     if problem:

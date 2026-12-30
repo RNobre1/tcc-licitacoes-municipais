@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from django.core.cache import cache
 from django.db import connection
 from django.urls import reverse
 from django.utils import timezone
@@ -26,11 +27,12 @@ from ingestion.places import (
 )
 from pricing import views
 from pricing.models import ScreeningPresentation
-from semantic_index.search import StructuredFilter, semantic_search
+from semantic_index.search import ScoredPublicItem, StructuredFilter, semantic_search
 from tests.test_out_of_list_accepted import _assert_unique_ids_and_safe_html, _make_item
 from tests.test_screening_pagination_and_filter import (
     _extract_pagination_links,
     _make_candidates,
+    _make_pending_public_item,
     _stub_corpus,
 )
 
@@ -128,6 +130,27 @@ def test_building_the_items_keeps_the_municipality_of_the_state_only():
     assert _stored() == {1: PRAINHA}
 
 
+@pytest.mark.parametrize("code", ["²", "150600512345678", "15060", "abc", None])
+def test_a_strange_code_does_not_stop_the_build(code):
+    """Only seven plain digits are a municipality; a listing page is one record for many buyers."""
+    _collect(_publication(1, code=code), _publication(2, state="SP", code="²"))
+
+    build_public_items(failed_purchases_file=None)
+
+    assert PublicItem.objects.count() == 2
+    assert _stored() == {}
+
+
+def test_a_purchase_that_leaves_the_state_leaves_the_table():
+    _collect(_publication(1))
+    build_public_items(failed_purchases_file=None)
+    _collect(_publication(1, state="AM", code="1302603"), minutes=5)
+
+    build_public_items(failed_purchases_file=None)
+
+    assert _stored() == {}
+
+
 def test_a_newer_record_corrects_the_municipality():
     _collect(_publication(1, code=str(BELEM)))
     build_public_items(failed_purchases_file=None)
@@ -147,7 +170,22 @@ def test_the_migration_fills_the_purchases_already_collected():
         payload={"unidadeOrgao": {"ufSigla": "PA", "codigoIbge": str(BELEM)}},
         status_code=200,
     )
-    for payload in ({"status": 404, "error": "x"}, {"data": None}, {"data": {}}):
+    strange = [
+        {**_publication(20), **change}
+        for change in (
+            {"anoCompra": ""}, {"anoCompra": 2026.5}, {"sequencialCompra": "1a"},
+            {"sequencialCompra": -1}, {"sequencialCompra": 99999999999},
+            {"orgaoEntidade": {"cnpj": "11.111.111/0001-11"}}, {"orgaoEntidade": None},
+            {"unidadeOrgao": {"ufSigla": "PA", "codigoIbge": "150600512345678"}},
+        )
+    ]  # fmt: skip
+    RawRecord.objects.create(
+        endpoint="/api/consulta/v1/orgaos/11111111000111/compras/2026/99999999999",
+        fetched_at=timezone.now(),
+        payload=_publication(1),
+        status_code=200,
+    )
+    for payload in ({"status": 404}, {"data": None}, {"data": {}}, [1], {"data": strange}):
         RawRecord.objects.create(
             endpoint="/api/consulta/v1/contratacoes/publicacao",
             fetched_at=timezone.now(),
@@ -313,6 +351,9 @@ def test_the_range_keeps_both_ends_and_drops_what_has_no_price(client, item, sea
         ({"price_min": "7,50"}, [81001, 81002]),
         ({"price_max": "7,50"}, [81000, 81001]),
         ({"price_min": "0", "price_max": "7,50"}, [81000, 81001]),
+        ({"price_max": "0"}, []),
+        ({"price_min": "0,00001"}, [81000, 81001, 81002]),
+        ({"price_max": "1.000.000.000,00"}, [81000, 81001, 81002]),
     ],
 )
 def test_one_end_alone_is_enough(client, item, searches, limits, expected):
@@ -342,6 +383,10 @@ def test_the_range_looks_beyond_the_first_page_and_keeps_its_pages_apart(client,
         ({"price_min": "8", "price_max": "5"}, "o menor preço é maior que o maior"),
         ({"price_min": "abc"}, "use vírgula para os centavos"),
         ({"price_max": "1.5"}, "use vírgula para os centavos"),
+        ({"price_min": ","}, "use vírgula para os centavos"),
+        ({"price_min": "-3"}, "use vírgula para os centavos"),
+        ({"price_min": "10", "price_max": "0"}, "o menor preço é maior que o maior"),
+        ({"price_max": "9" * 40}, "o valor é grande demais"),
     ],
 )
 def test_a_range_that_makes_no_sense_is_ignored_and_the_page_says_so(
@@ -355,6 +400,36 @@ def test_a_range_that_makes_no_sense_is_ignored_and_the_page_says_so(
     html = response.content.decode()
     assert "Faixa de preço ignorada" in html
     assert notice in html
+
+
+def test_from_zero_is_a_limit_and_leaves_out_what_has_no_price(client, item, searches):
+    searches.pool.extend(_priced(item, "5.00", None))
+
+    response = _page(client, item, price_min="0")
+
+    assert _shown(response) == [81000]
+    assert 'name="price_min" value="0"' in response.content.decode()
+
+
+@pytest.mark.parametrize("limits", [{"price_max": "10"}, {"price_max": "30"}])
+def test_a_price_still_unknown_never_decides_the_range(client, item, searches, monkeypatch, limits):
+    """The estimate of a purchase that has a result is not its price; PNCP has to answer first."""
+    cache.clear()
+    searches.pool.extend(
+        ScoredPublicItem(item=_make_pending_public_item(82000 + n), score=0.9) for n in range(3)
+    )
+
+    def fail(public_item, timeout=2.0, fetch_fn=None):
+        raise RuntimeError("PNCP unavailable")
+
+    monkeypatch.setattr(views, "fetch_item_results_network", fail)
+
+    response = _page(client, item, **limits)
+
+    assert _shown(response) == []  # the estimate is 28: inside one range and outside the other
+    html = response.content.decode()
+    assert "Falta consultar no PNCP o resultado de 3 candidatos." in html
+    assert "aparecem com o preço estimado" not in html
 
 
 def test_the_filters_work_together(client, item, searches):

@@ -52,7 +52,9 @@ th, td {
 }
 /* Identifiers (CNPJ, Número de controle) never break; the link may break inside its token. */
 .tok { overflow-wrap: anywhere; hyphens: manual; }
-table.prices { table-layout: fixed; }
+/* Fixed columns, and words that may break anywhere: a name without spaces never leaves the page. */
+table.prices, table.summary, table.value-chart { table-layout: fixed; }
+h2, p, dd, table.summary td, .chart-label { overflow-wrap: anywhere; }
 table.prices th, table.prices td { padding: 1pt 2.5pt; font-size: 8pt; line-height: 1.2; }
 .nowrap { white-space: nowrap; }
 .method { border: 0.5pt solid #000; background: #F2EEE3; padding: 4pt 6pt; margin: 5pt 0 7pt 0; }
@@ -65,11 +67,11 @@ td.num { white-space: nowrap; }
 .sec { break-before: auto; }
 .muted { font-size: 8.5pt; }
 .item h2 { margin-top: 8pt; }
-/* An item stays whole in a page when it fits. When it does not, WeasyPrint only keeps each price
-   whole if nothing else around the table asks to stay together, so no other rule is set here. */
-.item { break-inside: avoid; }
-.new-page { break-before: page; }
-.new-page.first { break-before: auto; }
+/* An item stays whole in a page when it fits, and starts a page when it does not. WeasyPrint only
+   keeps each price whole if nothing else around the table asks to stay together, so no other rule
+   is set here. */
+.item.whole { break-inside: avoid; }
+.item.new-page { break-before: page; }
 .organization { font-size: 11pt; }
 .value-chart { border-collapse: separate; border-spacing: 0 2pt; }
 .value-chart td { border: 0; padding: 0 4pt; vertical-align: middle; }
@@ -114,7 +116,10 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 
 {% if shows.summary %}
 <h2>2. Quadro-resumo</h2>
-<table>
+<table class="summary">
+  <colgroup>
+    <col style="width: 4%"><col><col style="width: 9%"><col style="width: 11%"><col style="width: 8%"><col style="width: 12%"><col style="width: 13%">{% if shows.share %}<col style="width: 10%">{% endif %}
+  </colgroup>
   <thead>
     <tr>
       <th>Nº</th><th>Item</th><th class="num">Quantidade</th><th>Unidade</th>
@@ -133,7 +138,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
       {% if shows.share %}<td class="num share">{{ row.share }}</td>{% endif %}
     </tr>
   {% endfor %}
-    <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ map_total }}</th>{% if shows.share %}<th></th>{% endif %}</tr>
+    <tr><th colspan="6">Valor total do mapa</th><th class="num nowrap">{{ map_total }}</th>{% if shows.share %}<th></th>{% endif %}</tr>
   </tbody>
 </table>
 {% endif %}
@@ -142,18 +147,18 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   {% if shows.summary %}<h3>Itens de maior valor</h3>{% else %}<h2>2. Itens de maior valor</h2>{% endif %}
   <table class="value-chart">
     {% for bar in value_bars %}
-    <tr><td class="chart-label">{{ bar.label }}</td><td class="chart-bar"><div><span style="width: {{ bar.width }}%"></span>{{ bar.share }}</div></td></tr>
+    <tr><td class="chart-label">{{ bar.label }}</td><td class="chart-bar"><div>{% if bar.width %}<span style="width: {{ bar.width }}%"></span>{% endif %}{{ bar.share }}</div></td></tr>
     {% endfor %}
   </table>
 </div>
 {% endif %}
 
-<h2>{{ items_section }}. Itens</h2>
 {% for item in items %}
-<div class="item{% if shows.page_per_item and not forloop.first %} new-page{% endif %}{% if shows.page_per_item and forloop.first %} new-page first{% endif %}">
-  <h2>{{ items_section }}.{{ item.number }} Item {{ item.number }}: {{ item.name }}</h2>
+<div class="item {% if shows.page_per_item or not item.fits_in_a_page %}new-page{% else %}whole{% endif %}">
+  {% if forloop.first %}<h2>{{ items_section }}. Itens</h2>
+  {% endif %}  <h2>{{ items_section }}.{{ item.number }} Item {{ item.number }}: {{ item.name }}</h2>
   {% if shows.specification %}<p>{{ item.description }}</p>{% endif %}
-  <p class="muted">Quantidade {{ item.quantity }} {{ item.unit }}. Valor unitário estimado {{ item.estimated_unit_value }}; valor total {{ item.total_value }}.{% if item.department_shares %} Quantidade de cada secretaria: {{ item.department_shares }}.{% endif %}</p>
+  <p class="muted">Quantidade {{ item.quantity }} {{ item.unit }}. Valor unitário estimado {{ item.estimated_unit_value }}; valor total {{ item.total_value }}{% if item.share %} ({{ item.share }} do total){% endif %}.{% if item.department_shares %} Quantidade de cada secretaria: {{ item.department_shares }}.{% endif %}</p>
 
   <table class="prices">
     <colgroup>
@@ -211,8 +216,8 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     <line x1="{{ chart.strip.estimate_x }}" x2="{{ chart.strip.estimate_x }}" y1="3" y2="37" stroke="#000" stroke-width="1.2" stroke-dasharray="5 3"/>
     <text x="{{ chart.strip.estimate_x }}" y="10" dx="{% if chart.strip.estimate_on_right %}-4{% else %}4{% endif %}" text-anchor="{% if chart.strip.estimate_on_right %}end{% else %}start{% endif %}" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">valor estimado {{ item.estimated_unit_value }}</text>
     {% for point in chart.strip.points %}<circle class="{% if point.used %}used{% else %}left{% endif %}" cx="{{ point.x }}" cy="28" r="4.5" stroke-width="1.6"{% if point.used %} fill="#103F4C" stroke="#fff"{% else %} fill="#fff" stroke="#103F4C"{% endif %}/>{% endfor %}
-    <text x="40" y="45" text-anchor="middle" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">{{ chart.lowest }}</text>
-    <text x="{{ chart.width|add:-40 }}" y="45" text-anchor="middle" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">{{ chart.highest }}</text>
+    <text x="{{ chart.low_x }}" y="45" text-anchor="middle" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">{{ chart.lowest }}</text>
+    <text x="{{ chart.high_x }}" y="45" text-anchor="middle" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">{{ chart.highest }}</text>
   </svg>
   {% if chart.some_left %}<p class="muted">Ponto cheio: preço no cálculo. Ponto vazio: preço retirado.</p>{% endif %}
   {% endwith %}{% endif %}

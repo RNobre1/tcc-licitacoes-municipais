@@ -898,7 +898,7 @@ def test_switching_estimate_rounding_to_round_down_updates_every_surface(
         "Valor unitário estimado R$ 10,01; valor total R$ 25,02.",
         "Valor unitário estimado R$ 20,01; valor total R$ 50,02.",
         "Valor unitário estimado R$ 30,01; valor total R$ 75,02.",
-        'Valor total do mapa</th><th class="num">R$ 150,06</th>',
+        'Valor total do mapa</th><th class="num nowrap">R$ 150,06</th>',
         "<dt>Média</dt><dd>R$ 10,01</dd>",
         "<dt>Mediana</dt><dd>R$ 10,01</dd>",
         "<dt>Média</dt><dd>R$ 20,01</dd>",

@@ -224,6 +224,11 @@ def _pncp_item_key(public_item: Any) -> Any:
     return public_item.pk if public_item.pk is not None else id(public_item)
 
 
+def _pncp_item_key_or_none(candidate: Any) -> Any:
+    """Key of a public item; a demonstration candidate has none, and nothing to look up."""
+    return _pncp_item_key(candidate) if hasattr(candidate, "pk") else None
+
+
 def _invalidate_corpus_index_cache() -> None:
     from django.core.cache import cache
 
@@ -736,8 +741,11 @@ def run_screening_search(
         chunk_size = max(1, page_size)
         for chunk_start in range(0, len(extracted), chunk_size):
             chunk = extracted[chunk_start : chunk_start + chunk_size]
-            pncp_failed_keys.update(_prefetch_and_fetch_pending_prices(chunk, deadline=deadline))
-            chunk_candidates = _materialize_candidates(chunk, item_id=item.id)
+            unanswered = _prefetch_and_fetch_pending_prices(chunk, deadline=deadline)
+            pncp_failed_keys.update(unanswered)
+            # The estimate of a purchase that has a result is not its price, so it decides nothing.
+            answered = [pair for pair in chunk if _pncp_item_key_or_none(pair[0]) not in unanswered]
+            chunk_candidates = _materialize_candidates(answered, item_id=item.id)
             kept.extend(c for c in chunk_candidates if filters.keeps(c))
             if len(kept) >= needed:
                 break
@@ -1580,7 +1588,7 @@ def screening(request, item_id):
         elif filters.awarded_only:
             outcome_message = NO_AWARDED_MATCH_MESSAGE
     pncp_notice = format_pncp_failure_notice(
-        search_result.pncp_failure_count, awarded_only=filters.awarded_only
+        search_result.pncp_failure_count, filtered=filters.needs_scan
     )
     show_partial_corpus_note = bool(
         corpus_info

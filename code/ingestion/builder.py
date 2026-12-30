@@ -38,6 +38,9 @@ DEFAULT_FAILED_PURCHASES_FILE = (
     Path.home() / ".local" / "state" / "preparatory-phase-support" / "build_failed_purchases.jsonl"
 )
 
+# Seven plain digits; `str.isdigit` would also take "²" and other scripts.
+_MUNICIPALITY_CODE = re.compile(r"[0-9]{7}")
+
 logger = logging.getLogger(__name__)
 
 
@@ -119,7 +122,23 @@ def _municipality_code(buying_unit: Any) -> int | None:
     """IBGE code of the municipality of a buying unit, or None when the record has none."""
     raw = buying_unit.get("codigoIbge") if isinstance(buying_unit, dict) else None
     text = str(raw or "").strip()
-    return int(text) if text.isdigit() else None
+    return int(text) if _MUNICIPALITY_CODE.fullmatch(text) else None
+
+
+def _keep_municipality(purchase_key: tuple[str, int, int], pub: _PubMetadata) -> None:
+    """Keep where the purchase was made, or forget it when the newest record no longer says."""
+    cnpj, year, sequence = purchase_key
+    if pub.state == HOME_STATE and pub.municipality_code is not None:
+        PurchaseMunicipality.objects.update_or_create(
+            cnpj=cnpj,
+            year=year,
+            purchase_sequence=sequence,
+            defaults={"municipality_code": pub.municipality_code},
+        )
+    else:
+        PurchaseMunicipality.objects.filter(
+            cnpj=cnpj, year=year, purchase_sequence=sequence
+        ).delete()
 
 
 def _parse_date(val: date | str | None) -> date | None:
@@ -414,13 +433,7 @@ def build_public_items(
                 return
 
             with transaction.atomic():
-                if pub.state == HOME_STATE and pub.municipality_code is not None:
-                    PurchaseMunicipality.objects.update_or_create(
-                        cnpj=cnpj,
-                        year=ano,
-                        purchase_sequence=seq,
-                        defaults={"municipality_code": pub.municipality_code},
-                    )
+                _keep_municipality(purchase_key, pub)
                 existing = {
                     it.item_number: it
                     for it in PublicItem.objects.filter(cnpj=cnpj, year=ano, purchase_sequence=seq)

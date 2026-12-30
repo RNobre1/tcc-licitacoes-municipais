@@ -225,13 +225,37 @@ def test_the_share_of_each_item_is_in_the_summary(issue):
     assert "% do total" not in without
 
 
+def test_the_share_goes_with_the_item_when_there_is_no_summary(issue):
+    procurement = closed_procurement(prices=("10.00", "10.00", "10.00"))
+    _add_item(procurement, "Item fictício 2", "30", "10.00")
+
+    _data, page = issue(procurement, MapOption.SHARE)
+    _data, without = issue(procurement)
+
+    assert re.findall(r"valor total R\$ [\d.,]+ \(([^)]+) do total\)", page) == ["25,0%", "75,0%"]
+    assert "do total)" not in without
+
+
+def test_a_map_worth_zero_has_no_shares(issue):
+    procurement = closed_procurement(prices=("0.01", "0.01", "0.01"))
+    procurement.requested_items.update(quantity=Decimal("0.2"))
+    PriceSurvey.close(procurement)
+
+    _data, page = issue(procurement, MapOption.SUMMARY, MapOption.SHARE)
+
+    assert re.findall(r'<td class="num share">([^<]+)</td>', page) == ["—"]
+
+
 def test_a_share_too_small_to_show_is_not_shown_as_nothing(issue):
     procurement = closed_procurement(prices=("10.00", "10.00", "10.00"))
     _add_item(procurement, "Item fictício 2", "90000", "10.00")
 
     _data, page = issue(procurement, MapOption.SUMMARY, MapOption.SHARE)
 
-    assert re.findall(r'<td class="num share">([^<]+)</td>', page) == ["menos de 0,1%", "100,0%"]
+    assert re.findall(r'<td class="num share">([^<]+)</td>', page) == [
+        "menos de 0,1%",
+        "mais de 99,9%",
+    ]
 
 
 def test_the_chart_orders_the_items_and_joins_the_small_ones(issue):
@@ -248,8 +272,9 @@ def test_the_chart_orders_the_items_and_joins_the_small_ones(issue):
     assert labels[10] == "Outros 3 itens"
     assert len(labels) == 11
     widths = [float(w) for w in re.findall(r"width: ([\d.]+)%", chart)]
+    assert len(widths) == 10  # the others together have a number and no bar
     assert widths[0] == 100
-    assert widths[:10] == sorted(widths[:10], reverse=True)
+    assert widths == sorted(widths, reverse=True)
 
 
 def test_a_chart_of_a_single_item_is_left_out(issue):
@@ -275,6 +300,18 @@ def test_the_chart_of_an_item_shows_the_prices_that_left(issue):
     assert "valor estimado R$ 10,50" in chart
     xs = [float(x) for x in re.findall(r'<circle[^>]*cx="([\d.]+)"', chart)]
     assert xs == sorted(xs) and xs[0] > 0 and xs[-1] < 700
+
+
+def test_an_item_that_does_not_fit_in_a_page_starts_a_new_one(issue):
+    """Kept whole, it would leave the page before it blank; the title goes with the first item."""
+    many = tuple(f"{10 + n / 10:.2f}" for n in range(12))
+    first, second = closed_procurement(prices=many), closed_procurement()
+
+    _data, long_item = issue(first)
+    _data, short_item = issue(second)
+
+    assert re.search(r'<div class="item new-page"> <h2>\d\. Itens</h2>', long_item)
+    assert re.search(r'<div class="item whole"> <h2>\d\. Itens</h2>', short_item)
 
 
 def test_a_long_name_is_cut_only_when_the_specification_follows(issue):

@@ -7,6 +7,7 @@ from decimal import (
     ROUND_CEILING,  # rounding-exempt: inward lower band bound
     ROUND_FLOOR,  # rounding-exempt: inward upper band bound
     Decimal,
+    localcontext,
 )
 from enum import StrEnum
 from fractions import Fraction
@@ -158,11 +159,15 @@ class SanitizationStep:
         A price is never negative, and neither is the low limit shown. The last digits of the
         square root are noise, and must not push a limit that is on the grid to the next step.
         """
-        lower, upper = (
-            bound.quantize(_LIMIT_NOISE)  # rounding-exempt: noise of the square root
-            for bound in (max(self.lower, Decimal(0)), self.upper)
-        )
-        return _quantize_displayed_lower(lower, places), _quantize_displayed_upper(upper, places)
+        with localcontext(prec=60):  # room for the largest price a record may have
+            lower, upper = (
+                bound.quantize(_LIMIT_NOISE)  # rounding-exempt: noise of the square root
+                for bound in (max(self.lower, Decimal(0)), self.upper)
+            )
+            return (
+                _quantize_displayed_lower(lower, places),
+                _quantize_displayed_upper(upper, places),
+            )
 
 
 @dataclass(frozen=True)

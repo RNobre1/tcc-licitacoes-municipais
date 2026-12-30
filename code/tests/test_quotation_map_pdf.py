@@ -578,7 +578,9 @@ def test_items_start_under_a_section_title_after_the_summary(issuer, monkeypatch
 
     html = captured[-1]
     title = html.index("<h2>3. Itens</h2>")
-    assert html.index("<h2>2. Quadro-resumo</h2>") < title < html.index('<div class="item">')
+    assert html.index("<h2>2. Quadro-resumo</h2>") < title < html.index("<h2>3.1 Item 1")
+    # Inside the first item, so that the title never stays alone in a page.
+    assert html.index('<div class="item whole">') < title
 
 
 def test_price_counts_say_what_entered_the_calculation(issuer, monkeypatch):
@@ -677,19 +679,22 @@ def test_a_price_table_never_starts_at_the_foot_of_a_page_without_a_price(issuer
     """A title and a header alone at the foot of the page would point to an empty table."""
     captured = _capture_html(monkeypatch)
     _issue_real(closed_procurement(), issuer)
-    one_item = (
-        '<div class="item">'
-        + captured[-1].split('<div class="item">', 1)[1].split("<h2>4. Verificação", 1)[0]
-    )
-    before, after = captured[-1].split(one_item, 1)
+    opening = '<div class="item whole">'
+    body, _, ending = captured[-1].partition(opening)[2].partition('<div class="memory">\n<h2>')
+    one_item, before, after = opening + body, captured[-1].partition(opening)[0], ending
 
     for spacing in range(0, 170, 10):
         spacer = f'<div style="height: {spacing}mm"></div>'
-        pages = _page_texts(before + one_item + spacer + one_item + after)
+        rest = '<div class="memory">\n<h2>' + after
+        pages = _page_texts(before + one_item + spacer + one_item + rest)
         for page in pages:
             # The texts of a page come in reverse order, so the last table of the page comes first.
             below, title, _above = page.partition("Preços do cálculo")
             assert not title or "Número de controle" in below, f"empty table with {spacing} mm"
+            # Each price opens with the buyer and closes with the date of the lookup.
+            assert page.count("Prefeitura Fictícia A") == page.count("Consultado em"), (
+                f"price cut in two with {spacing} mm"
+            )
 
 
 def test_mean_median_and_minimum_are_rounded_to_the_item_places_with_one_note(issuer, monkeypatch):
