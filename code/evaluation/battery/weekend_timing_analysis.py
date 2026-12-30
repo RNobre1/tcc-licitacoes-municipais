@@ -22,6 +22,7 @@ from evaluation.battery.timing_session_analysis import (
     _load_and_validate_plan,
 )
 from evaluation.battery.timing_session_page import validate_repo_output_privacy
+from evaluation.battery.weekend_timing_draw import normalize_procurement_name
 from evaluation.files import atomic_write_json, file_sha256
 
 
@@ -112,11 +113,11 @@ def _load_weekend_exports(
         msg = str(exc)
         if "plan_sha256" in msg and "differs" in msg:
             raise ValueError(
-                f"Recusado em {day_label} do fim de semana {weekend_number}: a exportação tem "
+                f"Recusado no {day_label} do fim de semana {weekend_number}: a exportação tem "
                 f"plan_sha256 diferente do plano esperado ({msg})."
             ) from exc
         raise ValueError(
-            f"Exportação inválida em {day_label} do fim de semana {weekend_number}: {msg}"
+            f"Exportação inválida no {day_label} do fim de semana {weekend_number}: {msg}"
         ) from exc
 
 
@@ -453,7 +454,11 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
             if excluded == 1
             else f"Itens que saíram da conta: {excluded}"
         )
+        sat_only_cnt = int(reasons["missing_sunday"])
+        sun_only_cnt = int(reasons["missing_saturday"])
         both_cnt = int(reasons["missing_both"])
+        sat_only_label = "feito só no sábado" if sat_only_cnt == 1 else "feitos só no sábado"
+        sun_only_label = "feito só no domingo" if sun_only_cnt == 1 else "feitos só no domingo"
         both_label = "faltou nos dois dias" if both_cnt == 1 else "faltaram nos dois dias"
         tail = (
             "Todos os números abaixo usam apenas esse item pareado."
@@ -462,8 +467,8 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
         )
         lines.append(
             f"{excl_head} "
-            f"(Feitos só no sábado: {reasons['missing_sunday']}; "
-            f"Feitos só no domingo: {reasons['missing_saturday']}; "
+            f"({sat_only_label}: {sat_only_cnt}; "
+            f"{sun_only_label}: {sun_only_cnt}; "
             f"{both_label}: {both_cnt}). {tail}"
         )
     else:
@@ -627,7 +632,7 @@ def analyze_weekends(
         )
 
     seen_weekend_nums: set[int] = set()
-    seen_procs: set[str] = set()
+    seen_procs_by_norm: dict[str, str] = {}
     all_planned_keys: set[tuple[str, str]] = set()
     all_paired_keys: set[tuple[str, str]] = set()
 
@@ -652,7 +657,7 @@ def analyze_weekends(
     second_day_sys_logs: list[float] = []
     second_day_cur_logs: list[float] = []
 
-    for w_inp in sorted(weekends, key=lambda w: w.weekend_number):
+    for w_idx, w_inp in enumerate(sorted(weekends, key=lambda w: w.weekend_number)):
         if w_inp.weekend_number in seen_weekend_nums:
             raise ValueError(f"Número de fim de semana duplicado: {w_inp.weekend_number}.")
         seen_weekend_nums.add(w_inp.weekend_number)
@@ -676,15 +681,23 @@ def analyze_weekends(
             weekend_number=w_inp.weekend_number,
         )
 
-        w_procs = {proc for proc, _ in sat_by_key}
-        overlap = seen_procs & w_procs
-        if overlap:
+        w_procs_by_norm: dict[str, str] = {}
+        for proc, _ in sat_by_key:
+            w_procs_by_norm.setdefault(normalize_procurement_name(proc), proc)
+        overlap_norm = set(seen_procs_by_norm) & set(w_procs_by_norm)
+        if overlap_norm:
+            overlap_labels = sorted(
+                w_procs_by_norm[k]
+                if w_procs_by_norm[k] == seen_procs_by_norm[k]
+                else f"{seen_procs_by_norm[k]} / {w_procs_by_norm[k]}"
+                for k in overlap_norm
+            )
             raise ValueError(
                 "Os fins de semana devem usar contratações diferentes; repetidas: "
-                + ", ".join(sorted(overlap))
+                + ", ".join(overlap_labels)
                 + "."
             )
-        seen_procs.update(w_procs)
+        seen_procs_by_norm.update(w_procs_by_norm)
 
         sat_records, sat_exp_prov = _load_weekend_exports(
             w_inp.saturday_export_paths,
@@ -754,12 +767,24 @@ def analyze_weekends(
         if not contrasts_b:
             empty_groups.append("grupo B")
         if empty_groups:
-            groups_str = " e ".join(empty_groups)
+            if len(empty_groups) == 2:
+                empty_clause = "o grupo A e o grupo B ficaram vazios"
+            else:
+                empty_clause = f"o {empty_groups[0]} ficou vazio"
+            if len(weekends) == 1:
+                way_out = "Com apenas 1 fim de semana, não há o que analisar."
+            elif w_idx == 0:
+                way_out = (
+                    f"A análise pode rodar sem o fim de semana {w_inp.weekend_number}: "
+                    "passe os arquivos do 2º fim de semana nas opções do 1º (--w1-*)."
+                )
+            else:
+                way_out = f"A análise pode rodar sem o fim de semana {w_inp.weekend_number}."
             raise ValueError(
                 f"Não é possível calcular: no fim de semana {w_inp.weekend_number}, "
-                f"o {groups_str} ficou vazio (0 itens pareados; "
+                f"{empty_clause} (0 itens pareados; "
                 f"grupo A = {len(contrasts_a)}, grupo B = {len(contrasts_b)}). "
-                f"A análise pode rodar sem o fim de semana {w_inp.weekend_number}."
+                f"{way_out}"
             )
 
         mean_a = math.fsum(contrasts_a) / len(contrasts_a)

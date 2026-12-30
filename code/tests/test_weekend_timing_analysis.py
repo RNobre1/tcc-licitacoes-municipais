@@ -225,8 +225,7 @@ def test_hand_worked_two_weekends_unbalanced_cells_and_day_identity(tmp_path: Pa
     txt = out_txt.read_text(encoding="utf-8")
     assert "0,80" in txt or "0.80" in txt
     assert "sem veredito" in txt.lower()
-    assert "Feitos só no sábado: 1" in txt
-    assert "Feitos só no domingo: 1" in txt
+    assert "(feito só no sábado: 1; feito só no domingo: 1;" in txt
     assert "cada ferramenta avaliou itens diferentes" not in txt.lower()
     assert "não são os da outra" in txt.lower()
     assert "compara itens diferentes" in txt.lower()
@@ -522,8 +521,7 @@ def test_portuguese_singular_plural_and_long_items_item_and_day_wording(tmp_path
     assert res["warnings"]["long_items_count"] == 2
     txt = out_txt.read_text(encoding="utf-8")
     assert "Item que saiu da conta: 1" in txt
-    assert "Feitos só no sábado: 0" in txt
-    assert "Feitos só no domingo: 1" in txt
+    assert "(feitos só no sábado: 0; feito só no domingo: 1;" in txt
     assert "sobre 1 item com ambos os valores" in txt
     assert "mesmo peso" in txt.lower()
     assert "total da contratação" in txt.lower()
@@ -556,8 +554,8 @@ def test_refuses_real_rehearsal_page_export_empty_cell_overlap_and_privacy(tmp_p
     sat_exp = _write_day_export(tmp_path / "sat.json", plan=sat)
     sun_exp = _write_day_export(tmp_path / "sun.json", plan=sun)
 
-    # 1. Passing Saturday export in Sunday (wrong plan_sha256, non-rehearsal)
-    with pytest.raises(ValueError, match="plan_sha256"):
+    # 1. Passing Saturday export in Sunday (wrong plan_sha256, non-rehearsal, "no domingo")
+    with pytest.raises(ValueError, match=r"no domingo.*plan_sha256"):
         analyze_weekends([WeekendInput(1, sat_p, (sat_exp,), sun_p, (sat_exp,))])
 
     # 2. Realistic rehearsal export built with build_timing_session_page(..., rehearsal=True)
@@ -588,8 +586,9 @@ def test_refuses_real_rehearsal_page_export_empty_cell_overlap_and_privacy(tmp_p
         analyze_weekends([WeekendInput(1, tampered_p, (sat_exp,), sun_p, (sun_exp,))])
 
     # 4. Overlapping procurement between Weekend 1 and Weekend 2 refused in Portuguese
+    #    including case/whitespace differences (" proc-1  ")
     sat2_p, sun2_p, sat2, sun2 = _make_weekend_plan_pair(
-        tmp_path, subdir="w1_dup", proc="PROC-1", items_count=4, seed=2
+        tmp_path, subdir="w1_dup", proc=" proc-1  ", items_count=4, seed=2
     )
     sat2_exp = _write_day_export(tmp_path / "sat2.json", plan=sat2)
     sun2_exp = _write_day_export(tmp_path / "sun2.json", plan=sun2)
@@ -613,6 +612,29 @@ def test_refuses_real_rehearsal_page_export_empty_cell_overlap_and_privacy(tmp_p
             [
                 WeekendInput(1, sat_p, (sat_exp,), sun_p, (sun_exp,)),
                 WeekendInput(2, w2_sat_p, (w2_sat_exp,), w2_sun_p, (w2_sun_exp,)),
+            ]
+        )
+
+    # 5b. Single weekend with empty group does NOT suggest running without it
+    with pytest.raises(ValueError, match="não há o que analisar") as single_empty_exc:
+        analyze_weekends([WeekendInput(1, w2_sat_p, (w2_sat_exp,), w2_sun_p, (w2_sun_exp,))])
+    assert "sem o fim de semana" not in str(single_empty_exc.value).lower()
+
+    # 5c. Both groups empty -> plural & article ("o grupo A e o grupo B ficaram vazios")
+    #     and when first of two weekends is empty, says 2nd goes in options of 1st
+    w2_sun_all_skip = _write_day_export(
+        tmp_path / "w2_empty_both.json",
+        plan=w2_sun,
+        skip_keys={(it["procurement"], it["item"]) for it in w2_sun["items"]},
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"o grupo A e o grupo B ficaram vazios.*opções do 1º|--w1-\*",
+    ):
+        analyze_weekends(
+            [
+                WeekendInput(1, w2_sat_p, (w2_sat_exp,), w2_sun_p, (w2_sun_all_skip,)),
+                WeekendInput(2, sat_p, (sat_exp,), sun_p, (sun_exp,)),
             ]
         )
 

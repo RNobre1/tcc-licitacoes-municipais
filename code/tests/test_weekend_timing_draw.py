@@ -252,6 +252,31 @@ def test_draw_refuses_fewer_than_20_by_default_and_writes_nothing_until_allow_fe
     _assert_alternating_blocks_max_three(sat)
     _assert_alternating_blocks_max_three(sun)
 
+    # Real draw with --sample-size < 20 must also mark in output and summary that it is below 20
+    items25 = _make_items("PROC-SS", 25)
+    in25 = tmp_path / "full25.json"
+    in25.write_text(json.dumps(items25), encoding="utf-8")
+    out_ss = tmp_path / "sample_size_12"
+    stdout_ss = StringIO()
+    call_command(
+        "draw_weekend_items",
+        str(in25),
+        output_dir=str(out_ss),
+        seed=55,
+        first_weekend=True,
+        sample_size=12,
+        stdout=stdout_ss,
+    )
+    sum_ss = json.loads((out_ss / "plano-fim-de-semana.json").read_text(encoding="utf-8"))
+    assert sum_ss["drawn_count"] == 12
+    assert sum_ss["target_size"] == 12
+    assert sum_ss["rule_target_size"] == 20
+    assert sum_ss["below_rule_target"] is True
+    assert sum_ss["missing_for_rule_target"] == 8
+    assert "12" in stdout_ss.getvalue() and "20" in stdout_ss.getvalue()
+    assert "regra" in stdout_ss.getvalue().lower()
+    assert "abaixo" in stdout_ss.getvalue().lower()
+
 
 def test_day_first_condition_matches_first_block_including_review_seven_item_case():
     from evaluation.battery.weekend_timing_draw import draw_weekend_items
@@ -349,6 +374,71 @@ def test_weekend_flag_exclusivity_and_previous_plan_refuses_repeated_procurement
     w2_summary = json.loads((w2_ok_dir / "plano-fim-de-semana.json").read_text(encoding="utf-8"))
     assert w2_summary["first_weekend"] is False
     assert w2_summary["previous_plan_sha256"] == prev_plan["plan_sha256"]
+
+    # Case/whitespace variants against --previous-plan must be refused before writing
+    for variant in ("proc-w1-b", " PROC-W1-B ", "PROC-W1-B  "):
+        w2_var_in = tmp_path / f"w2_var_{abs(hash(variant))}.json"
+        w2_var_in.write_text(
+            json.dumps(_make_items("PROC-W2-VAR", 12) + _make_items(variant, 10)),
+            encoding="utf-8",
+        )
+        w2_var_dir = tmp_path / f"w2_var_out_{abs(hash(variant))}"
+        with pytest.raises(CommandError, match="repetida|já usada"):
+            call_command(
+                "draw_weekend_items",
+                str(w2_var_in),
+                output_dir=str(w2_var_dir),
+                seed=21,
+                previous_plan=str(prev_plan_path),
+            )
+        assert not w2_var_dir.exists()
+
+    # R3 session plan passed to --previous-plan must be refused in Portuguese
+    from evaluation.battery.timing_session_page import create_timing_session_plan
+
+    r3_raw = _make_items("R3-PROC", 12)
+    r3_plan = create_timing_session_plan(r3_raw, seed=42)
+    r3_plan_path = tmp_path / "plano-r3.json"
+    r3_plan_path.write_text(json.dumps(r3_plan), encoding="utf-8")
+    r3_rejected_dir = tmp_path / "r3_rejected"
+    with pytest.raises(CommandError, match="weekend_day|fim de semana|R3"):
+        call_command(
+            "draw_weekend_items",
+            str(w2_ok_in),
+            output_dir=str(r3_rejected_dir),
+            seed=22,
+            previous_plan=str(r3_plan_path),
+        )
+    assert not r3_rejected_dir.exists()
+
+
+def test_draw_normalizes_procurement_names_in_queue_and_preserves_written_name():
+    from evaluation.battery.weekend_timing_draw import draw_weekend_items
+
+    # Queue duplicate with different case / inner / outer spaces (nested and flat)
+    nested_dup = [
+        {"procurement": "PREGAO  A", "items": _make_items("PREGAO  A", 12)},
+        {"procurement": " pregao a ", "items": _make_items(" pregao a ", 10)},
+    ]
+    with pytest.raises(ValueError, match="duplicada"):
+        draw_weekend_items(nested_dup, seed=1)
+
+    flat_non_contig = (
+        _make_items("PREGAO-A", 12) + _make_items("PROC-B", 5) + _make_items(" pregao-a", 5)
+    )
+    with pytest.raises(ValueError, match="contígua|repete"):
+        draw_weekend_items(flat_non_contig, seed=1)
+
+    flat_adj_diff_spelling = _make_items("PREGAO-A", 10) + _make_items("pregao-a", 10)
+    with pytest.raises(ValueError, match="grafia|repete"):
+        draw_weekend_items(flat_adj_diff_spelling, seed=1)
+
+    # Consistent written name with spaces/mixed case is kept verbatim in outputs
+    written_name = "  Pregao  Alfa "
+    res = draw_weekend_items(_make_items(written_name, 20), seed=3)
+    assert {it["procurement"] for it in res["saturday_plan"]["items"]} == {written_name}
+    assert {it["procurement"] for it in res["sunday_plan"]["items"]} == {written_name}
+    assert res["summary"]["procurements"][0]["procurement"] == written_name
 
 
 def test_draw_swaps_tools_on_sunday_with_independent_order():

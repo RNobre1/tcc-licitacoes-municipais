@@ -124,9 +124,20 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"Sorteados {summary['drawn_count']} de {summary['target_size']} itens "
                 f"(amostra abaixo da meta com --allow-fewer; faltaram "
-                f"{summary['missing_for_target']}; A={summary['group_a_count']}, "
+                f"{summary['missing_for_target']}; regra={summary['rule_target_size']}; "
+                f"A={summary['group_a_count']}, "
                 f"B={summary['group_b_count']}, seed={summary['seed']}, "
                 f"input_sha256={summary['input_sha256']}). "
+                f"Arquivos gravados em {summary['output_dir']}."
+            )
+        elif summary["below_rule_target"]:
+            self.stdout.write(
+                f"Sorteados {summary['drawn_count']} de {summary['rule_target_size']} itens "
+                f"(amostra abaixo dos {summary['rule_target_size']} itens da regra com "
+                f"--sample-size={summary['target_size']}; faltam "
+                f"{summary['missing_for_rule_target']} para {summary['rule_target_size']}; "
+                f"A={summary['group_a_count']}, B={summary['group_b_count']}, "
+                f"seed={summary['seed']}, input_sha256={summary['input_sha256']}). "
                 f"Arquivos gravados em {summary['output_dir']}."
             )
         else:

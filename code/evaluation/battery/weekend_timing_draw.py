@@ -27,6 +27,11 @@ SUNDAY_PLAN_FILENAME = "plano-domingo.json"
 WEEKEND_SUMMARY_FILENAME = "plano-fim-de-semana.json"
 
 
+def normalize_procurement_name(name: str) -> str:
+    """Normalize outer/inner whitespace and case for procurement identity comparisons."""
+    return " ".join(name.split()).casefold()
+
+
 def _validate_draw_output_privacy(output_dir: Path) -> None:
     try:
         validate_repo_output_privacy(output_dir, label="weekend timing draw output")
@@ -80,7 +85,7 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
     queue: list[tuple[str, list[dict[str, Any]]]] = []
 
     if "items" in first:
-        seen_procs: set[str] = set()
+        seen_procs: dict[str, str] = {}
         item_counter = 0
         for p_idx, proc_entry in enumerate(raw_data):
             if not isinstance(proc_entry, Mapping):
@@ -90,9 +95,16 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
                 raise ValueError(
                     f"A contratação na posição {p_idx} deve ter 'procurement' não vazio."
                 )
-            if proc in seen_procs:
-                raise ValueError(f"Contratação duplicada na fila de entrada: {proc!r}.")
-            seen_procs.add(proc)
+            norm_proc = normalize_procurement_name(proc)
+            if norm_proc in seen_procs:
+                prev_proc = seen_procs[norm_proc]
+                if prev_proc == proc:
+                    raise ValueError(f"Contratação duplicada na fila de entrada: {proc!r}.")
+                raise ValueError(
+                    f"Contratação duplicada na fila de entrada: {proc!r} "
+                    f"(mesma contratação que {prev_proc!r})."
+                )
+            seen_procs[norm_proc] = proc
 
             raw_subitems = proc_entry.get("items")
             if not isinstance(raw_subitems, list) or not raw_subitems:
@@ -109,16 +121,20 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
                         f"esperado {proc!r}."
                     )
                 extracted = _extract_item(sub_entry, proc=proc, idx=item_counter)
-                key = (proc, extracted["item"])
+                key = (norm_proc, extracted["item"])
                 if key in seen_keys:
-                    raise ValueError(f"Par (contratação, item) duplicado na entrada: {key!r}.")
+                    raise ValueError(
+                        f"Par (contratação, item) duplicado na entrada: "
+                        f"{(proc, extracted['item'])!r}."
+                    )
                 seen_keys.add(key)
                 proc_items.append(extracted)
                 item_counter += 1
             queue.append((proc, proc_items))
     else:
-        seen_procs = set()
+        seen_procs = {}
         current_proc: str | None = None
+        current_norm_proc: str | None = None
         current_items: list[dict[str, Any]] = []
         for idx, entry in enumerate(raw_data):
             if not isinstance(entry, Mapping):
@@ -126,20 +142,31 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
             proc = entry.get("procurement")
             if not isinstance(proc, str) or not proc.strip():
                 raise ValueError(f"A entrada {idx} deve ter 'procurement' texto não vazio.")
-            if proc != current_proc:
-                if proc in seen_procs:
+            norm_proc = normalize_procurement_name(proc)
+            if norm_proc != current_norm_proc:
+                if norm_proc in seen_procs:
+                    prev_proc = seen_procs[norm_proc]
                     raise ValueError(
-                        f"A contratação {proc!r} não está contígua na ordem da fila (índice {idx})."
+                        f"A contratação {proc!r} não está contígua na ordem da fila "
+                        f"(índice {idx}; repete {prev_proc!r})."
                     )
                 if current_proc is not None:
                     queue.append((current_proc, current_items))
-                seen_procs.add(proc)
+                seen_procs[norm_proc] = proc
                 current_proc = proc
+                current_norm_proc = norm_proc
                 current_items = []
+            elif proc != current_proc:
+                raise ValueError(
+                    f"A contratação {proc!r} (índice {idx}) repete {current_proc!r} "
+                    "com grafia diferente (espaços ou maiúsculas/minúsculas)."
+                )
             extracted = _extract_item(entry, proc=proc, idx=idx)
-            key = (proc, extracted["item"])
+            key = (norm_proc, extracted["item"])
             if key in seen_keys:
-                raise ValueError(f"Par (contratação, item) duplicado na entrada: {key!r}.")
+                raise ValueError(
+                    f"Par (contratação, item) duplicado na entrada: {(proc, extracted['item'])!r}."
+                )
             seen_keys.add(key)
             current_items.append(extracted)
         if current_proc is not None:
@@ -205,6 +232,14 @@ def _load_and_validate_previous_plan(prev_path: Path, *, current_rehearsal: bool
         raise ValueError(
             f"O plano anterior ({prev_path.name}) falhou na verificação de integridade "
             f"(plan_sha256 divergente)."
+        )
+
+    weekend_day = raw.get("weekend_day")
+    if weekend_day not in WEEKEND_DAYS:
+        raise ValueError(
+            f"O plano anterior ({prev_path.name}) deve ser um plano de fim de semana "
+            f"(weekend_day='saturday' ou 'sunday', recebido {weekend_day!r}); "
+            "planos da sessão R3 não são aceitos."
         )
 
     if raw.get("rehearsal") is True and not current_rehearsal:
@@ -389,8 +424,15 @@ def draw_weekend_items(
 
     queue = validate_weekend_draw_input(raw_data)
     if forbidden_procurements:
-        forbidden_set = set(forbidden_procurements)
-        repeated = [proc for proc, _ in queue if proc in forbidden_set]
+        forbidden_by_norm: dict[str, str] = {}
+        for f_proc in forbidden_procurements:
+            forbidden_by_norm.setdefault(normalize_procurement_name(f_proc), f_proc)
+        repeated: list[str] = []
+        for proc, _ in queue:
+            norm_proc = normalize_procurement_name(proc)
+            if norm_proc in forbidden_by_norm:
+                prev_name = forbidden_by_norm[norm_proc]
+                repeated.append(proc if proc == prev_name else f"{proc} (antes {prev_name})")
         if repeated:
             origin = f" ({previous_plan_name})" if previous_plan_name else ""
             raise ValueError(
@@ -486,15 +528,26 @@ def draw_weekend_items(
     )
 
     fewer_than_target = drawn_total < sample_size
+    below_rule_target = (not rehearsal) and (drawn_total < WEEKEND_TARGET_SIZE)
     summary = {
         "seed": int(seed),
         "rehearsal": bool(rehearsal),
         "input_sha256": input_sha256,
         "target_size": int(sample_size),
+        "rule_target_size": WEEKEND_TARGET_SIZE,
         "drawn_count": drawn_total,
         "allow_fewer": bool(allow_fewer),
         "fewer_than_target": fewer_than_target,
+        "below_rule_target": below_rule_target,
         "missing_for_target": max(0, sample_size - drawn_total),
+        "missing_for_rule_target": (
+            max(0, WEEKEND_TARGET_SIZE - drawn_total) if not rehearsal else 0
+        ),
+        "below_rule_note": (
+            f"Amostra com {drawn_total} de {WEEKEND_TARGET_SIZE} itens da regra."
+            if below_rule_target
+            else None
+        ),
         "group_a_count": len(group_a),
         "group_b_count": len(group_b),
         "procurements": proc_summary,
