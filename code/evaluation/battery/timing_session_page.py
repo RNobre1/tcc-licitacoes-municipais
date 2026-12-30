@@ -2023,16 +2023,217 @@ def default_html_output_path(input_path: Path, *, rehearsal: bool = False) -> Pa
     return input_path.parent / name
 
 
+def _load_and_validate_existing_plan(plan_path: Path) -> dict[str, Any]:
+    """Load and verify an existing session or weekend day plan JSON."""
+    if not plan_path.is_file():
+        raise ValueError(f"Plan JSON file does not exist: {plan_path}")
+    try:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid plan JSON file: {plan_path}") from exc
+
+    if not isinstance(plan, dict) or not isinstance(plan.get("items"), list) or not plan["items"]:
+        raise ValueError(f"Plan JSON missing non-empty 'items': {plan_path}")
+
+    plan_sha256 = plan.get("plan_sha256")
+    if not isinstance(plan_sha256, str) or not plan_sha256.strip():
+        raise ValueError(f"Plan JSON missing 'plan_sha256': {plan_path}")
+    expected_sha = compute_plan_sha256(plan)
+    if plan_sha256 != expected_sha:
+        raise ValueError(
+            f"Plan file {plan_path.name} failed plan_sha256 integrity check "
+            f"(stored={plan_sha256}, computed={expected_sha})"
+        )
+
+    if not isinstance(plan.get("rehearsal"), bool):
+        raise ValueError(f"Plan JSON missing boolean 'rehearsal': {plan_path}")
+
+    weekend_day = plan.get("weekend_day")
+    if weekend_day is not None and weekend_day not in ("saturday", "sunday"):
+        raise ValueError(f"Plan JSON has invalid 'weekend_day': {weekend_day!r}")
+
+    for idx, entry in enumerate(plan["items"]):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Malformed item {idx} in plan: {plan_path}")
+        for field in ("procurement", "item", "description"):
+            val = entry.get(field)
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f"Plan item {idx} missing non-empty string {field!r}")
+        if entry.get("condition") not in VALID_CONDITIONS:
+            raise ValueError(f"Plan item {idx} has invalid condition: {entry.get('condition')!r}")
+        for int_field in ("index", "block", "pair"):
+            val = entry.get(int_field)
+            if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+                raise ValueError(f"Plan item {idx} has invalid {int_field!r}: {val!r}")
+
+    return plan
+
+
+def _render_timing_page_html(
+    *,
+    plan: Mapping[str, Any],
+    plan_sha256: str,
+    title: str,
+    heading: str,
+    rehearsal_banner: str,
+    storage_key: str,
+    export_prefix: str,
+    rehearsal: bool,
+) -> str:
+    replacements = {
+        "__TITLE__": html.escape(title),
+        "__HEADING__": html.escape(heading),
+        "__REHEARSAL_BANNER__": rehearsal_banner,
+        "__PLAN_DATA__": _json_for_html_script(plan),
+        "__PLAN_SHA256__": _json_for_html_script(plan_sha256),
+        "__STORAGE_KEY__": _json_for_html_script(storage_key),
+        "__IS_REHEARSAL__": "true" if rehearsal else "false",
+        "__EXPORT_PREFIX__": _json_for_html_script(export_prefix),
+    }
+    pattern = re.compile("|".join(re.escape(k) for k in replacements))
+    return pattern.sub(lambda m: replacements[m.group(0)], _HTML_TEMPLATE)
+
+
 def build_timing_session_page(
     *,
-    input_path: Path | str,
+    input_path: Path | str | None = None,
+    plan_path: Path | str | None = None,
     plan_output_path: Path | str | None = None,
     output_path: Path | str | None = None,
     seed: int = 42,
     rehearsal: bool = False,
     pair_order: str = DEFAULT_PAIR_ORDER,
 ) -> dict[str, Any]:
-    """Generate and write the seeded timing session plan JSON, then build the offline HTML page."""
+    """Generate or load a session plan JSON, then build the offline HTML stopwatch page."""
+    if input_path is not None and plan_path is not None:
+        raise ValueError("Pass either input_path or plan_path, not both.")
+    if input_path is None and plan_path is None:
+        raise ValueError("Either input_path or plan_path is required.")
+
+    if plan_path is not None:
+        p_path = Path(plan_path)
+        plan = _load_and_validate_existing_plan(p_path)
+        plan_rehearsal = bool(plan["rehearsal"])
+        if plan_rehearsal and not rehearsal:
+            raise ValueError(
+                f"Plan {p_path.name} is marked rehearsal=true; pass rehearsal=True / --rehearsal."
+            )
+        effective_rehearsal = bool(rehearsal) or plan_rehearsal
+        if effective_rehearsal and not plan_rehearsal:
+            render_plan = {k: v for k, v in plan.items() if k != "plan_sha256"}
+            render_plan["rehearsal"] = True
+            render_plan["plan_sha256"] = compute_plan_sha256(render_plan)
+        else:
+            render_plan = dict(plan)
+
+        weekend_day = render_plan.get("weekend_day")
+        if weekend_day == "saturday":
+            day_slug = "sabado"
+            day_label = "Sábado"
+        elif weekend_day == "sunday":
+            day_slug = "domingo"
+            day_label = "Domingo"
+        else:
+            day_slug = None
+            day_label = None
+
+        if output_path is not None:
+            out_html = Path(output_path)
+        elif day_slug is not None:
+            out_html = p_path.parent / (
+                f"sessao-{day_slug}-ensaio.html"
+                if effective_rehearsal
+                else f"sessao-{day_slug}.html"
+            )
+        else:
+            out_html = p_path.parent / (
+                "sessao-ensaio.html" if effective_rehearsal else "sessao.html"
+            )
+
+        write_plan = False
+        if plan_output_path is not None:
+            out_plan = Path(plan_output_path)
+            if out_plan.resolve() == p_path.resolve() and effective_rehearsal != plan_rehearsal:
+                raise ValueError(
+                    "Refusing to overwrite original plan file when building a rehearsal page."
+                )
+            write_plan = out_plan.resolve() != p_path.resolve()
+        elif effective_rehearsal and not plan_rehearsal:
+            out_plan = out_html.parent / f"{p_path.stem}-ensaio.json"
+            write_plan = True
+        else:
+            out_plan = p_path
+
+        validate_repo_output_privacy(out_html, label="timing session page")
+        if write_plan:
+            validate_repo_output_privacy(out_plan, label="timing session plan")
+            atomic_write_json(out_plan, render_plan)
+
+        plan_sha256 = str(render_plan["plan_sha256"])
+        if day_slug is not None and day_label is not None:
+            mode_tag = f"{day_slug}-ensaio" if effective_rehearsal else day_slug
+            storage_key = f"timing-session-{mode_tag}-{plan_sha256[:12]}"
+            export_prefix = (
+                f"sessao-tempo-{day_slug}-ensaio"
+                if effective_rehearsal
+                else f"sessao-tempo-{day_slug}"
+            )
+            title = (
+                f"Sessão de Tempo — {day_label} — ENSAIO"
+                if effective_rehearsal
+                else f"Sessão de Tempo — {day_label}"
+            )
+            heading = (
+                f"Sessão de tempo — {day_label} (ENSAIO)"
+                if effective_rehearsal
+                else f"Sessão de tempo — {day_label}"
+            )
+            rehearsal_banner = (
+                '<div class="rehearsal-banner">ENSAIO (treino — não usar para análise)</div>'
+                if effective_rehearsal
+                else ""
+            )
+        else:
+            mode_tag = "ensaio" if effective_rehearsal else "r3"
+            storage_key = f"timing-session-{mode_tag}-{plan_sha256[:12]}"
+            export_prefix = "sessao-tempo-ensaio" if effective_rehearsal else "sessao-tempo-r3"
+            title = "Sessão de Tempo R3 — ENSAIO" if effective_rehearsal else "Sessão de Tempo R3"
+            heading = "Sessão de tempo R3 (ENSAIO)" if effective_rehearsal else "Sessão de tempo R3"
+            rehearsal_banner = (
+                '<div class="rehearsal-banner">ENSAIO (treino — não usar para análise R3)</div>'
+                if effective_rehearsal
+                else ""
+            )
+
+        rendered = _render_timing_page_html(
+            plan=render_plan,
+            plan_sha256=plan_sha256,
+            title=title,
+            heading=heading,
+            rehearsal_banner=rehearsal_banner,
+            storage_key=storage_key,
+            export_prefix=export_prefix,
+            rehearsal=effective_rehearsal,
+        )
+        out_html.parent.mkdir(parents=True, exist_ok=True)
+        tmp_html = Path(f"{out_html}.tmp")
+        tmp_html.write_text(rendered, encoding="utf-8")
+        os.replace(tmp_html, out_html)
+
+        return {
+            "plan_output_path": str(out_plan),
+            "output_path": str(out_html),
+            "seed": int(render_plan["seed"]),
+            "rehearsal": effective_rehearsal,
+            "weekend_day": weekend_day,
+            "pair_order": render_plan.get("pair_order", DEFAULT_PAIR_ORDER),
+            "items_count": render_plan["items_count"],
+            "blocks_count": render_plan["blocks_count"],
+            "pairs_count": render_plan["pairs_count"],
+            "input_sha256": render_plan["input_sha256"],
+            "plan_sha256": plan_sha256,
+        }
+
     in_path = Path(input_path)
     if not in_path.is_file():
         raise ValueError(f"Input JSON file does not exist: {in_path}")
@@ -2076,18 +2277,16 @@ def build_timing_session_page(
         else ""
     )
 
-    replacements = {
-        "__TITLE__": html.escape(title),
-        "__HEADING__": html.escape(heading),
-        "__REHEARSAL_BANNER__": rehearsal_banner,
-        "__PLAN_DATA__": _json_for_html_script(plan),
-        "__PLAN_SHA256__": _json_for_html_script(plan_sha256),
-        "__STORAGE_KEY__": _json_for_html_script(storage_key),
-        "__IS_REHEARSAL__": "true" if rehearsal else "false",
-        "__EXPORT_PREFIX__": _json_for_html_script(export_prefix),
-    }
-    pattern = re.compile("|".join(re.escape(k) for k in replacements))
-    rendered = pattern.sub(lambda m: replacements[m.group(0)], _HTML_TEMPLATE)
+    rendered = _render_timing_page_html(
+        plan=plan,
+        plan_sha256=plan_sha256,
+        title=title,
+        heading=heading,
+        rehearsal_banner=rehearsal_banner,
+        storage_key=storage_key,
+        export_prefix=export_prefix,
+        rehearsal=rehearsal,
+    )
 
     out_html.parent.mkdir(parents=True, exist_ok=True)
     tmp_html = Path(f"{out_html}.tmp")
