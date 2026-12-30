@@ -141,7 +141,9 @@ def test_build_weekend_pages_from_saturday_and_sunday_plans_and_rehearsal_mode(t
     in_path = tmp_path / "items.json"
     in_path.write_text(json.dumps(_make_weekend_items(), ensure_ascii=False), encoding="utf-8")
     draw_dir = tmp_path / "draw"
-    run_weekend_draw(input_path=in_path, output_dir=draw_dir, seed=77)
+    run_weekend_draw(
+        input_path=in_path, output_dir=draw_dir, seed=77, first_weekend=True, allow_fewer=True
+    )
 
     sat_plan_path = draw_dir / "plano-sabado.json"
     sun_plan_path = draw_dir / "plano-domingo.json"
@@ -205,7 +207,9 @@ def test_build_from_plan_refuses_tampered_mutually_exclusive_or_rehearsal_withou
     in_path = tmp_path / "items.json"
     in_path.write_text(json.dumps(_make_weekend_items(), ensure_ascii=False), encoding="utf-8")
     draw_dir = tmp_path / "draw"
-    run_weekend_draw(input_path=in_path, output_dir=draw_dir, seed=77)
+    run_weekend_draw(
+        input_path=in_path, output_dir=draw_dir, seed=77, first_weekend=True, allow_fewer=True
+    )
     sat_plan_path = draw_dir / "plano-sabado.json"
 
     # Mutually exclusive input + plan
@@ -228,7 +232,14 @@ def test_build_from_plan_refuses_tampered_mutually_exclusive_or_rehearsal_withou
 
     # Rehearsal plan refused without --rehearsal
     reh_draw = tmp_path / "reh_draw"
-    run_weekend_draw(input_path=in_path, output_dir=reh_draw, seed=77, rehearsal=True)
+    run_weekend_draw(
+        input_path=in_path,
+        output_dir=reh_draw,
+        seed=77,
+        first_weekend=True,
+        allow_fewer=True,
+        rehearsal=True,
+    )
     with pytest.raises(ValueError, match="rehearsal"):
         build_timing_session_page(
             plan_path=reh_draw / "plano-sabado.json",
@@ -245,7 +256,9 @@ def test_weekend_page_js_clock_pause_undo_export_and_rehearsal_work_in_node(tmp_
     in_path = tmp_path / "items.json"
     in_path.write_text(json.dumps(_make_weekend_items(), ensure_ascii=False), encoding="utf-8")
     draw_dir = tmp_path / "draw"
-    run_weekend_draw(input_path=in_path, output_dir=draw_dir, seed=88)
+    run_weekend_draw(
+        input_path=in_path, output_dir=draw_dir, seed=88, first_weekend=True, allow_fewer=True
+    )
 
     sat_plan = json.loads((draw_dir / "plano-sabado.json").read_text(encoding="utf-8"))
     sat_html_path = tmp_path / "sabado.html"

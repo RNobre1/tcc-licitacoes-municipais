@@ -34,7 +34,13 @@ def _make_weekend_plan_pair(
     in_path = tmp_path / f"{subdir}_input.json"
     in_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
     out_dir = tmp_path / subdir
-    run_weekend_draw(input_path=in_path, output_dir=out_dir, seed=seed, sample_size=items_count)
+    run_weekend_draw(
+        input_path=in_path,
+        output_dir=out_dir,
+        seed=seed,
+        first_weekend=True,
+        sample_size=items_count,
+    )
     sat_p = out_dir / "plano-sabado.json"
     sun_p = out_dir / "plano-domingo.json"
     return (

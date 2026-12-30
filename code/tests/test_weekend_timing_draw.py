@@ -45,7 +45,6 @@ def _assert_alternating_blocks_max_three(plan: dict) -> None:
     for left, right in zip(runs, runs[1:], strict=False):
         assert left[0] != right[0]
 
-    # Blocks in plan["items"] match those contiguous runs
     block_ids = [entry["block"] for entry in items]
     assert block_ids == sorted(block_ids)
     assert block_ids[0] == 1
@@ -61,19 +60,24 @@ def _assert_alternating_blocks_max_three(plan: dict) -> None:
         assert by_block[b1][0]["condition"] != by_block[b2][0]["condition"]
 
 
-def test_draw_requires_non_negative_int_seed(tmp_path: Path):
+def test_draw_requires_non_negative_int_seed_and_portuguese_errors(tmp_path: Path):
     from evaluation.battery.weekend_timing_draw import draw_weekend_items
 
-    items = _make_items("PROC-1", 10)
-    with pytest.raises(ValueError, match="seed"):
+    items = _make_items("PROC-1", 20)
+    with pytest.raises(ValueError, match="semente|seed"):
         draw_weekend_items(items, seed=-1)
-    with pytest.raises(ValueError, match="seed"):
+    with pytest.raises(ValueError, match="semente|seed"):
         draw_weekend_items(items, seed=True)  # type: ignore[arg-type]
 
     in_path = tmp_path / "input.json"
     in_path.write_text(json.dumps(items), encoding="utf-8")
-    with pytest.raises(CommandError, match="seed"):
-        call_command("draw_weekend_items", str(in_path), output_dir=str(tmp_path / "out"))
+    with pytest.raises(CommandError, match="semente|--seed"):
+        call_command(
+            "draw_weekend_items",
+            str(in_path),
+            output_dir=str(tmp_path / "out"),
+            first_weekend=True,
+        )
 
 
 def test_draw_reproducible_byte_identical_and_records_input_sha256(tmp_path: Path):
@@ -93,10 +97,10 @@ def test_draw_reproducible_byte_identical_and_records_input_sha256(tmp_path: Pat
     out_b = tmp_path / "out_b"
     out_c = tmp_path / "out_c"
 
-    run_weekend_draw(input_path=in_a, output_dir=out_a1, seed=12345)
-    run_weekend_draw(input_path=in_a, output_dir=out_a2, seed=12345)
-    run_weekend_draw(input_path=in_b, output_dir=out_b, seed=12345)
-    run_weekend_draw(input_path=in_a, output_dir=out_c, seed=99999)
+    run_weekend_draw(input_path=in_a, output_dir=out_a1, seed=12345, first_weekend=True)
+    run_weekend_draw(input_path=in_a, output_dir=out_a2, seed=12345, first_weekend=True)
+    run_weekend_draw(input_path=in_b, output_dir=out_b, seed=12345, first_weekend=True)
+    run_weekend_draw(input_path=in_a, output_dir=out_c, seed=99999, first_weekend=True)
 
     for fname in ("plano-sabado.json", "plano-domingo.json", "plano-fim-de-semana.json"):
         assert (out_a1 / fname).read_bytes() == (out_a2 / fname).read_bytes()
@@ -113,6 +117,8 @@ def test_draw_reproducible_byte_identical_and_records_input_sha256(tmp_path: Pat
     assert sat["seed"] == 12345
     assert sun["seed"] == 12345
     assert summary["seed"] == 12345
+    assert summary["first_weekend"] is True
+    assert summary["previous_plan_sha256"] is None
     assert sat["input_sha256"] == sun["input_sha256"] == summary["input_sha256"]
     assert summary["input_file_sha256"] == file_sha256(in_a)
     assert sat["plan_sha256"] == compute_plan_sha256(sat)
@@ -134,6 +140,7 @@ def test_draw_draws_20_when_first_procurement_has_more_than_20():
     assert sun["items_count"] == 20
     assert res["summary"]["drawn_count"] == 20
     assert res["summary"]["target_size"] == 20
+    assert res["summary"]["fewer_than_target"] is False
     assert res["summary"]["group_a_count"] == 10
     assert res["summary"]["group_b_count"] == 10
 
@@ -149,11 +156,6 @@ def test_draw_draws_20_when_first_procurement_has_more_than_20():
 def test_draw_completes_from_next_procurement_in_queue_order_and_balances_per_procurement():
     from evaluation.battery.weekend_timing_draw import draw_weekend_items
 
-    # Queue: PROC-1 has 13 items, PROC-2 has 15 items.
-    # All 13 of PROC-1 enter; 7 are drawn from PROC-2 (total 20).
-    # Split within PROC-1: |A - B| <= 1 (6 vs 7 or 7 vs 6).
-    # Split within PROC-2: |A - B| <= 1 (3 vs 4 or 4 vs 3).
-    # Total A vs B: |A - B| <= 1 -> exactly 10 and 10!
     queue_12 = [
         {"procurement": "PROC-1", "items": _make_items("PROC-1", 13)},
         {"procurement": "PROC-2", "items": _make_items("PROC-2", 15)},
@@ -168,7 +170,6 @@ def test_draw_completes_from_next_procurement_in_queue_order_and_balances_per_pr
     assert proc_counts == {"PROC-1": 13, "PROC-2": 7}
     assert Counter(it["procurement"] for it in sun["items"]) == {"PROC-1": 13, "PROC-2": 7}
 
-    # Check A/B balance within each procurement and in total
     group_by_key = {(it["procurement"], it["item"]): it["weekend_group"] for it in sat["items"]}
     for proc in ("PROC-1", "PROC-2"):
         a_cnt = sum(1 for (p, _), g in group_by_key.items() if p == proc and g == "A")
@@ -180,7 +181,6 @@ def test_draw_completes_from_next_procurement_in_queue_order_and_balances_per_pr
     assert total_a == 10
     assert total_b == 10
 
-    # Reversing queue order changes input_sha256 and drawn items (all 15 of PROC-2 + 5 of PROC-1)
     queue_21 = list(reversed(queue_12))
     res_rev = draw_weekend_items(queue_21, seed=2026)
     assert res_rev["summary"]["input_sha256"] != res["summary"]["input_sha256"]
@@ -190,23 +190,165 @@ def test_draw_completes_from_next_procurement_in_queue_order_and_balances_per_pr
     }
 
 
-def test_draw_fewer_than_20_allowed_by_default_and_refused_with_require_full():
+def test_draw_refuses_fewer_than_20_by_default_and_writes_nothing_until_allow_fewer(tmp_path: Path):
+    from io import StringIO
+
+    from evaluation.battery.weekend_timing_draw import draw_weekend_items, run_weekend_draw
+
+    # 11 + 6 = 17 items (missing 3 for 20)
+    items = _make_items("PROC-1", 11) + _make_items("PROC-2", 6)
+    with pytest.raises(ValueError, match=r"3.*próxima contratação.*20"):
+        draw_weekend_items(items, seed=55)
+
+    in_path = tmp_path / "short_queue.json"
+    in_path.write_text(json.dumps(items), encoding="utf-8")
+    out_refused = tmp_path / "refused_out"
+
+    # Refuses by default and writes nothing
+    with pytest.raises(CommandError, match=r"3.*próxima contratação.*20"):
+        call_command(
+            "draw_weekend_items",
+            str(in_path),
+            output_dir=str(out_refused),
+            seed=55,
+            first_weekend=True,
+        )
+    assert not out_refused.exists()
+
+    # --require-full was replaced by --allow-fewer
+    with pytest.raises(TypeError):
+        run_weekend_draw(  # type: ignore[call-arg]
+            input_path=in_path,
+            output_dir=tmp_path / "old_flag",
+            seed=55,
+            first_weekend=True,
+            require_full=True,
+        )
+
+    # With allow_fewer / --allow-fewer it draws what there is and outputs say so
+    out_fewer = tmp_path / "allow_fewer_out"
+    stdout = StringIO()
+    call_command(
+        "draw_weekend_items",
+        str(in_path),
+        output_dir=str(out_fewer),
+        seed=55,
+        first_weekend=True,
+        allow_fewer=True,
+        stdout=stdout,
+    )
+    summary = json.loads((out_fewer / "plano-fim-de-semana.json").read_text(encoding="utf-8"))
+    assert summary["drawn_count"] == 17
+    assert summary["target_size"] == 20
+    assert summary["allow_fewer"] is True
+    assert summary["fewer_than_target"] is True
+    assert summary["missing_for_target"] == 3
+    assert {summary["group_a_count"], summary["group_b_count"]} == {8, 9}
+    assert "17" in stdout.getvalue() and "20" in stdout.getvalue()
+    assert "--allow-fewer" in stdout.getvalue() or "abaixo" in stdout.getvalue().lower()
+
+    sat = json.loads((out_fewer / "plano-sabado.json").read_text(encoding="utf-8"))
+    sun = json.loads((out_fewer / "plano-domingo.json").read_text(encoding="utf-8"))
+    _assert_alternating_blocks_max_three(sat)
+    _assert_alternating_blocks_max_three(sun)
+
+
+def test_day_first_condition_matches_first_block_including_review_seven_item_case():
     from evaluation.battery.weekend_timing_draw import draw_weekend_items
 
-    # Odd total < 20 across two procurements: 11 + 6 = 17 items (A/B split 9 vs 8)
-    items = _make_items("PROC-1", 11) + _make_items("PROC-2", 6)
-    res = draw_weekend_items(items, seed=55)
-    assert res["summary"]["target_size"] == 20
-    assert res["summary"]["drawn_count"] == 17
-    assert res["saturday_plan"]["items_count"] == 17
-    assert res["sunday_plan"]["items_count"] == 17
-    assert {res["summary"]["group_a_count"], res["summary"]["group_b_count"]} == {8, 9}
+    # Exact case reported by independent review: 7 items, procurement "P0",
+    # item "000" to "006", seed=1 -> Saturday first item is "system".
+    p0_items = [
+        {
+            "procurement": "P0",
+            "item": f"{i:03d}",
+            "description": f"Item {i:03d}",
+        }
+        for i in range(7)
+    ]
+    res7 = draw_weekend_items(p0_items, seed=1, allow_fewer=True)
+    for day_key in ("saturday_plan", "sunday_plan"):
+        plan = res7[day_key]
+        _assert_alternating_blocks_max_three(plan)
+        first_block_cond = plan["pairs"][0]["blocks"][0]["condition"]
+        assert plan["items"][0]["condition"] == first_block_cond
+        assert plan["day_first_condition"] == first_block_cond
+        expected_second = "current_tool" if first_block_cond == "system" else "system"
+        assert plan["day_second_condition"] == expected_second
 
-    _assert_alternating_blocks_max_three(res["saturday_plan"])
-    _assert_alternating_blocks_max_three(res["sunday_plan"])
+    # Exhaustive check across seeds 1..30 and item counts 2..20
+    for count in (2, 3, 5, 7, 11, 17, 20):
+        sample = _make_items("P0", count)
+        for seed in range(1, 31):
+            drawn = draw_weekend_items(sample, seed=seed, allow_fewer=True)
+            for day_key in ("saturday_plan", "sunday_plan"):
+                plan = drawn[day_key]
+                assert plan["day_first_condition"] == plan["items"][0]["condition"]
+                assert plan["day_first_condition"] == plan["pairs"][0]["blocks"][0]["condition"]
+                assert plan["day_second_condition"] != plan["day_first_condition"]
 
-    with pytest.raises(ValueError, match="20"):
-        draw_weekend_items(items, seed=55, require_full=True)
+
+def test_weekend_flag_exclusivity_and_previous_plan_refuses_repeated_procurement(tmp_path: Path):
+    w1_items = _make_items("PROC-W1-A", 12) + _make_items("PROC-W1-B", 10)
+    w1_in = tmp_path / "w1.json"
+    w1_in.write_text(json.dumps(w1_items), encoding="utf-8")
+    w1_dir = tmp_path / "w1_out"
+
+    # Neither --first-weekend nor --previous-plan -> Portuguese CommandError
+    with pytest.raises(CommandError, match=r"--first-weekend.*--previous-plan"):
+        call_command("draw_weekend_items", str(w1_in), output_dir=str(w1_dir), seed=10)
+
+    # Both --first-weekend and --previous-plan -> Portuguese CommandError
+    with pytest.raises(CommandError, match=r"--first-weekend.*--previous-plan"):
+        call_command(
+            "draw_weekend_items",
+            str(w1_in),
+            output_dir=str(w1_dir),
+            seed=10,
+            first_weekend=True,
+            previous_plan=str(tmp_path / "fake.json"),
+        )
+
+    call_command(
+        "draw_weekend_items",
+        str(w1_in),
+        output_dir=str(w1_dir),
+        seed=10,
+        first_weekend=True,
+    )
+    prev_plan_path = w1_dir / "plano-sabado.json"
+    prev_plan = json.loads(prev_plan_path.read_text(encoding="utf-8"))
+
+    # Weekend 2 input reusing PROC-W1-B must be refused by name before anything is written
+    w2_bad_items = _make_items("PROC-W2-NEW", 15) + _make_items("PROC-W1-B", 10)
+    w2_bad_in = tmp_path / "w2_bad.json"
+    w2_bad_in.write_text(json.dumps(w2_bad_items), encoding="utf-8")
+    w2_bad_dir = tmp_path / "w2_bad_out"
+    with pytest.raises(CommandError, match=r"PROC-W1-B"):
+        call_command(
+            "draw_weekend_items",
+            str(w2_bad_in),
+            output_dir=str(w2_bad_dir),
+            seed=20,
+            previous_plan=str(prev_plan_path),
+        )
+    assert not w2_bad_dir.exists()
+
+    # Valid Weekend 2 with disjoint procurements succeeds and records previous_plan SHA-256
+    w2_ok_items = _make_items("PROC-W2-NEW", 22)
+    w2_ok_in = tmp_path / "w2_ok.json"
+    w2_ok_in.write_text(json.dumps(w2_ok_items), encoding="utf-8")
+    w2_ok_dir = tmp_path / "w2_ok_out"
+    call_command(
+        "draw_weekend_items",
+        str(w2_ok_in),
+        output_dir=str(w2_ok_dir),
+        seed=20,
+        previous_plan=str(prev_plan_path),
+    )
+    w2_summary = json.loads((w2_ok_dir / "plano-fim-de-semana.json").read_text(encoding="utf-8"))
+    assert w2_summary["first_weekend"] is False
+    assert w2_summary["previous_plan_sha256"] == prev_plan["plan_sha256"]
 
 
 def test_draw_swaps_tools_on_sunday_with_independent_order():
@@ -237,12 +379,10 @@ def test_draw_swaps_tools_on_sunday_with_independent_order():
     sat_seq = [(it["procurement"], it["item"]) for it in sat["items"]]
     sun_seq = [(it["procurement"], it["item"]) for it in sun["items"]]
     assert sat_seq != sun_seq
-    # Not simply A/B blocks in identical order either
     sat_group_seq = [it["weekend_group"] for it in sat["items"]]
     sun_group_seq = [it["weekend_group"] for it in sun["items"]]
     assert sat_group_seq != sun_group_seq
 
-    # Both days can independently draw starting tool across seeds
     starts_sat = {
         draw_weekend_items(items, seed=s)["saturday_plan"]["items"][0]["condition"]
         for s in range(1, 20)
@@ -258,57 +398,32 @@ def test_draw_swaps_tools_on_sunday_with_independent_order():
 def test_draw_refuses_to_overwrite_existing_plan_and_enforces_repo_privacy(tmp_path: Path):
     from evaluation.battery.weekend_timing_draw import run_weekend_draw
 
-    items = _make_items("PROC-1", 10)
+    items = _make_items("PROC-1", 20)
     in_path = tmp_path / "items.json"
     in_path.write_text(json.dumps(items), encoding="utf-8")
 
     out_dir = tmp_path / "plans"
-    run_weekend_draw(input_path=in_path, output_dir=out_dir, seed=7)
+    run_weekend_draw(input_path=in_path, output_dir=out_dir, seed=7, first_weekend=True)
 
-    with pytest.raises(ValueError, match="overwrite|exists"):
-        run_weekend_draw(input_path=in_path, output_dir=out_dir, seed=7)
+    with pytest.raises(ValueError, match="sobrescrever"):
+        run_weekend_draw(input_path=in_path, output_dir=out_dir, seed=7, first_weekend=True)
 
     # Also refuses when only one of the plan files exists
     partial_dir = tmp_path / "partial"
     partial_dir.mkdir()
     (partial_dir / "plano-sabado.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="overwrite|exists"):
-        run_weekend_draw(input_path=in_path, output_dir=partial_dir, seed=7)
+    with pytest.raises(ValueError, match="sobrescrever"):
+        run_weekend_draw(input_path=in_path, output_dir=partial_dir, seed=7, first_weekend=True)
 
-    # Enforces git repo privacy (unless under dados-dominio/)
+    # Enforces git repo privacy (unless under dados-dominio/) in Portuguese
     fake_repo = tmp_path / "repo"
     (fake_repo / ".git").mkdir(parents=True)
-    with pytest.raises(ValueError, match="git repository|dados-dominio"):
-        run_weekend_draw(input_path=in_path, output_dir=fake_repo / "out", seed=7)
+    with pytest.raises(ValueError, match="repositório git|dados-dominio"):
+        run_weekend_draw(
+            input_path=in_path, output_dir=fake_repo / "out", seed=7, first_weekend=True
+        )
 
     allowed = fake_repo / "dados-dominio" / "janeiro"
-    summary = run_weekend_draw(input_path=in_path, output_dir=allowed, seed=7)
+    summary = run_weekend_draw(input_path=in_path, output_dir=allowed, seed=7, first_weekend=True)
     assert Path(summary["saturday_plan_path"]).is_file()
     assert Path(summary["sunday_plan_path"]).is_file()
-
-
-def test_draw_command_smoke_with_require_full_and_flat_or_queue_input(tmp_path: Path):
-    items = _make_items("PROC-A", 8) + _make_items("PROC-B", 8)
-    in_path = tmp_path / "queue.json"
-    in_path.write_text(json.dumps(items), encoding="utf-8")
-
-    out_ok = tmp_path / "ok"
-    call_command(
-        "draw_weekend_items",
-        input=str(in_path),
-        output_dir=str(out_ok),
-        seed=42,
-    )
-    assert (out_ok / "plano-sabado.json").is_file()
-    assert (out_ok / "plano-domingo.json").is_file()
-    assert (out_ok / "plano-fim-de-semana.json").is_file()
-
-    out_strict = tmp_path / "strict"
-    with pytest.raises(CommandError, match="20"):
-        call_command(
-            "draw_weekend_items",
-            str(in_path),
-            output_dir=str(out_strict),
-            seed=42,
-            require_full=True,
-        )

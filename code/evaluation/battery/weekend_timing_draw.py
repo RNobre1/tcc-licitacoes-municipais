@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,16 @@ SUNDAY_PLAN_FILENAME = "plano-domingo.json"
 WEEKEND_SUMMARY_FILENAME = "plano-fim-de-semana.json"
 
 
+def _validate_draw_output_privacy(output_dir: Path) -> None:
+    try:
+        validate_repo_output_privacy(output_dir, label="weekend timing draw output")
+    except ValueError as exc:
+        raise ValueError(
+            f"Recusado gravar a saída do sorteio dentro do repositório git "
+            f"({output_dir.resolve()}); grave fora do repositório ou dentro de dados-dominio/."
+        ) from exc
+
+
 def _present_item_fields(entry: Mapping[str, Any]) -> dict[str, Any]:
     return {field: entry[field] for field in OPTIONAL_ITEM_FIELDS if field in entry}
 
@@ -40,7 +50,7 @@ def _validate_optional_field(entry: Mapping[str, Any], field: str, idx: int) -> 
             isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
         )
     if not valid:
-        raise ValueError(f"Input entry {idx} has an invalid {field!r}")
+        raise ValueError(f"A entrada {idx} tem valor inválido para o campo {field!r}.")
     return value
 
 
@@ -49,7 +59,7 @@ def _extract_item(entry: Mapping[str, Any], *, proc: str, idx: int) -> dict[str,
     for field in ("item", "description"):
         val = entry.get(field)
         if not isinstance(val, str) or not val.strip():
-            raise ValueError(f"Input entry {idx} must have a non-empty string {field!r}")
+            raise ValueError(f"A entrada {idx} deve ter texto não vazio para o campo {field!r}.")
         extracted[field] = val
     for field in OPTIONAL_ITEM_FIELDS:
         if field in entry:
@@ -60,11 +70,11 @@ def _extract_item(entry: Mapping[str, Any], *, proc: str, idx: int) -> dict[str,
 def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str, Any]]]]:
     """Validate queue-ordered weekend input (flat item list or list of procurement objects)."""
     if not isinstance(raw_data, list) or not raw_data:
-        raise ValueError("Weekend draw input must be a non-empty JSON list")
+        raise ValueError("A entrada do sorteio deve ser uma lista JSON não vazia.")
 
     first = raw_data[0]
     if not isinstance(first, Mapping):
-        raise ValueError("Input entry 0 must be a JSON object")
+        raise ValueError("A entrada 0 deve ser um objeto JSON.")
 
     seen_keys: set[tuple[str, str]] = set()
     queue: list[tuple[str, list[dict[str, Any]]]] = []
@@ -74,32 +84,34 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
         item_counter = 0
         for p_idx, proc_entry in enumerate(raw_data):
             if not isinstance(proc_entry, Mapping):
-                raise ValueError(f"Procurement entry {p_idx} must be a JSON object")
+                raise ValueError(f"A contratação na posição {p_idx} deve ser um objeto JSON.")
             proc = proc_entry.get("procurement")
             if not isinstance(proc, str) or not proc.strip():
-                raise ValueError(f"Procurement entry {p_idx} must have a non-empty 'procurement'")
+                raise ValueError(
+                    f"A contratação na posição {p_idx} deve ter 'procurement' não vazio."
+                )
             if proc in seen_procs:
-                raise ValueError(f"Duplicate procurement in queue input: {proc!r}")
+                raise ValueError(f"Contratação duplicada na fila de entrada: {proc!r}.")
             seen_procs.add(proc)
 
             raw_subitems = proc_entry.get("items")
             if not isinstance(raw_subitems, list) or not raw_subitems:
-                raise ValueError(f"Procurement {proc!r} must have a non-empty 'items' list")
+                raise ValueError(f"A contratação {proc!r} deve ter lista 'items' não vazia.")
 
             proc_items: list[dict[str, Any]] = []
             for sub_entry in raw_subitems:
                 if not isinstance(sub_entry, Mapping):
-                    raise ValueError(f"Input entry {item_counter} must be a JSON object")
+                    raise ValueError(f"A entrada {item_counter} deve ser um objeto JSON.")
                 inner_proc = sub_entry.get("procurement")
                 if inner_proc is not None and inner_proc != proc:
                     raise ValueError(
-                        f"Input entry {item_counter} has procurement={inner_proc!r}, "
-                        f"expected {proc!r}"
+                        f"A entrada {item_counter} tem procurement={inner_proc!r}, "
+                        f"esperado {proc!r}."
                     )
                 extracted = _extract_item(sub_entry, proc=proc, idx=item_counter)
                 key = (proc, extracted["item"])
                 if key in seen_keys:
-                    raise ValueError(f"Duplicate (procurement, item) pair in input: {key!r}")
+                    raise ValueError(f"Par (contratação, item) duplicado na entrada: {key!r}.")
                 seen_keys.add(key)
                 proc_items.append(extracted)
                 item_counter += 1
@@ -110,14 +122,14 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
         current_items: list[dict[str, Any]] = []
         for idx, entry in enumerate(raw_data):
             if not isinstance(entry, Mapping):
-                raise ValueError(f"Input entry {idx} must be a JSON object")
+                raise ValueError(f"A entrada {idx} deve ser um objeto JSON.")
             proc = entry.get("procurement")
             if not isinstance(proc, str) or not proc.strip():
-                raise ValueError(f"Input entry {idx} must have a non-empty string 'procurement'")
+                raise ValueError(f"A entrada {idx} deve ter 'procurement' texto não vazio.")
             if proc != current_proc:
                 if proc in seen_procs:
                     raise ValueError(
-                        f"Procurement {proc!r} is not contiguous in queue order at entry {idx}"
+                        f"A contratação {proc!r} não está contígua na ordem da fila (índice {idx})."
                     )
                 if current_proc is not None:
                     queue.append((current_proc, current_items))
@@ -127,7 +139,7 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
             extracted = _extract_item(entry, proc=proc, idx=idx)
             key = (proc, extracted["item"])
             if key in seen_keys:
-                raise ValueError(f"Duplicate (procurement, item) pair in input: {key!r}")
+                raise ValueError(f"Par (contratação, item) duplicado na entrada: {key!r}.")
             seen_keys.add(key)
             current_items.append(extracted)
         if current_proc is not None:
@@ -136,8 +148,8 @@ def validate_weekend_draw_input(raw_data: Any) -> list[tuple[str, list[dict[str,
     total_items = sum(len(proc_items) for _, proc_items in queue)
     if total_items < 2:
         raise ValueError(
-            "Weekend draw requires at least 2 items so both groups A and B are non-empty; "
-            f"got {total_items}"
+            "O sorteio dos fins de semana exige pelo menos 2 itens para que os grupos A e B "
+            f"não fiquem vazios (recebidos: {total_items})."
         )
     return queue
 
@@ -168,6 +180,60 @@ def compute_weekend_input_sha256(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _load_and_validate_previous_plan(prev_path: Path, *, current_rehearsal: bool) -> dict[str, Any]:
+    if not prev_path.is_file():
+        raise ValueError(f"Arquivo do plano anterior não encontrado: {prev_path}")
+    try:
+        raw = json.loads(prev_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"JSON inválido no arquivo do plano anterior: {prev_path}") from exc
+
+    if not isinstance(raw, Mapping) or not isinstance(raw.get("items"), list) or not raw["items"]:
+        raise ValueError(
+            f"O plano anterior ({prev_path.name}) deve ser um plano de dia válido "
+            "(ex.: plano-sabado.json ou plano-domingo.json) com 'items' não vazio."
+        )
+
+    plan_sha = raw.get("plan_sha256")
+    if not isinstance(plan_sha, str) or not plan_sha.strip():
+        raise ValueError(
+            f"O plano anterior ({prev_path.name}) não possui 'plan_sha256' válido "
+            "(use plano-sabado.json ou plano-domingo.json)."
+        )
+    expected_sha = compute_plan_sha256(raw)
+    if plan_sha != expected_sha:
+        raise ValueError(
+            f"O plano anterior ({prev_path.name}) falhou na verificação de integridade "
+            f"(plan_sha256 divergente)."
+        )
+
+    if raw.get("rehearsal") is True and not current_rehearsal:
+        raise ValueError(
+            f"Recusado: o plano anterior ({prev_path.name}) é de ensaio (rehearsal=true) "
+            "e não pode ser usado em um sorteio oficial."
+        )
+
+    procs: set[str] = set()
+    for idx, entry in enumerate(raw["items"]):
+        if not isinstance(entry, Mapping):
+            raise ValueError(
+                f"Item inválido na posição {idx} do plano anterior ({prev_path.name})."
+            )
+        proc = entry.get("procurement")
+        if not isinstance(proc, str) or not proc.strip():
+            raise ValueError(
+                f"Item na posição {idx} do plano anterior ({prev_path.name}) sem 'procurement'."
+            )
+        procs.add(proc)
+
+    return {
+        "file": prev_path.name,
+        "plan_sha256": plan_sha,
+        "file_sha256": file_sha256(prev_path),
+        "procurements": procs,
+    }
+
+
 def _build_day_plan(
     *,
     day: str,
@@ -188,7 +254,7 @@ def _build_day_plan(
         sys_pool = [dict(it) for it in group_a_items]
         cur_pool = [dict(it) for it in group_b_items]
     else:
-        raise ValueError(f"Unsupported weekend_day: {day!r}")
+        raise ValueError(f"weekend_day não suportado: {day!r}")
 
     day_rng.shuffle(sys_pool)
     day_rng.shuffle(cur_pool)
@@ -199,8 +265,7 @@ def _build_day_plan(
     day_rng.shuffle(cur_blocks)
 
     n_common = min(len(sys_blocks), len(cur_blocks))
-    first_cond = "system" if day_system_first else "current_tool"
-    second_cond = "current_tool" if day_system_first else "system"
+    coin_first_cond = "system" if day_system_first else "current_tool"
 
     raw_pairs: list[list[tuple[str, list[dict[str, Any]]]]] = []
     for idx in range(n_common):
@@ -211,19 +276,23 @@ def _build_day_plan(
 
     # At most one extra block exists because |len(A) - len(B)| <= 1 implies
     # |len(sys_blocks) - len(cur_blocks)| <= 1. Place it at the end when its condition matches
-    # first_cond, or at the start otherwise, so blocks strictly alternate.
+    # coin_first_cond, or at the start otherwise, so blocks strictly alternate.
     if len(sys_blocks) > n_common:
         extra_spec = [("system", sys_blocks[n_common])]
-        if first_cond == "system":
+        if coin_first_cond == "system":
             raw_pairs.append(extra_spec)
         else:
             raw_pairs.insert(0, extra_spec)
     elif len(cur_blocks) > n_common:
         extra_spec = [("current_tool", cur_blocks[n_common])]
-        if first_cond == "current_tool":
+        if coin_first_cond == "current_tool":
             raw_pairs.append(extra_spec)
         else:
             raw_pairs.insert(0, extra_spec)
+
+    # Derive day_first_condition directly from the actual first block of the day.
+    actual_first_cond = raw_pairs[0][0][0]
+    actual_second_cond = "current_tool" if actual_first_cond == "system" else "system"
 
     pairs_count = len(raw_pairs)
     break_after_pairs = [p for p in range(2, pairs_count, 2)]
@@ -283,8 +352,8 @@ def _build_day_plan(
             else {"A": "system", "B": "current_tool"}
         ),
         "pair_order": "per-session",
-        "day_first_condition": first_cond,
-        "day_second_condition": second_cond,
+        "day_first_condition": actual_first_cond,
+        "day_second_condition": actual_second_cond,
         "input_sha256": input_sha256,
         "target_size": int(target_size),
         "items_count": len(plan_items),
@@ -302,16 +371,33 @@ def draw_weekend_items(
     *,
     seed: int,
     sample_size: int = WEEKEND_TARGET_SIZE,
-    require_full: bool = False,
+    allow_fewer: bool = False,
     rehearsal: bool = False,
+    forbidden_procurements: Collection[str] | None = None,
+    previous_plan_name: str | None = None,
 ) -> dict[str, Any]:
     """Draw up to `sample_size` items in queue order and build Saturday & Sunday plans."""
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
-        raise ValueError(f"seed must be a non-negative integer, got {seed!r}")
+        raise ValueError(
+            f"A semente (--seed) deve ser um inteiro não negativo, recebido: {seed!r}."
+        )
     if isinstance(sample_size, bool) or not isinstance(sample_size, int) or sample_size < 2:
-        raise ValueError(f"sample_size must be an integer >= 2, got {sample_size!r}")
+        raise ValueError(
+            f"O tamanho da amostra (--sample-size) deve ser um inteiro >= 2, recebido: "
+            f"{sample_size!r}."
+        )
 
     queue = validate_weekend_draw_input(raw_data)
+    if forbidden_procurements:
+        forbidden_set = set(forbidden_procurements)
+        repeated = [proc for proc, _ in queue if proc in forbidden_set]
+        if repeated:
+            origin = f" ({previous_plan_name})" if previous_plan_name else ""
+            raise ValueError(
+                f"Recusado: a fila contém contratação(ões) já usada(s) no plano anterior{origin}: "
+                f"{', '.join(repeated)}. O 2º fim de semana não pode repetir contratações do 1º."
+            )
+
     input_sha256 = compute_weekend_input_sha256(queue)
 
     rng = random.Random(seed)
@@ -330,9 +416,14 @@ def draw_weekend_items(
         drawn_by_proc.append((proc, picked))
         drawn_total += len(picked)
 
-    if require_full and drawn_total < sample_size:
+    if drawn_total < sample_size and not allow_fewer:
+        missing = sample_size - drawn_total
+        item_word = "item" if drawn_total == 1 else "itens"
+        faltam_verb = "falta" if missing == 1 else "faltam"
         raise ValueError(
-            f"Cannot reach {sample_size} items from queue input (only {drawn_total} available)"
+            f"A entrada tem apenas {drawn_total} {item_word}; {faltam_verb} {missing} para "
+            f"completar {sample_size}. A próxima contratação da fila completa os {sample_size} "
+            f"(ou passe --allow-fewer caso a fila realmente não tenha mais itens)."
         )
 
     group_a: list[dict[str, Any]] = []
@@ -394,12 +485,16 @@ def draw_weekend_items(
         rehearsal=rehearsal,
     )
 
+    fewer_than_target = drawn_total < sample_size
     summary = {
         "seed": int(seed),
         "rehearsal": bool(rehearsal),
         "input_sha256": input_sha256,
         "target_size": int(sample_size),
         "drawn_count": drawn_total,
+        "allow_fewer": bool(allow_fewer),
+        "fewer_than_target": fewer_than_target,
+        "missing_for_target": max(0, sample_size - drawn_total),
         "group_a_count": len(group_a),
         "group_b_count": len(group_b),
         "procurements": proc_summary,
@@ -419,7 +514,7 @@ def _write_json_exclusive(path: Path, data: Any) -> None:
         with path.open("x", encoding="utf-8") as handle:
             handle.write(payload)
     except FileExistsError as exc:
-        raise ValueError(f"Refusing to overwrite existing plan file: {path}") from exc
+        raise ValueError(f"Recusado sobrescrever arquivo de plano já existente: {path}") from exc
 
 
 def run_weekend_draw(
@@ -427,21 +522,37 @@ def run_weekend_draw(
     input_path: Path | str,
     output_dir: Path | str,
     seed: int,
+    first_weekend: bool = False,
+    previous_plan_path: Path | str | None = None,
     sample_size: int = WEEKEND_TARGET_SIZE,
-    require_full: bool = False,
+    allow_fewer: bool = False,
     rehearsal: bool = False,
 ) -> dict[str, Any]:
     """Load queue input JSON, draw weekend plans, and write non-existing output files."""
+    if first_weekend and previous_plan_path is not None:
+        raise ValueError("Informe apenas um entre --first-weekend e --previous-plan, nunca ambos.")
+    if not first_weekend and previous_plan_path is None:
+        raise ValueError(
+            "É obrigatório informar --first-weekend (1º fim de semana) ou "
+            "--previous-plan CAMINHO (2º fim de semana)."
+        )
+
     in_path = Path(input_path)
     if not in_path.is_file():
-        raise ValueError(f"Input JSON file does not exist: {in_path}")
+        raise ValueError(f"Arquivo de entrada JSON não encontrado: {in_path}")
     try:
         raw_data = json.loads(in_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Invalid weekend draw input JSON file: {in_path}") from exc
+        raise ValueError(f"JSON inválido no arquivo de entrada do sorteio: {in_path}") from exc
+
+    prev_info: dict[str, Any] | None = None
+    if previous_plan_path is not None:
+        prev_info = _load_and_validate_previous_plan(
+            Path(previous_plan_path), current_rehearsal=bool(rehearsal)
+        )
 
     resolved_out_dir = Path(output_dir).resolve()
-    validate_repo_output_privacy(resolved_out_dir, label="weekend timing draw output")
+    _validate_draw_output_privacy(resolved_out_dir)
 
     sat_path = resolved_out_dir / SATURDAY_PLAN_FILENAME
     sun_path = resolved_out_dir / SUNDAY_PLAN_FILENAME
@@ -449,18 +560,25 @@ def run_weekend_draw(
     existing = [p.name for p in (sat_path, sun_path, summary_path) if p.exists()]
     if existing:
         raise ValueError(
-            f"Refusing to overwrite existing file(s) in {resolved_out_dir}: {', '.join(existing)}"
+            f"Recusado sobrescrever arquivo(s) já existente(s) em {resolved_out_dir}: "
+            f"{', '.join(existing)}."
         )
 
     drawn = draw_weekend_items(
         raw_data,
         seed=seed,
         sample_size=sample_size,
-        require_full=require_full,
+        allow_fewer=allow_fewer,
         rehearsal=rehearsal,
+        forbidden_procurements=prev_info["procurements"] if prev_info else None,
+        previous_plan_name=prev_info["file"] if prev_info else None,
     )
     summary_payload = {
         **drawn["summary"],
+        "first_weekend": bool(first_weekend),
+        "previous_plan_file": prev_info["file"] if prev_info else None,
+        "previous_plan_sha256": prev_info["plan_sha256"] if prev_info else None,
+        "previous_plan_file_sha256": prev_info["file_sha256"] if prev_info else None,
         "input_file": in_path.name,
         "input_file_sha256": file_sha256(in_path),
         "saturday_plan_file": SATURDAY_PLAN_FILENAME,
