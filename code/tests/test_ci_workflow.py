@@ -54,6 +54,12 @@ def extract_push_branches(workflow_text: str) -> set[str]:
         flags=re.MULTILINE,
     )
     if match is None:
+        has_push_trigger = re.search(
+            r"^(?:on:.*\bpush\b|\s+(?:-\s*)?push\b)", workflow_text, flags=re.MULTILINE
+        )
+        assert not has_push_trigger, (
+            "Cannot read the push filter: declare it right under `push:` as `branches: [a, b]`"
+        )
         return set()
     return {branch.strip().strip("\"'") for branch in match.group(1).split(",") if branch.strip()}
 
@@ -124,3 +130,29 @@ def test_push_branches_are_read_only_from_the_push_trigger():
     )
 
     assert extract_push_branches(workflow_text) == {"master"}
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "on:\n  push:\n    branches:\n      - master\n",
+        "on:\n  push:\n    paths: [code/**]\n    branches: [master]\n",
+        "on:\n    push:\n        branches: [master]\n",
+        "on:\n  push:\n  pull_request:\n",
+        "on: [push]\n",
+        "on:\n  - push\n",
+    ],
+)
+def test_unreadable_push_filter_fails_instead_of_skipping_the_workflow(trigger):
+    """A push trigger the guard cannot read must fail, or the workflow leaves the guard unseen."""
+    with pytest.raises(AssertionError, match="push"):
+        extract_push_branches(trigger)
+
+
+def test_workflow_without_push_trigger_has_no_push_branches():
+    """A commented trigger or a `git push` step is not a push trigger."""
+    workflow_text = (
+        "on:\n  # push:\n  workflow_dispatch:\njobs:\n  a:\n    steps:\n      - run: git push\n"
+    )
+
+    assert extract_push_branches(workflow_text) == set()
