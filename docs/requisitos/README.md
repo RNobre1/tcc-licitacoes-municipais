@@ -530,7 +530,7 @@ independentemente da existência do sistema, e o sistema não pode contrariá-la
 | RN06 | A pesquisa de preços exige no mínimo três preços por item. Com menos de três, é obrigatório justificar |
 | RN07 | Um preço só é válido como parâmetro se tiver sido coletado dentro dos últimos doze meses |
 | RN08 | Todo preço utilizado deve ter procedência comprovável anexada ao processo. Anexa-se o relatório íntegro da pesquisa, e não um resumo redigido à parte |
-| RN09 | O valor estimado admite média, mediana, menor preço ou média saneada. A prática observada no setor é a média aritmética |
+| RN09 | O valor estimado admite média, mediana, menor preço ou média saneada. A prática do setor era a média aritmética e, desde o fim de 2026, é a média saneada |
 | RN10 | Preço discrepante deve ser descartado. Se o descarte deixar menos de três preços, é preciso justificar o conjunto remanescente |
 | RN11 | Preços originados do mesmo evento de contratação não constituem observações independentes |
 | RN12 | Item divisível é julgado por item, para ampliar a disputa. Item indivisível é tratado como lote único. A decisão é registrada no ETP |

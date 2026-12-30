@@ -63,6 +63,18 @@ as páginas continuam sendo formadas pela semelhança. O valor pode ser sigiloso
 (Lei 14.133/2021, art. 24) e fica só no banco do computador que hospeda o sistema,
 no registro da lista mostrada (D33).
 
+**A2a. Limitar a lista.** O operador pode ligar três filtros, desligados quando a
+página abre e válidos juntos:
+
+- **Localidade da compra:** o Brasil, uma região do país, um estado ou uma região
+  do Pará. A busca acontece só dentro dela.
+- **Faixa de preço:** de um valor até outro, ou só um dos dois. Vale para o preço
+  mostrado na linha. Faixa que não faz sentido é ignorada, com aviso.
+- **Somente preços homologados.**
+
+A faixa e o filtro de homologados percorrem os 200 candidatos mais parecidos. A
+lista mostrada fica registrada com os filtros que estavam ligados (D33).
+
 **A3. Aceito que não entra no cálculo.** Um candidato aceito fica **fora do
 cálculo**, com o motivo na linha, quando a unidade é diferente da do item
 (RN16), quando o preço é só estimado, quando a contratação de origem tem

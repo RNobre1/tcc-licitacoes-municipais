@@ -129,11 +129,13 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação. Revista em 15/12: quantização binária de 1,5 bit com rescore, medida na coleção real com Recall\@10 de 0,9957 e 43 ms de mediana na consulta inédita |
 | Atualização da base no uso (A3) | Rotina diária no Mac: coleta as compras do dia anterior e indexa só essa fatia; a avaliação usa os vetores gravados e não muda |
 | Uso de IA | Declarado no texto, com a ferramenta, as finalidades e o que é do autor (Resolução CNE/CP nº 1/2026, art. 28); o repositório pode mencioná-lo, e os commits seguem com autoria única. Decidido em 21/12 |
-| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, o que a travar no treino (C53) e a regra de arredondamento (D14), registrados com data e motivo. Ampliada em 27/12 |
+| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, e o que a travar no treino (C53), registrados com data e motivo. Ampliada em 27, 29 e 30/12, sempre antes do primeiro item |
 | Importação por planilha e fornecedor no mapa (C49) | Entram antes da sessão do R3 e valem até o fim do campo: não mexem na triagem. O mapa mostra a empresa vencedora com CNPJ, e nunca identifica pessoa física. Decidido em 29/12 |
 | Soma de demandas, assinatura no sistema e nome (C51) | Entram antes da sessão do R3: junta só linhas iguais de secretarias diferentes, com confirmação; o mapa é assinado com o certificado do trabalho da servidora, pelo Assinador Serpro; o sistema se chama Equipara. Decidido em 29/12 |
 | Treino antes da sessão do R3 (C53) | Um processo real de cerca de 32 itens, uma vez só, sem cronômetro, da importação ao mapa assinado; pronta depois de cinco itens seguidos sem ajuda; a sessão fica para outro dia. O R3 passa a valer para quem já conhece o sistema. Decidido em 29/12 |
 | Páginas e filtro na triagem (C54) | Páginas de 20 candidatos, até 100, e o filtro de só preços homologados, desligado de início. A primeira página é a mesma busca avaliada no R1 e no R2. Entram antes da sessão do R3. Decidido em 29/12 |
+| Métodos e arredondamento do valor estimado (C55 e D14) | Média, mediana, menor valor ou média saneada, com a regra do banco de preços; nenhum vem marcado. Centavo mais próximo. O mapa abre com a explicação do cálculo. Decidido em 29/12 |
+| Filtros da busca e opções do mapa (C56 e C57) | Localidade e faixa de preço, desligadas de início, sem mudar a primeira busca avaliada; a pessoa escolhe o que entra no mapa, menos o que a IN 65/2021 exige, e o sistema guarda a última escolha. Entram antes do treino. Decidido em 30/12 |
 | Preço de contratação antiga (C46) | Aviso no candidato e na página do processo quando a contratação foi concluída há mais de um ano, sem bloquear: a norma aceita a que ainda está em execução. Decidido em 27/12 |
 | Tempo em janeiro (C52) | Dois fins de semana controlados, 20 itens cada, cada item nas duas ferramentas, com metade começando em cada uma; a regra da análise foi fixada antes da sessão do R3, que continua decidindo sozinha. Substitui a C40. Decidido em 29/12 |
 | Documento da pesquisa (D27 e D28) | O PDF congela os dados do cálculo na emissão e nunca muda; mudança posterior gera versão nova. Gerado pela WeasyPrint, com os dados anexados. Decidido em 22/12 |
@@ -273,8 +275,8 @@ O caminho crítico em 29/12/2026, só para orientar a leitura:
    do R3. Faltam essa configuração, instalar no Mac a rotina diária de
    atualização da base (A3), que está pronta, e o ensaio da rede da servidora. O
    sistema já fecha a pesquisa de preços, com valor estimado, memória de cálculo
-   e mapa de cotação (C37), desde 22/12. Antes do campo, faltam a regra de
-   arredondamento (D14) e provar a assinatura com o certificado dela (D28).
+   e mapa de cotação (C37), desde 22/12. Antes do campo, falta provar a
+   assinatura com o certificado dela (D28).
 3. Escrever no texto os resultados já medidos. O texto em andamento é o texto
    final do TCC, decidido em 16/12, e os resultados entram por inteiro.
 
