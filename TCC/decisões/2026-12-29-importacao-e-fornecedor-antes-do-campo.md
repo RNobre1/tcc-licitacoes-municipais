@@ -61,6 +61,11 @@ que a sessão mede continua igual. A regra da pessoa física mantém o motivo da
   quantidade, aba oculta e mais de uma aba. O sistema passou a recusar e dizer o motivo, em
   vez de adivinhar, e a mostrar de que aba e de que coluna leu.
 
+- **Conserto de 29/12, à noite, antes do treino.** O modelo de planilha do banco de preços traz a
+  coluna da unidade sem título, e a importação recusava o arquivo real da servidora. Agora ela
+  aceita a coluna sem título quando a maior parte do que está escrito nela é unidade conhecida, e a
+  tela de conferência diz de que letra leu. Os 32 itens foram lidos, todos com a unidade.
+
 ## Critério de revisão
 
 - O modelo de planilha do banco de preços ter colunas que o sistema não reconhece.

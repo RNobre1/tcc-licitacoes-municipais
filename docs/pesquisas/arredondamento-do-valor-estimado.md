@@ -16,6 +16,10 @@ O valor estimado é o teto da contratação: proposta acima dele é desclassific
 
 ## 2. Veredito
 
+> **Prática observada em 29/12:** nos relatórios da servidora, o banco de preços arredonda ao
+> centavo mais próximo, em 268 de 268 itens com três preços, e usa o valor arredondado no total. É o
+> que o sistema já faz. Ver a seção 5 de `docs/pesquisas/media-saneada-no-banco-de-precos.md`.
+
 - **Não encontrei orientação oficial sobre arredondamento.** Procurei nos textos que li: IN 65/2021 (lida), manual de pesquisa de preços do STJ, ed. 2021 (varrido por "arredond", "casas decimais" e "centavo": nenhuma ocorrência), instrumento de padronização da AGU, fev. 2024 (varrido: só aparece "centavos" em exemplos de valor por extenso e de valores de outro contexto), página 4.3.9.3 do TCU (lida em parte). Uma busca web sobre acórdão do TCU trouxe só material alheio. **Isto não prova que não existe.** Revisto em 16/12: o Caderno de Logística de pesquisa de preços, versão 1.0 de 2024, e a 4ª edição do manual do STJ também foram varridos pelas mesmas palavras, sem nenhuma ocorrência. A seção de taxa de risco do Caderno trata de acréscimo ao valor estimado, e não de arredondamento.
 - **Nenhuma literatura encontrada.** Uma busca no Consensus sobre o sentido do arredondamento de preço de referência em compras públicas devolveu 20 resultados de teoria de leilões e preço de reserva, nenhum sobre arredondamento. Efeitos de arredondamento de preço de reserva no comportamento de licitante não são tema que a busca tenha achado.
 - **Há um argumento textual, na própria IN, a favor de arredondar para baixo:** no art. 6º, § 6º, o valor com base única nos sistemas oficiais "não poderá ser superior à mediana". Arredondar a mediana para cima pode violar a letra da regra; para baixo não. Vale também para o menor preço: o valor não deveria passar do menor cotado [Fonte para o § 6º; extensão ao menor preço é Inf.].

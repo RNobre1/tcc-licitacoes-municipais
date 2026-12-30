@@ -83,6 +83,9 @@ cotações.
 
 ## Critério de revisão
 
+> **Atingido em 29/12:** o relatório novo da servidora usa a média saneada do banco de preços. A
+> decisão está aberta como C55, com a regra em `docs/pesquisas/media-saneada-no-banco-de-precos.md`.
+
 - **A servidora, ou o banco de preços dela, já usar outro critério:** replicar
   o dela, pelo custo de explicar um critério diferente no processo.
 - **O Caderno de Logística vigente, ou um acórdão do TCU, fixar critério:**
