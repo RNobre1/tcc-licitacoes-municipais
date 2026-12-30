@@ -278,6 +278,24 @@ The January field test measures the real quotations as they arrive. It describes
 | cotação aberta | `status` = `open` | A quotation without `closed_at`; it is listed with `null` hours and left out of the averages |
 | correção bloqueante | `fixes` | Blocking correction made during the field test (C38), recorded with its date, the affected quotation `order` and a reason. It is reported next to the numbers and does not change them |
 
+### January weekends timing (C52)
+
+Controlled two-weekend measurement of new queue-ordered procurements where each drawn item is timed in both tools across Saturday and Sunday (`C52`).
+
+| Portuguese | Identifier | Meaning |
+| --- | --- | --- |
+| medição dos fins de semana | `weekend_timing` | Controlled measurement across up to two weekends comparing the same items in `system` and `current_tool` over Saturday and Sunday, never deciding R3 |
+| sorteio dos fins de semana | `weekend_timing_draw` | Seeded reproducible draw (`draw_weekend_items`) taking up to 20 queue-ordered items, splitting into balanced `weekend_group` sets `A` and `B`, and ordering Saturday and Sunday blocks independently |
+| grupo do fim de semana | `weekend_group` (`"A"` / `"B"`) | One of the two balanced groups an item is assigned to for a weekend: `A` uses `current_tool` on Saturday and `system` on Sunday; `B` uses `system` on Saturday and `current_tool` on Sunday |
+| dia do fim de semana | `weekend_day` (`"saturday"` / `"sunday"`) | Which day of a weekend a plan or export belongs to |
+| plano do fim de semana | `weekend_timing_plan` | Seeded day plan JSON (`plano-sabado.json` or `plano-domingo.json`, plus combined `plano-fim-de-semana.json`) retaining `seed`, `input_sha256`, `weekend_day`, `weekend_group`, and `plan_sha256` |
+| amostra pareada | `paired_sample` | The subset of drawn items completed in both `system` and `current_tool`; items missing in either day leave every weekend metric |
+| análise dos fins de semana | `weekend_timing_analysis` | Weekend evaluation (`analyze_weekends`) producing the JSON summary and Portuguese text report from one or two weekends' plans and exports |
+| razão conjunta | `joint_ratio` | Simple mean of the `(weekend, weekend_group)` paired log-contrast cell means back-transformed to `system / current_tool`, omitted when Saturday and Sunday ratios fall on `opposite_sides_of_one` |
+| lados opostos de 1 | `opposite_sides_of_one` | Strict condition `(saturday_ratio < 1 and sunday_ratio > 1) or (saturday_ratio > 1 and sunday_ratio < 1)` (exact `1` is on neither side), under which `joint_ratio` and its `ci_95` are omitted as a summary |
+| razão do segundo dia | `second_day_ratio` | Descriptive ratio of geometric means `sunday / saturday` within each tool (`system` and `current_tool`), mixing learning and item difficulty |
+| valores estimados | `estimated_values` | Optional per-item `(current_tool, system)` estimated price pairs (`--estimated-values`) summarized as geometric-mean ratio (`system / current_tool`) over the `paired_sample` items having both values |
+
 ## Names to avoid
 
 Some translations look right and collide with something else.
