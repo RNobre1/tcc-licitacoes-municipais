@@ -438,3 +438,102 @@ def test_a_damaged_workbook_is_refused_whatever_breaks_inside_it():
     ):
         with pytest.raises(SpreadsheetRefused, match="não consegui abrir"):
             read_item_spreadsheet("a.xlsx", content)
+
+
+# The model file that the price database offers: the column of the unit comes without a title, and
+# a second sheet lists the units.
+UNTITLED_UNIT_HEADER = (
+    "Código",
+    "Nome (Até 250 caracteres)",
+    "Descrição (Texto Livre)",
+    "Quantidade ",
+)
+UNIT_LIST = [(), ("Nome da Unidade", "ID", "", "UF"), ("Pacotes", "PCT", "", "PA")]
+
+
+def test_the_model_file_of_the_price_database_has_no_title_over_the_units():
+    rows = [
+        UNTITLED_UNIT_HEADER,
+        ("", "Arroz", "Arroz branco, 1 kg", 550, "PACOTE"),
+        ("", "Alho", "Alho in natura", 28, "QUILOGRAMA"),
+    ]
+
+    read = read_item_spreadsheet("Modelo.xlsx", xlsx(rows, UNIT_LIST))
+
+    assert read.rows == [
+        SpreadsheetRow(2, "Arroz", "Arroz branco, 1 kg", "550", "CAT:PCT", "PACOTE"),
+        SpreadsheetRow(3, "Alho", "Alho in natura", "28", "CAT:KG", "QUILOGRAMA"),
+    ]
+    assert read.titles["unit"] == "E, sem título"
+
+
+def test_the_model_file_saved_as_csv_is_read_too():
+    content = "Nome;Descrição;Quantidade;\nArroz;Arroz branco;550;PACOTE\n".encode()
+
+    assert _rows("a.csv", content) == [
+        SpreadsheetRow(2, "Arroz", "Arroz branco", "550", "CAT:PCT", "PACOTE")
+    ]
+
+
+def test_a_unit_outside_the_list_does_not_hide_the_column_without_title():
+    """It is shown as not recognized, as in a column with a title."""
+    rows = [
+        UNTITLED_UNIT_HEADER,
+        ("", "Arroz", "Arroz branco", 550, "PACOTE"),
+        ("", "Alho", "Alho in natura", 28, "QUILOGRAMA"),
+        ("", "Couve", "Couve fresca", 10, "PUNHADO"),
+    ]
+
+    assert [(row.unit_text, row.unit) for row in _rows("a.xlsx", xlsx(rows))] == [
+        ("PACOTE", "CAT:PCT"),
+        ("QUILOGRAMA", "CAT:KG"),
+        ("PUNHADO", ""),
+    ]
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [
+        ("urgente", "conferir"),  # a note
+        (12.5, 30),  # a price
+        ("PACOTE", "conferir"),  # not a column of units
+        ("", ""),
+    ],
+)
+def test_a_column_without_title_that_is_not_about_units_is_not_taken(beside):
+    rows = [
+        UNTITLED_UNIT_HEADER,
+        ("", "Arroz", "Arroz branco", 550, beside[0]),
+        ("", "Alho", "Alho in natura", 28, beside[1]),
+    ]
+
+    with pytest.raises(SpreadsheetRefused, match="não achei as colunas"):
+        _rows("a.xlsx", xlsx(rows))
+
+
+def test_two_columns_of_units_without_title_are_refused():
+    rows = [UNTITLED_UNIT_HEADER, ("", "Arroz", "Arroz branco", 550, "PACOTE", "CAIXA")]
+
+    with pytest.raises(SpreadsheetRefused, match="mais de uma coluna de unidade"):
+        _rows("a.xlsx", xlsx(rows))
+
+
+def test_the_column_with_the_title_wins_over_the_one_without():
+    header = (*UNTITLED_UNIT_HEADER, "", "Unidade")
+    rows = [header, ("", "Arroz", "Arroz branco", 550, "PACOTE", "CAIXA")]
+
+    assert [row.unit_text for row in _rows("a.xlsx", xlsx(rows))] == ["CAIXA"]
+
+
+def test_a_csv_of_the_model_with_broken_quotes_is_blamed_on_its_quotes():
+    content = 'Descrição;Quantidade;\nArroz branco;550;PACOTE\n"Alho;28;QUILOGRAMA\n'.encode()
+
+    with pytest.raises(SpreadsheetRefused, match="aspas"):
+        _rows("a.csv", content)
+
+
+def test_a_hidden_column_of_units_without_title_is_refused_by_its_letter():
+    rows = [UNTITLED_UNIT_HEADER, ("", "Arroz", "Arroz branco", 550, "PACOTE")]
+
+    with pytest.raises(SpreadsheetRefused, match="“E, sem título” está oculta"):
+        _rows("a.xlsx", xlsx(rows, hidden_columns=(5,)))
