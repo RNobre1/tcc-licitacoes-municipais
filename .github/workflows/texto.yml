@@ -3,10 +3,13 @@ name: Texto
 # Guarda de frescor e conformidade do texto com as normas da instituição.
 # O que o pipeline impede: o `.sty` divergir do manifesto de normas, e o PDF
 # entregue divergir do que a norma exige.
+#
+# As branches `int/**` são as candidatas a integração: o pipeline roda nelas
+# antes do merge no master.
 
 on:
   push:
-    branches: [master]
+    branches: [master, "int/**"]
   pull_request:
     branches: [master]
 
@@ -14,7 +17,7 @@ permissions:
   contents: read
 
 # Em pull request, um novo push no mesmo branch cancela a execução anterior.
-# Em master, cada push roda até o fim.
+# Em master e nas candidatas, um push novo não cancela a execução em andamento.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
