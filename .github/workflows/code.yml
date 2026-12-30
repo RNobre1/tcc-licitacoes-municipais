@@ -3,13 +3,16 @@ name: Code
 # CI gate for code/: lint, formatting, migration freshness, default test suite,
 # and live PostgreSQL + Qdrant integration tests.
 #
+# Integration candidates are pushed as `int/<name>`, so the same gate runs on
+# them before the merge to master.
+#
 # Runs on every push and pull request to master (no `paths:` filter), because if
 # this workflow's checks are required by branch protection on master, skipping a
 # run on non-code/ PRs would leave those required checks pending and block merges.
 
 on:
   push:
-    branches: [master]
+    branches: [master, "int/**"]
   pull_request:
     branches: [master]
 

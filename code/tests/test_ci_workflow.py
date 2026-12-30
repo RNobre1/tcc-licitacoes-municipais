@@ -5,7 +5,11 @@ import pytest
 
 CODE_DIR = Path(__file__).resolve().parent.parent
 COMPOSE_FILE = CODE_DIR / "compose.yaml"
-CODE_WORKFLOW_FILE = CODE_DIR.parent / ".github" / "workflows" / "code.yml"
+WORKFLOWS_DIR = CODE_DIR.parent / ".github" / "workflows"
+CODE_WORKFLOW_FILE = WORKFLOWS_DIR / "code.yml"
+
+# Integration candidates are pushed as `int/<name>`, so the gates run before the merge to master.
+GATED_PUSH_BRANCHES = {"master", "int/**"}
 
 
 def extract_images(yaml_text: str) -> list[str]:
@@ -40,6 +44,18 @@ def extract_port_mappings(yaml_text: str) -> list[str]:
             ports_indent = indent
 
     return mappings
+
+
+def extract_push_branches(workflow_text: str) -> set[str]:
+    """Return the branch filters of the `push:` trigger, declared as an inline list."""
+    match = re.search(
+        r"^  push:\s*\n(?:    #.*\n)*    branches:\s*\[([^\]]*)\]",
+        workflow_text,
+        flags=re.MULTILINE,
+    )
+    if match is None:
+        return set()
+    return {branch.strip().strip("\"'") for branch in match.group(1).split(",") if branch.strip()}
 
 
 def assert_workflow_matches_compose(workflow_text: str, compose_text: str) -> None:
@@ -82,3 +98,29 @@ def test_workflow_compose_guard_rejects_mismatched_image_and_port():
     drifted_port = workflow_text.replace("5433:5432", "5434:5432", 1)
     with pytest.raises(AssertionError, match=r"5434:5432"):
         assert_workflow_matches_compose(drifted_port, compose_text)
+
+
+def test_every_gate_runs_on_master_and_on_integration_candidates():
+    """A workflow that gates master must also gate `int/**`, before the merge."""
+    branches_by_workflow = {
+        workflow.name: extract_push_branches(workflow.read_text(encoding="utf-8"))
+        for workflow in sorted(WORKFLOWS_DIR.glob("*.y*ml"))
+    }
+    gates = {name: found for name, found in branches_by_workflow.items() if "master" in found}
+
+    assert "code.yml" in gates, f"code.yml no longer runs on master: {branches_by_workflow}"
+    missing = {
+        name: sorted(GATED_PUSH_BRANCHES - found)
+        for name, found in gates.items()
+        if not found >= GATED_PUSH_BRANCHES
+    }
+    assert not missing, f"Workflows that skip integration candidates: {missing}"
+
+
+def test_push_branches_are_read_only_from_the_push_trigger():
+    """Counterproof: a filter that exists only on `pull_request` does not count."""
+    workflow_text = (
+        'on:\n  push:\n    branches: [master]\n  pull_request:\n    branches: [master, "int/**"]\n'
+    )
+
+    assert extract_push_branches(workflow_text) == {"master"}
