@@ -248,10 +248,16 @@ def _csv_sheet(content: bytes) -> _Sheet:
             rows = list(enumerate(reader, start=1))
         except csv.Error:
             # Only the separator of this file tells whether the quotes are wrong.
-            lines = text.splitlines()[:_HEADER_SEARCH_ROWS]
-            broken = broken or any(_has_the_columns(line.split(separator)) for line in lines)
+            lines = list(enumerate(line.split(separator) for line in text.splitlines()))
+            broken = broken or any(
+                _has_the_columns(cells, lines[position + 1 :])
+                for position, cells in lines[:_HEADER_SEARCH_ROWS]
+            )
             continue
-        if any(_has_the_columns(cells) for _line, cells in rows[:_HEADER_SEARCH_ROWS]):
+        if any(
+            _has_the_columns(cells, rows[position + 1 :])
+            for position, (_line, cells) in enumerate(rows[:_HEADER_SEARCH_ROWS])
+        ):
             return _Sheet("", rows)
     if broken:
         raise SpreadsheetRefused(_BROKEN_QUOTES)
@@ -307,9 +313,45 @@ def _continues_without_title(
     )
 
 
-def _has_the_columns(titles: Sequence[str]) -> bool:
+def _unit_columns(titles: Sequence[str], below: Sequence[tuple[int, list[str]]]) -> list[int]:
+    """The columns titled as the unit or, without any, the untitled ones that hold units.
+
+    The model file of the commercial price database has no title over the units. A column is taken
+    for them only when most of what is written in it is in the list of units.
+    """
+    titled = _titled(titles, "unit")
+    if titled:
+        return titled
+    found = []
+    for column in range(max((len(cells) for _line, cells in below), default=0)):
+        if column < len(titles) and titles[column].strip():
+            continue
+        written = [
+            cells[column] for _line, cells in below if column < len(cells) and cells[column].strip()
+        ]
+        known = sum(canonicalize_unit(text).canonical_key is not None for text in written)
+        if known * 2 > len(written):
+            found.append(column)
+    return found
+
+
+def _title(titles: Sequence[str], column: int) -> str:
+    """The title of a column or, when it has none, the letter that Excel shows above it."""
+    title = " ".join(titles[column].split()) if column < len(titles) else ""
+    return title or f"{_column_letters(column)}, sem título"
+
+
+def _column_letters(column: int) -> str:
+    letters, rest = "", column + 1
+    while rest:
+        rest, letter = divmod(rest - 1, 26)
+        letters = chr(65 + letter) + letters
+    return letters
+
+
+def _has_the_columns(titles: Sequence[str], below: Sequence[tuple[int, list[str]]]) -> bool:
     described = _titled(titles, "description") or _titled(titles, "short_description")
-    return bool(described and _quantity_columns(titles) and _titled(titles, "unit"))
+    return bool(described and _quantity_columns(titles) and _unit_columns(titles, below))
 
 
 def _choose_columns(
@@ -318,9 +360,14 @@ def _choose_columns(
     """One column for each field that the header has; more than one is refused by name."""
     chosen = {}
     for field in _HEADERS:
-        columns = _quantity_columns(titles) if field == "quantity" else _titled(titles, field)
+        if field == "quantity":
+            columns = _quantity_columns(titles)
+        elif field == "unit":
+            columns = _unit_columns(titles, below)
+        else:
+            columns = _titled(titles, field)
         if len(columns) > 1:
-            names = ", ".join(f"“{titles[column]}”" for column in columns)
+            names = ", ".join(f"“{_title(titles, column)}”" for column in columns)
             advice = (
                 " Deixe só uma, ou dê a uma delas o título “Quantidade total”."
                 if field == "quantity"
@@ -353,7 +400,7 @@ def _read_sheet(sheet: _Sheet) -> ItemSpreadsheet | None:
         (
             position
             for position, (_line, cells) in enumerate(rows[:_HEADER_SEARCH_ROWS])
-            if _has_the_columns(cells)
+            if _has_the_columns(cells, rows[position + 1 :])
         ),
         None,
     )
@@ -364,8 +411,8 @@ def _read_sheet(sheet: _Sheet) -> ItemSpreadsheet | None:
     out_of_sight = next((c for c in columns.values() if c in sheet.hidden_columns), None)
     if out_of_sight is not None:
         raise SpreadsheetRefused(
-            f"a coluna “{titles[out_of_sight]}” está oculta na planilha. Mostre a coluna, ou "
-            "apague se ela não vale, e tente de novo."
+            f"a coluna “{_title(titles, out_of_sight)}” está oculta na planilha. Mostre a coluna, "
+            "ou apague se ela não vale, e tente de novo."
         )
 
     items = []
@@ -399,7 +446,7 @@ def _read_sheet(sheet: _Sheet) -> ItemSpreadsheet | None:
         columns.setdefault("name", columns.pop("short_description"))
     return ItemSpreadsheet(
         rows=items,
-        titles={field: " ".join(titles[column].split()) for field, column in columns.items()},
+        titles={field: _title(titles, column) for field, column in columns.items()},
         sheet=sheet.name,
         hidden_rows=sum(item.line in sheet.hidden_lines for item in items),
     )
