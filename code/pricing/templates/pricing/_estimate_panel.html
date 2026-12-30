@@ -26,7 +26,7 @@
         </p>
     </div>
     {% if estimate.calculation_memo.sanitization %}
-        <p class="estimate-range"><small>Coeficiente de variação: {% for step in estimate.calculation_memo.sanitization %}{{ step.variation|percentage }} com {{ step.count }}{% if forloop.first %} preços{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}.</small></p>
+        <p class="estimate-range"><small>Coeficiente de variação: {% for step in estimate.calculation_memo.sanitization %}{{ step.variation|variation }} com {{ step.count }}{% if forloop.first %} preços{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}.</small></p>
     {% endif %}
     {% if estimate.calculation_memo and estimate.calculation_memo.criterion_range %}
         <p class="estimate-range"><small>Faixa do critério: de R$ {{ estimate.calculation_memo.criterion_range.display_lower|grouped_price }} a R$ {{ estimate.calculation_memo.criterion_range.display_upper|grouped_price }}</small></p>

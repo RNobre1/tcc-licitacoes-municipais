@@ -58,7 +58,9 @@ table.prices { table-layout: fixed; }
 table.prices th, table.prices td { padding: 1pt 2.5pt; font-size: 8pt; line-height: 1.2; }
 .nowrap { white-space: nowrap; }
 .method { border: 0.5pt solid #000; background: #F2EEE3; padding: 4pt 6pt; margin: 5pt 0 7pt 0; }
-table.steps { margin-top: 5pt; break-inside: avoid; }
+table.steps { margin-top: 5pt; }
+/* The sum of an item, with its steps, stays in one page, and so does the last section. */
+.memory { break-inside: avoid; }
 th { font-weight: 700; }
 th.num, td.num { text-align: right; }
 td.num { white-space: nowrap; }
@@ -173,6 +175,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     {% endfor %}
   </table>
 
+  <div class="memory">
   <h3>Memória do cálculo</h3>
   <dl class="memo">
     <dt>Média</dt><dd>{{ item.mean }}</dd>
@@ -192,9 +195,11 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
     {% endfor %}
   </table>
   {% endif %}
+  </div>
 </div>
 {% endfor %}
 
+<div class="memory">
 <h2>4. Verificação de autenticidade</h2>
 <dl>
   <dt>Assinatura digital</dt>
@@ -206,6 +211,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   <dt>Carimbo de tempo</dt>
   <dd>Arquivo {{ stamp_name }}, disponível no sistema. Comprova que os dados existiam na data de emissão. Verificação, algumas horas após a emissão: <code>ots verify -f {{ attachment_name }} {{ stamp_name }}</code></dd>
 </dl>
+</div>
 
 </body>
 </html>

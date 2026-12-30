@@ -890,7 +890,7 @@ def test_switching_estimate_rounding_to_round_down_updates_every_surface(
     assert payload["itens"][2]["valor_total"] == "75.02"
     assert payload["valor_total_mapa"] == "150.06"
 
-    assert "Média e mediana aparecem truncadas" in pdf_html
+    assert "O valor unitário estimado é truncado no centavo" in pdf_html
     assert "arredondadas" not in pdf_html
     for expected_fragment in (
         "Valor unitário estimado R$ 10,01; valor total R$ 25,02.",

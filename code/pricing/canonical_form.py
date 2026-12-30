@@ -32,6 +32,7 @@ from pricing.estimation import (
     EstimationMethod,
     EstimationMethodSource,
     MadScaleSource,
+    item_display_places,
 )
 from pricing.money import round_centavo
 from pricing.provenance import SupplierKind
@@ -48,6 +49,7 @@ PNCP_SOURCE_TEXT = (
     "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
 )
 _SIX_PLACES = Decimal("0.000001")
+_TWELVE_PLACES = Decimal("0.000000000001")
 
 
 class CanonicalKeys:
@@ -123,6 +125,8 @@ class CanonicalKeys:
     CONTAGEM_PRECOS = "contagem_precos"
     DESVIO_PADRAO = "desvio_padrao"
     COEFICIENTE_VARIACAO = "coeficiente_variacao"
+    LIMITE_INFERIOR_EXIBICAO = "limite_inferior_exibicao"
+    LIMITE_SUPERIOR_EXIBICAO = "limite_superior_exibicao"
     ID_CANDIDATO_RETIRADO = "id_candidato_retirado"
 
     # Price entry keys
@@ -279,7 +283,7 @@ def _grid_str(value: Decimal, places: int) -> str:
     )
 
 
-def fixed_six_text(value: float | Decimal | None) -> str | None:
+def fixed_six_text(value: float | Decimal | None, *, places: Decimal = _SIX_PLACES) -> str | None:
     """Scale, distance, limits and floor as text at six decimal places, half-even.
 
     One function feeds the canonical text and the calculation fingerprint, so both see the
@@ -294,8 +298,8 @@ def fixed_six_text(value: float | Decimal | None) -> str | None:
     if not d.is_finite():
         raise ValueError(f"Non-finite scalar in canonical form: {value!r}")
     return format(
-        d.quantize(  # rounding-exempt: non-monetary 6-decimal MAD scalar
-            _SIX_PLACES,
+        d.quantize(  # rounding-exempt: non-monetary scalar of a criterion
+            places,
             rounding=ROUND_HALF_EVEN,  # rounding-exempt: 6-decimal MAD scalar
         ),
         "f",
@@ -354,17 +358,25 @@ def _serialize_criterion_range(memo: Any) -> dict[str, Any] | None:
 
 
 def _serialize_sanitization(memo: Any) -> list[dict[str, Any]]:
+    """Steps with twelve places, so that a coefficient near the limit stays on its side of it."""
     k = CANONICAL_KEYS
-    return [
-        {
-            k.CONTAGEM_PRECOS: int(step.count),
-            k.MEDIA: fixed_six_text(step.mean),
-            k.DESVIO_PADRAO: fixed_six_text(step.deviation),
-            k.COEFICIENTE_VARIACAO: fixed_six_text(step.variation),
-            k.ID_CANDIDATO_RETIRADO: step.removed_candidate_id,
-        }
-        for step in getattr(memo, "sanitization", ())
-    ]
+    steps = getattr(memo, "sanitization", ())
+    places = item_display_places(entry.price for entry in memo.entries) if steps else 0
+    serialized = []
+    for step in steps:
+        lower, upper = step.display_limits(places)
+        serialized.append(
+            {
+                k.CONTAGEM_PRECOS: int(step.count),
+                k.MEDIA: fixed_six_text(step.mean, places=_TWELVE_PLACES),
+                k.DESVIO_PADRAO: fixed_six_text(step.deviation, places=_TWELVE_PLACES),
+                k.COEFICIENTE_VARIACAO: fixed_six_text(step.variation, places=_TWELVE_PLACES),
+                k.LIMITE_INFERIOR_EXIBICAO: _grid_str(lower, places),
+                k.LIMITE_SUPERIOR_EXIBICAO: _grid_str(upper, places),
+                k.ID_CANDIDATO_RETIRADO: step.removed_candidate_id,
+            }
+        )
+    return serialized
 
 
 def _serialize_criteria(methods: Iterable[EstimationMethod | str | None]) -> dict[str, Any]:

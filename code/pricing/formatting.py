@@ -134,12 +134,19 @@ def format_grouped_price(value: Any) -> str:
     return format_brazilian_decimal(number, min_places=2)
 
 
-def format_percentage(ratio: Decimal) -> str:
-    """A ratio as a Brazilian percentage with two decimals: 0.402993 becomes 40,30%."""
-    rounded = (ratio * 100).quantize(  # rounding-exempt: display of a coefficient, never money
-        Decimal("0.01"),
-        rounding=ROUND_HALF_UP,  # rounding-exempt: display of a coefficient, never money
-    )
+def format_percentage(ratio: Decimal, *, limit: Decimal) -> str:
+    """A ratio as a Brazilian percentage: 0.402993 becomes 40,30%.
+
+    It takes more than two decimals only when two would put the ratio on the wrong side of the
+    limit it is compared with: 0.25003 is above 25%, and becomes 25,003%.
+    """
+    for places in range(2, 11):
+        rounded = (ratio * 100).quantize(  # rounding-exempt: display of a coefficient, never money
+            Decimal(1).scaleb(-places),
+            rounding=ROUND_HALF_UP,  # rounding-exempt: display of a coefficient, never money
+        )
+        if (rounded > limit * 100) == (ratio > limit):
+            break
     return f"{format_brazilian_decimal(rounded, min_places=2)}%"
 
 

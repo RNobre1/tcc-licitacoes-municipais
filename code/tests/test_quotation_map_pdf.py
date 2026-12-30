@@ -403,6 +403,7 @@ def test_criterion_numbers_are_brazilian_and_keep_their_value(issuer, monkeypatc
             CANONICAL_KEYS.CONSTANTE_ESCALA: "1.482600",
             CANONICAL_KEYS.PISO_ESCALA: "0.074381",
             CANONICAL_KEYS.MINIMO_DESCARTE_AUTOMATICO: 5,
+            CANONICAL_KEYS.MINIMO_TRIAGEM_DISCREPANCIA: 3,
         }
     )
     assert "constante 1,4826, com piso de escala 0,074381" in sentence
@@ -700,7 +701,7 @@ def test_mean_median_and_minimum_are_rounded_to_the_item_places_with_one_note(is
     assert item["mean"] == "R$ 10,33"
     assert item["median"] == "R$ 10,00"
     assert item["min_value"] == "R$ 10,00"
-    note = "Média e mediana arredondadas ao centavo mais próximo."
+    note = "O valor unitário estimado é arredondado ao centavo mais próximo"
     assert captured[-1].count(note) == 1
 
 
@@ -892,8 +893,8 @@ def test_money_at_and_rounding_note_follow_estimate_rounding_rule(issuer, monkey
     assert item["mean"] == "R$ 10,00"
     assert item["median"] == "R$ 10,00"
     assert "R$ 10,01" not in item["mean"]
-    assert "truncadas" in context["rounding_note"]
-    assert "truncadas" in html
-    assert "arredondadas" not in html
-    assert "arredondadas para cima" in quotation_map_pdf.rounding_note_for_rule(ROUND_UP)
-    assert "arredondadas" in quotation_map_pdf.rounding_note_for_rule(ROUND_HALF_UP)
+    assert "truncado no centavo" in context["rounding_note"]
+    assert "truncado no centavo" in html
+    assert "arredondado" not in html
+    assert "arredondado para cima" in quotation_map_pdf.rounding_note_for_rule(ROUND_UP)
+    assert "centavo mais próximo" in quotation_map_pdf.rounding_note_for_rule(ROUND_HALF_UP)

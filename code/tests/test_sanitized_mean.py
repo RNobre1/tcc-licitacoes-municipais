@@ -286,6 +286,55 @@ def test_one_item_alone_may_use_it(client, screening):
     assert "Média saneada, método deste item" in screening(EstimationMethod.MEDIAN)
 
 
+def _stamps(html: str) -> dict[str, str]:
+    """What the answer writes on the card of each accepted price."""
+    return {
+        slot: "fora" if "Fora do cálculo" in text else "aceito"
+        for slot, text in re.findall(
+            r'<span id="candidate-(\d+)-accept"[^>]*hx-swap-oob="true">(.*?</span>)', html, re.S
+        )
+    }
+
+
+def test_changing_the_method_of_the_item_updates_the_cards_of_its_prices(client, screening):
+    """The criterion of the method decides which prices count, and the cards say so."""
+    screening(EstimationMethod.MEAN)
+    first, second, third = map(
+        str, ScreeningDecision.objects.order_by("id").values_list("candidate_id", flat=True)
+    )
+    url = reverse("pricing:item_method", args=[screening.item.id])
+
+    changed = client.post(
+        url, {"estimation_method": "sanitized_mean", "method_justification": "Dispersos."}
+    ).content.decode()
+    undone = client.post(url, {"action": "reset"}).content.decode()
+
+    assert _stamps(changed) == {first: "aceito", second: "aceito", third: "fora"}
+    assert _stamps(undone) == {first: "aceito", second: "aceito", third: "aceito"}
+    assert 'id="estimate-panel"' in changed
+
+
+def test_bringing_a_price_back_updates_the_others(client, screening):
+    """One more price in the sum may take another one out."""
+    screening()
+    first, second, third = ScreeningDecision.objects.order_by("id")
+    ScreeningDecision.objects.filter(pk=third.pk).update(
+        manually_disregarded=True, disregard_justification="Outra região."
+    )
+
+    html = client.post(
+        reverse("pricing:disregard", args=[screening.item.id, third.candidate_id]),
+        {"action": "restore"},
+    ).content.decode()
+
+    assert _stamps(html) == {
+        str(first.candidate_id): "aceito",
+        str(second.candidate_id): "aceito",
+    }
+    own = re.search(rf'<td id="candidate-{third.candidate_id}-decision".*?</td>', html, re.S)
+    assert "Fora do cálculo" in own.group(0)
+
+
 # ---- The document
 
 
@@ -337,16 +386,20 @@ def test_the_frozen_data_brings_each_step(issue):
     assert item["saneamento"] == [
         {
             "contagem_precos": 3,
-            "media": "13.666667",
-            "desvio_padrao": "5.507571",
-            "coeficiente_variacao": "0.402993",
+            "media": "13.666666666667",
+            "desvio_padrao": "5.507570547286",
+            "coeficiente_variacao": "0.402992966875",
+            "limite_inferior_exibicao": "8.16",
+            "limite_superior_exibicao": "19.17",
             "id_candidato_retirado": item["precos"][2]["id_candidato"],
         },
         {
             "contagem_precos": 2,
-            "media": "10.500000",
-            "desvio_padrao": "0.707107",
-            "coeficiente_variacao": "0.067344",
+            "media": "10.500000000000",
+            "desvio_padrao": "0.707106781187",
+            "coeficiente_variacao": "0.067343502970",
+            "limite_inferior_exibicao": "9.80",
+            "limite_superior_exibicao": "11.20",
             "id_candidato_retirado": None,
         },
     ]
@@ -395,14 +448,85 @@ def test_every_method_is_explained_with_the_criterion_that_goes_with_it(issue, m
 def test_the_memory_of_the_item_shows_the_steps(issue):
     _data, page = issue(_survey(SPREAD))
 
-    rows = re.search(r'<table class="steps">.*?</table>', page).group(0)
-    cells = [re.findall(r"<td[^>]*>(.*?)</td>", row) for row in rows.split("<tr>")[2:]]
-    assert cells == [
+    assert _steps_of(page) == [
         ["1ª", "3", "R$ 13,67", "R$ 5,51", "40,30%", "R$ 8,16 a R$ 19,17", "R$ 20,00"],
-        ["2ª", "2", "R$ 10,50", "R$ 0,71", "6,73%", "R$ 9,79 a R$ 11,21", "nenhum"],
+        ["2ª", "2", "R$ 10,50", "R$ 0,71", "6,73%", "R$ 9,80 a R$ 11,20", "nenhum"],
     ]
     assert "Retirado: fora dos limites da média saneada" in page
     assert "Faixa do critério" not in page
+
+
+def _steps_of(page: str) -> list[list[str]]:
+    rows = re.search(r'<table class="steps">.*?</table>', page).group(0)
+    return [re.findall(r"<td[^>]*>(.*?)</td>", row) for row in rows.split("<tr>")[2:]]
+
+
+def test_a_removed_price_is_never_shown_inside_the_limits(issue):
+    """The low limit is 22,681: rounded to 22,68 it would seem to keep the price that left."""
+    _data, page = issue(_survey(("22.6800", "40.2000", "57.6900")))
+
+    (first, *_rest) = _steps_of(page)
+    assert first[5:] == ["R$ 22,69 a R$ 57,69", "R$ 22,68"]
+
+
+def test_a_coefficient_just_above_the_limit_is_not_shown_as_the_limit(issue):
+    _data, page = issue(_survey(("24.8100", "33.2300", "41.3800")))
+
+    (first, *_rest) = _steps_of(page)
+    assert first[4] == "25,001%"
+    assert first[6] == "R$ 24,81"
+
+
+def test_a_low_limit_below_zero_is_shown_as_zero(issue):
+    _data, page = issue(_survey(("1.0000", "1.0000", "1.0000", "30.0000")))
+
+    assert "R$ -" not in page
+    assert _steps_of(page)[0][5].startswith("R$ 0,00 a ")
+
+
+def test_the_explanation_of_each_method_speaks_of_the_prices_in_the_calculation(issue):
+    """A price may leave before the mean, the median or the lowest is taken."""
+    prices = ("1.00", "10.00", "10.50", "11.00", "12.00")
+    data, page = issue(_survey(prices, EstimationMethod.MIN))
+
+    assert data["itens"][0]["valor_unitario_estimado"] == "10.00"
+    assert "O valor estimado é o menor dos preços que ficaram no cálculo do item." in page
+    assert "De 3 a 4 preços, ele é sinalizado" in page
+
+
+def test_the_other_criterion_says_which_items_it_is_for(issue):
+    procurement = _survey(CLOSE, EstimationMethod.MEAN)
+    first = procurement.requested_items.get()
+    second = RequestedItem.objects.create(
+        procurement=procurement, short_description="Item fictício 2", description="Outro",
+        quantity=Decimal("1"), unit="CAT:UN",
+    )  # fmt: skip
+    for decision in list(ScreeningDecision.objects.filter(item=first)):
+        ScreeningDecision.record(item=second, candidate_id=decision.candidate_id, decision="accept")
+    ItemEstimation.record_method(
+        second, estimation_method="sanitized_mean", method_justification="Dispersos."
+    )
+
+    _data, page = issue(procurement)
+
+    assert "Critério dos itens que não usam a média saneada: é discrepante" in page
+
+
+def test_a_survey_method_that_no_item_uses_is_named_and_not_explained(issue):
+    procurement = _survey(CLOSE, EstimationMethod.MEDIAN)
+    ItemEstimation.record_method(
+        procurement.requested_items.get(),
+        estimation_method="sanitized_mean",
+        method_justification="Preços dispersos.",
+    )
+
+    _data, page = issue(procurement)
+
+    assert (
+        "<strong>Método da pesquisa:</strong> mediana dos preços obtidos. "
+        "Todos os itens usam outro método, indicado abaixo."
+    ) in page
+    assert "Item 1:" in page
 
 
 def test_an_item_with_its_own_method_is_explained_apart(issue):

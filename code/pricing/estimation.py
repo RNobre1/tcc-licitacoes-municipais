@@ -30,6 +30,7 @@ MAD_CRITERION_LABEL = "MAD sobre o logaritmo do preço"
 SANITIZED_MEAN_MAX_VARIATION = Decimal("0.25")
 SANITIZED_MEAN_DEVIATIONS = 1
 SANITIZED_MEAN_LABEL = "Média saneada"
+_LIMIT_NOISE = Decimal("1e-15")
 
 
 def decimal_places(value: Decimal) -> int:
@@ -51,14 +52,14 @@ def _grid(places: int) -> Decimal:
     return Decimal(1).scaleb(-places)
 
 
-def _quantize_displayed_lower(bound: float, places: int) -> Decimal:
+def _quantize_displayed_lower(bound: float | Decimal, places: int) -> Decimal:
     return Decimal(str(bound)).quantize(  # rounding-exempt: inward lower bound
         _grid(places),
         rounding=ROUND_CEILING,  # rounding-exempt: inward lower band bound
     )
 
 
-def _quantize_displayed_upper(bound: float, places: int) -> Decimal:
+def _quantize_displayed_upper(bound: float | Decimal, places: int) -> Decimal:
     return Decimal(str(bound)).quantize(  # rounding-exempt: inward upper bound
         _grid(places),
         rounding=ROUND_FLOOR,  # rounding-exempt: inward upper band bound
@@ -150,6 +151,18 @@ class SanitizationStep:
     @property
     def upper(self) -> Decimal:
         return self.mean + SANITIZED_MEAN_DEVIATIONS * self.deviation
+
+    def display_limits(self, places: int) -> tuple[Decimal, Decimal]:
+        """Limits rounded inward to the grid of the prices, so none that left seems to be inside.
+
+        A price is never negative, and neither is the low limit shown. The last digits of the
+        square root are noise, and must not push a limit that is on the grid to the next step.
+        """
+        lower, upper = (
+            bound.quantize(_LIMIT_NOISE)  # rounding-exempt: noise of the square root
+            for bound in (max(self.lower, Decimal(0)), self.upper)
+        )
+        return _quantize_displayed_lower(lower, places), _quantize_displayed_upper(upper, places)
 
 
 @dataclass(frozen=True)

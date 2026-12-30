@@ -1794,14 +1794,16 @@ def item_method(request, item_id: int):
         )
 
     read_at = _read_clock()
-    estimate, _ = build_item_estimate_panel(item)
+    # The criterion of the method decides which prices count, so every stamp may change.
+    decisions, accepted_candidates, _ = _load_accepted_candidates(item, current_candidates=None)
     return _render_panel_answer(
         request,
-        "pricing/_estimate_panel.html",
+        "pricing/_item_method_oob.html",
         {
-            "estimate": estimate,
+            "estimate": build_estimate_panel(item, decisions, candidates=accepted_candidates),
             "item_id": item.id,
-            "hx_swap_oob": True,
+            "item_unit": item.unit,
+            "oob_candidates": accepted_candidates,
         },
         read_at=read_at,
     )
@@ -1917,6 +1919,7 @@ def disregard(request, item_id: int, candidate_id: int):
             "item_unit": item.unit,
             "item_id": item.id,
             "estimate": estimate,
+            "oob_candidates": [c for c in accepted_candidates if c.id != candidate_id],
         },
         read_at=read_at,
     )

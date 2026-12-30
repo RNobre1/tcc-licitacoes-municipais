@@ -108,9 +108,9 @@ def estimated_money(value: Any) -> str:
 
 
 @register.filter
-def percentage(value: Any) -> str:
+def variation(value: Any) -> str:
     """Coefficient of variation of the sanitized mean, as a percentage."""
-    return _format_percentage(value)
+    return _format_percentage(value, limit=SANITIZED_MEAN_MAX_VARIATION)
 
 
 @register.filter

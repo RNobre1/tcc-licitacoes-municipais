@@ -36,7 +36,7 @@ from pricing.canonical_form import (
     CanonicalDocument,
 )
 from pricing.estimation import (
-    SANITIZED_MEAN_DEVIATIONS,
+    SANITIZED_MEAN_MAX_VARIATION,
     CalculationPriceStatus,
     EstimationMethod,
     EstimationMethodSource,
@@ -62,27 +62,17 @@ TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO: sem valor administrativo"
-_ROUNDING_NOTE_BY_RULE: Mapping[str, str] = {
-    ROUND_DOWN: (  # rounding-exempt: wording table keyed by Decimal rounding rule
-        "Média e mediana aparecem truncadas; o valor exato está no arquivo de dados anexado."
-    ),
-    ROUND_FLOOR: (  # rounding-exempt: wording table keyed by Decimal rounding rule
-        "Média e mediana aparecem truncadas; o valor exato está no arquivo de dados anexado."
-    ),
-    ROUND_UP: (  # rounding-exempt: wording table keyed by Decimal rounding rule
-        "Média e mediana aparecem arredondadas para cima; "
-        "o valor exato está no arquivo de dados anexado."
-    ),
-    ROUND_CEILING: (  # rounding-exempt: wording table keyed by Decimal rounding rule
-        "Média e mediana aparecem arredondadas para cima; "
-        "o valor exato está no arquivo de dados anexado."
-    ),
-}
-_DEFAULT_ROUNDING_NOTE = (
-    "Média e mediana arredondadas ao centavo mais próximo. O valor total do item é o valor "
-    "unitário arredondado multiplicado pela quantidade. Os valores exatos constam do arquivo de "
-    "dados anexado."
+_ROUNDING_NOTE = (
+    "O valor unitário estimado é {how}, e o valor total do item é esse valor multiplicado pela "
+    "quantidade. Os valores exatos constam do arquivo de dados anexado."
 )
+_ROUNDING_WORDING_BY_RULE: Mapping[str, str] = {
+    ROUND_DOWN: "truncado no centavo",  # rounding-exempt: wording keyed by the rule
+    ROUND_FLOOR: "truncado no centavo",  # rounding-exempt: wording keyed by the rule
+    ROUND_UP: "arredondado para cima, ao centavo",  # rounding-exempt: wording keyed by the rule
+    ROUND_CEILING: "arredondado para cima, ao centavo",  # rounding-exempt: wording by the rule
+}
+_DEFAULT_ROUNDING_WORDING = "arredondado ao centavo mais próximo"
 LEGAL_BASIS = (
     "Pesquisa de preços realizada com base na Instrução Normativa SEGES/ME nº 65, de 7 de julho "
     "de 2021, e na Lei nº 14.133, de 1º de abril de 2021."
@@ -92,7 +82,8 @@ LEGAL_BASIS = (
 def rounding_note_for_rule(rule: str | None = None) -> str:
     """Return the Portuguese rounding note matching the active estimate rounding rule."""
     active_rule = money.ESTIMATE_ROUNDING if rule is None else rule
-    return _ROUNDING_NOTE_BY_RULE.get(active_rule, _DEFAULT_ROUNDING_NOTE)
+    how = _ROUNDING_WORDING_BY_RULE.get(active_rule, _DEFAULT_ROUNDING_WORDING)
+    return _ROUNDING_NOTE.format(how=how)
 
 
 # Wording of the screen for each price situation, keyed by the status enum so a new status
@@ -132,23 +123,25 @@ _METHOD_NAME: Mapping[EstimationMethod, str] = {
 }
 _METHOD_EXPLANATION: Mapping[EstimationMethod, str] = {
     EstimationMethod.MEAN: (
-        "O valor estimado é a soma dos preços do item dividida pela quantidade de preços."
+        "O valor estimado é a soma dos preços que ficaram no cálculo do item, dividida pela "
+        "quantidade deles."
     ),
     EstimationMethod.MEDIAN: (
-        "Os preços do item são postos em ordem crescente, e o valor estimado é o preço do meio "
-        "ou, com quantidade par de preços, a média dos dois do meio."
+        "Os preços que ficaram no cálculo do item são postos em ordem crescente. O valor "
+        "estimado é o preço do meio ou, com quantidade par de preços, a média dos dois do meio."
     ),
-    EstimationMethod.MIN: "O valor estimado é o menor preço do item.",
+    EstimationMethod.MIN: ("O valor estimado é o menor dos preços que ficaram no cálculo do item."),
     # The two numbers come from the frozen criterion.
     EstimationMethod.SANITIZED_MEAN: (
         "Calculam-se a média aritmética dos preços do item, o desvio-padrão da amostra e o "
         "coeficiente de variação, que é o desvio-padrão dividido pela média. Com coeficiente de "
-        "até {limit}%, a amostra é homogênea e o valor estimado é a média dos preços. Acima de "
-        "{limit}%, o limite superior é a média mais {deviations}, e o limite inferior é a média "
-        "menos {deviations}. O preço mais distante da média que estiver fora desses limites é "
-        "retirado, e o cálculo se repete com os preços restantes, até que o coeficiente fique em "
-        "{limit}% ou menos ou que nenhum preço esteja fora dos limites. A memória do cálculo de "
-        "cada item mostra as etapas e os preços retirados."
+        "até {limit}%, a amostra é homogênea, e nenhum preço é retirado. Acima de {limit}%, o "
+        "limite superior é a média mais {deviations}, e o limite inferior é a média menos "
+        "{deviations}. O preço mais distante da média é retirado, se estiver fora desses limites; "
+        "entre dois igualmente distantes, sai o maior. O cálculo se repete com os preços "
+        "restantes, até que o coeficiente fique em {limit}% ou menos ou que nenhum preço esteja "
+        "fora dos limites. O valor estimado é a média dos preços que ficaram. A memória do "
+        "cálculo de cada item mostra as etapas e os preços retirados."
     ),
 }
 _METHOD_BY_CANONICAL_SLUG = {slug: method for method, slug in PT_METHOD.items()}
@@ -267,16 +260,19 @@ def _criterion_number(value: Any) -> str:
     return format_brazilian_decimal(str(value), min_places=0)
 
 
-def _criterion_sentence(criterion: dict[str, Any]) -> str:
+def _criterion_sentence(criterion: dict[str, Any], *, for_some_items: bool = False) -> str:
+    """The criterion of the methods other than the sanitized mean, which has its own."""
     k = CANONICAL_KEYS
+    fewest = int(criterion[k.MINIMO_TRIAGEM_DISCREPANCIA])
     enough = int(criterion[k.MINIMO_DESCARTE_AUTOMATICO])
     return (
-        "É discrepante o preço que se afasta da mediana do item mais de "
+        ("Critério dos itens que não usam a média saneada: é" if for_some_items else "É")
+        + " discrepante o preço que se afasta da mediana do item mais de "
         f"{_criterion_number(criterion[k.LIMIAR_DESVIO])} vezes o desvio absoluto mediano, medido "
         f"no logaritmo dos preços (constante {_criterion_number(criterion[k.CONSTANTE_ESCALA])}, "
         f"com piso de escala {_criterion_number(criterion[k.PISO_ESCALA])}). Com {enough} preços "
-        "ou mais, ele é retirado do cálculo. Com menos, é sinalizado, e a retirada depende de "
-        "justificativa do responsável pela pesquisa."
+        f"ou mais, ele é retirado do cálculo. De {fewest} a {enough - 1} preços, ele é "
+        "sinalizado, e a retirada depende de justificativa do responsável pela pesquisa."
     )
 
 
@@ -309,6 +305,14 @@ def _methods_used(payload: dict[str, Any]) -> list[dict[str, str]]:
         texts.append(
             {"label": "Método estatístico aplicado", **_method_text(survey_slug, methodology)}
         )
+    elif survey_slug:
+        texts.append(
+            {
+                "label": "Método da pesquisa",
+                "name": _METHOD_NAME[_METHOD_BY_CANONICAL_SLUG[survey_slug]],
+                "explanation": "Todos os itens usam outro método, indicado abaixo.",
+            }
+        )
     for slug, numbers in items_by_method.items():
         label = f"Item {numbers[0]}" if len(numbers) == 1 else f"Itens {_joined(numbers)}"
         texts.append({"label": label, **_method_text(slug, methodology)})
@@ -326,7 +330,6 @@ def _step_rows(item: dict[str, Any], places: int) -> list[dict[str, Any]]:
     rows = []
     for number, step in enumerate(item.get(k.SANEAMENTO, ()), start=1):
         mean, deviation = Decimal(step[k.MEDIA]), Decimal(step[k.DESVIO_PADRAO])
-        reach = SANITIZED_MEAN_DEVIATIONS * deviation
         removed = step[k.ID_CANDIDATO_RETIRADO]
         rows.append(
             {
@@ -334,9 +337,11 @@ def _step_rows(item: dict[str, Any], places: int) -> list[dict[str, Any]]:
                 "count": step[k.CONTAGEM_PRECOS],
                 "mean": _money_at(str(mean), places),
                 "deviation": _money_at(str(deviation), places),
-                "variation": format_percentage(Decimal(step[k.COEFICIENTE_VARIACAO])),
-                "lower": _money_at(str(mean - reach), places),
-                "upper": _money_at(str(mean + reach), places),
+                "variation": format_percentage(
+                    Decimal(step[k.COEFICIENTE_VARIACAO]), limit=SANITIZED_MEAN_MAX_VARIATION
+                ),
+                "lower": _money_at(step[k.LIMITE_INFERIOR_EXIBICAO], places),
+                "upper": _money_at(step[k.LIMITE_SUPERIOR_EXIBICAO], places),
                 "removed": "nenhum" if removed is None else _money(price_by_id[removed]),
             }
         )
@@ -439,7 +444,11 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "methods": _methods_used(payload),
         "justification": _text(methodology[k.JUSTIFICATIVA]),
         "source": _capitalized(methodology[k.FONTE]),
-        "criterion_explanation": _criterion_sentence(criterion) if criterion else "",
+        "criterion_explanation": _criterion_sentence(
+            criterion, for_some_items=k.CRITERIO_MEDIA_SANEADA in methodology
+        )
+        if criterion
+        else "",
         "rounding_note": rounding_note_for_rule(),
         "summary": [
             {

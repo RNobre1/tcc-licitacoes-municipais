@@ -133,7 +133,7 @@
                 </label>
                 {% endfor %}
             </div>
-            <small class="field-help">Vale para todos os itens. Dá para trocar em um item só, na tela dele. A média saneada é a do banco de preços: quando os preços variam mais de {% sanitized_mean_limit %}, o mais distante da média sai, e a conta se repete.</small>
+            <small class="field-help">Vale para todos os itens. Dá para trocar em um item só, na tela dele. A média saneada é a do banco de preços: quando os preços variam mais de {% sanitized_mean_limit %}, sai o que estiver mais longe da média, se passar de um desvio-padrão, e a conta se repete.</small>
         </div>
         <div class="form-field">
             <label for="id_methodology_justification">Justificativa da metodologia</label>
