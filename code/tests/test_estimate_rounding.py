@@ -454,6 +454,8 @@ def test_equivalence_with_prior_code_for_synthetic_maps(monkeypatch):
 
     prices = [price for item in doc.payload["itens"] for price in item["precos"]]
     assert all(price["procedencia"].pop("fornecedor") for price in prices)
+    # Form 4 says what the page shows, which the prior code did not choose.
+    assert doc.payload.pop("apresentacao")
     without_supplier = canonical_form.serialize_canonical_json(doc.payload)
     assert hashlib.sha256(without_supplier).hexdigest() == BASELINE_0BEE89D["canonical_sha256"]
     assert fp == BASELINE_0BEE89D["calculation_fingerprint"]

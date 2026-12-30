@@ -443,6 +443,14 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
 
     expected_obj = {
         "forma": "mapa-de-cotacao",
+        "apresentacao": [
+            "quadro-resumo",
+            "participacao-no-total",
+            "grafico-maiores-itens",
+            "especificacao-do-item",
+            "fornecedor",
+            "descricao-de-origem",
+        ],
         "versao_forma": 4,
         "sal": "0123456789abcdef" * 4,
         "versao": 1,
@@ -563,7 +571,7 @@ def test_canonical_document_golden_fixture_bytes_and_sha256_lock():
 
     assert doc.canonical_bytes == expected_bytes
     assert (
-        doc.canonical_sha256 == "506c227c787042af48fa59462c182c7c39c02c20904fca7c143c1d9ed7e63157"
+        doc.canonical_sha256 == "ddc3f54e4f12ac6fdd3ad6ae1df96d496d0004d64ca1eb66af7a895486dbdc8b"
     )
 
 

@@ -19,6 +19,7 @@ from pricing.canonical_form import CANONICAL_KEYS
 from pricing.court_spreadsheet import render_court_spreadsheet
 from pricing.formatting import format_grouped_price
 from pricing.issuance import QuotationMapIssuanceRefused
+from pricing.map_options import last_options_of, read_options
 from pricing.models import IssuedQuotationMap
 from pricing.quotation_map_pdf import (
     data_file_name,
@@ -56,12 +57,19 @@ def _refusal_reasons(refused: QuotationMapIssuanceRefused) -> list[str]:
 @require_POST
 def issue_quotation_map(request, procurement_id: int):
     procurement = get_object_or_404(Procurement, pk=procurement_id)
+    # Browsers send nothing for unmarked boxes, so the page says whether it showed them.
+    options = (
+        read_options(request.POST.getlist("options"))
+        if request.POST.get("options_shown")
+        else last_options_of(request.user)
+    )
     try:
         record = issuance.issue_quotation_map(
             procurement.id,
             user=request.user,
             research_responsible=request.POST.get("research_responsible", ""),
             render_pdf=render_quotation_map_pdf,
+            options=options,
         )
     except QuotationMapIssuanceRefused as refused:
         return render_refusal(

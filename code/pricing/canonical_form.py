@@ -16,6 +16,8 @@ from decimal import (
 )
 from typing import TYPE_CHECKING, Any
 
+from django.conf import settings
+
 from ingestion.unit_manifest import UNIT_MANIFEST
 from pricing.estimation import (
     MAD_CRITERION_LABEL,
@@ -34,6 +36,7 @@ from pricing.estimation import (
     MadScaleSource,
     item_display_places,
 )
+from pricing.map_options import DEFAULT_OPTIONS, MapOption, option_slugs
 from pricing.money import round_centavo
 from pricing.provenance import SupplierKind
 
@@ -42,7 +45,8 @@ if TYPE_CHECKING:
 
 CANONICAL_FORM_NAME = "mapa-de-cotacao"
 # 2: the winning supplier of each price. 3: the quantity of each department of an item.
-# 4: the sanitized mean, with its steps; each criterion is there only when an item used it.
+# 4: the sanitized mean, with its steps; each criterion is there only when an item used it; the
+# body that answers for the survey; what the person chose to show on the page.
 CANONICAL_FORM_VERSION = 4
 PNCP_SOURCE_TEXT = (
     "contratações públicas similares registradas no Portal Nacional de "
@@ -66,6 +70,9 @@ class CanonicalKeys:
     PROCESSO = "processo"
     RESPONSAVEL = "responsavel"
     METODOLOGIA = "metodologia"
+    ORGAO_PESQUISA = "orgao_pesquisa"
+    SETOR = "setor"
+    APRESENTACAO = "apresentacao"
     VALOR_TOTAL_MAPA = "valor_total_mapa"
     ITENS = "itens"
 
@@ -541,6 +548,19 @@ def _build_calculation_core(
     return core_payload, map_total, item_totals, item_rounded_units
 
 
+def _serialize_organization() -> dict[str, Any]:
+    k = CANONICAL_KEYS
+    if not settings.ORGANIZATION_NAME:
+        return {}
+    return {
+        k.ORGAO_PESQUISA: {
+            k.NOME: settings.ORGANIZATION_NAME,
+            k.CNPJ: settings.ORGANIZATION_CNPJ,
+            k.SETOR: settings.ORGANIZATION_DEPARTMENT,
+        }
+    }
+
+
 def compute_calculation_fingerprint(
     *,
     procurement: Any,
@@ -576,6 +596,7 @@ def build_canonical_document(
     issued_at: datetime.datetime,
     research_responsible: str,
     salt: str | None = None,
+    options: Iterable[MapOption] = DEFAULT_OPTIONS,
 ) -> CanonicalDocument:
     """Build canonical UTF-8 quotation map JSON bytes, SHA-256 digest, and fingerprint."""
     k = CANONICAL_KEYS
@@ -607,6 +628,8 @@ def build_canonical_document(
         k.VERSAO: int(version),
         k.EMITIDO_EM: _format_utc_z(issued_at),
         k.RESPONSAVEL: research_responsible.strip(),
+        **_serialize_organization(),
+        k.APRESENTACAO: option_slugs(options),
         k.ITENS: full_items,
     }
 

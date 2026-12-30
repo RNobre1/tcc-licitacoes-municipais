@@ -62,6 +62,11 @@ ROOT_URLCONF = "config.urls"
 SYSTEM_NAME = "Equipara"
 SYSTEM_DESCRIPTION = "Sistema de apoio à fase preparatória"
 
+# The body that answers for the price survey, at the top of the quotation map. All optional.
+ORGANIZATION_NAME = os.environ.get("ORGANIZATION_NAME", "").strip()
+ORGANIZATION_CNPJ = os.environ.get("ORGANIZATION_CNPJ", "").strip()
+ORGANIZATION_DEPARTMENT = os.environ.get("ORGANIZATION_DEPARTMENT", "").strip()
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",

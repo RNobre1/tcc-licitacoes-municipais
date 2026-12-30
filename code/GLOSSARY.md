@@ -137,6 +137,9 @@ the code, not about interface text.
 | justificativa da metodologia | `methodology_justification` | Free-text justification written by the operator on `PriceSurvey` explaining the statistical methodology adopted for the procurement (IN 65/2021, art. 3, VI) |
 | justificativa da troca de método | `method_justification` | Free-text justification written by the operator on `ItemEstimation` when an item overrides the procurement's `PriceSurvey` estimation method |
 | justificativa do conjunto | `sample_justification` | Free-text justification written by the operator on `ItemEstimation` when fewer than three prices remain in the item's calculation (IN 65/2021, art. 6, § 5; RN06) |
+| o que entra no mapa | `MapOption` | One part of the quotation map that the person may leave out or ask for, in `pricing/map_options.py`. What the regulation asks for is not an option and is always there |
+| participação no total | `share` | Total of an item as a percentage of the total of the map |
+| órgão que responde pela pesquisa | `ORGANIZATION_NAME` | Name, CNPJ and department at the top of the quotation map, from the environment |
 | memória de cálculo | `calculation_memo` | The record of how the estimated value was reached (`CalculationMemo` and `CalculationMemoEntry`), including `estimation_method`, `method_source`, and exact `estimated_value` |
 | preço discrepante | `outlier` | An accepted usable price whose log-distance from the median exceeds `threshold + distance_tolerance` |
 | desvio absoluto mediano (MAD) | `mad` | Median absolute deviation scaled by `1.4826` (`1.4826 * median(\|x - median(x)\|)`) over `x = ln(price)`, following Leys et al. (2013) |

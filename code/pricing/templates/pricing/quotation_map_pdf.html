@@ -42,8 +42,6 @@ thead { display: table-header-group; }
 tr { break-inside: avoid; page-break-inside: avoid; }
 /* A price and its disregard justification are one group: they never split across pages. */
 tbody.price { break-inside: avoid; }
-/* Nor does the header stay at the foot of a page without the first price. */
-table.prices thead + tbody.price { break-before: avoid; }
 th, td {
   border: 0.5pt solid #000;
   padding: 2pt 3pt;
@@ -67,7 +65,19 @@ td.num { white-space: nowrap; }
 .sec { break-before: auto; }
 .muted { font-size: 8.5pt; }
 .item h2 { margin-top: 8pt; }
-.item > p, .item > h3 { break-after: avoid; }
+/* An item stays whole in a page when it fits. When it does not, WeasyPrint only keeps each price
+   whole if nothing else around the table asks to stay together, so no other rule is set here. */
+.item { break-inside: avoid; }
+.new-page { break-before: page; }
+.new-page.first { break-before: auto; }
+.organization { font-size: 11pt; }
+.value-chart { border-collapse: separate; border-spacing: 0 2pt; }
+.value-chart td { border: 0; padding: 0 4pt; vertical-align: middle; }
+.chart-label { width: 38%; }
+/* The number comes at the tip of the bar, so the longest one leaves room for it. */
+.chart-bar div { display: flex; align-items: center; gap: 4pt; padding-right: 24mm; white-space: nowrap; }
+.chart-bar span { flex: none; height: 9pt; background: #103F4C; border-radius: 0 2.5pt 2.5pt 0; }
+.price-chart { display: block; width: 190mm; height: 12.5mm; margin: 2pt 0 4pt 0; }
 .keep { break-after: avoid; }
 a { color: #000; }
 code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
@@ -76,7 +86,8 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 <body>
 
 <div class="title"><h1>{{ title }}</h1>{% include "brand/wordmark.svg" with ink="#103F4C" accent="#D99A00" %}</div>
-<p><strong>Processo:</strong> {{ procurement_object }}</p>
+{% if organization %}<p class="organization"><strong>{{ organization.name }}</strong>{% if organization.cnpj %}, CNPJ {{ organization.cnpj }}{% endif %}{% if organization.department %}, {{ organization.department }}{% endif %}</p>
+{% endif %}<p><strong>Processo:</strong> {{ procurement_object }}</p>
 
 <dl>
   <dt>Versão</dt><dd>{{ version }}</dd>
@@ -84,6 +95,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   <dt>Pesquisa iniciada</dt><dd>{{ survey_started_at }}</dd>
   <dt>Pesquisa encerrada</dt><dd>{{ survey_closed_at }}</dd>
   <dt>Responsável</dt><dd>{{ responsible }}</dd>
+  <dt>Valor total estimado</dt><dd><strong>{{ map_total }}</strong></dd>
 </dl>
 <p class="muted">{{ timezone_note }}</p>
 
@@ -100,6 +112,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
   <dt>Arredondamento</dt><dd>{{ rounding_note }}</dd>
 </dl>
 
+{% if shows.summary %}
 <h2>2. Quadro-resumo</h2>
 <table>
   <thead>
@@ -107,6 +120,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
       <th>Nº</th><th>Item</th><th class="num">Quantidade</th><th>Unidade</th>
       <th class="num">Preços no cálculo</th><th class="num">Valor unitário estimado</th>
       <th class="num">Valor total</th>
+      {% if shows.share %}<th class="num">% do total</th>{% endif %}
     </tr>
   </thead>
   <tbody>
@@ -116,27 +130,39 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
       <td class="num">{{ row.quantity }}</td><td>{{ row.unit }}</td>
       <td class="num">{{ row.prices_in_calculation }}</td>
       <td class="num">{{ row.unit_value }}</td><td class="num">{{ row.total_value }}</td>
+      {% if shows.share %}<td class="num share">{{ row.share }}</td>{% endif %}
     </tr>
   {% endfor %}
-    <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ map_total }}</th></tr>
+    <tr><th colspan="6">Valor total do mapa</th><th class="num">{{ map_total }}</th>{% if shows.share %}<th></th>{% endif %}</tr>
   </tbody>
 </table>
+{% endif %}
+{% if value_bars %}
+<div class="memory">
+  {% if shows.summary %}<h3>Itens de maior valor</h3>{% else %}<h2>2. Itens de maior valor</h2>{% endif %}
+  <table class="value-chart">
+    {% for bar in value_bars %}
+    <tr><td class="chart-label">{{ bar.label }}</td><td class="chart-bar"><div><span style="width: {{ bar.width }}%"></span>{{ bar.share }}</div></td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
 
-<h2>3. Itens</h2>
+<h2>{{ items_section }}. Itens</h2>
 {% for item in items %}
-<div class="item">
-  <h2>3.{{ item.number }} Item {{ item.number }}: {{ item.name }}</h2>
-  <p>{{ item.description }}</p>
+<div class="item{% if shows.page_per_item and not forloop.first %} new-page{% endif %}{% if shows.page_per_item and forloop.first %} new-page first{% endif %}">
+  <h2>{{ items_section }}.{{ item.number }} Item {{ item.number }}: {{ item.name }}</h2>
+  {% if shows.specification %}<p>{{ item.description }}</p>{% endif %}
   <p class="muted">Quantidade {{ item.quantity }} {{ item.unit }}. Valor unitário estimado {{ item.estimated_unit_value }}; valor total {{ item.total_value }}.{% if item.department_shares %} Quantidade de cada secretaria: {{ item.department_shares }}.{% endif %}</p>
 
-  <h3>Preços do cálculo</h3>
   <table class="prices">
     <colgroup>
-      <col style="width: 16%"><col style="width: 13%"><col style="width: 18%"><col style="width: 20%"><col style="width: 7%"><col style="width: 10%"><col style="width: 7%"><col style="width: 9%">
+      <col style="width: 16%">{% if shows.supplier %}<col style="width: 13%">{% endif %}<col style="width: 18%">{% if shows.source_description %}<col style="width: 20%">{% endif %}<col style="width: 7%"><col style="width: 10%"><col style="width: 7%"><col style="width: 9%">
     </colgroup>
     <thead>
+      <tr><th colspan="{{ price_columns }}">Preços do cálculo do item {{ item.number }}</th></tr>
       <tr>
-        <th>Contratação</th><th>Fornecedor</th><th>Registro no PNCP</th><th>Descrição de origem</th>
+        <th>Contratação</th>{% if shows.supplier %}<th>Fornecedor</th>{% endif %}<th>Registro no PNCP</th>{% if shows.source_description %}<th>Descrição de origem</th>{% endif %}
         <th>Unidade e quantidade</th><th class="num">Preço</th><th>Data do resultado</th><th>Situação</th>
       </tr>
     </thead>
@@ -149,17 +175,17 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
           {{ p.buying_unit }}<br>
           {{ p.municipality }}/{{ p.state }}, {{ p.modality }}
         </td>
-        <td>
+        {% if shows.supplier %}<td>
           {% if p.supplier_name %}<strong>{{ p.supplier_name }}</strong>{% endif %}
           {% if p.supplier_cnpj %}<br>CNPJ <span class="nowrap">{{ p.supplier_cnpj }}</span>{% endif %}
           {% if p.supplier_note %}{% if p.supplier_name %}<br>{% endif %}{{ p.supplier_note }}{% endif %}
-        </td>
+        </td>{% endif %}
         <td>
           Número de controle <span class="nowrap">{{ p.control_number }}</span><br>
           Item {{ p.item_number }}, resultado {{ p.result_sequence }}<br>
           <a class="tok" href="{{ p.portal_address }}">{{ p.portal_address }}</a>
         </td>
-        <td>{{ p.source_description }}</td>
+        {% if shows.source_description %}<td>{{ p.source_description }}</td>{% endif %}
         <td>{{ p.source_quantity }} {{ p.source_unit }}</td>
         <td class="num">{{ p.price }}</td>
         <td class="nowrap">{{ p.result_date }}</td>
@@ -169,14 +195,27 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
         </td>
       </tr>
       {% if p.disregard_justification %}
-      <tr class="disregard"><td colspan="8">Justificativa da desconsideração: {{ p.disregard_justification }}</td></tr>
+      <tr class="disregard"><td colspan="{{ price_columns }}">Justificativa da desconsideração: {{ p.disregard_justification }}</td></tr>
       {% endif %}
     </tbody>
     {% endfor %}
   </table>
 
   <div class="memory">
-  <h3>Memória do cálculo</h3>
+  <h3>Memória do cálculo do item {{ item.number }}</h3>
+  {% if item.price_chart %}{% with chart=item.price_chart %}
+  {# WeasyPrint draws an SVG without the styles of the page, so each mark carries its own. #}
+  <svg class="price-chart" viewBox="0 0 {{ chart.width }} 46" role="img">
+    <title>Preços do item {{ item.number }}, do menor ao maior</title>
+    <line x1="0" x2="{{ chart.width }}" y1="28" y2="28" stroke="#B9C2C4" stroke-width="1"/>
+    <line x1="{{ chart.strip.estimate_x }}" x2="{{ chart.strip.estimate_x }}" y1="3" y2="37" stroke="#000" stroke-width="1.2" stroke-dasharray="5 3"/>
+    <text x="{{ chart.strip.estimate_x }}" y="10" dx="{% if chart.strip.estimate_on_right %}-4{% else %}4{% endif %}" text-anchor="{% if chart.strip.estimate_on_right %}end{% else %}start{% endif %}" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">valor estimado {{ item.estimated_unit_value }}</text>
+    {% for point in chart.strip.points %}<circle class="{% if point.used %}used{% else %}left{% endif %}" cx="{{ point.x }}" cy="28" r="4.5" stroke-width="1.6"{% if point.used %} fill="#103F4C" stroke="#fff"{% else %} fill="#fff" stroke="#103F4C"{% endif %}/>{% endfor %}
+    <text x="40" y="45" text-anchor="middle" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">{{ chart.lowest }}</text>
+    <text x="{{ chart.width|add:-40 }}" y="45" text-anchor="middle" font-family="Atkinson Hyperlegible Next" font-size="9.5" fill="#000">{{ chart.highest }}</text>
+  </svg>
+  {% if chart.some_left %}<p class="muted">Ponto cheio: preço no cálculo. Ponto vazio: preço retirado.</p>{% endif %}
+  {% endwith %}{% endif %}
   <dl class="memo">
     <dt>Média</dt><dd>{{ item.mean }}</dd>
     <dt>Mediana</dt><dd>{{ item.median }}</dd>
@@ -200,7 +239,7 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 {% endfor %}
 
 <div class="memory">
-<h2>4. Verificação de autenticidade</h2>
+<h2>{{ last_section }}. Verificação de autenticidade</h2>
 <dl>
   <dt>Assinatura digital</dt>
   <dd>Quando assinado com certificado digital ICP-Brasil, este documento pode ser verificado em <a href="https://validar.iti.gov.br">https://validar.iti.gov.br</a>, do Instituto Nacional de Tecnologia da Informação, que identifica o signatário e informa alteração posterior à assinatura.</dd>

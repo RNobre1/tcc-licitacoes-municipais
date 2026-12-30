@@ -62,3 +62,9 @@ def demo_procurements(db) -> None:
 def _quotation_map_stamping_off(settings):
     """No test reaches an OpenTimestamps calendar; tests that need stamping switch it on."""
     settings.QUOTATION_MAP_STAMPING_ENABLED = False
+
+
+@pytest.fixture(autouse=True)
+def _no_organization(settings):
+    """The document of a test does not depend on the environment of who runs it."""
+    settings.ORGANIZATION_NAME = ""

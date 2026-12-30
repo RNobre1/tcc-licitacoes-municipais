@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -20,6 +20,7 @@ from pricing.canonical_form import (
     build_canonical_document,
     compute_calculation_fingerprint,
 )
+from pricing.map_options import DEFAULT_OPTIONS, MapOption
 from pricing.models import IssuedQuotationMap, PriceSurvey
 from pricing.provenance import ProvenanceRequest, resolve_prices_provenance
 from pricing.views import (
@@ -154,6 +155,7 @@ def issue_quotation_map(
     render_pdf: Callable[[CanonicalDocument], bytes],
     now: datetime.datetime | None = None,
     salt: str | None = None,
+    options: Iterable[MapOption] = DEFAULT_OPTIONS,
 ) -> IssuedQuotationMap:
     """Issue the next version of the quotation map, or refuse and write nothing."""
     responsible = research_responsible.strip()
@@ -250,6 +252,7 @@ def issue_quotation_map(
             issued_at=issued_at,
             research_responsible=responsible,
             salt=salt,
+            options=options,
         )
         try:
             pdf_bytes = render_pdf(document)

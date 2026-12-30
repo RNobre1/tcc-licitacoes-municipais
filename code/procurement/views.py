@@ -119,7 +119,10 @@ def render_procurement_detail(
             "item_summaries": item_summaries,
             "can_close_survey": can_close_survey,
             "quotation_map": build_quotation_map_section(
-                procurement, price_survey=price_survey, summary=estimation_summary
+                procurement,
+                price_survey=price_survey,
+                summary=estimation_summary,
+                user=request.user,
             ),
         },
     )

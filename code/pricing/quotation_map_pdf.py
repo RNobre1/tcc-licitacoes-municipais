@@ -16,6 +16,7 @@ from decimal import (
     ROUND_CEILING,  # rounding-exempt: PDF wording lookup key
     ROUND_DOWN,  # rounding-exempt: PDF wording lookup key
     ROUND_FLOOR,  # rounding-exempt: PDF wording lookup key
+    ROUND_HALF_UP,  # rounding-exempt: share of the total, not money
     ROUND_UP,  # rounding-exempt: PDF wording lookup key
     Decimal,
 )
@@ -49,6 +50,8 @@ from pricing.formatting import (
     format_percentage,
 )
 from pricing.issuance import PdfRendererUnavailable
+from pricing.map_charts import CHART_WIDTH, price_strip, share_bars
+from pricing.map_options import MapOption, read_options
 from pricing.models import ESTIMATION_METHOD_CHOICES
 from pricing.money import format_estimated_money
 from pricing.provenance import SupplierKind
@@ -61,6 +64,7 @@ FONT_DIR = Path(settings.BASE_DIR, "static", "vendor", "atkinson-hyperlegible-ne
 TITLE = "Mapa de cotação da pesquisa de preços"
 FAILED_FONT_RE = re.compile(r"Failed to load font at '([^']+)'")
 NOT_INFORMED = "não informada"
+TITLE_LENGTH = 90
 DEMONSTRATION_BANNER = "DEMONSTRAÇÃO: sem valor administrativo"
 _ROUNDING_NOTE = (
     "O valor unitário estimado é {how}, e o valor total do item é esse valor multiplicado pela "
@@ -379,14 +383,58 @@ def _price_row(entry: dict[str, Any], *, sanitized: bool = False) -> dict[str, A
     }
 
 
-def _item_view(item: dict[str, Any]) -> dict[str, Any]:
+def _title_of(item: dict[str, Any], options: frozenset[MapOption]) -> str:
+    """Name of the item, cut at a word only when the whole specification comes right below."""
+    k = CANONICAL_KEYS
+    name = item[k.NOME] or item[k.DESCRICAO_COMPLETA]
+    if MapOption.SPECIFICATION not in options or len(name) <= TITLE_LENGTH:
+        return name
+    return name[: TITLE_LENGTH + 1].rsplit(" ", 1)[0][:TITLE_LENGTH].rstrip(" ,;:.—–-") + "…"
+
+
+def _share(value: Decimal, total: Decimal) -> str:
+    """Part of the total with one decimal; a part too small to show is said to be so."""
+    if total <= 0:
+        return NOT_INFORMED
+    percentage = (value / total * 100).quantize(  # rounding-exempt: share of the total, not money
+        Decimal("0.1"),
+        rounding=ROUND_HALF_UP,  # rounding-exempt: share of the total, not money
+    )
+    if value > 0 and percentage == 0:
+        return "menos de 0,1%"
+    return f"{format_brazilian_decimal(percentage, min_places=1)}%"
+
+
+def _price_chart(item: dict[str, Any]) -> dict[str, Any] | None:
+    k = CANONICAL_KEYS
+    out = {
+        PT_PRICE_STATUS[CalculationPriceStatus.DISCARDED],
+        PT_PRICE_STATUS[CalculationPriceStatus.MANUALLY_DISREGARDED],
+    }
+    points = [
+        (Decimal(entry[k.PRECO_CALCULO]), entry[k.SITUACAO] not in out) for entry in item[k.PRECOS]
+    ]
+    strip = price_strip(points, Decimal(item[k.VALOR_UNITARIO_ESTIMADO]))
+    if strip is None:
+        return None
+    lowest, highest = min(points)[0], max(points)[0]
+    return {
+        "strip": strip,
+        "width": CHART_WIDTH,
+        "lowest": _money(str(lowest)),
+        "highest": _money(str(highest)),
+        "some_left": any(not used for _, used in points),
+    }
+
+
+def _item_view(item: dict[str, Any], options: frozenset[MapOption]) -> dict[str, Any]:
     k = CANONICAL_KEYS
     band = item[k.FAIXA_CRITERIO]
     places = item_display_places(Decimal(entry[k.PRECO_CALCULO]) for entry in item[k.PRECOS])
     sanitized = item[k.METODO_EFETIVO] == PT_METHOD[EstimationMethod.SANITIZED_MEAN]
     return {
         "number": item[k.NUMERO],
-        "name": item[k.NOME],
+        "name": _title_of(item, options),
         "description": item[k.DESCRICAO_COMPLETA],
         "quantity": _number(item[k.QUANTIDADE]),
         "unit": item[k.UNIDADE],
@@ -399,6 +447,7 @@ def _item_view(item: dict[str, Any]) -> dict[str, Any]:
         "prices": [_price_row(entry, sanitized=sanitized) for entry in item[k.PRECOS]],
         "sanitized": sanitized,
         "steps": _step_rows(item, places),
+        "price_chart": _price_chart(item) if MapOption.PRICE_CHART in options else None,
         "count_screening": item[k.CONTAGEM_INICIAL],
         "count_calculation": item[k.CONTAGEM_RESTANTE],
         "mean": _money_at(item[k.MEDIA], places),
@@ -425,7 +474,37 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
     version = payload[k.VERSAO]
     short_digest = document.canonical_sha256[:12]
     stamp_name = stamp_file_name(procurement[k.ID], version)
+    options = read_options(payload[k.APRESENTACAO])
+    total = Decimal(payload[k.VALOR_TOTAL_MAPA])
+    bars = []
+    if MapOption.VALUE_CHART in options:
+        bars = [
+            {"label": bar.label, "width": bar.width, "share": _share(bar.value, total)}
+            for bar in share_bars(
+                [
+                    (f"{item[k.NUMERO]}. {_title_of(item, options)}", Decimal(item[k.VALOR_TOTAL]))
+                    for item in payload[k.ITENS]
+                ]
+            )
+        ]
+    organization = payload.get(k.ORGAO_PESQUISA)
+    # The sections after the methodology depend on the choices, and so do their numbers.
+    items_section = 3 if MapOption.SUMMARY in options or bars else 2
     return {
+        "shows": {option.name.lower(): option in options for option in MapOption},
+        "organization": {
+            "name": organization[k.NOME],
+            "cnpj": _cnpj(organization[k.CNPJ]),
+            "department": organization[k.SETOR],
+        }
+        if organization
+        else None,
+        "value_bars": bars,
+        "items_section": items_section,
+        "price_columns": 6
+        + (MapOption.SUPPLIER in options)
+        + (MapOption.SOURCE_DESCRIPTION in options),
+        "last_section": items_section + 1,
         **font_urls,
         "title": TITLE,
         "system_name": settings.SYSTEM_NAME,
@@ -453,7 +532,8 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "summary": [
             {
                 "number": item[k.NUMERO],
-                "item_name": item[k.NOME] or item[k.DESCRICAO_COMPLETA],
+                "item_name": _title_of(item, options),
+                "share": _share(Decimal(item[k.VALOR_TOTAL]), total),
                 "quantity": _number(item[k.QUANTIDADE]),
                 "unit": item[k.UNIDADE],
                 "prices_in_calculation": item[k.CONTAGEM_RESTANTE],
@@ -463,7 +543,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
             for item in payload[k.ITENS]
         ],
         "map_total": _estimated_money(payload[k.VALOR_TOTAL_MAPA]),
-        "items": [_item_view(item) for item in payload[k.ITENS]],
+        "items": [_item_view(item, options) for item in payload[k.ITENS]],
         "sha256": document.canonical_sha256,
         "form": payload[k.FORMA],
         "form_version": payload[k.VERSAO_FORMA],

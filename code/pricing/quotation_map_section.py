@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import Any
 
 from django.urls import reverse
 
@@ -11,6 +12,7 @@ from pricing.court_spreadsheet import units_outside_the_court_list
 from pricing.estimation import PENDING_REQUIREMENT_LABELS, PendingRequirement
 from pricing.formatting import format_survey_instant
 from pricing.issuance import IssueBlocker, find_issue_blockers, quotation_map_change_notice
+from pricing.map_options import DEFAULT_OPTIONS, OPTION_TEXTS, last_options_of
 from pricing.models import IssuedQuotationMap, PriceSurvey, SignedQuotationMap
 from pricing.quotation_map_stamp import timestamp_state
 from pricing.views import ProcurementEstimationSummary, can_close_price_survey
@@ -43,6 +45,13 @@ class MissingRequirement:
 
 
 @dataclass(frozen=True)
+class MapOptionBox:
+    slug: str
+    label: str
+    checked: bool
+
+
+@dataclass(frozen=True)
 class QuotationMapSection:
     can_issue: bool
     missing: tuple[MissingRequirement, ...]
@@ -50,6 +59,7 @@ class QuotationMapSection:
     change_notice: str | None
     versions: tuple[QuotationMapVersion, ...]
     court_unit_notice: str = ""
+    options: tuple[MapOptionBox, ...] = ()
 
 
 def _stamp(record: IssuedQuotationMap) -> tuple[str, str | None]:
@@ -133,6 +143,7 @@ def build_quotation_map_section(
     *,
     price_survey: PriceSurvey | None,
     summary: ProcurementEstimationSummary,
+    user: Any = None,
 ) -> QuotationMapSection:
     """Build the section from the same summary the procurement page already computed."""
     records = list(
@@ -155,6 +166,7 @@ def build_quotation_map_section(
     )
     blockers = find_issue_blockers(price_survey, summary)
     can_issue = not blockers and can_close_price_survey(price_survey, summary)
+    marked = last_options_of(user) if can_issue and user is not None else DEFAULT_OPTIONS
     return QuotationMapSection(
         can_issue=can_issue,
         missing=_missing_requirements(
@@ -173,4 +185,8 @@ def build_quotation_map_section(
             for record in records
         ),
         court_unit_notice=_court_unit_notice(latest),
+        options=tuple(
+            MapOptionBox(option.value, text.label, option in marked)
+            for option, text in OPTION_TEXTS.items()
+        ),
     )

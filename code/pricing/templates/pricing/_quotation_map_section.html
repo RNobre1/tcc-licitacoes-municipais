@@ -12,6 +12,14 @@
       <label for="id_research_responsible">Responsável pela pesquisa (nome e cargo)</label>
       <input type="text" id="id_research_responsible" name="research_responsible" required maxlength="200" value="{{ quotation_map.default_responsible }}">
     </div>
+    <input type="hidden" name="options_shown" value="1">
+    <fieldset class="map-options">
+      <legend>O que entra no mapa</legend>
+      {% for option in quotation_map.options %}
+      <label><input type="checkbox" name="options" value="{{ option.slug }}"{% if option.checked %} checked{% endif %}> {{ option.label }}</label>
+      {% endfor %}
+      <small class="field-help">Método, justificativas, preços, procedência e memória do cálculo entram sempre, porque a IN 65/2021 exige. O sistema guarda o que você marcar para o próximo mapa.</small>
+    </fieldset>
     <button type="submit" class="btn-primary">Gerar mapa de cotação</button>
   </form>
   {% elif quotation_map.missing %}

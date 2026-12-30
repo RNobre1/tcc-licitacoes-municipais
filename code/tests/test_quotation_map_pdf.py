@@ -477,6 +477,7 @@ def test_price_table_has_eight_groups_in_reading_order_and_keeps_identifiers_who
     html = captured[-1]
     table = html.split('<table class="prices">', 1)[1].split("</thead>", 1)[0]
     assert re.findall(r"<th[^>]*>(.*?)</th>", table) == [
+        "Preços do cálculo do item 1",
         "Contratação",
         "Fornecedor",
         "Registro no PNCP",
