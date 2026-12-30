@@ -240,7 +240,11 @@ def test_hand_worked_two_weekends_unbalanced_cells_and_day_identity(tmp_path: Pa
 
 
 def test_opposite_sides_of_one_strict_and_exact_one_boundary(tmp_path: Path):
-    from evaluation.battery.weekend_timing_analysis import WeekendInput, analyze_weekends
+    from evaluation.battery.weekend_timing_analysis import (
+        WeekendInput,
+        analyze_weekends,
+        render_weekend_report_text,
+    )
 
     sat_p, sun_p, sat, sun = _make_weekend_plan_pair(
         tmp_path, subdir="opp", proc="PROC-OPP", items_count=4, seed=5
@@ -281,6 +285,94 @@ def test_opposite_sides_of_one_strict_and_exact_one_boundary(tmp_path: Path):
     assert math.isclose(res_eq["by_day"]["sunday"]["ratio"], 0.80, rel_tol=1e-12)
     assert math.isclose(res_eq["joint"]["ratio"], math.sqrt(0.80), rel_tol=1e-12)
     assert res_eq["joint"]["ci_95"] is not None
+    txt_single = render_weekend_report_text(res_eq)
+    assert "1º fim de semana" not in txt_single
+    assert "juntos" not in txt_single.lower()
+    assert txt_single.count("sábado =") == 1
+    assert txt_single.count("domingo =") == 1
+
+
+def test_two_weekends_four_days_apart_reviewer_case_and_opposite_sides(tmp_path: Path):
+    from evaluation.battery.weekend_timing_analysis import (
+        WeekendInput,
+        analyze_weekends,
+        render_weekend_report_text,
+    )
+
+    # Reviewer case: W1 Sat 0.5, Sun 1.1; W2 Sat 0.5, Sun 0.7 -> joined Sun = 0.8775 (< 1)
+    w1_sat_p, w1_sun_p, w1_sat, w1_sun = _make_weekend_plan_pair(
+        tmp_path, subdir="rev_w1", proc="PROC-REV-1", items_count=4, seed=31
+    )
+    w2_sat_p, w2_sun_p, w2_sat, w2_sun = _make_weekend_plan_pair(
+        tmp_path, subdir="rev_w2", proc="PROC-REV-2", items_count=4, seed=32
+    )
+    w1_a = [(it["procurement"], it["item"]) for it in w1_sat["items"] if it["weekend_group"] == "A"]
+    w1_b = [(it["procurement"], it["item"]) for it in w1_sat["items"] if it["weekend_group"] == "B"]
+    w2_a = [(it["procurement"], it["item"]) for it in w2_sat["items"] if it["weekend_group"] == "A"]
+    w2_b = [(it["procurement"], it["item"]) for it in w2_sat["items"] if it["weekend_group"] == "B"]
+
+    w1_sat_exp = _write_day_export(
+        tmp_path / "rev_w1_sat.json",
+        plan=w1_sat,
+        times_by_item={k: 100.0 for k in w1_a} | {k: 50.0 for k in w1_b},
+    )
+    w1_sun_exp = _write_day_export(
+        tmp_path / "rev_w1_sun.json",
+        plan=w1_sun,
+        times_by_item={k: 110.0 for k in w1_a} | {k: 100.0 for k in w1_b},
+    )
+    w2_sat_exp = _write_day_export(
+        tmp_path / "rev_w2_sat.json",
+        plan=w2_sat,
+        times_by_item={k: 100.0 for k in w2_a} | {k: 50.0 for k in w2_b},
+    )
+    w2_sun_exp = _write_day_export(
+        tmp_path / "rev_w2_sun.json",
+        plan=w2_sun,
+        times_by_item={k: 70.0 for k in w2_a} | {k: 100.0 for k in w2_b},
+    )
+
+    out_txt = tmp_path / "reviewer_case.txt"
+    res = analyze_weekends(
+        [
+            WeekendInput(1, w1_sat_p, (w1_sat_exp,), w1_sun_p, (w1_sun_exp,)),
+            WeekendInput(2, w2_sat_p, (w2_sat_exp,), w2_sun_p, (w2_sun_exp,)),
+        ],
+        text_output_path=out_txt,
+    )
+    assert res["opposite_sides_of_one"] is False
+    assert res["joint"]["ratio"] is not None
+    assert math.isclose(res["by_day"]["saturday"]["ratio"], 0.5, rel_tol=1e-12)
+    assert math.isclose(res["by_day"]["sunday"]["ratio"], math.sqrt(1.1 * 0.7), rel_tol=1e-12)
+    assert math.isclose(res["weekends"][0]["saturday_ratio"], 0.5, rel_tol=1e-12)
+    assert math.isclose(res["weekends"][0]["sunday_ratio"], 1.1, rel_tol=1e-12)
+    assert math.isclose(res["weekends"][1]["saturday_ratio"], 0.5, rel_tol=1e-12)
+    assert math.isclose(res["weekends"][1]["sunday_ratio"], 0.7, rel_tol=1e-12)
+
+    txt = out_txt.read_text(encoding="utf-8")
+    assert "0,8775" in txt
+    assert "1º fim de semana (descritiva, sem teste): sábado = 0,5000; domingo = 1,1000." in txt
+    assert "2º fim de semana (descritiva, sem teste): sábado = 0,5000; domingo = 0,7000." in txt
+
+    # When joined Saturday (<1) and joined Sunday (>1) ARE on opposite sides of 1,
+    # joint ratio is hidden AND all four days apart are still printed.
+    w2_sun_opp_exp = _write_day_export(
+        tmp_path / "rev_w2_sun_opp.json",
+        plan=w2_sun,
+        times_by_item={k: 120.0 for k in w2_a} | {k: 100.0 for k in w2_b},
+    )
+    res_opp = analyze_weekends(
+        [
+            WeekendInput(1, w1_sat_p, (w1_sat_exp,), w1_sun_p, (w1_sun_exp,)),
+            WeekendInput(2, w2_sat_p, (w2_sat_exp,), w2_sun_p, (w2_sun_opp_exp,)),
+        ],
+    )
+    assert res_opp["opposite_sides_of_one"] is True
+    assert res_opp["joint"]["ratio"] is None
+    txt_opp = render_weekend_report_text(res_opp)
+    assert "lados opostos de 1" in txt_opp.lower()
+    assert "1º fim de semana (descritiva, sem teste): sábado = 0,5000; domingo = 1,1000." in txt_opp
+    assert "2º fim de semana (descritiva, sem teste): sábado = 0,5000; domingo = 1,2000." in txt_opp
 
 
 def test_missing_item_leaves_all_counts_and_no_price_stays_with_give_up_time(tmp_path: Path):
@@ -433,6 +525,8 @@ def test_portuguese_singular_plural_and_long_items_item_and_day_wording(tmp_path
     assert "Feitos só no sábado: 0" in txt
     assert "Feitos só no domingo: 1" in txt
     assert "sobre 1 item com ambos os valores" in txt
+    assert "mesmo peso" in txt.lower()
+    assert "total da contratação" in txt.lower()
     assert "1 itens" not in txt
     assert "item e dia" in txt.lower()
 

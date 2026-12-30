@@ -473,16 +473,34 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
     sat_r = float(result["by_day"]["saturday"]["ratio"])
     sun_r = float(result["by_day"]["sunday"]["ratio"])
     ref_margin = float(result["r3_reference_margin"])
+    weekends_rows = result.get("weekends", [])
+    show_per_weekend = w_count > 1 and len(weekends_rows) > 1
+    day_lines: list[str] = []
+    if show_per_weekend:
+        day_lines.append(
+            f"Razão por dia (juntos, descritiva, sem teste): sábado = {_fmt_pt_float(sat_r)}; "
+            f"domingo = {_fmt_pt_float(sun_r)}."
+        )
+        for w_row in weekends_rows:
+            w_num = int(w_row["weekend"])
+            w_sat = float(w_row["saturday_ratio"])
+            w_sun = float(w_row["sunday_ratio"])
+            day_lines.append(
+                f"Razão no {w_num}º fim de semana (descritiva, sem teste): "
+                f"sábado = {_fmt_pt_float(w_sat)}; domingo = {_fmt_pt_float(w_sun)}."
+            )
+    else:
+        day_lines.append(
+            f"Razão por dia (descritiva, sem teste): sábado = {_fmt_pt_float(sat_r)}; "
+            f"domingo = {_fmt_pt_float(sun_r)}."
+        )
 
     if result["opposite_sides_of_one"]:
         lines.append(
             "Razão conjunta (sistema / banco de preços): não apresentada como resumo "
             "porque a razão de sábado e a de domingo ficaram em lados opostos de 1."
         )
-        lines.append(
-            f"Razão por dia (descritiva, sem teste): sábado = {_fmt_pt_float(sat_r)}; "
-            f"domingo = {_fmt_pt_float(sun_r)}."
-        )
+        lines.extend(day_lines)
         lines.append(
             f"Referência do R3: {_fmt_pt_float(ref_margin, 2)} (sem veredito nesta medida)."
         )
@@ -503,10 +521,7 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
             f"Referência do R3: {_fmt_pt_float(ref_margin, 2)} "
             "(sem veredito — o R3 é decidido apenas pela sessão)."
         )
-        lines.append(
-            f"Razão por dia (descritiva, sem teste): sábado = {_fmt_pt_float(sat_r)}; "
-            f"domingo = {_fmt_pt_float(sun_r)}."
-        )
+        lines.extend(day_lines)
 
     sec = result["second_day_ratio"]
     sys_sec = float(sec["system"])
@@ -570,7 +585,9 @@ def render_weekend_report_text(result: Mapping[str, Any]) -> str:
         )
         lines.append(
             f"- Valores estimados (sistema / banco de preços, {ev_sobre}): "
-            f"razão das médias geométricas = {_fmt_pt_float(ev['ratio_system_over_current_tool'])}."
+            "média geométrica das razões por item = "
+            f"{_fmt_pt_float(ev['ratio_system_over_current_tool'])} "
+            "(cada item tem o mesmo peso; não diz quanto muda o total da contratação)."
         )
 
     warnings = result["warnings"]
