@@ -17,7 +17,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
 
-from ingestion.places import PLACE_GROUPS, Place
+from ingestion.places import PLACE_GROUPS, STATE_NAMES, Place
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import pricing_units_match
 from pricing.models import (
@@ -457,6 +457,7 @@ def parse_screening_page(raw_page: str | None) -> int:
 
 
 RESUMED_PARAM = "resumed"
+CARRIED_PARAM = "carried"
 FRESH_PARAM = "fresh"
 
 
@@ -474,7 +475,7 @@ def _resume_url(request, item) -> str | None:
         .first()
     )
     if last is None:
-        return None
+        return _carried_url(request, item)
     query = "" if last.is_item_text else sanitize_screening_query(last.query_text)
     expected_price = parse_expected_price(typed_decimal_text(last.expected_price))
     filters = filters_from_presentation(last)
@@ -489,6 +490,54 @@ def _resume_url(request, item) -> str | None:
         page=1,
     )
     return f"{url}&{RESUMED_PARAM}=1"
+
+
+def _carried_url(request, item) -> str | None:
+    """Where a first opening of an item goes: the awarded-only and place filters of the user's
+    latest other item of the same procurement, and nothing else of that search.
+
+    The words, the expected price, the price range, the unit and the quantity belong to the item,
+    so they never carry.
+    """
+    previous = (
+        ScreeningPresentation.objects.filter(
+            presented_to=request.user, item__procurement_id=item.procurement_id
+        )
+        .exclude(item=item)
+        .order_by("-id")
+        .first()
+    )
+    if previous is None:
+        return None
+    previous_filters = filters_from_presentation(previous)
+    carried = ScreeningFilters(
+        awarded_only=previous_filters.awarded_only, place=previous_filters.place
+    )
+    if carried == NO_FILTERS:
+        return None
+    url = _build_screening_url(item.id, filters=carried, page=1)
+    return f"{url}&{CARRIED_PARAM}=1"
+
+
+def _place_name(place: Place) -> str:
+    """A whole state by its name, as the notice reads it; any other place by its label."""
+    if (
+        not place.municipality_codes
+        and len(place.states) == 1
+        and place.key == place.states[0].lower()
+    ):
+        return STATE_NAMES[place.states[0]]
+    return place.label
+
+
+def _carried_notice(filters: ScreeningFilters) -> str:
+    """The notice below the search, naming the filters the item kept from the previous one."""
+    parts = []
+    if filters.awarded_only:
+        parts.append("só homologados")
+    if filters.place is not None:
+        parts.append(_place_name(filters.place))
+    return f"Filtros mantidos do item anterior: {', '.join(parts)}." if parts else ""
 
 
 def _build_screening_url(
@@ -1798,6 +1847,9 @@ def screening(request, item_id):
             "quantity_range_problem": quantity_range_problem,
             "query_reset_url": query_reset_url,
             "resumed": request.GET.get(RESUMED_PARAM) == "1",
+            "carried_notice": (
+                _carried_notice(filters) if request.GET.get(CARRIED_PARAM) == "1" else ""
+            ),
             "fresh_search_url": f"{reverse('pricing:screening', args=[item.id])}?{FRESH_PARAM}=1",
         },
     )

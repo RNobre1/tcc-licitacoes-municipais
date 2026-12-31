@@ -101,6 +101,7 @@
                 <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>
             {% endif %}
         </form>
+        {% if carried_notice %}<p class="corpus-note" data-carried-notice>{{ carried_notice }} <a href="{{ fresh_search_url }}">Tirar os filtros</a></p>{% endif %}
     </div>
 </div>
 {% endblock %}

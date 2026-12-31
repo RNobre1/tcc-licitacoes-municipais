@@ -305,3 +305,161 @@ def test_bare_opening_resumes_the_unit_and_the_quantity_range(logged_in_client, 
         "qty_max": ["20"],
         "resumed": ["1"],
     }
+
+
+# ---- Part D: awarded-only and place go on to the next item of the same procurement
+
+
+def _items_of_one_procurement(count: int) -> list[RequestedItem]:
+    proc = Procurement.objects.create(title="Processo sintético de filtros mantidos")
+    return [
+        RequestedItem.objects.create(
+            procurement=proc,
+            short_description=f"Papel {n}",
+            description=f"Papel A4 branco {n}",
+            quantity=Decimal("10"),
+            unit="CAT:PCT",
+        )
+        for n in range(count)
+    ]
+
+
+CARRIED_NOTICE = (
+    "Filtros mantidos do item anterior: só homologados, Oeste do Pará (Santarém e Altamira)."
+)
+
+
+def test_a_first_opening_keeps_the_awarded_only_and_the_place_of_the_previous_item(
+    logged_in_client, monkeypatch
+):
+    first, second = _items_of_one_procurement(2)
+    _make_public_item(7001)
+    _make_public_item(7002)
+    calls: list[dict] = []
+    _serve(monkeypatch, calls)
+    logged_in_client.get(_screen_url(first), {"awarded_only": "1", "place": "pa-oeste"})
+
+    response = logged_in_client.get(_screen_url(second))
+
+    assert response.status_code == 302
+    assert parse_qs(urlsplit(response["Location"]).query) == {
+        "awarded_only": ["1"],
+        "place": ["pa-oeste"],
+        "carried": ["1"],
+    }
+    calls.clear()
+    shown = logged_in_client.get(response["Location"])
+    html = shown.content.decode()
+    assert CARRIED_NOTICE in html
+    assert f'href="{_screen_url(second)}?fresh=1"' in html
+    assert "Tirar os filtros" in html
+    assert calls[0]["place"].key == "pa-oeste"
+    assert calls[0]["limit"] == views.FILTER_SCAN_CAP
+
+
+def test_the_words_the_price_the_unit_and_the_quantity_never_carry(logged_in_client, monkeypatch):
+    first, second = _items_of_one_procurement(2)
+    _serve(monkeypatch, [])
+    logged_in_client.get(
+        _screen_url(first),
+        {
+            "query": "papel branco",
+            "expected_price": "20",
+            "price_min": "10",
+            "price_max": "50",
+            "unit": "CAT:UN",
+            "qty_min": "5",
+            "awarded_only": "1",
+            "place": "pa",
+        },
+    )
+
+    response = logged_in_client.get(_screen_url(second))
+
+    assert parse_qs(urlsplit(response["Location"]).query) == {
+        "awarded_only": ["1"],
+        "place": ["pa"],
+        "carried": ["1"],
+    }
+
+
+def test_nothing_on_at_the_previous_item_means_no_redirect(logged_in_client, monkeypatch):
+    first, second = _items_of_one_procurement(2)
+    _serve(monkeypatch, [])
+    logged_in_client.get(_screen_url(first), {"expected_price": "20", "unit": "CAT:UN"})
+
+    response = logged_in_client.get(_screen_url(second))
+
+    assert response.status_code == 200
+    assert "Filtros mantidos do item anterior" not in response.content.decode()
+
+
+def test_another_procurement_does_not_carry(logged_in_client, monkeypatch):
+    first = _make_item()
+    other = _make_item()
+    _serve(monkeypatch, [])
+    logged_in_client.get(_screen_url(first), {"awarded_only": "1"})
+
+    assert logged_in_client.get(_screen_url(other)).status_code == 200
+
+
+def test_another_user_does_not_carry(logged_in_client, django_user_model, monkeypatch):
+    first, second = _items_of_one_procurement(2)
+    _serve(monkeypatch, [])
+    logged_in_client.get(_screen_url(first), {"awarded_only": "1"})
+
+    response = _other_client(django_user_model).get(_screen_url(second))
+
+    assert response.status_code == 200
+
+
+def test_the_items_own_presentation_decides_before_the_previous_item(logged_in_client, monkeypatch):
+    first, second = _items_of_one_procurement(2)
+    _serve(monkeypatch, [])
+    logged_in_client.get(_screen_url(first), {"awarded_only": "1"})
+    logged_in_client.get(_screen_url(second), {"fresh": "1"})
+
+    assert logged_in_client.get(_screen_url(second)).status_code == 200
+
+
+def test_a_fresh_search_is_recorded_plain_so_the_next_item_opens_plain(
+    logged_in_client, monkeypatch
+):
+    first, second, third = _items_of_one_procurement(3)
+    _serve(monkeypatch, [])
+    logged_in_client.get(_screen_url(first), {"awarded_only": "1"})
+    logged_in_client.get(logged_in_client.get(_screen_url(second))["Location"])
+    logged_in_client.get(f"{_screen_url(second)}?fresh=1")
+
+    assert logged_in_client.get(_screen_url(third)).status_code == 200
+
+
+def test_the_record_keeps_the_carried_filters_and_nothing_secret_reaches_the_log(
+    logged_in_client, monkeypatch, caplog
+):
+    first, second = _items_of_one_procurement(2)
+    _serve(monkeypatch, [])
+    logged_in_client.get(
+        _screen_url(first),
+        {"awarded_only": "1", "place": "pa-oeste", "price_min": "123,45"},
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        location = logged_in_client.get(_screen_url(second))["Location"]
+        logged_in_client.get(location)
+
+    row = ScreeningPresentation.objects.filter(item=second).order_by("-id").first()
+    assert (row.awarded_only, row.place, row.price_min) == (True, "pa-oeste", None)
+    for secret in ("123,45", "123.45"):
+        assert secret not in caplog.text
+
+
+def test_a_whole_state_is_named_by_the_state_in_the_notice(logged_in_client, monkeypatch):
+    first, second = _items_of_one_procurement(2)
+    _serve(monkeypatch, [])
+    logged_in_client.get(_screen_url(first), {"awarded_only": "1", "place": "pa"})
+
+    location = logged_in_client.get(_screen_url(second))["Location"]
+    html = logged_in_client.get(location).content.decode()
+
+    assert "Filtros mantidos do item anterior: só homologados, Pará." in html
