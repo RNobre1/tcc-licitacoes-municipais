@@ -167,7 +167,7 @@ def candidate_from_public_item(
         secret_budget=public_item.secret_budget,
         item_id=item_id,
         result_date=resolved_result_date,
-        state=public_item.state or "",
+        state=getattr(public_item, "state", None) or "",
     )
 
 

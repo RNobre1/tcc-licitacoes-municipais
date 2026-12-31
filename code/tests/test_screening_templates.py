@@ -229,6 +229,13 @@ def test_candidate_fragment_shows_state_after_agency_when_present():
     assert "Prefeitura de Santarém, PA" in rendered
 
 
+def test_candidate_fragment_shows_no_separator_when_state_is_missing():
+    candidate = _make_candidate(agency="Prefeitura de Santarém", state="")
+    rendered = _render_candidate_fragment(candidate)
+    assert "Prefeitura de Santarém</span>" in rendered
+    assert "Prefeitura de Santarém," not in rendered
+
+
 def test_candidate_fragment_renders_decide_form_with_htmx_attributes_and_csrf():
     candidate = _make_candidate(id=1)
     rendered = _render_candidate_fragment(candidate)
