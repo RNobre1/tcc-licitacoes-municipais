@@ -647,6 +647,10 @@ class ScreeningPresentation(models.Model):
     0015 has null in the three. Like the expected price, the range can tell a sealed budget, and it
     is stored only here.
 
+    `unit_filter` is "" without that filter, `"item"` for the unit of the item, or a key of
+    `ingestion.unit_manifest.UNIT_MANIFEST`; `qty_min` and `qty_max` are exact decimals as text,
+    null without that end. A row written before migration 0016 has null in the three.
+
     The rule for writing a row (only when the list differs from the user's last one for the item)
     lives in `pricing.screening_audit`; the database refuses UPDATE and DELETE.
     """
@@ -685,6 +689,9 @@ class ScreeningPresentation(models.Model):
     place = models.CharField(max_length=32, null=True, blank=True)
     price_min = models.TextField(null=True, blank=True)
     price_max = models.TextField(null=True, blank=True)
+    unit_filter = models.CharField(max_length=50, null=True, blank=True)
+    qty_min = models.TextField(null=True, blank=True)
+    qty_max = models.TextField(null=True, blank=True)
     candidates = models.JSONField(default=list)
 
     class Meta:

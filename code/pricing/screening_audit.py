@@ -104,6 +104,9 @@ def build_presentation_content(
         "place": filters.place.key if filters.place else "",
         "price_min": canonical_decimal_text(filters.price_min),
         "price_max": canonical_decimal_text(filters.price_max),
+        "unit_filter": filters.unit,
+        "qty_min": canonical_decimal_text(filters.qty_min),
+        "qty_max": canonical_decimal_text(filters.qty_max),
         "candidates": [
             _candidate_entry(position, normalized, proximities[normalized.id])
             for position, normalized in enumerate(

@@ -18,6 +18,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from ingestion.places import PLACE_GROUPS, Place
+from ingestion.unit_manifest import UNIT_MANIFEST
 from pricing.models import (
     ESTIMATION_METHOD_CHOICES,
     ItemEstimation,
@@ -29,6 +30,7 @@ from pricing.models import (
 )
 from procurement.forms import (
     LONG_DESCRIPTION_WARNING_MESSAGE,
+    get_unit_choices,
     is_long_description,
 )
 from procurement.links import procurement_detail_url
@@ -66,6 +68,7 @@ from .price_age import is_older_than_one_year, resolve_price_age_reference_date
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .screening_audit import change_screening_decision, record_screening_presentation
 from .screening_filters import (
+    ITEM_UNIT,
     NO_FILTERS,
     ScreeningFilters,
     filters_from_presentation,
@@ -78,6 +81,9 @@ from .search_outcome import (
     NO_KNOWN_MATCH_MESSAGE,
     NO_MATCH_IN_RANGE_MESSAGE,
     NO_MORE_PAGE_RESULTS_MESSAGE,
+    NO_QUANTITY_MATCH_MESSAGE,
+    NO_UNIT_AND_QUANTITY_MATCH_MESSAGE,
+    NO_UNIT_MATCH_MESSAGE,
     ModelUnavailableError,
     SearchOutcome,
     classify_search_exception,
@@ -783,14 +789,19 @@ def run_screening_search(
         pncp_failed_keys = set()
         chunk_size = max(1, page_size)
         for chunk_start in range(0, len(extracted), chunk_size):
-            chunk = extracted[chunk_start : chunk_start + chunk_size]
+            # Unit and quantity are on the record: a record that fails them is not asked of PNCP.
+            chunk = [
+                pair
+                for pair in extracted[chunk_start : chunk_start + chunk_size]
+                if filters.keeps_unit_and_quantity(pair[0].unit, pair[0].quantity, item.unit)
+            ]
             unanswered = _prefetch_and_fetch_pending_prices(chunk, deadline=deadline)
             pncp_failed_keys.update(unanswered)
             # While PNCP does not answer, the estimate of a purchase that has a result decides
             # nothing. When it answers without a valid price, the estimate is the price shown.
             answered = [pair for pair in chunk if _pncp_item_key_or_none(pair[0]) not in unanswered]
             chunk_candidates = _materialize_candidates(answered, item_id=item.id)
-            kept.extend(c for c in chunk_candidates if filters.keeps(c))
+            kept.extend(c for c in chunk_candidates if filters.keeps(c, item_unit=item.unit))
             if len(kept) >= needed:
                 break
         candidates = kept[offset : offset + page_size]
@@ -1552,7 +1563,7 @@ def screening(request, item_id):
     )
 
     current_page = parse_screening_page(request.GET.get("page"))
-    filters, price_range_problem = read_filters(request.GET)
+    filters, price_range_problem, quantity_range_problem = read_filters(request.GET)
     start_position = (current_page - 1) * MAX_SCREENING_CANDIDATES + 1
 
     date_window = get_screening_date_window()
@@ -1629,6 +1640,8 @@ def screening(request, item_id):
             outcome_message = NO_MORE_PAGE_RESULTS_MESSAGE
         elif filters.needs_scan and search_result.pncp_failure_count:
             outcome_message = NO_KNOWN_MATCH_MESSAGE
+        elif filters.by_unit or filters.by_quantity:
+            outcome_message = _unit_or_quantity_message(filters)
         elif filters.by_range:
             outcome_message = (
                 NO_AWARDED_MATCH_IN_RANGE_MESSAGE
@@ -1737,12 +1750,32 @@ def screening(request, item_id):
             "awarded_only": filters.awarded_only,
             "filters": filters,
             "place_groups": PLACE_GROUPS,
+            "unit_choices": _unit_choices(item),
             "price_range_problem": price_range_problem,
+            "quantity_range_problem": quantity_range_problem,
             "query_reset_url": query_reset_url,
             "resumed": request.GET.get(RESUMED_PARAM) == "1",
             "fresh_search_url": f"{reverse('pricing:screening', args=[item.id])}?{FRESH_PARAM}=1",
         },
     )
+
+
+def _unit_choices(item) -> list[tuple[str, str]]:
+    """Options of the unit select: any unit, the unit of the item, then the item form units."""
+    item_unit = (
+        UNIT_MANIFEST[item.unit].display_name.capitalize() if item.unit in UNIT_MANIFEST else ""
+    )
+    same_as_item = f"Igual à do item ({item_unit})" if item_unit else "Igual à do item"
+    return [("", "Qualquer unidade"), (ITEM_UNIT, same_as_item), *get_unit_choices()]
+
+
+def _unit_or_quantity_message(filters: ScreeningFilters) -> str:
+    """The empty-list message, naming the unit and quantity filters that were on."""
+    if filters.by_unit and filters.by_quantity:
+        return NO_UNIT_AND_QUANTITY_MATCH_MESSAGE
+    if filters.by_unit:
+        return NO_UNIT_MATCH_MESSAGE
+    return NO_QUANTITY_MATCH_MESSAGE
 
 
 def _is_known_method(estimation_method: str) -> bool:

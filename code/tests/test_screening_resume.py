@@ -287,3 +287,21 @@ def test_confidential_values_do_not_reach_the_log(logged_in_client, monkeypatch,
 
     for secret in ("123,45", "123.45", "7,77", "888,88", "888.88"):
         assert secret not in caplog.text
+
+
+def test_bare_opening_resumes_the_unit_and_the_quantity_range(logged_in_client, monkeypatch):
+    item = _make_item()
+    _make_public_item(7001)
+    _make_public_item(7002)
+    _serve(monkeypatch, [])
+    logged_in_client.get(_screen_url(item), {"unit": "CAT:UN", "qty_min": "5", "qty_max": "20"})
+
+    response = logged_in_client.get(_screen_url(item))
+
+    assert response.status_code == 302
+    assert parse_qs(urlsplit(response["Location"]).query) == {
+        "unit": ["CAT:UN"],
+        "qty_min": ["5"],
+        "qty_max": ["20"],
+        "resumed": ["1"],
+    }

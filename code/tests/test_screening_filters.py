@@ -3,6 +3,7 @@
 import datetime
 import re
 from collections import Counter
+from dataclasses import replace
 from decimal import Decimal
 from importlib import import_module
 from types import SimpleNamespace
@@ -27,6 +28,9 @@ from ingestion.places import (
 )
 from pricing import views
 from pricing.models import ScreeningPresentation
+from pricing.screening_filters import ITEM_UNIT
+from procurement.forms import get_unit_choices
+from procurement.models import RequestedItem
 from semantic_index.search import ScoredPublicItem, StructuredFilter, semantic_search
 from tests.test_out_of_list_accepted import _assert_unique_ids_and_safe_html, _make_item
 from tests.test_screening_pagination_and_filter import (
@@ -311,10 +315,12 @@ def _shown(response) -> list[int]:
 
 def test_without_filters_the_search_is_the_one_that_was_evaluated(client, item, searches):
     _page(client, item)
+    _page(client, item, unit="", qty_min="", qty_max="", place="")  # blank values are no filter
 
-    (call,) = searches.calls
-    assert set(call) == {"query", "date_window", "limit"}
-    assert call["limit"] == views.MAX_SCREENING_CANDIDATES
+    first, again = searches.calls
+    assert set(first) == {"query", "date_window", "limit"}
+    assert first["limit"] == views.MAX_SCREENING_CANDIDATES
+    assert again == first
 
 
 @pytest.mark.parametrize(
@@ -509,3 +515,215 @@ def test_the_record_of_the_list_says_which_filters_were_on(
     assert list(
         ScreeningPresentation.objects.order_by("id").values_list("place", "price_min", "price_max")
     ) == [("", None, None), ("pa-oeste", "1", "9.5")]
+
+
+# ---- Unit and quantity
+
+
+def _pool_of(item, *specs, start_id: int = 82000) -> list:
+    """One priced candidate per (unit, quantity) pair, numbered from start_id in order."""
+    return [
+        replace(
+            _make_candidates(1, start_id=start_id + n, awarded=Decimal("5.00"), estimated=None,
+                             item_id=item.id)[0],
+            unit=unit,
+            quantity=None if quantity is None else Decimal(quantity),
+        )
+        for n, (unit, quantity) in enumerate(specs)
+    ]  # fmt: skip
+
+
+def test_the_unit_options_are_any_then_the_item_then_the_form_units(client, item, searches):
+    html = _page(client, item).content.decode()
+
+    select = re.search(r'<select id="unit"[^>]*>(.*?)</select>', html, re.S).group(1)
+    assert re.findall(r'<option value="([^"]*)"', select) == [
+        "",
+        ITEM_UNIT,
+        *(key for key, _ in get_unit_choices()),
+    ]
+    assert "Qualquer unidade" in select
+    assert "Igual à do item (Pacote)" in select
+
+
+def test_the_item_unit_keeps_every_spelling_of_the_same_canonical_unit(client, item, searches):
+    searches.pool.extend(
+        _pool_of(item, ("pacote", "10"), ("PACOTE", "10"), ("pac", "10"), ("UN", "10"))
+    )
+
+    response = _page(client, item, unit=ITEM_UNIT)
+
+    assert _shown(response) == [82000, 82001, 82002]
+    assert re.search(r'<option value="item" selected>', response.content.decode())
+
+
+def test_the_item_unit_follows_the_item_when_its_unit_changes(client, item, searches):
+    searches.pool.extend(_pool_of(item, ("pacote", "10"), ("UN", "10")))
+    assert _shown(_page(client, item, unit=ITEM_UNIT)) == [82000]
+
+    RequestedItem.objects.filter(pk=item.pk).update(unit="CAT:UN")
+    response = _page(client, item, unit=ITEM_UNIT)
+
+    assert _shown(response) == [82001]
+    assert re.search(r'<option value="item" selected>', response.content.decode())
+
+
+def test_a_unit_key_keeps_the_candidates_of_that_unit(client, item, searches):
+    searches.pool.extend(_pool_of(item, ("pacote", "10"), ("UN", "10"), ("unid", "10")))
+
+    response = _page(client, item, unit="CAT:UN")
+
+    assert _shown(response) == [82001, 82002]
+    assert re.search(r'<option value="CAT:UN" selected>', response.content.decode())
+
+
+@pytest.mark.parametrize("raw", ["nao-existe", "CAT:PCT<script>", "item,CAT:UN"])
+def test_an_unknown_unit_is_no_filter(client, item, searches, raw):
+    searches.pool.extend(_pool_of(item, ("pacote", "10"), ("UN", "10")))
+
+    response = _page(client, item, unit=raw)
+
+    assert _shown(response) == [82000, 82001]
+    assert "<script>" not in response.content.decode().split("<main", 1)[-1].split("js/")[0]
+
+
+def test_the_quantity_range_keeps_both_ends_and_drops_a_missing_quantity(client, item, searches):
+    searches.pool.extend(
+        _pool_of(
+            item,
+            ("pacote", "4.99"),
+            ("pacote", "5"),
+            ("pacote", "20"),
+            ("pacote", "20.01"),
+            ("pacote", None),
+        )
+    )
+
+    assert _shown(_page(client, item, qty_min="5", qty_max="20")) == [82001, 82002]
+
+
+@pytest.mark.parametrize(
+    ("params", "shown"),
+    [({"qty_min": "5"}, [82001, 82002, 82003]), ({"qty_max": "5"}, [82000, 82001])],
+)
+def test_one_end_of_the_quantity_range_alone_is_enough(client, item, searches, params, shown):
+    searches.pool.extend(
+        _pool_of(
+            item,
+            ("pacote", "4.99"),
+            ("pacote", "5"),
+            ("pacote", "20"),
+            ("pacote", "20.01"),
+            ("pacote", None),
+        )
+    )
+
+    assert _shown(_page(client, item, **params)) == shown
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"qty_min": "10", "qty_max": "5"}, {"qty_min": "0"}, {"qty_max": "-3"}, {"qty_min": "abc"}],
+)
+def test_a_quantity_range_that_makes_no_sense_is_ignored_and_the_page_says_so(
+    client, item, searches, params
+):
+    searches.pool.extend(_pool_of(item, ("pacote", "4"), ("pacote", "12")))
+
+    response = _page(client, item, **params)
+
+    assert _shown(response) == [82000, 82001]
+    assert "Faixa de quantidade ignorada:" in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"unit": "CAT:UN"}, "Nenhum preço na unidade pedida entre os candidatos mais parecidos."),
+        (
+            {"qty_min": "50"},
+            "Nenhum preço com quantidade na faixa pedida entre os candidatos mais parecidos.",
+        ),
+        (
+            {"unit": "CAT:UN", "qty_min": "50"},
+            "Nenhum preço na unidade e na faixa de quantidade pedidas",
+        ),
+    ],
+)
+def test_an_empty_list_names_the_unit_or_the_quantity_that_emptied_it(
+    client, item, searches, params, message
+):
+    searches.pool.extend(_pool_of(item, ("pacote", "10")))
+
+    assert message in _page(client, item, **params).content.decode()
+
+
+def test_the_pages_and_the_reset_link_keep_the_unit_and_the_quantity(client, item, searches):
+    searches.pool.extend(_pool_of(item, *[("UN", "10")] * 10, start_id=83000))
+    searches.pool.extend(_make_candidates(45, item_id=item.id))  # pacote, quantity 10
+
+    first = _page(client, item, unit="CAT:PCT", qty_min="5", query="outra coisa")
+    links = _extract_pagination_links(first.content.decode())
+    second = client.get(links["Mais preços deste item"])
+
+    assert _shown(first) and len(_shown(first)) == 20
+    assert not set(_shown(first)) & set(_shown(second))
+    assert len(_shown(second)) == 20
+    for label, link in links.items():
+        query = parse_qs(urlparse(link).query)
+        assert query["unit"] == ["CAT:PCT"] and query["qty_min"] == ["5"], label
+    html = first.content.decode()
+    reset = re.search(r'query-reset-link">\s*<a href="([^"]+)"', html).group(1)
+    assert parse_qs(urlparse(reset.replace("&amp;", "&")).query) == {
+        "unit": ["CAT:PCT"], "qty_min": ["5"],
+    }  # fmt: skip
+
+
+def test_the_quantity_and_the_unit_work_with_the_place_and_the_price(client, item, searches):
+    searches.pool.extend(
+        _pool_of(item, ("pacote", "10"), ("UN", "10"), ("pacote", "3"), ("pacote", "10"))
+    )
+
+    response = _page(client, item, unit="CAT:PCT", qty_min="5", price_min="1", place="pa")
+
+    assert _shown(response) == [82000, 82003]
+    assert searches.calls[-1]["place"].key == "pa"
+
+
+def test_the_unit_and_the_quantity_are_checked_before_pncp_is_asked(
+    client, item, searches, monkeypatch
+):
+    _make_pending_public_item(7301)
+    _make_pending_public_item(7302)
+    PublicItem.objects.filter(pk=7302).update(unit="UN")
+    _make_pending_public_item(7303)
+    PublicItem.objects.filter(pk=7303).update(quantity=Decimal("2"))
+    searches.pool.extend(
+        ScoredPublicItem(item=PublicItem.objects.get(pk=pk), score=0.9) for pk in (7301, 7302, 7303)
+    )
+    asked: list[int] = []
+    monkeypatch.setattr(
+        views,
+        "fetch_item_results_network",
+        lambda public_item, timeout=None: asked.append(public_item.pk),
+    )
+
+    _page(client, item, unit="CAT:PCT", qty_min="5")
+
+    assert asked == [7301]
+
+
+def test_the_record_of_the_list_keeps_the_unit_of_the_item_and_the_quantity_range(
+    client, django_user_model, item, searches
+):
+    client.force_login(django_user_model.objects.create_user("servidora-unidade", password="x"))
+    searches.pool.extend(_pool_of(item, ("pacote", "10")))
+
+    _page(client, item)
+    _page(client, item, unit=ITEM_UNIT, qty_min="5", qty_max="20")
+
+    assert list(
+        ScreeningPresentation.objects.order_by("id").values_list(
+            "unit_filter", "item_unit", "qty_min", "qty_max"
+        )
+    ) == [("", "CAT:PCT", None, None), (ITEM_UNIT, "CAT:PCT", "5", "20")]

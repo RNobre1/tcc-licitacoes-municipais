@@ -53,6 +53,21 @@ NO_AWARDED_MATCH_IN_RANGE_MESSAGE = (
 # Some prices are still unknown, so the page cannot say that the range has none.
 NO_KNOWN_MATCH_MESSAGE = "Nenhum dos preços já consultados atende ao filtro."
 
+NO_UNIT_MATCH_MESSAGE = (
+    "Nenhum preço na unidade pedida entre os candidatos mais parecidos. "
+    'Escolha outra unidade ou volte para "Qualquer unidade".'
+)
+
+NO_QUANTITY_MATCH_MESSAGE = (
+    "Nenhum preço com quantidade na faixa pedida entre os candidatos mais parecidos. "
+    "Aumente a faixa ou apague os valores."
+)
+
+NO_UNIT_AND_QUANTITY_MATCH_MESSAGE = (
+    "Nenhum preço na unidade e na faixa de quantidade pedidas entre os candidatos mais parecidos. "
+    "Mude a unidade ou a faixa, ou apague os valores."
+)
+
 PNCP_FAILURE_SINGULAR = (
     "Não foi possível consultar o preço homologado de 1 candidato no PNCP agora. "
     "Ele aparece com o preço estimado, que fica fora do cálculo. "

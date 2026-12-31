@@ -58,6 +58,22 @@
                     <label for="price_max">até</label>
                     <input type="text" id="price_max" name="price_max" value="{% if filters.price_max is not None %}{{ filters.price_max|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="R$">
                 </div>
+                <div>
+                    <label for="unit">Unidade</label>
+                    <select id="unit" name="unit" data-submit-on-change>
+                        {% for key, label in unit_choices %}
+                        <option value="{{ key }}"{% if filters.unit == key %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="qty_min">Quantidade de</label>
+                    <input type="text" id="qty_min" name="qty_min" value="{% if filters.qty_min is not None %}{{ filters.qty_min|format_decimal }}{% endif %}" inputmode="decimal">
+                </div>
+                <div>
+                    <label for="qty_max">até</label>
+                    <input type="text" id="qty_max" name="qty_max" value="{% if filters.qty_max is not None %}{{ filters.qty_max|format_decimal }}{% endif %}" inputmode="decimal">
+                </div>
             </fieldset>
             <div class="search-filter">
                 <label class="filter-toggle" for="awarded_only">
@@ -77,6 +93,9 @@
             {% endif %}
             {% if price_range_problem %}
                 <p class="notice notice-warning"><small>Faixa de preço ignorada: {{ price_range_problem }}.</small></p>
+            {% endif %}
+            {% if quantity_range_problem %}
+                <p class="notice notice-warning"><small>Faixa de quantidade ignorada: {{ quantity_range_problem }}.</small></p>
             {% endif %}
             {% if expected_price_ignored %}
                 <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>
