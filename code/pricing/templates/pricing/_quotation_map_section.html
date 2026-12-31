@@ -59,4 +59,4 @@
   <p class="survey-status">Nenhuma versão emitida.</p>
   {% endif %}
 </section>
-{% if quotation_map.versions %}<script src="{% static 'js/sign_map.js' %}" defer></script>{% endif %}
+{% if quotation_map.signing_enabled and quotation_map.versions %}<script src="{% static 'js/sign_map.js' %}" defer></script>{% endif %}

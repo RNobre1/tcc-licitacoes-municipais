@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from django.conf import settings
 from django.urls import reverse
 
 from pricing.court_spreadsheet import units_outside_the_court_list
@@ -60,6 +61,7 @@ class QuotationMapSection:
     versions: tuple[QuotationMapVersion, ...]
     court_unit_notice: str = ""
     options: tuple[MapOptionBox, ...] = ()
+    signing_enabled: bool = False
 
 
 def _stamp(record: IssuedQuotationMap) -> tuple[str, str | None]:
@@ -75,7 +77,11 @@ def _stamp(record: IssuedQuotationMap) -> tuple[str, str | None]:
 
 
 def _version_row(
-    record: IssuedQuotationMap, signed: SignedQuotationMap | None, *, is_latest: bool
+    record: IssuedQuotationMap,
+    signed: SignedQuotationMap | None,
+    *,
+    is_latest: bool,
+    signing_enabled: bool,
 ) -> QuotationMapVersion:
     procurement_id = record.procurement_id
     stamp_label, stamp_url = _stamp(record)
@@ -102,7 +108,7 @@ def _version_row(
         else "",
         # An older version stays as it is: what goes to the process is the latest one.
         sign_url=reverse("pricing:signed_quotation_map", args=[procurement_id, record.version])
-        if is_latest
+        if is_latest and signing_enabled
         else "",
     )
 
@@ -153,7 +159,9 @@ def build_quotation_map_section(
         .order_by("-version")
     )
     latest = records[0] if records else None
+    signing_enabled = settings.QUOTATION_MAP_SIGNING_ENABLED
     # In the order they came, so the last signed file of each version is the one that stays.
+    # Off, no signed copy is shown, though the copies stay in the database.
     signed = (
         {
             copy.issued_map_id: copy
@@ -161,7 +169,7 @@ def build_quotation_map_section(
             .defer("pdf_bytes")
             .order_by("id")
         }
-        if records
+        if records and signing_enabled
         else {}
     )
     blockers = find_issue_blockers(price_survey, summary)
@@ -181,7 +189,12 @@ def build_quotation_map_section(
             latest=latest,
         ),
         versions=tuple(
-            _version_row(record, signed.get(record.pk), is_latest=record is latest)
+            _version_row(
+                record,
+                signed.get(record.pk),
+                is_latest=record is latest,
+                signing_enabled=signing_enabled,
+            )
             for record in records
         ),
         court_unit_notice=_court_unit_notice(latest),
@@ -189,4 +202,5 @@ def build_quotation_map_section(
             MapOptionBox(option.value, text.label, option in marked)
             for option, text in OPTION_TEXTS.items()
         ),
+        signing_enabled=signing_enabled,
     )

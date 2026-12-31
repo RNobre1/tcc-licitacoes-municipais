@@ -562,6 +562,7 @@ def build_pdf_context(document: CanonicalDocument, *, font_urls: dict[str, str])
         "form_version": payload[k.VERSAO_FORMA],
         "attachment_name": ATTACHMENT_NAME,
         "stamp_name": stamp_name,
+        "signing_enabled": settings.QUOTATION_MAP_SIGNING_ENABLED,
     }
 
 

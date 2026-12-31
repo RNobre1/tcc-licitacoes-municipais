@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 
+from django.conf import settings
 from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -88,8 +89,15 @@ def issue_quotation_map(request, procurement_id: int):
     return redirect(reverse("procurement:detail", args=[procurement.id]) + "#quotation-map")
 
 
-@require_POST
 def signed_quotation_map(request, procurement_id: int, version: int):
+    """Keep the signed file beside its version. Not found while the signature is off."""
+    if not settings.QUOTATION_MAP_SIGNING_ENABLED:
+        raise Http404("Assinatura digital do mapa não está disponível.")
+    return _keep_signed_copy(request, procurement_id, version)
+
+
+@require_POST
+def _keep_signed_copy(request, procurement_id: int, version: int):
     """Keep the signed file beside its version, whichever program signed it."""
     record = get_object_or_404(
         IssuedQuotationMap.objects.select_related("procurement"),

@@ -234,6 +234,12 @@ QUOTATION_MAP_STAMPING_ENABLED = os.environ.get(
     "QUOTATION_MAP_STAMPING_ENABLED", "true"
 ).strip().lower() in ("1", "true", "yes")
 
+# Digital signature of the quotation map (sign button, upload, signed copy). Off by default:
+# no document of the system needs it. Maps already issued keep their signed copies.
+QUOTATION_MAP_SIGNING_ENABLED = os.environ.get(
+    "QUOTATION_MAP_SIGNING_ENABLED", "false"
+).strip().lower() in ("1", "true", "yes")
+
 SILENCED_SYSTEM_CHECKS = [
     # Funnel runs under *.ts.net, a domain we do not own, so includeSubDomains is inappropriate.
     "security.W005",

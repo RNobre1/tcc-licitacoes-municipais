@@ -246,8 +246,10 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
 <div class="memory">
 <h2>{{ last_section }}. Verificação de autenticidade</h2>
 <dl>
+  {% if signing_enabled %}
   <dt>Assinatura digital</dt>
   <dd>Quando assinado com certificado digital ICP-Brasil, este documento pode ser verificado em <a href="https://validar.iti.gov.br">https://validar.iti.gov.br</a>, do Instituto Nacional de Tecnologia da Informação, que identifica o signatário e informa alteração posterior à assinatura.</dd>
+  {% endif %}
   <dt>Procedência dos preços</dt>
   <dd>O quadro de cada item indica o endereço do registro de cada preço no Portal Nacional de Contratações Públicas.</dd>
   <dt>Dados da pesquisa</dt>
