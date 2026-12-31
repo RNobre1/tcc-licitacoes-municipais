@@ -156,9 +156,9 @@ def test_page_1_preserves_n6_limit_20_and_shows_next_page_link_when_full(client,
     html = response.content.decode()
     _assert_unique_ids_and_safe_html(html)
     links = _extract_pagination_links(html)
-    assert "Página anterior" not in links
-    assert "Próxima página" in links
-    assert parse_qs(urlparse(links["Próxima página"]).query) == {"page": ["2"]}
+    assert "Voltar aos preços anteriores" not in links
+    assert "Mais preços deste item" in links
+    assert parse_qs(urlparse(links["Mais preços deste item"]).query) == {"page": ["2"]}
 
 
 def test_page_1_with_fewer_than_20_results_omits_pagination_nav(client, monkeypatch):
@@ -189,10 +189,10 @@ def test_page_2_returns_candidates_21_to_40_with_both_nav_links_and_range_note(c
     _assert_unique_ids_and_safe_html(html)
     assert "Preços 21 a 40 mais parecidos, em compras publicadas no PNCP" in html
     links = _extract_pagination_links(html)
-    assert "Página anterior" in links
-    assert "Próxima página" in links
-    assert parse_qs(urlparse(links["Página anterior"]).query) == {}
-    assert parse_qs(urlparse(links["Próxima página"]).query) == {"page": ["3"]}
+    assert "Voltar aos preços anteriores" in links
+    assert "Mais preços deste item" in links
+    assert parse_qs(urlparse(links["Voltar aos preços anteriores"]).query) == {}
+    assert parse_qs(urlparse(links["Mais preços deste item"]).query) == {"page": ["3"]}
 
 
 def test_partial_last_page_shows_remaining_items_without_next_link(client, monkeypatch):
@@ -210,8 +210,8 @@ def test_partial_last_page_shows_remaining_items_without_next_link(client, monke
     html = response.content.decode()
     assert "Preços 41 a 45 mais parecidos, em compras publicadas no PNCP" in html
     links = _extract_pagination_links(html)
-    assert parse_qs(urlparse(links["Página anterior"]).query) == {"page": ["2"]}
-    assert "Próxima página" not in links
+    assert parse_qs(urlparse(links["Voltar aos preços anteriores"]).query) == {"page": ["2"]}
+    assert "Mais preços deste item" not in links
 
 
 def test_page_5_is_hard_cap_and_out_of_range_or_invalid_pages_clamp_safely(client, monkeypatch):
@@ -226,7 +226,7 @@ def test_page_5_is_hard_cap_and_out_of_range_or_invalid_pages_clamp_safely(clien
     assert res_p5.context["current_page"] == 5
     assert [c.id for c in res_p5.context["candidates"]] == [c.id for c in pool[80:100]]
     assert res_p5.context["has_next_page"] is False
-    assert "Próxima página" not in _extract_pagination_links(res_p5.content.decode())
+    assert "Mais preços deste item" not in _extract_pagination_links(res_p5.content.decode())
 
     res_p99 = client.get(reverse("pricing:screening", args=[item.id]), {"page": "99"})
     assert res_p99.status_code == 200
@@ -257,7 +257,7 @@ def test_empty_page_2_when_corpus_has_exactly_20_shows_honest_message_and_back_l
     assert "Não há mais preços candidatos nesta página." in html
     assert OUTCOME_SENTENCES[SearchOutcome.NO_MATCH] not in html
     links = _extract_pagination_links(html)
-    assert "Página anterior" in links
+    assert "Voltar aos preços anteriores" in links
 
 
 def test_page_2_fetches_pncp_prices_only_for_page_2_candidates(client, monkeypatch):
@@ -311,8 +311,8 @@ def test_pagination_and_query_reset_preserve_query_expected_price_and_filter(cli
     html = response.content.decode()
     links = _extract_pagination_links(html)
 
-    prev_qs = parse_qs(urlparse(links["Página anterior"]).query)
-    next_qs = parse_qs(urlparse(links["Próxima página"]).query)
+    prev_qs = parse_qs(urlparse(links["Voltar aos preços anteriores"]).query)
+    next_qs = parse_qs(urlparse(links["Mais preços deste item"]).query)
     assert prev_qs == {
         "query": ["papel reciclado A4"],
         "expected_price": ["15,50"],
@@ -387,7 +387,7 @@ def test_accepted_candidate_from_page_1_appears_in_out_of_list_on_page_2(client,
 
     html = response.content.decode()
     _assert_unique_ids_and_safe_html(html)
-    assert "Aceitos fora desta lista" in html
+    assert "Preços que você já aceitou e não estão nesta lista" in html
     assert f'id="out-of-list-candidate-{public_items[0].pk}"' in html
 
 

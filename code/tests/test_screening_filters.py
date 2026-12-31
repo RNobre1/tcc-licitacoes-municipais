@@ -382,7 +382,7 @@ def test_the_range_looks_beyond_the_first_page_and_keeps_its_pages_apart(client,
     assert len(_shown(first)) == 20
     assert len(_shown(second)) == 5
     assert not set(_shown(first)) & set(_shown(second))
-    link = _extract_pagination_links(first.content.decode())["Próxima página"]
+    link = _extract_pagination_links(first.content.decode())["Mais preços deste item"]
     query = parse_qs(urlparse(link).query)
     assert (query["price_min"], query["price_max"]) == (["5"], ["7"])
 

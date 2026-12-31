@@ -190,7 +190,7 @@ def test_out_of_list_block_absent_when_none_and_html_matches_baseline(client, mo
 
     html_before = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
     assert 'id="out-of-list-accepted"' not in html_before
-    assert "Aceitos fora desta lista" not in html_before
+    assert "Preços que você já aceitou e não estão nesta lista" not in html_before
     assert "fora da lista atual" not in html_before
 
     # Accepting the in-list item must not trigger the out-of-list block either
@@ -200,7 +200,7 @@ def test_out_of_list_block_absent_when_none_and_html_matches_baseline(client, mo
     )
     html_after = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
     assert 'id="out-of-list-accepted"' not in html_after
-    assert "Aceitos fora desta lista" not in html_after
+    assert "Preços que você já aceitou e não estão nesta lista" not in html_after
     _assert_unique_ids_and_safe_html(html_after)
 
 
@@ -238,7 +238,8 @@ def test_out_of_list_accepted_renders_all_required_fields_and_multiple_items(cli
     _assert_unique_ids_and_safe_html(html)
 
     section = _out_of_list_section(html)
-    assert "Aceitos fora desta lista" in section
+    assert "Preços que você já aceitou e não estão nesta lista" in section
+    assert "Vieram de outra busca ou de outra página, e continuam valendo." in section
 
     for pi, formatted_price, formatted_date in (
         (pi_out_a, "R$ 24,50", "15/10/2026"),

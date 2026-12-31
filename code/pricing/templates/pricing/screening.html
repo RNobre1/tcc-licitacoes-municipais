@@ -142,13 +142,13 @@
         {% if has_previous_page or has_next_page %}
         <nav class="screening-pagination" aria-label="Páginas de resultados">
             {% if has_previous_page %}
-                <a class="btn-outline" href="{{ previous_page_url }}">Página anterior</a>
+                <a class="btn-outline" href="{{ previous_page_url }}">Voltar aos preços anteriores</a>
             {% else %}
                 <span class="pagination-spacer" aria-hidden="true"></span>
             {% endif %}
             <span class="pagination-status num">Página {{ current_page }}</span>
             {% if has_next_page %}
-                <a class="btn-outline" href="{{ next_page_url }}">Próxima página</a>
+                <a class="btn-outline" href="{{ next_page_url }}">Mais preços deste item</a>
             {% else %}
                 <span class="pagination-spacer" aria-hidden="true"></span>
             {% endif %}
@@ -161,7 +161,8 @@
 
         {% if out_of_list_candidates %}
         <section id="out-of-list-accepted" class="paper-card out-of-list-accepted" aria-labelledby="out-of-list-accepted-heading">
-            <h2 id="out-of-list-accepted-heading">Aceitos fora desta lista</h2>
+            <h2 id="out-of-list-accepted-heading">Preços que você já aceitou e não estão nesta lista</h2>
+            <p class="out-of-list-note"><small>Vieram de outra busca ou de outra página, e continuam valendo.</small></p>
             <ul class="out-of-list-list" hx-sync="this:queue all">
                 {% for candidate in out_of_list_candidates %}
                 <li id="out-of-list-candidate-{{ candidate.id }}" class="out-of-list-item">
