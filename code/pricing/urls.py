@@ -18,6 +18,11 @@ urlpatterns: list[object] = [
         views.disregard,
         name="disregard",
     ),
+    path(
+        "items/<int:item_id>/candidates/<int:candidate_id>/unit/",
+        views.unit_equivalence,
+        name="unit_equivalence",
+    ),
     path("procurements/<int:procurement_id>/survey/", views.survey, name="survey"),
     path(
         "procurements/<int:procurement_id>/survey/close/", views.close_survey, name="close_survey"

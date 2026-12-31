@@ -202,6 +202,9 @@ code { font-family: "Atkinson Hyperlegible Next", sans-serif; }
       {% if p.disregard_justification %}
       <tr class="disregard"><td colspan="{{ price_columns }}">Justificativa da desconsideração: {{ p.disregard_justification }}</td></tr>
       {% endif %}
+      {% if p.equivalent_unit %}
+      <tr class="unit-equivalence"><td colspan="{{ price_columns }}">Unidade de origem: {{ p.source_unit }}. Equivalente à pedida: {{ p.unit_justification }}</td></tr>
+      {% endif %}
     </tbody>
     {% endfor %}
   </table>

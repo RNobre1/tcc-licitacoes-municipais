@@ -2,6 +2,7 @@ import math
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from dataclasses import replace as _replace
 from datetime import date
 from decimal import (
     ROUND_CEILING,  # rounding-exempt: inward lower band bound
@@ -133,6 +134,9 @@ class CalculationMemoEntry:
     threshold: int | None = None
     distance: float | None = None
     disregard_justification: str | None = None
+    # The unit of the item the operator confirmed this price in another unit as, and why.
+    equivalent_unit: str | None = None
+    unit_justification: str | None = None
 
 
 @dataclass(frozen=True)
@@ -248,9 +252,19 @@ def resolve_estimation_method(
     return None, None
 
 
-def eligible_calculation_price(candidate: Any | None, item_unit: str) -> Decimal | None:
-    """Return candidate's usable awarded price if its unit matches item_unit, else None."""
-    if candidate is None or not pricing_units_match(candidate.unit, item_unit):
+def eligible_calculation_price(
+    candidate: Any | None, item_unit: str, *, equivalent_to_unit: str = ""
+) -> Decimal | None:
+    """Return candidate's usable awarded price when its unit matches item_unit, else None.
+
+    A unit that differs is accepted only when the operator confirmed it as the same package and
+    the item still has the unit confirmed: `equivalent_to_unit` is the unit of the item then.
+    """
+    if candidate is None:
+        return None
+    same_unit = pricing_units_match(candidate.unit, item_unit)
+    confirmed = bool(equivalent_to_unit) and pricing_units_match(equivalent_to_unit, item_unit)
+    if not (same_unit or confirmed):
         return None
     price = candidate.usable_calculation_price
     if price is not None and price > Decimal("0.00"):
@@ -264,11 +278,12 @@ def candidate_calculation_price(
     *,
     decision: str | None,
     manually_disregarded: bool,
+    equivalent_to_unit: str = "",
 ) -> Decimal | None:
     """Return the price a candidate brings to an item's calculation, or None."""
     if decision != "accept" or manually_disregarded:
         return None
-    return eligible_calculation_price(candidate, item_unit)
+    return eligible_calculation_price(candidate, item_unit, equivalent_to_unit=equivalent_to_unit)
 
 
 def calculate_mean(prices: Sequence[Decimal]) -> Decimal:
@@ -378,12 +393,29 @@ def _sanitized_entry(
     )
 
 
+def _with_unit_confirmations(
+    entries: Sequence[CalculationMemoEntry], confirmations: Mapping[int, tuple[str, str]]
+) -> list[CalculationMemoEntry]:
+    """Attach the unit confirmation (unit and justification) of each price that has one."""
+    return [
+        _replace(
+            entry,
+            equivalent_unit=confirmations[entry.candidate_id][0],
+            unit_justification=confirmations[entry.candidate_id][1],
+        )
+        if entry.candidate_id in confirmations
+        else entry
+        for entry in entries
+    ]
+
+
 def build_calculation_memo(
     candidates: Sequence[Candidate],
     *,
     estimation_method: EstimationMethod | None = None,
     method_source: EstimationMethodSource | None = None,
     manual_disregards: Mapping[int, str] | None = None,
+    unit_confirmations: Mapping[int, tuple[str, str]] | None = None,
 ) -> CalculationMemo:
     """Screen usable awarded prices by the criterion of the method and apply manual disregards.
 
@@ -556,7 +588,7 @@ def build_calculation_memo(
     median_val = calculate_median(remaining_prices)
     min_val = calculate_min(remaining_prices)
     return CalculationMemo(
-        entries=tuple(entries),
+        entries=tuple(_with_unit_confirmations(entries, unit_confirmations or {})),
         initial_count=initial_count,
         remaining_count=len(remaining_prices),
         mean=mean_val,

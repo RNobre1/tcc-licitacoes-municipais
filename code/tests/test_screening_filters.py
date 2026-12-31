@@ -28,7 +28,7 @@ from ingestion.places import (
 )
 from pricing import views
 from pricing.models import ScreeningPresentation
-from pricing.screening_filters import ITEM_UNIT
+from pricing.screening_filters import SAME_AS_ITEM
 from procurement.forms import get_unit_choices
 from procurement.models import RequestedItem
 from semantic_index.search import ScoredPublicItem, StructuredFilter, semantic_search
@@ -539,7 +539,7 @@ def test_the_unit_options_are_any_then_the_item_then_the_form_units(client, item
     select = re.search(r'<select id="unit"[^>]*>(.*?)</select>', html, re.S).group(1)
     assert re.findall(r'<option value="([^"]*)"', select) == [
         "",
-        ITEM_UNIT,
+        SAME_AS_ITEM,
         *(key for key, _ in get_unit_choices()),
     ]
     assert "Qualquer unidade" in select
@@ -551,7 +551,7 @@ def test_the_item_unit_keeps_every_spelling_of_the_same_canonical_unit(client, i
         _pool_of(item, ("pacote", "10"), ("PACOTE", "10"), ("pac", "10"), ("UN", "10"))
     )
 
-    response = _page(client, item, unit=ITEM_UNIT)
+    response = _page(client, item, unit=SAME_AS_ITEM)
 
     assert _shown(response) == [82000, 82001, 82002]
     assert re.search(r'<option value="item" selected>', response.content.decode())
@@ -559,10 +559,10 @@ def test_the_item_unit_keeps_every_spelling_of_the_same_canonical_unit(client, i
 
 def test_the_item_unit_follows_the_item_when_its_unit_changes(client, item, searches):
     searches.pool.extend(_pool_of(item, ("pacote", "10"), ("UN", "10")))
-    assert _shown(_page(client, item, unit=ITEM_UNIT)) == [82000]
+    assert _shown(_page(client, item, unit=SAME_AS_ITEM)) == [82000]
 
     RequestedItem.objects.filter(pk=item.pk).update(unit="CAT:UN")
-    response = _page(client, item, unit=ITEM_UNIT)
+    response = _page(client, item, unit=SAME_AS_ITEM)
 
     assert _shown(response) == [82001]
     assert re.search(r'<option value="item" selected>', response.content.decode())
@@ -720,10 +720,10 @@ def test_the_record_of_the_list_keeps_the_unit_of_the_item_and_the_quantity_rang
     searches.pool.extend(_pool_of(item, ("pacote", "10")))
 
     _page(client, item)
-    _page(client, item, unit=ITEM_UNIT, qty_min="5", qty_max="20")
+    _page(client, item, unit=SAME_AS_ITEM, qty_min="5", qty_max="20")
 
     assert list(
         ScreeningPresentation.objects.order_by("id").values_list(
             "unit_filter", "item_unit", "qty_min", "qty_max"
         )
-    ) == [("", "CAT:PCT", None, None), (ITEM_UNIT, "CAT:PCT", "5", "20")]
+    ) == [("", "CAT:PCT", None, None), (SAME_AS_ITEM, "CAT:PCT", "5", "20")]

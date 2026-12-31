@@ -20,7 +20,7 @@ from pricing.candidates import as_candidate
 from pricing.formatting import format_decimal
 
 _ENABLED = frozenset({"1", "true", "on", "yes"})
-ITEM_UNIT = "item"
+SAME_AS_ITEM = "item"
 RANGE_NOT_READ = "use vírgula para os centavos e ponto só para milhar, como em 1.234,50"
 RANGE_INVERTED = "o menor preço é maior que o maior"
 RANGE_TOO_LARGE = "o valor é grande demais"
@@ -34,7 +34,7 @@ class ScreeningFilters:
     price_min: Decimal | None = None
     price_max: Decimal | None = None
     place: Place | None = None
-    # "" for any unit, ITEM_UNIT for the unit of the item, or a key of UNIT_MANIFEST.
+    # "" for any unit, SAME_AS_ITEM for the unit of the item, or a key of UNIT_MANIFEST.
     unit: str = ""
     qty_min: Decimal | None = None
     qty_max: Decimal | None = None
@@ -61,7 +61,7 @@ class ScreeningFilters:
     ) -> bool:
         """Whether a record's unit and purchase quantity pass, before PNCP is asked."""
         if self.by_unit:
-            wanted = item_unit if self.unit == ITEM_UNIT else self.unit
+            wanted = item_unit if self.unit == SAME_AS_ITEM else self.unit
             if not pricing_units_match(unit, wanted):
                 return False
         if self.by_quantity:
@@ -154,9 +154,9 @@ def _range_problem(
 
 
 def _unit_key(raw: str) -> str:
-    """The unit a request asks for: ITEM_UNIT or a key of UNIT_MANIFEST, else no filter."""
+    """The unit a request asks for: SAME_AS_ITEM or a key of UNIT_MANIFEST, else no filter."""
     raw = raw.strip()
-    return raw if raw == ITEM_UNIT or raw in UNIT_MANIFEST else ""
+    return raw if raw == SAME_AS_ITEM or raw in UNIT_MANIFEST else ""
 
 
 def read_filters(params: Mapping[str, str]) -> tuple[ScreeningFilters, str, str]:

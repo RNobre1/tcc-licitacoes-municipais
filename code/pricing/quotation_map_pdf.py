@@ -379,6 +379,8 @@ def _price_row(entry: dict[str, Any], *, sanitized: bool = False) -> dict[str, A
         if sanitized and entry[k.SITUACAO] == PT_PRICE_STATUS[CalculationPriceStatus.DISCARDED]
         else _wording(entry[k.SITUACAO], _SITUATION_BY_SLUG),
         "disregard_justification": entry[k.JUSTIFICATIVA_DESCONSIDERACAO] or None,
+        "equivalent_unit": entry.get(k.UNIDADE_EQUIVALENTE) or None,
+        "unit_justification": entry.get(k.JUSTIFICATIVA_UNIDADE) or None,
         "portal_address": prov[k.ENDERECO_PORTAL],
         "consulted_at": _instant_br(_parse_utc(prov[k.CONSULTADO_EM])),
     }

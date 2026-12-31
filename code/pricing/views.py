@@ -12,13 +12,14 @@ from urllib.parse import urlencode
 import httpx
 from django.db import connections, transaction
 from django.db.models import prefetch_related_objects
-from django.http import Http404, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from ingestion.places import PLACE_GROUPS, Place
 from ingestion.unit_manifest import UNIT_MANIFEST
+from ingestion.units import pricing_units_match
 from pricing.models import (
     ESTIMATION_METHOD_CHOICES,
     ItemEstimation,
@@ -68,8 +69,8 @@ from .price_age import is_older_than_one_year, resolve_price_age_reference_date
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .screening_audit import change_screening_decision, record_screening_presentation
 from .screening_filters import (
-    ITEM_UNIT,
     NO_FILTERS,
+    SAME_AS_ITEM,
     ScreeningFilters,
     filters_from_presentation,
     read_filters,
@@ -876,6 +877,7 @@ class EstimatePanel(dict):
             "discarded_candidate_ids",
             "flagged_candidate_ids",
             "manually_disregarded_candidate_ids",
+            "unit_confirmed_candidate_ids",
             "calculation_memo",
             "estimated_value",
             "estimation_method",
@@ -915,8 +917,12 @@ class EstimatePanel(dict):
         sample_justification_missing: bool = False,
         estimate_below_centavo: bool = False,
         estimation_method_choices: list[tuple[str, str]] | None = None,
+        unit_confirmed_candidate_ids: set[int] | None = None,
     ):
         super().__init__(data)
+        self.unit_confirmed_candidate_ids = (
+            unit_confirmed_candidate_ids if unit_confirmed_candidate_ids is not None else set()
+        )
         self.counted_candidate_ids = (
             counted_candidate_ids if counted_candidate_ids is not None else set()
         )
@@ -983,6 +989,7 @@ def _compute_item_estimate_panel(
     survey_method: str = "",
     item_estimation: ItemEstimation | None = None,
     manual_disregards: dict[int, str] | None = None,
+    unit_confirmations: dict[int, tuple[str, str]] | None = None,
 ) -> EstimatePanel:
     if item is None:
         return EstimatePanel(
@@ -1013,19 +1020,27 @@ def _compute_item_estimate_panel(
     survey_method_label = _ESTIMATION_METHOD_LABELS.get(survey_method, "")
     method_justification_missing = bool(item_method and not method_justification.strip())
 
+    confirmations = unit_confirmations or {}
     accepted_candidates = [
         c
         for c in calculation_candidates
         if (
             decisions.get(c.id) == ScreeningDecision.Decision.ACCEPT
-            and eligible_calculation_price(c, item.unit) is not None
+            and eligible_calculation_price(
+                c, item.unit, equivalent_to_unit=confirmations.get(c.id, ("", ""))[0]
+            )
+            is not None
         )
     ]
+    other_unit_ids = {
+        c.id for c in accepted_candidates if not pricing_units_match(c.unit, item.unit)
+    }
     memo = build_calculation_memo(
         accepted_candidates,
         estimation_method=effective_method,
         method_source=method_source,
         manual_disregards=manual_disregards or {},
+        unit_confirmations=confirmations,
     )
 
     if memo.remaining_count == 0:
@@ -1063,6 +1078,7 @@ def _compute_item_estimate_panel(
             "requires_justification": needs_sample_justification,
         },
         counted_candidate_ids=memo.counted_candidate_ids,
+        unit_confirmed_candidate_ids=set(memo.counted_candidate_ids) & other_unit_ids,
         discarded_candidate_ids=memo.discarded_candidate_ids,
         flagged_candidate_ids=memo.flagged_candidate_ids,
         manually_disregarded_candidate_ids=memo.manually_disregarded_candidate_ids,
@@ -1093,6 +1109,7 @@ def build_estimate_panel(
     survey_method = ""
     item_estimation = None
     manual_disregards: dict[int, str] = {}
+    unit_confirmations: dict[int, tuple[str, str]] = {}
     if isinstance(item, RequestedItem) and item.pk is not None and not item._state.adding:
         price_survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
         if price_survey is not None:
@@ -1105,6 +1122,14 @@ def build_estimate_panel(
                 manually_disregarded=True,
             ).values_list("candidate_id", "disregard_justification")
         )
+        unit_confirmations = {
+            candidate_id: (unit, justification)
+            for candidate_id, unit, justification in ScreeningDecision.objects.filter(
+                item=item, decision=ScreeningDecision.Decision.ACCEPT
+            )
+            .exclude(equivalent_to_unit="")
+            .values_list("candidate_id", "equivalent_to_unit", "unit_equivalence_justification")
+        }
 
     return _compute_item_estimate_panel(
         item,
@@ -1113,6 +1138,7 @@ def build_estimate_panel(
         survey_method=survey_method,
         item_estimation=item_estimation,
         manual_disregards=manual_disregards,
+        unit_confirmations=unit_confirmations,
     )
 
 
@@ -1124,6 +1150,7 @@ def summarize_loaded_procurement_estimation(
     accepted_ids_by_item: dict[int, list[int]],
     manual_disregards_by_item: dict[int, dict[int, str]],
     public_items: dict[int, Any],
+    unit_confirmations_by_item: dict[int, dict[int, tuple[str, str]]] | None = None,
 ) -> ProcurementEstimationSummary:
     """Compute estimation summary from pre-loaded (or locked) survey/item/decision rows."""
     survey_method = price_survey.estimation_method if price_survey is not None else ""
@@ -1155,6 +1182,7 @@ def summarize_loaded_procurement_estimation(
             survey_method=survey_method,
             item_estimation=item_estimations.get(item.id),
             manual_disregards=manual_disregards_by_item.get(item.id, {}),
+            unit_confirmations=(unit_confirmations_by_item or {}).get(item.id, {}),
         )
 
         pending: list[PendingRequirement] = []
@@ -1200,6 +1228,7 @@ class EstimationRows:
     accepted_ids_by_item: dict[int, list[int]]
     manual_disregards_by_item: dict[int, dict[int, str]]
     public_items: dict[int, Any]
+    unit_confirmations_by_item: dict[int, dict[int, tuple[str, str]]]
 
 
 def load_estimation_rows(procurement, *, lock: bool = False) -> EstimationRows:
@@ -1218,6 +1247,7 @@ def load_estimation_rows(procurement, *, lock: bool = False) -> EstimationRows:
             accepted_ids_by_item={},
             manual_disregards_by_item={},
             public_items={},
+            unit_confirmations_by_item={},
         )
 
     item_ids = [item.id for item in items]
@@ -1235,20 +1265,32 @@ def load_estimation_rows(procurement, *, lock: bool = False) -> EstimationRows:
         decisions_query = decisions_query.select_for_update()
     accepted_ids_by_item: dict[int, list[int]] = {item_id: [] for item_id in item_ids}
     manual_disregards_by_item: dict[int, dict[int, str]] = {item_id: {} for item_id in item_ids}
+    unit_confirmations_by_item: dict[int, dict[int, tuple[str, str]]] = {
+        item_id: {} for item_id in item_ids
+    }
     for (
         row_item_id,
         candidate_id,
         manually_disregarded,
         disregard_justification,
+        equivalent_to_unit,
+        unit_justification,
     ) in decisions_query.values_list(
         "item_id",
         "candidate_id",
         "manually_disregarded",
         "disregard_justification",
+        "equivalent_to_unit",
+        "unit_equivalence_justification",
     ):
         accepted_ids_by_item[row_item_id].append(candidate_id)
         if manually_disregarded:
             manual_disregards_by_item[row_item_id][candidate_id] = disregard_justification
+        if equivalent_to_unit:
+            unit_confirmations_by_item[row_item_id][candidate_id] = (
+                equivalent_to_unit,
+                unit_justification,
+            )
     for accepted_ids in accepted_ids_by_item.values():
         accepted_ids.sort()
 
@@ -1266,6 +1308,7 @@ def load_estimation_rows(procurement, *, lock: bool = False) -> EstimationRows:
         accepted_ids_by_item=accepted_ids_by_item,
         manual_disregards_by_item=manual_disregards_by_item,
         public_items=public_items,
+        unit_confirmations_by_item=unit_confirmations_by_item,
     )
 
 
@@ -1762,11 +1805,10 @@ def screening(request, item_id):
 
 def _unit_choices(item) -> list[tuple[str, str]]:
     """Options of the unit select: any unit, the unit of the item, then the item form units."""
-    item_unit = (
-        UNIT_MANIFEST[item.unit].display_name.capitalize() if item.unit in UNIT_MANIFEST else ""
-    )
+    spec = UNIT_MANIFEST.get(item.unit)
+    item_unit = spec.display_name.capitalize() if spec is not None else ""
     same_as_item = f"Igual à do item ({item_unit})" if item_unit else "Igual à do item"
-    return [("", "Qualquer unidade"), (ITEM_UNIT, same_as_item), *get_unit_choices()]
+    return [("", "Qualquer unidade"), (SAME_AS_ITEM, same_as_item), *get_unit_choices()]
 
 
 def _unit_or_quantity_message(filters: ScreeningFilters) -> str:
@@ -2013,6 +2055,105 @@ def disregard(request, item_id: int, candidate_id: int):
             "item_id": item.id,
             "estimate": estimate,
             "oob_candidates": [c for c in accepted_candidates if c.id != candidate_id],
+        },
+        read_at=read_at,
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def unit_equivalence(request, item_id: int, candidate_id: int):
+    """Form to confirm an accepted price in another unit as the same package, and its answer.
+
+    GET returns the form, or nothing with `fechar=1`. POST confirms or withdraws the confirmation
+    and answers with the decision cell and the panels it changes, as `decide` does.
+    """
+    from ingestion.models import PublicItem
+
+    item = get_item(item_id)
+    if item is None:
+        raise Http404("Item not found")
+
+    pi = PublicItem.objects.filter(pk=candidate_id).prefetch_related("raw_records").first()
+    if pi is not None:
+        candidate = candidate_from_public_item(pi, item_id=item.id)
+    else:
+        raw_demo = demo_data.get_candidate(candidate_id)
+        candidate = as_candidate(raw_demo) if raw_demo is not None else None
+    if candidate is None:
+        raise Http404("Candidate not found")
+
+    if request.method == "GET":
+        if request.GET.get("fechar") == "1":
+            return HttpResponse(b"")
+        return render(
+            request,
+            "pricing/_unit_form.html",
+            {
+                "candidate": candidate,
+                "item": item,
+                "item_id": item.id,
+                "out_of_list": request.GET.get("out_of_list") == "1",
+            },
+        )
+
+    out_of_list = request.POST.get("out_of_list") == "1"
+    action = request.POST.get("action")
+    if action == "confirm_unit":
+        event_action = ScreeningDecisionEvent.Action.CONFIRM_UNIT
+        justification = (request.POST.get("justification") or "").strip()
+    elif action == "withdraw_unit":
+        event_action = ScreeningDecisionEvent.Action.WITHDRAW_UNIT
+        justification = ""
+    else:
+        return HttpResponseBadRequest(b"Invalid unit action")
+    if event_action == ScreeningDecisionEvent.Action.CONFIRM_UNIT and not justification:
+        return HttpResponseBadRequest("Informe por que este preço é equivalente.".encode())
+    try:
+        change_screening_decision(
+            item=item,
+            candidate_id=candidate_id,
+            action=event_action,
+            decided_by=request.user,
+            justification=justification,
+        )
+    except ValueError:
+        return HttpResponseBadRequest("Este preço não pode mudar de unidade agora.".encode())
+
+    read_at = _read_clock()
+    item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+        item, current_candidates=[candidate]
+    )
+    estimate = build_estimate_panel(item, item_decisions, candidates=accepted_candidates)
+    oob_candidates = [c for c in accepted_candidates if c.id != candidate.id]
+    survey = PriceSurvey.objects.filter(procurement_id=item.procurement_id).first()
+    price_age_ref_date = resolve_price_age_reference_date(survey)
+    result_date = getattr(candidate, "result_date", None)
+    old_contract_date = (
+        result_date if is_older_than_one_year(result_date, price_age_ref_date) else None
+    )
+    expected_price = parse_expected_price(request.POST.get("expected_price"))
+    item_query = compose_item_query(item)
+    cleaned_query = sanitize_screening_query(request.POST.get("query"))
+    is_item_text = not cleaned_query or cleaned_query == item_query
+    current_query = item_query if is_item_text else cleaned_query
+
+    return _render_panel_answer(
+        request,
+        "pricing/_candidate_decision.html",
+        {
+            "candidate": candidate,
+            "decision": ScreeningDecision.Decision.ACCEPT,
+            "proximity": None,
+            "expected_price": expected_price,
+            "current_query": current_query,
+            "is_item_text": is_item_text,
+            "item_unit": item.unit,
+            "item_id": item.id,
+            "estimate": estimate,
+            "oob_estimate": estimate,
+            "oob_candidates": oob_candidates,
+            "oob_old_contract_date": old_contract_date,
+            "out_of_list": out_of_list,
         },
         read_at=read_at,
     )

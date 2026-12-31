@@ -190,6 +190,7 @@ def issue_quotation_map(
             accepted_ids_by_item=rows.accepted_ids_by_item,
             manual_disregards_by_item=rows.manual_disregards_by_item,
             public_items=rows.public_items,
+            unit_confirmations_by_item=rows.unit_confirmations_by_item,
         )
         blockers = issue_blockers(price_survey, summary)
         if blockers:

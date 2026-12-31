@@ -139,12 +139,18 @@ def record_screening_presentation(
     return ScreeningPresentation.objects.create(item=item, presented_to=user, **content)
 
 
-def _decision_state(item: Any, candidate_id: int) -> tuple[str, bool, str] | None:
+def _decision_state(item: Any, candidate_id: int) -> tuple[Any, ...] | None:
     """Read the decision fields that an event describes; None when the candidate has no row."""
     return (
         ScreeningDecision.objects.select_for_update()
         .filter(item=item, candidate_id=candidate_id)
-        .values_list("decision", "manually_disregarded", "disregard_justification")
+        .values_list(
+            "decision",
+            "manually_disregarded",
+            "disregard_justification",
+            "equivalent_to_unit",
+            "unit_equivalence_justification",
+        )
         .first()
     )
 
@@ -181,7 +187,10 @@ def change_screening_decision(
     """
     action = ScreeningDecisionEvent.Action(action)
     cleaned = (
-        (justification or "").strip() if action == ScreeningDecisionEvent.Action.DISREGARD else ""
+        (justification or "").strip()
+        if action
+        in (ScreeningDecisionEvent.Action.DISREGARD, ScreeningDecisionEvent.Action.CONFIRM_UNIT)
+        else ""
     )
 
     with transaction.atomic():
@@ -194,6 +203,12 @@ def change_screening_decision(
             ScreeningDecision.record(item=item, candidate_id=candidate_id, decision=action)
         elif action == ScreeningDecisionEvent.Action.DISREGARD:
             ScreeningDecision.disregard(item=item, candidate_id=candidate_id, justification=cleaned)
+        elif action == ScreeningDecisionEvent.Action.CONFIRM_UNIT:
+            ScreeningDecision.confirm_unit(
+                item=item, candidate_id=candidate_id, justification=cleaned
+            )
+        elif action == ScreeningDecisionEvent.Action.WITHDRAW_UNIT:
+            ScreeningDecision.withdraw_unit(item=item, candidate_id=candidate_id)
         else:
             ScreeningDecision.restore_disregarded(item=item, candidate_id=candidate_id)
 

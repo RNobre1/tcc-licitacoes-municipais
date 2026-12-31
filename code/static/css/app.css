@@ -1134,6 +1134,11 @@ td[id$="-decision"] button[value="reject"]:hover,
     color: var(--support);
 }
 
+.decision-slot .notice {
+    display: block;
+    margin: 0.4rem 0 0;
+}
+
 .stamp {
     display: inline-block;
     padding: 0.28rem 0.5rem;

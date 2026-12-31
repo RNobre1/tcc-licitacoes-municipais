@@ -1256,6 +1256,8 @@ def test_guard_every_price_or_method_write_path_advances_closed_at_from_model_la
         ("ScreeningDecision", "record"),
         ("ScreeningDecision", "disregard"),
         ("ScreeningDecision", "restore_disregarded"),
+        ("ScreeningDecision", "confirm_unit"),
+        ("ScreeningDecision", "withdraw_unit"),
     }
     non_moving_write_paths = {
         ("PriceSurvey", "record_started"),

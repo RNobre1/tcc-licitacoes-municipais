@@ -8,6 +8,7 @@ from django.db.models import F, Value
 from django.db.models.functions import Greatest
 from django.utils import timezone
 
+from ingestion.units import pricing_units_match
 from procurement.models import Procurement, RequestedItem
 
 from . import demo_data
@@ -247,7 +248,7 @@ class PriceSurvey(models.Model):
                             item__isnull=False,
                         )
                         .order_by("pk")
-                        .values_list("item_id", "manually_disregarded")
+                        .values_list("item_id", "manually_disregarded", "equivalent_to_unit")
                     )
                     locked_item = PublicItem.objects.select_for_update().get(pk=public_item.pk)
 
@@ -270,7 +271,7 @@ class PriceSurvey(models.Model):
                             "Concurrent survey decision update prevented consistent closing update."
                         )
 
-                    item_ids = [item_id for item_id, _ in locked_decision_rows]
+                    item_ids = [row[0] for row in locked_decision_rows]
                     item_info = (
                         {
                             item_id: (procurement_id, unit)
@@ -293,30 +294,34 @@ class PriceSurvey(models.Model):
                         locked_item.save(update_fields=["awarded_unit_price"])
                     after_candidate = candidate_from_public_item(locked_item)
 
-                    decisions_by_procurement: dict[int, list[tuple[str, bool]]] = {}
-                    for item_id, manually_disregarded in locked_decision_rows:
+                    decisions_by_procurement: dict[int, list[tuple[str, bool, str]]] = {}
+                    for item_id, manually_disregarded, equivalent_to_unit in locked_decision_rows:
                         proc_id, unit = item_info[item_id]
                         decisions_by_procurement.setdefault(proc_id, []).append(
-                            (unit, manually_disregarded)
+                            (unit, manually_disregarded, equivalent_to_unit)
                         )
 
                     for survey in locked_surveys:
                         if survey.closed_at is None:
                             continue
-                        for item_unit, manually_disregarded in decisions_by_procurement.get(
-                            survey.procurement_id, ()
-                        ):
+                        for (
+                            item_unit,
+                            manually_disregarded,
+                            equivalent_to_unit,
+                        ) in decisions_by_procurement.get(survey.procurement_id, ()):
                             before_calc = candidate_calculation_price(
                                 before_candidate,
                                 item_unit,
                                 decision=ScreeningDecision.Decision.ACCEPT,
                                 manually_disregarded=manually_disregarded,
+                                equivalent_to_unit=equivalent_to_unit,
                             )
                             after_calc = candidate_calculation_price(
                                 after_candidate,
                                 item_unit,
                                 decision=ScreeningDecision.Decision.ACCEPT,
                                 manually_disregarded=manually_disregarded,
+                                equivalent_to_unit=equivalent_to_unit,
                             )
                             if before_calc != after_calc:
                                 cls.advance_closing(survey.procurement_id, at=now)
@@ -716,6 +721,8 @@ class _ScreeningDecisionAction(models.TextChoices):
     REJECT = "reject", "Descartar"
     DISREGARD = "disregard", "Desconsiderar"
     RESTORE = "restore", "Voltar a considerar"
+    CONFIRM_UNIT = "confirm_unit", "Confirmar unidade equivalente"
+    WITHDRAW_UNIT = "withdraw_unit", "Desfazer a equivalência"
 
 
 class ScreeningDecisionEvent(models.Model):
@@ -800,6 +807,10 @@ class ScreeningDecision(models.Model):
     decision = models.CharField(max_length=16, choices=Decision.choices)
     manually_disregarded = models.BooleanField(default=False)
     disregard_justification = models.TextField(blank=True, default="")
+    # The unit of the item when the operator confirmed that this price, in another unit, is the
+    # same package. It counts only while the item keeps that unit (see `confirm_unit`).
+    equivalent_to_unit = models.CharField(max_length=50, blank=True, default="")
+    unit_equivalence_justification = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -809,6 +820,15 @@ class ScreeningDecision(models.Model):
             models.UniqueConstraint(
                 fields=["item", "candidate_id"],
                 name="unique_screening_decision_item_candidate",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(equivalent_to_unit="", unit_equivalence_justification="")
+                | (
+                    models.Q(decision=_ScreeningDecisionChoice.ACCEPT)
+                    & ~models.Q(equivalent_to_unit="")
+                    & ~models.Q(unit_equivalence_justification__regex=r"^\s*$")
+                ),
+                name="valid_unit_equivalence",
             ),
             models.CheckConstraint(
                 condition=models.Q(decision__in=_ScreeningDecisionChoice.values),
@@ -844,7 +864,14 @@ class ScreeningDecision(models.Model):
             "updated_at",
         ]
         if decision != cls.Decision.ACCEPT:
-            update_fields.extend(["manually_disregarded", "disregard_justification"])
+            update_fields.extend(
+                [
+                    "manually_disregarded",
+                    "disregard_justification",
+                    "equivalent_to_unit",
+                    "unit_equivalence_justification",
+                ]
+            )
 
         with transaction.atomic():
             survey = (
@@ -856,15 +883,20 @@ class ScreeningDecision(models.Model):
             prior = (
                 cls.objects.select_for_update()
                 .filter(item=item, candidate_id=candidate_id)
-                .values("decision", "manually_disregarded")
+                .values("decision", "manually_disregarded", "equivalent_to_unit")
                 .first()
             )
             before_decision = prior["decision"] if prior is not None else None
             before_disregarded = prior["manually_disregarded"] if prior is not None else False
+            before_equivalent = prior["equivalent_to_unit"] if prior is not None else ""
             after_disregarded = (
                 before_disregarded
                 if (decision == cls.Decision.ACCEPT and prior is not None)
                 else False
+            )
+            # Rejecting the price clears the confirmation; accepting it again asks again.
+            after_equivalent = (
+                before_equivalent if (decision == cls.Decision.ACCEPT and prior is not None) else ""
             )
 
             rows = cls.objects.bulk_create(
@@ -878,6 +910,8 @@ class ScreeningDecision(models.Model):
                         decision=decision,
                         manually_disregarded=False,
                         disregard_justification="",
+                        equivalent_to_unit="",
+                        unit_equivalence_justification="",
                         created_at=now,
                         updated_at=now,
                     )
@@ -896,12 +930,14 @@ class ScreeningDecision(models.Model):
                     item.unit,
                     decision=before_decision,
                     manually_disregarded=before_disregarded,
+                    equivalent_to_unit=before_equivalent,
                 )
                 after_price = candidate_calculation_price(
                     candidate,
                     item.unit,
                     decision=decision,
                     manually_disregarded=after_disregarded,
+                    equivalent_to_unit=after_equivalent,
                 )
                 if before_price != after_price:
                     PriceSurvey.advance_closing(item.procurement_id, at=now)
@@ -932,7 +968,7 @@ class ScreeningDecision(models.Model):
                     candidate_id=candidate_id,
                     decision=cls.Decision.ACCEPT,
                 )
-                .values("manually_disregarded")
+                .values("manually_disregarded", "equivalent_to_unit")
                 .first()
             )
             if prior is None:
@@ -953,12 +989,14 @@ class ScreeningDecision(models.Model):
                     item.unit,
                     decision=cls.Decision.ACCEPT,
                     manually_disregarded=prior["manually_disregarded"],
+                    equivalent_to_unit=prior["equivalent_to_unit"],
                 )
                 after_price = candidate_calculation_price(
                     candidate,
                     item.unit,
                     decision=cls.Decision.ACCEPT,
                     manually_disregarded=True,
+                    equivalent_to_unit=prior["equivalent_to_unit"],
                 )
                 if before_price != after_price:
                     PriceSurvey.advance_closing(item.procurement_id, at=now)
@@ -985,7 +1023,7 @@ class ScreeningDecision(models.Model):
                     candidate_id=candidate_id,
                     decision=cls.Decision.ACCEPT,
                 )
-                .values("manually_disregarded")
+                .values("manually_disregarded", "equivalent_to_unit")
                 .first()
             )
             if prior is None:
@@ -1006,12 +1044,130 @@ class ScreeningDecision(models.Model):
                     item.unit,
                     decision=cls.Decision.ACCEPT,
                     manually_disregarded=prior["manually_disregarded"],
+                    equivalent_to_unit=prior["equivalent_to_unit"],
                 )
                 after_price = candidate_calculation_price(
                     candidate,
                     item.unit,
                     decision=cls.Decision.ACCEPT,
                     manually_disregarded=False,
+                    equivalent_to_unit=prior["equivalent_to_unit"],
+                )
+                if before_price != after_price:
+                    PriceSurvey.advance_closing(item.procurement_id, at=now)
+        return cls.objects.get(item=item, candidate_id=candidate_id)
+
+    @classmethod
+    def confirm_unit(
+        cls,
+        item: RequestedItem,
+        candidate_id: int,
+        justification: str,
+    ) -> ScreeningDecision:
+        """Confirm that an accepted price in another unit is the same package as the item's.
+
+        Refused when the price is not accepted, when its unit already matches the item's, or when
+        it has no awarded price to confirm (an estimate, a secret budget or none).
+        """
+        cleaned = (justification or "").strip()
+        if not cleaned:
+            raise ValueError("Unit equivalence justification is required.")
+        now = timezone.now()
+        with transaction.atomic():
+            survey = (
+                PriceSurvey.objects.select_for_update()
+                .filter(procurement_id=item.procurement_id)
+                .values("closed_at")
+                .first()
+            )
+            prior = (
+                cls.objects.select_for_update()
+                .filter(item=item, candidate_id=candidate_id, decision=cls.Decision.ACCEPT)
+                .values("manually_disregarded", "equivalent_to_unit")
+                .first()
+            )
+            if prior is None:
+                raise ValueError("Only accepted candidates can be confirmed as the same unit.")
+            candidate = _resolve_candidate(candidate_id, item_id=item.id, lock_public_item=True)
+            if candidate is None or candidate.usable_calculation_price is None:
+                raise ValueError("Only an awarded price can be confirmed as the same unit.")
+            if pricing_units_match(candidate.unit, item.unit):
+                raise ValueError("The unit of this price already matches the item's.")
+            before_price = candidate_calculation_price(
+                candidate,
+                item.unit,
+                decision=cls.Decision.ACCEPT,
+                manually_disregarded=prior["manually_disregarded"],
+                equivalent_to_unit=prior["equivalent_to_unit"],
+            )
+            cls.objects.filter(
+                item=item, candidate_id=candidate_id, decision=cls.Decision.ACCEPT
+            ).update(
+                equivalent_to_unit=item.unit,
+                unit_equivalence_justification=cleaned,
+                updated_at=now,
+            )
+            if survey is not None and survey["closed_at"] is not None:
+                after_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=cls.Decision.ACCEPT,
+                    manually_disregarded=prior["manually_disregarded"],
+                    equivalent_to_unit=item.unit,
+                )
+                if before_price != after_price:
+                    PriceSurvey.advance_closing(item.procurement_id, at=now)
+        return cls.objects.get(item=item, candidate_id=candidate_id)
+
+    @classmethod
+    def withdraw_unit(
+        cls,
+        item: RequestedItem,
+        candidate_id: int,
+    ) -> ScreeningDecision:
+        """Take back a unit confirmation, so the price is out of the calculation again."""
+        now = timezone.now()
+        with transaction.atomic():
+            survey = (
+                PriceSurvey.objects.select_for_update()
+                .filter(procurement_id=item.procurement_id)
+                .values("closed_at")
+                .first()
+            )
+            prior = (
+                cls.objects.select_for_update()
+                .filter(item=item, candidate_id=candidate_id, decision=cls.Decision.ACCEPT)
+                .values("manually_disregarded", "equivalent_to_unit")
+                .first()
+            )
+            if prior is None:
+                raise ValueError("Only accepted candidates can lose a unit confirmation.")
+            cls.objects.filter(
+                item=item, candidate_id=candidate_id, decision=cls.Decision.ACCEPT
+            ).update(
+                equivalent_to_unit="",
+                unit_equivalence_justification="",
+                updated_at=now,
+            )
+            if (
+                survey is not None
+                and survey["closed_at"] is not None
+                and prior["equivalent_to_unit"]
+            ):
+                candidate = _resolve_candidate(candidate_id, item_id=item.id, lock_public_item=True)
+                before_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=cls.Decision.ACCEPT,
+                    manually_disregarded=prior["manually_disregarded"],
+                    equivalent_to_unit=prior["equivalent_to_unit"],
+                )
+                after_price = candidate_calculation_price(
+                    candidate,
+                    item.unit,
+                    decision=cls.Decision.ACCEPT,
+                    manually_disregarded=prior["manually_disregarded"],
+                    equivalent_to_unit="",
                 )
                 if before_price != after_price:
                     PriceSurvey.advance_closing(item.procurement_id, at=now)

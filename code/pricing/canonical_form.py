@@ -47,7 +47,9 @@ CANONICAL_FORM_NAME = "mapa-de-cotacao"
 # 2: the winning supplier of each price. 3: the quantity of each department of an item.
 # 4: the sanitized mean, with its steps; each criterion is there only when an item used it; the
 # body that answers for the survey; what the person chose to show on the page.
-CANONICAL_FORM_VERSION = 4
+# 5: a price confirmed as the same package in another unit carries that unit and the justification.
+#    Without a confirmation, form 5 differs from form 4 only in the version number.
+CANONICAL_FORM_VERSION = 5
 PNCP_SOURCE_TEXT = (
     "contratações públicas similares registradas no Portal Nacional de "
     "Contratações Públicas (PNCP), IN SEGES/ME nº 65/2021, art. 5º, II"
@@ -141,6 +143,8 @@ class CanonicalKeys:
     PRECO_CALCULO = "preco_calculo"
     SITUACAO = "situacao"
     JUSTIFICATIVA_DESCONSIDERACAO = "justificativa_desconsideracao"
+    UNIDADE_EQUIVALENTE = "unidade_equivalente"
+    JUSTIFICATIVA_UNIDADE = "justificativa_unidade"
     CRITERIO = "criterio"
     LIMIAR = "limiar"
     DISTANCIA = "distancia"
@@ -476,17 +480,19 @@ def _build_calculation_core(
 
         serialized_prices: list[dict[str, Any]] = []
         for entry in memo.entries:
-            serialized_prices.append(
-                {
-                    k.ID_CANDIDATO: int(entry.candidate_id),
-                    k.PRECO_CALCULO: _decimal_to_simple_str(entry.price),
-                    k.SITUACAO: _pt_status(entry.status),
-                    k.JUSTIFICATIVA_DESCONSIDERACAO: entry.disregard_justification,
-                    k.CRITERIO: entry.criterion,
-                    k.LIMIAR: _decimal_to_simple_str(entry.threshold),
-                    k.DISTANCIA: fixed_six_text(entry.distance),
-                }
-            )
+            price_payload = {
+                k.ID_CANDIDATO: int(entry.candidate_id),
+                k.PRECO_CALCULO: _decimal_to_simple_str(entry.price),
+                k.SITUACAO: _pt_status(entry.status),
+                k.JUSTIFICATIVA_DESCONSIDERACAO: entry.disregard_justification,
+                k.CRITERIO: entry.criterion,
+                k.LIMIAR: _decimal_to_simple_str(entry.threshold),
+                k.DISTANCIA: fixed_six_text(entry.distance),
+            }
+            if entry.equivalent_unit:
+                price_payload[k.UNIDADE_EQUIVALENTE] = _unit_display_name(entry.equivalent_unit)
+                price_payload[k.JUSTIFICATIVA_UNIDADE] = entry.unit_justification or ""
+            serialized_prices.append(price_payload)
 
         shares = [
             {k.SECRETARIA: share.department, k.QUANTIDADE: _decimal_to_simple_str(share.quantity)}

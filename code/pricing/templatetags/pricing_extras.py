@@ -4,6 +4,7 @@ from django import template
 
 from ingestion.unit_manifest import UNIT_MANIFEST
 from ingestion.units import pricing_units_match
+from pricing.candidates import as_candidate
 from pricing.estimation import (
     PENDING_REQUIREMENT_LABELS,
     SANITIZED_MEAN_MAX_VARIATION,
@@ -50,6 +51,29 @@ def lookup(mapping: dict[Any, Any] | None, key: Any) -> Any:
 @register.filter
 def units_match(unit_a: Any, unit_b: Any) -> bool:
     return pricing_units_match(unit_a, unit_b)
+
+
+@register.simple_tag
+def unit_equivalence_state(candidate: Any, estimate: Any, item_unit: Any) -> str:
+    """The unit-equivalence state of an accepted price, the one rule the row and the form share.
+
+    "confirmed": the price counts because the operator confirmed its unit as the same package.
+    "confirmable": the price is accepted, out of the calculation only because of its unit, and it
+    has an awarded price to confirm. Anything else is "".
+    """
+    if estimate and candidate.id in (estimate.get("counted_candidate_ids") or ()):
+        if candidate.id in (estimate.get("unit_confirmed_candidate_ids") or ()):
+            return "confirmed"
+        return ""
+    if not isinstance(item_unit, str) or not item_unit:
+        return ""
+    if calculation_exclusion(candidate, estimate, item_unit) != "unidade diferente":
+        return ""
+    normalized = as_candidate(candidate)
+    # A candidate without the property has no awarded price to confirm.
+    if getattr(normalized, "usable_calculation_price", None) is None:
+        return ""
+    return "confirmable"
 
 
 @register.simple_tag

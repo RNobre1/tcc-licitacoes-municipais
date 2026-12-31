@@ -381,7 +381,7 @@ def _survey(prices, method=EstimationMethod.SANITIZED_MEAN, **options):
 def test_the_frozen_data_brings_each_step(issue):
     data, _page = issue(_survey(SPREAD))
 
-    assert data["versao_forma"] == 4
+    assert data["versao_forma"] == 5
     assert data["metodologia"]["metodo"] == "media-saneada"
     assert data["metodologia"]["criterio_media_saneada"] == {
         "nome": "Média saneada",
