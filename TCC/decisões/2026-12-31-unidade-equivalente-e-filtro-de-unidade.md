@@ -91,6 +91,13 @@ O alto da tela também foi redesenhado: a descrição abre recolhida, o título 
 unidade e a quantidade ficam sempre à vista, e o campo das palavras ganhou espaço. O autor aprovou o
 desenho antes de a tela ser construída.
 
+## Uma linha antes dos menos parecidos
+
+Com filtros ligados, a lista completa os 20 lugares com o que sobra, e um produto errado pode aparecer
+no meio dos certos ([[../validações/2026-12-31-tamanho-do-texto-da-busca]]). O autor aprovou uma linha
+antes do primeiro candidato da faixa baixa: "Daqui para baixo, menos parecidos com o pedido. Confira a
+descrição." A ordem, os candidatos e o registro não mudam (C64).
+
 ## Fica para depois de janeiro
 
 Um botão para passar ao próximo item. Na sessão, a ordem dos itens é sorteada, e

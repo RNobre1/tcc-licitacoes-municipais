@@ -82,6 +82,9 @@ homologados continuam como estavam no último item. A página avisa quais ficara
 ligados e oferece tirá-los. As palavras, o preço esperado, a unidade e as faixas não
 passam adiante, porque são de cada item.
 
+**A2b. Candidatos menos parecidos.** Uma linha na lista marca onde começa a faixa
+baixa de semelhança e pede para conferir a descrição. A ordem não muda.
+
 **A3. Aceito que não entra no cálculo.** Um candidato aceito fica **fora do
 cálculo**, com o motivo na linha, quando a unidade é diferente da do item
 (RN16), quando o preço é só estimado, quando a contratação de origem tem
