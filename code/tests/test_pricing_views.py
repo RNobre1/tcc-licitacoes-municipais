@@ -526,14 +526,16 @@ def test_screening_does_not_announce_a_blank_expected_price(client):
     assert "Preço esperado ignorado" not in response.content.decode()
 
 
-def test_the_ignored_expected_price_notice_sits_in_the_form_of_the_field(client):
+def test_the_ignored_expected_price_notice_sits_under_the_search_form(client):
     html = client.get(
         reverse("pricing:screening", args=[1]), {"expected_price": "27.00"}
     ).content.decode()
 
     form = re.search(r'<form method="get".*?</form>', html, re.S).group(0)
     assert 'name="expected_price"' in form
-    assert "Preço esperado ignorado" in form
+    notices = re.search(r'<div class="band-notices">.*?</div>', html, re.S).group(0)
+    assert "Preço esperado ignorado" in notices
+    assert "Preço esperado ignorado" not in form
 
 
 def test_an_ignored_expected_price_leaves_the_order_without_a_price(client):

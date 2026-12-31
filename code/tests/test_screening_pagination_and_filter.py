@@ -453,7 +453,7 @@ def test_awarded_only_filter_is_off_by_default_and_shows_estimated_prices(client
     _assert_unique_ids_and_safe_html(html)
     assert 'id="awarded_only"' in html
     assert 'name="awarded_only"' in html
-    assert "Somente preços homologados" in html
+    assert "Só homologados" in html
     assert re.search(r'<input[^>]*id="awarded_only"[^>]*checked', html) is None
     assert '<span class="estimated-marker">estimado</span>' in html
 

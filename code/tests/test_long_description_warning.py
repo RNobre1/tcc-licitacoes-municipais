@@ -93,7 +93,7 @@ def test_long_description_warning_static_script_exists_and_templates_reference_i
         ), url
 
     screening_html = client.get(reverse("pricing:screening", args=[item.id])).content.decode()
-    query_input = re.search(r'<input\b[^>]*id="query"[^>]*>', screening_html)
+    query_input = re.search(r'<textarea\b[^>]*id="query"[^>]*>', screening_html)
     assert query_input is not None
     assert "data-long-description-limit" not in query_input.group(0)
     assert "data-long-description-message" not in query_input.group(0)
@@ -261,7 +261,7 @@ def test_screening_buscar_get_preserves_long_item_text_and_expected_price_withou
     assert "500 caracteres" not in html
     assert _has_rendered_long_description_warning(html)
     assert 'id="expected_price" name="expected_price" value="12,50" autocomplete="off"' in html
-    assert f'value="{full_item_text}"' in html
+    assert f">{full_item_text}</textarea>" in html
 
 
 def test_screening_does_not_suppress_candidates_for_above_limit_item(client, monkeypatch):
@@ -356,7 +356,7 @@ def test_20000_char_synthetic_description_passes_entire_search_chain_without_err
         assert OUTCOME_SENTENCES[SearchOutcome.FAILED] not in html
         assert OUTCOME_SENTENCES[SearchOutcome.TIMED_OUT] not in html
         assert "500 caracteres" not in html
-        assert re.search(r'<input type="text" id="query" name="query" value="[^"]+"', html)
+        assert re.search(r'<textarea id="query" name="query"[^>]*>[^<]+</textarea>', html)
 
         decide_resp = client.post(
             reverse("pricing:decide", args=[pi.id]),

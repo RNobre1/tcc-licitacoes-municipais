@@ -79,7 +79,7 @@ def test_first_load_searches_item_text_prefills_form_and_records_one_row(client,
     assert 'name="expected_price"' in form
     assert "<label" in form and "Palavras da busca" in form
     assert 'name="query"' in form
-    assert f'value="{expected_query}"' in form
+    assert f">{expected_query}</textarea>" in form
     assert ">Buscar</button>" in form
     assert "Voltar ao texto do item" not in form
 
@@ -107,7 +107,7 @@ def test_submitted_query_replaces_search_and_deduplicates_consecutive_identical_
     resp_rewritten = client.get(url, {"query": "resma papel a4 75g"})
     assert resp_rewritten.status_code == 200
     body = resp_rewritten.content.decode()
-    assert 'value="resma papel a4 75g"' in body
+    assert ">resma papel a4 75g</textarea>" in body
 
     rows = list(ScreeningQuery.objects.filter(item=item).order_by("id"))
     assert len(rows) == 2
@@ -140,7 +140,7 @@ def test_blank_query_falls_back_to_item_text(client, monkeypatch):
     assert resp.status_code == 200
     expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
     assert captured == [expected_query]
-    assert f'value="{expected_query}"' in resp.content.decode()
+    assert f">{expected_query}</textarea>" in resp.content.decode()
 
     row = ScreeningQuery.objects.get(item=item)
     assert row.query_text == expected_query
@@ -238,7 +238,7 @@ def test_reset_link_restores_item_text_and_preserves_expected_price(client, monk
     assert reset_resp.status_code == 200
     expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
     assert captured[-1] == expected_query
-    assert f'value="{expected_query}"' in reset_resp.content.decode()
+    assert f">{expected_query}</textarea>" in reset_resp.content.decode()
 
     rows = list(ScreeningQuery.objects.filter(item=item).order_by("id"))
     assert [(r.query_text, r.is_item_text) for r in rows] == [
@@ -300,7 +300,7 @@ def test_item_text_over_500_chars_is_not_truncated_on_first_search_resubmit_or_d
     assert resp1.status_code == 200
     html1 = resp1.content.decode()
     assert captured == [expected_query]
-    assert f'value="{expected_query}"' in html1
+    assert f">{expected_query}</textarea>" in html1
     assert 'maxlength="500"' not in html1
     assert "500 caracteres" not in html1
 
@@ -392,7 +392,7 @@ def test_control_chars_only_query_behaves_like_empty_rewrite(client, monkeypatch
     assert resp.status_code == 200
     expected_query = "Papel sulfite A4 branco, resma com 500 folhas"
     assert captured == [expected_query]
-    assert f'value="{expected_query}"' in resp.content.decode()
+    assert f">{expected_query}</textarea>" in resp.content.decode()
 
     row = ScreeningQuery.objects.get(item=item)
     assert row.query_text == expected_query
@@ -453,7 +453,7 @@ def test_resubmitting_displayed_query_for_item_with_c0_control_stays_item_text(c
     resp1 = client.get(url)
     assert resp1.status_code == 200
     match = re.search(
-        r'<input type="text" id="query" name="query" value="([^"]*)"',
+        r'<textarea id="query" name="query"[^>]*>([^<]*)</textarea>',
         resp1.content.decode(),
     )
     assert match is not None

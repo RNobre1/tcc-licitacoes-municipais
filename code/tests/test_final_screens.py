@@ -67,7 +67,7 @@ def test_the_item_stays_in_the_header_band_with_its_position_and_whole_specifica
 
     band = _header(_get(client, "pricing:screening", item.id))
 
-    assert "Item 2 de 3, Material de expediente" in band
+    assert "Item 2 de 3" in band
     assert re.search(r"<h1[^>]*>Papel sulfite</h1>", band)
     assert "A4 branco, resma com 500 folhas" in band
     assert "<strong>10</strong> PACOTE" in band
@@ -82,7 +82,8 @@ def test_an_item_without_a_name_uses_its_description_as_the_heading(client, monk
     band = _header(_get(client, "pricing:screening", item.id))
 
     assert re.search(r"<h1[^>]*>Caneta esferográfica azul</h1>", band)
-    assert band.count("Caneta esferográfica azul") == 2  # heading and search field
+    # the heading, its whole name in the title attribute, the description, and the search field
+    assert band.count("Caneta esferográfica azul") == 4
 
 
 def test_the_link_back_to_the_item_text_shows_only_after_a_rewritten_search(client, monkeypatch):

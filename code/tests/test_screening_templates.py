@@ -411,13 +411,13 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
     flat = _flat(
         _render_screening(_make_item(id=3), candidates=[], expected_price=Decimal("12.50"))
     )
-    assert '<form method="get" action="/items/3/screening/">' in flat
+    assert '<form method="get" action="/items/3/screening/"' in flat
     assert '<label for="expected_price">Preço esperado</label>' in flat
     assert (
         '<input type="text" id="expected_price" name="expected_price" '
         'value="12,50" autocomplete="off" inputmode="decimal" placeholder="opcional">'
     ) in flat
-    form_match = re.search(r'<form method="get" action="/items/3/screening/">.*?</form>', flat)
+    form_match = re.search(r'<form method="get" action="/items/3/screening/"[^>]*>.*?</form>', flat)
     assert form_match is not None
     form_html = form_match.group(0)
     assert re.findall(r"<button\b[^>]*>.*?</button>", form_html) == [
@@ -427,7 +427,7 @@ def test_screening_get_form_has_one_expected_price_field_submitting_to_the_same_
 
 
 def test_only_the_price_inputs_disable_autocomplete():
-    """The browser must not offer an old price, which can tell a sealed budget."""
+    """The browser must not offer an old price or quantity: either can tell a sealed budget."""
     flat = _flat(
         _render_screening(
             _make_item(id=3),
@@ -436,7 +436,7 @@ def test_only_the_price_inputs_disable_autocomplete():
         )
     )
     inputs = re.findall(r"<input\b[^>]*>", flat)
-    price_ids = {"expected_price", "price_min", "price_max"}
+    price_ids = {"expected_price", "price_min", "price_max", "qty_min", "qty_max"}
     without = {
         match.group(1)
         for tag in inputs
