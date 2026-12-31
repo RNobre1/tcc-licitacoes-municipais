@@ -6,35 +6,45 @@
 
 {% block body_class %}page-screening{% endblock %}
 
-{% block head %}<meta name="htmx-config" content='{"timeout": 20000, "defaultSettleDelay": 0}'>{% endblock %}
+{% block head %}<meta name="htmx-config" content='{"timeout": 20000, "defaultSettleDelay": 0}'>
+<script src="{% static 'js/screening_band.js' %}"></script>{% endblock %}
 
 {% block band %}
-<div class="band page">
-    <div class="band-item">
+<div class="band page band-screening">
+    <div class="band-strip">
         {% if procurement %}
-        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a><span>{% if item_number %}Item {{ item_number }} de {{ item_total }}, {% endif %}{{ procurement.title }}</span></p>
+        <p class="band-back"><a href="{% url 'procurement:detail' procurement.id %}#item-{{ item.id }}">Voltar para o processo</a>{% if item_number %}<span>Item {{ item_number }} de {{ item_total }}</span>{% endif %}</p>
         {% endif %}
         {% with name=item.short_description|default:item.description %}
-        <h1{% if name|length > 60 %} class="long-name"{% endif %}>{{ name }}</h1>
+        <h1 class="band-title" title="{{ name }}" id="band-title">{{ name }}</h1>
+        {% endwith %}
+        <p class="band-facts"><strong>{{ item.quantity|grouped_decimal }}</strong> {{ item.unit|unit_display }}{% if item.requesting_department or item.department_shares %}, {% include "procurement/_department_shares.html" %}{% endif %}</p>
+        <button type="button" class="band-toggle" data-description-toggle aria-expanded="false" aria-controls="band-description"><span class="label-open">Ver descrição</span><span class="label-close">Fechar descrição</span></button>
+        <button type="button" class="band-toggle" data-title-toggle aria-expanded="true" aria-controls="band-title band-description"><span class="label-hide">Esconder título</span><span class="label-show">Mostrar título</span></button>
+    </div>
+    <div id="band-description" class="band-description">
+        {% with name=item.short_description|default:item.description %}
+        <p class="band-description-title">{{ name }}</p>
         {% endwith %}
         {% if item.short_description %}
             {% with rest=item.description|beyond_item_name:item.short_description %}
             {% if rest %}<p class="band-specification">{{ rest }}</p>{% endif %}
             {% endwith %}
         {% endif %}
-        <p class="band-facts"><strong>{{ item.quantity|grouped_decimal }}</strong> {{ item.unit|unit_display }}{% if item.requesting_department or item.department_shares %}, {% include "procurement/_department_shares.html" %}{% endif %}</p>
     </div>
     <div class="band-search">
-        <form method="get" action="{% url 'pricing:screening' item.id %}">
-            <div class="search-query">
-                <label for="query">Palavras da busca</label>
-                <input type="text" id="query" name="query" value="{{ current_query|default:'' }}">
+        <form method="get" action="{% url 'pricing:screening' item.id %}" data-band-form>
+            <div class="band-words">
+                <div class="search-query">
+                    <label for="query">Palavras da busca</label>
+                    <textarea id="query" name="query" rows="2" data-query>{{ current_query|default:'' }}</textarea>
+                </div>
+                <div class="search-price">
+                    <label for="expected_price">Preço esperado</label>
+                    <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="opcional">
+                </div>
+                <button type="submit">Buscar</button>
             </div>
-            <div class="search-price">
-                <label for="expected_price">Preço esperado</label>
-                <input type="text" id="expected_price" name="expected_price" value="{% if expected_price is not None %}{{ expected_price|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="opcional">
-            </div>
-            <button type="submit">Buscar</button>
             <fieldset class="search-limits">
                 <legend class="sr-only">Filtros da busca</legend>
                 <div>
@@ -51,14 +61,6 @@
                     </select>
                 </div>
                 <div>
-                    <label for="price_min">Preço de</label>
-                    <input type="text" id="price_min" name="price_min" value="{% if filters.price_min is not None %}{{ filters.price_min|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="R$">
-                </div>
-                <div>
-                    <label for="price_max">até</label>
-                    <input type="text" id="price_max" name="price_max" value="{% if filters.price_max is not None %}{{ filters.price_max|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="R$">
-                </div>
-                <div>
                     <label for="unit">Unidade</label>
                     <select id="unit" name="unit" data-submit-on-change>
                         {% for key, label in unit_choices %}
@@ -67,24 +69,39 @@
                     </select>
                 </div>
                 <div>
+                    <label for="price_min">Preço de</label>
+                    <input type="text" id="price_min" name="price_min" value="{% if filters.price_min is not None %}{{ filters.price_min|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="R$">
+                </div>
+                <div>
+                    <label for="price_max">até</label>
+                    <input type="text" id="price_max" name="price_max" value="{% if filters.price_max is not None %}{{ filters.price_max|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="R$">
+                </div>
+                <div>
                     <label for="qty_min">Quantidade de</label>
-                    <input type="text" id="qty_min" name="qty_min" value="{% if filters.qty_min is not None %}{{ filters.qty_min|format_decimal }}{% endif %}" inputmode="decimal">
+                    <input type="text" id="qty_min" name="qty_min" value="{% if filters.qty_min is not None %}{{ filters.qty_min|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="qtd.">
                 </div>
                 <div>
                     <label for="qty_max">até</label>
-                    <input type="text" id="qty_max" name="qty_max" value="{% if filters.qty_max is not None %}{{ filters.qty_max|format_decimal }}{% endif %}" inputmode="decimal">
+                    <input type="text" id="qty_max" name="qty_max" value="{% if filters.qty_max is not None %}{{ filters.qty_max|format_decimal }}{% endif %}" autocomplete="off" inputmode="decimal" placeholder="qtd.">
+                </div>
+                <div class="search-filter">
+                    <label class="filter-toggle" for="awarded_only">
+                        <input type="checkbox" id="awarded_only" name="awarded_only" value="1" data-submit-on-change{% if awarded_only %} checked{% endif %}>
+                        <span>Só homologados</span>
+                    </label>
                 </div>
             </fieldset>
-            <div class="search-filter">
-                <label class="filter-toggle" for="awarded_only">
-                    <input type="checkbox" id="awarded_only" name="awarded_only" value="1" data-submit-on-change{% if awarded_only %} checked{% endif %}>
-                    <span>Somente preços homologados</span>
-                </label>
-            </div>
+        </form>
+        {% if resumed or carried_notice or current_query and not is_item_text or query_truncated or long_description_warning or price_range_problem or quantity_range_problem or expected_price_ignored %}
+        <div class="band-notices">
+            {% if resumed %}
+                <p class="notice" data-resumed-notice>Continuando a sua última busca neste item. <a href="{{ fresh_search_url }}">Começar do zero</a></p>
+            {% endif %}
+            {% if carried_notice %}
+                <p class="notice" data-carried-notice>{{ carried_notice }} <a href="{{ fresh_search_url }}">Tirar os filtros</a></p>
+            {% endif %}
             {% if current_query and not is_item_text %}
-                <p class="query-reset-link">
-                    <a href="{{ query_reset_url }}">Voltar ao texto do item</a>
-                </p>
+                <p class="query-reset-link"><a href="{{ query_reset_url }}">Voltar ao texto do item</a></p>
             {% endif %}
             {% if query_truncated %}
                 <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
@@ -100,8 +117,8 @@
             {% if expected_price_ignored %}
                 <p class="notice notice-warning"><small>Preço esperado ignorado: use vírgula para os centavos e ponto só para milhar, como em 1.234,50.</small></p>
             {% endif %}
-        </form>
-        {% if carried_notice %}<p class="corpus-note" data-carried-notice>{{ carried_notice }} <a href="{{ fresh_search_url }}">Tirar os filtros</a></p>{% endif %}
+        </div>
+        {% endif %}
     </div>
 </div>
 {% endblock %}
@@ -118,9 +135,6 @@
 
 <div class="screening-layout">
     <section class="screening-main" aria-label="Preços candidatos">
-        {% if resumed %}
-            <p class="corpus-note" data-resumed-notice>Continuando a sua última busca neste item. <a href="{{ fresh_search_url }}">Começar do zero</a></p>
-        {% endif %}
         {% if searched_period %}
             <p class="corpus-note">{{ searched_period }}</p>
         {% endif %}

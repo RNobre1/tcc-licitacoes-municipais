@@ -132,12 +132,6 @@ h1 {
     margin-bottom: 0.75rem;
 }
 
-h1.long-name {
-    font-size: 19px;
-    font-stretch: 106%;
-    line-height: 1.25;
-}
-
 h2 {
     font-size: 18px;
     margin-bottom: 0.65rem;
@@ -386,75 +380,228 @@ main.page {
     color: var(--petrol-dark);
 }
 
-.band-search {
-    flex: 0 1 430px;
+/* The screening header: the item in one line, then the words of the search, then the filters.
+   The generic .band rules above also serve the other pages; these override them on this page. */
+.band-screening {
+    display: grid;
+    gap: 6px;
+    padding-block: 6px 8px;
+}
+
+.band-screening .band-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 4px 18px;
     min-width: 0;
 }
 
-.band-search form {
+.band-screening .band-back {
+    flex: none;
+    gap: 0.9rem;
+    margin: 0;
+    white-space: nowrap;
+}
+
+.band-screening .band-title {
+    flex: 1 1 8rem;
+    min-width: 0;
+    margin: 0;
+    font-size: 18px;
+    font-stretch: 108%;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #FFFFFF;
+}
+
+/* Hidden title: out of sight and out of the flow, still the heading of the page for a reader. */
+html.title-hidden .band-screening .band-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.band-screening .band-facts {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 14px;
+    color: var(--river-text);
+    overflow-wrap: anywhere;
+}
+
+.band-screening .band-toggle {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #FFFFFF;
+    font: inherit;
+    font-size: 13.5px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+html:not(.js) .band-screening .band-toggle,
+html.title-hidden .band-screening [data-description-toggle] {
+    display: none;
+}
+
+.band-screening [data-description-toggle][aria-expanded="true"] .label-open,
+.band-screening [data-description-toggle][aria-expanded="false"] .label-close,
+html:not(.title-hidden) .band-screening .label-show,
+html.title-hidden .band-screening .label-hide {
+    display: none;
+}
+
+/* The description opens under the strip, closed on every load; it scrolls when it is long. */
+.band-screening .band-description {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 118px auto;
-    gap: 0.35rem 0.65rem;
-    align-items: end;
+    gap: 0.4rem;
+    max-height: min(15rem, 40vh);
+    overflow-y: auto;
+    padding: 0.5rem 0.9rem 0.6rem;
+    border-radius: 5px;
+    background-color: rgba(255, 255, 255, 0.06);
+    font-size: 15px;
+    line-height: 1.4;
+    color: #F2F7F8;
+    overflow-wrap: anywhere;
+}
+
+html.js .band-screening .band-description:not(.is-open),
+html.title-hidden .band-screening .band-description {
+    display: none;
+}
+
+.band-screening .band-description-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+
+.band-screening .band-specification {
+    max-height: none;
+    overflow: visible;
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.4;
+    color: #F2F7F8;
+}
+
+.band-screening .band-search {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.band-screening .band-search form {
+    display: grid;
+    gap: 6px;
     margin: 0;
 }
 
-.band-search label {
-    margin-bottom: 0.2rem;
-    font-size: 13.5px;
+.band-screening .band-words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 11rem auto;
+    gap: 10px;
+    align-items: start;
+}
+
+/* The button lines up with the field beside it, below the label of the same height. */
+.band-screening .band-words button[type="submit"] {
+    margin-top: 18px;
+}
+
+.band-screening .band-search label {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 13px;
+    line-height: 1.25;
     color: var(--river-text);
 }
 
-.band-search input[type="text"] {
+/* Two lines to start with; the script grows it while the person types, four lines at most. */
+.band-screening .band-search textarea {
+    display: block;
+    width: 100%;
     height: auto;
+    min-height: 0;
     margin: 0;
-    padding: 0.5rem 0.7rem;
+    padding: 5px 9px;
+    border: 1px solid var(--sheet);
+    border-radius: 5px;
+    background-color: var(--sheet);
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.3;
+    resize: none;
+    overflow-y: auto;
+}
+
+.band-screening .band-search input[type="text"],
+.band-screening .band-search select {
+    height: 34px;
+    margin: 0;
+    padding: 0 0.6rem;
     border-color: var(--sheet);
     font-size: 15px;
 }
 
-.band-search button[type="submit"] {
+.band-screening .band-search select {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+
+.band-screening .band-search button[type="submit"] {
     width: auto;
+    height: 34px;
     margin: 0;
-    padding: 0.5rem 1rem;
+    padding: 0 1rem;
     font-size: 15px;
     font-weight: 700;
 }
 
-.band-search p {
-    grid-column: 1 / -1;
-}
-
-.search-limits {
-    grid-column: 1 / -1;
+.band-screening .search-limits {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 82px 82px;
-    gap: 0.65rem;
+    grid-template-columns: minmax(9rem, 1.3fr) minmax(7.5rem, 1.1fr) minmax(5.5rem, 0.8fr)
+        minmax(5.5rem, 0.8fr) minmax(6.5rem, 1fr) minmax(6.5rem, 1fr) auto;
+    gap: 6px 10px;
     align-items: end;
+    min-width: 0;
     margin: 0;
+    padding: 0;
+    border: 0;
 }
 
-.band-search .search-limits input[type="text"],
-.band-search .search-limits select {
-    height: 38px;
-    margin: 0;
+.band-screening .search-limits > div {
+    min-width: 0;
 }
 
-.band-search .search-limits select {
-    padding: 0 2rem 0 0.7rem;
-    border-color: var(--sheet);
-    font-size: 15px;
+.band-screening .search-filter {
+    white-space: nowrap;
 }
 
-.search-filter {
-    grid-column: 1 / -1;
-    margin-top: 0.1rem;
-}
-
-.band-search .filter-toggle {
+.band-screening .filter-toggle {
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
+    height: 34px;
     margin: 0;
     cursor: pointer;
     font-size: 14px;
@@ -462,7 +609,7 @@ main.page {
 }
 
 /* The box of the browser itself: Pico draws its own, which disappears on the dark band. */
-.band-search .filter-toggle input[type="checkbox"] {
+.band-screening .filter-toggle input[type="checkbox"] {
     appearance: auto;
     width: 17px;
     height: 17px;
@@ -471,8 +618,93 @@ main.page {
     cursor: pointer;
 }
 
-.query-reset-link {
+/* Notices in one line under the search; the block is there only when it has something to say. */
+.band-screening .band-notices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 14px;
+}
+
+.band-screening .band-notices .notice,
+.band-screening .band-notices .query-reset-link {
+    margin: 0;
     font-size: 13.5px;
+}
+
+.band-screening .band-notices .notice-warning {
+    padding: 0.3rem 0.6rem;
+}
+
+.band-screening .query-reset-link a {
+    color: #FFFFFF;
+}
+
+@media (max-width: 720px) {
+    .band-screening .band-strip {
+        flex-wrap: wrap;
+    }
+
+    /* The name takes a line of its own: item and name, then quantity and the two buttons. */
+    .band-screening .band-title {
+        order: 1;
+        flex: 1 1 100%;
+    }
+
+    .band-screening .band-facts {
+        order: 2;
+    }
+
+    .band-screening .search-limits {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .band-screening .search-filter {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 640px) {
+    .band-screening .band-words {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .band-screening .band-words .search-price {
+        grid-column: 1;
+    }
+
+    .band-screening .band-words button[type="submit"] {
+        grid-column: 2;
+        grid-row: 2;
+    }
+}
+
+@media print {
+    .band-screening .band-toggle {
+        display: none !important;
+    }
+
+    html.title-hidden .band-screening .band-title {
+        position: static;
+        width: auto;
+        height: auto;
+        margin: 0;
+        clip: auto;
+        overflow: visible;
+        white-space: normal;
+    }
+
+    .band-screening .band-title {
+        white-space: normal;
+        overflow: visible;
+    }
+
+    .band-screening .band-description {
+        display: grid !important;
+        max-height: none;
+        overflow: visible;
+        background: none;
+    }
 }
 
 .screening-pagination {
@@ -1638,14 +1870,6 @@ td[id$="-decision"] button[value="reject"]:hover,
 @media (max-width: 640px) {
     :root {
         --page-gutter: 16px;
-    }
-
-    .band-search form {
-        grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .band-search .search-query {
-        grid-column: 1 / -1;
     }
 }
 
