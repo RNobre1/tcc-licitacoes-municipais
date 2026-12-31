@@ -235,8 +235,9 @@ integra a especificação de requisitos que acompanha este trabalho.
     RN13 & A unidade de medida do preço de referência deve ser compatível com a
       unidade do item demandado \\
     RN16 & A unidade de fornecimento provém de vocabulário fechado. A embalagem
-      é unidade de fornecimento própria: caixa só se compara com caixa, e o
-      conteúdo da embalagem é atributo do item \\
+      é unidade de fornecimento própria: caixa só se compara com caixa, salvo
+      quando quem faz a pesquisa confirma, com justificativa registrada, que a
+      descrição traz a mesma embalagem \\
     RN17 & A busca de preço observa prioridade geográfica: estado, depois
       região, depois âmbito nacional \\
     RN20 & O documento de pesquisa registra o método matemático aplicado, e cada
@@ -702,6 +703,13 @@ infinito, que lhe daria a pior sem que o preço a justificasse. A unidade não �
 convertida: a embalagem é unidade própria, e caixa só se compara com caixa
 (regra RN16).
 
+Um preço aceito em outra unidade fica fora do cálculo, até que o operador confirme que a
+descrição traz a mesma embalagem, como um pacote de 100\,g registrado como unidade. Ele vê as
+duas unidades lado a lado e escreve a justificativa, que sai no mapa junto com a unidade de
+origem. A confirmação vale para aquele preço e para a unidade que o item tem no momento, e não
+muda a ordem da lista. O recurso entrou depois do treino da servidora, em que os preços em
+outra unidade foram o que mais a atrasou.
+
 O fator de proximidade aparece com duas casas decimais, e a semelhança, também,
 com vírgula decimal, como 0,89. O percentual foi descartado, porque 89\%
 sugeriria uma probabilidade de ser o mesmo item, e o cosseno não mede isso. A
@@ -881,39 +889,28 @@ quem administra o banco, e por isso a conferência não pode depender dele.
 
 Quem recebe o mapa precisa conferi-lo sem o sistema, que não ficará no ar depois
 da pesquisa. Um endereço de consulta, como o do banco de preços comercial,
-deixaria de funcionar junto com ele. A conferência se apoia em três peças, e
+deixaria de funcionar junto com ele. A conferência se apoia em duas peças, e
 nenhuma depende do computador do autor:
 
 \begin{itemize}
   \item \textbf{o conteúdo}: os dados do cálculo vão anexados ao PDF, e o
     documento imprime o resumo criptográfico SHA-256 do anexo. Quem recalcula o
     resumo do arquivo extraído sabe se os dados são os que foram emitidos;
-  \item \textbf{a autoria}: a servidora assina o PDF com o certificado digital
-    do trabalho, da Infraestrutura de Chaves Públicas Brasileira (ICP-Brasil), que
-    a lei admite no processo licitatório
-    \cite[art.~12, § 2º]{brasil2021lei14133}. O sistema entrega o PDF ao programa
-    gratuito de assinatura do Serviço Federal de Processamento de Dados (Serpro),
-    instalado no computador
-    dela\footnote{\url{https://www.assinadorserpro.estaleiro.serpro.gov.br/}}, e
-    guarda o arquivo assinado ao lado da versão emitida. O certificado e a senha não
-    saem desse programa;
   \item \textbf{a data}: o resumo é registrado na cadeia de blocos do Bitcoin
     pelo OpenTimestamps, serviço público e
     gratuito\footnote{\url{https://opentimestamps.org/}}, o que prova que ele já
     existia quando o bloco foi gerado.
 \end{itemize}
 
+O mapa não é assinado: no setor, só o edital é. Ele traz o nome e o cargo de quem fez a
+pesquisa, que é o que a instrução normativa pede \cite[art.~3º]{brasil2021in65}.
+
 Só o resumo sai da máquina. Um resumo publicado poderia ser atacado por
 tentativa, testando valores estimados até um deles coincidir, e por isso os
 dados levam um número aleatório que acompanha apenas o documento. Num ensaio com
 dados fictícios, a emissão completa, com o carimbo de data, levou 4,3\,s. Um
 carimbo de teste entrou num bloco gerado menos de uma hora depois do envio, e a
-raiz desse bloco conferiu com a de um explorador público. Noutro ensaio, com um
-certificado de teste e um assinador independente, a assinatura cobriu o documento
-inteiro, e o arquivo anexado saiu idêntico ao emitido.
-
-\pendente{Antes de janeiro: provar a assinatura pelo programa do Serpro
-com o certificado da servidora (D38).}
+raiz desse bloco conferiu com a de um explorador público.
 
 \subsubsection{Pilha tecnológica}
 \label{subsec:pilha}

@@ -66,10 +66,6 @@ TODAS: tuple[Sigla, ...] = (
         extenso="Instituto Brasileiro de Geografia e Estatística",
     ),
     Sigla(
-        sigla="ICP-Brasil",
-        extenso="Infraestrutura de Chaves Públicas Brasileira",
-    ),
-    Sigla(
         sigla="IN",
         extenso="Instrução normativa",
     ),
@@ -102,10 +98,6 @@ TODAS: tuple[Sigla, ...] = (
     Sigla(
         sigla="PNCP",
         extenso="Portal Nacional de Contratações Públicas",
-    ),
-    Sigla(
-        sigla="Serpro",
-        extenso="Serviço Federal de Processamento de Dados",
     ),
     Sigla(
         sigla="TCC",
@@ -179,14 +171,6 @@ EXCECOES: tuple[Excecao, ...] = (
             "Nome próprio da biblioteca de software, introduzido com sua "
             "categoria na primeira menção ('biblioteca HTMX'), em paralelo a "
             "Django, PostgreSQL e Qdrant."
-        ),
-    ),
-    Excecao(
-        termo="ICP",
-        categoria="parte de sigla",
-        motivo=(
-            "Primeira parte da sigla ICP-Brasil, que está no manifesto; a "
-            "varredura separa o termo no hífen."
         ),
     ),
     Excecao(
