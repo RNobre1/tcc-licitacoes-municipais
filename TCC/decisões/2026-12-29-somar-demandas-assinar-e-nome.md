@@ -82,6 +82,20 @@ acrescentado ao arquivo antes da assinatura. A tela e o mapa mandam conferir em
 - Se a servidora juntar textos diferentes com frequência, o RF36, que propõe a descrição de
   consenso, sobe de prioridade.
 
+## Adendo de 31/12: a assinatura sai de cena (C60)
+
+A servidora disse no treino que assina só o edital, e o autor confirmou. O mapa de cotação não é assinado,
+e nenhum documento que o sistema vier a gerar vai pedir assinatura. Pela entrevista de 06/09, o ETP é
+assinado pelo setor de planejamento e o TR pelo ordenador de despesa, fora do sistema (RN18).
+
+**Decidido pelo autor em 31/12:**
+
+- O botão de assinar, o envio do arquivo assinado e a linha sobre assinatura no mapa ficam **escondidos**,
+  atrás de uma configuração desligada de início. Nada é apagado, porque pode ser útil adiante.
+- O texto do TCC deixa de descrever a assinatura. O teste com o certificado (D38) é cancelado.
+- A IN 65/2021, art. 3º, II, pede a identificação de quem fez a pesquisa, e o mapa a traz. A conferência
+  continua pelo conteúdo anexado, com o resumo SHA-256, e pela data, no carimbo do OpenTimestamps.
+
 ## Links
 
 - `docs/pesquisas/assinatura-por-dentro-do-sistema.md`

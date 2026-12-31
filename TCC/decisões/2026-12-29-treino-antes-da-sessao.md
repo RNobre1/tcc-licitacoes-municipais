@@ -75,6 +75,18 @@ O custo é o alcance do resultado: ele vale para quem já sabe usar o sistema, e
 - Pedido da orientação em 12/01. A sessão já terá acontecido, e a mudança possível será na
   leitura do resultado.
 
+## O que aconteceu em 31/12
+
+- A servidora importou a planilha e fechou os 32 itens, com três ou mais preços em cada um, e emitiu o
+  mapa. Não assinou, porque assina só o edital ([[2026-12-29-somar-demandas-assinar-e-nome]], adendo).
+- **Regra dos cinco itens cumprida**, segundo o autor, que estava ao lado.
+- Dois itens parecem ter sido feitos pelo autor numa ausência dela, pelo que o registro mostra.
+- O autor estimou, sem cronômetro, cerca de metade do tempo do banco de preços. **Isso não é resultado:** o
+  banco veio primeiro, houve ajuda, e a regra 2 tirou o relógio do treino. A margem do R3 foi mantida
+  depois disso, e não antes ([[2026-12-14-limiar-do-r3]]).
+- A cotação veio com uma planilha de preços esperados, usada nas duas ferramentas. Nem toda cotação vem com uma, segundo o autor.
+- O que travou está sendo consertado antes da sessão ([[2026-12-31-unidade-equivalente-e-filtro-de-unidade]]).
+
 ## Backlinks
 
 - [[2026-12-08-protocolo-do-teste-de-tempo]]

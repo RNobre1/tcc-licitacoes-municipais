@@ -63,22 +63,30 @@ as páginas continuam sendo formadas pela semelhança. O valor pode ser sigiloso
 (Lei 14.133/2021, art. 24) e fica só no banco do computador que hospeda o sistema,
 no registro da lista mostrada (D33).
 
-**A2a. Limitar a lista.** O operador pode ligar três filtros, desligados quando a
+**A2a. Limitar a lista.** O operador pode ligar cinco filtros, desligados quando a
 página abre e válidos juntos:
 
 - **Localidade da compra:** o Brasil, uma região do país, um estado ou uma região
   do Pará. A busca acontece só dentro dela.
 - **Faixa de preço:** de um valor até outro, ou só um dos dois. Vale para o preço
   mostrado na linha. Faixa que não faz sentido é ignorada, com aviso.
+- **Unidade:** a do item ou outra da lista fechada, com todas as grafias dela.
+- **Quantidade comprada:** de um número até outro, ou só um dos dois.
 - **Somente preços homologados.**
 
-A faixa e o filtro de homologados percorrem os 200 candidatos mais parecidos. A
+As faixas, a unidade e o filtro de homologados percorrem os 200 candidatos mais parecidos. A
 lista mostrada fica registrada com os filtros que estavam ligados (D33).
 
 **A3. Aceito que não entra no cálculo.** Um candidato aceito fica **fora do
 cálculo**, com o motivo na linha, quando a unidade é diferente da do item
 (RN16), quando o preço é só estimado, quando a contratação de origem tem
 orçamento sigiloso, ou quando não há preço.
+
+**A3a. Confirmar uma unidade equivalente.** Quando o único motivo é a unidade, o
+operador pode confirmar que a descrição traz a mesma embalagem. Ele vê as duas
+unidades lado a lado e escreve a justificativa, e o preço entra no cálculo. O mapa
+mostra a unidade de origem e a justificativa. A confirmação pode ser desfeita, e
+deixa de valer se a unidade do item mudar.
 
 **A4. Mudar uma decisão.** Os dois botões continuam disponíveis depois da
 decisão. A decisão nova substitui a anterior.
@@ -89,8 +97,8 @@ outro navegador, a triagem reabre com os carimbos e o painel como estavam.
 
 **A6. Aceito fora da lista atual.** Depois de uma consulta reescrita, em outra
 página ou com o filtro ligado, um candidato aceito antes pode não estar na lista.
-Ele continua no cálculo, e a tela o mostra num bloco próprio, "Aceitos fora desta
-lista", com o órgão, o preço, a unidade, a data, o edital e os botões para manter ou
+Ele continua no cálculo, e a tela o mostra num bloco próprio, "Preços que você já
+aceitou e não estão nesta lista", com o órgão, o preço, a unidade, a data, o edital e os botões para manter ou
 descartar.
 
 **A7. Busca sem resultado ou com falha.** Sem candidatos, a tela diz por quê: a

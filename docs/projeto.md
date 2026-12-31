@@ -117,22 +117,22 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Amostra da concordância (C28) | A amostra julgada pela servidora em 06/12, sem os dois pares em que uma pergunta do autor precedeu a resposta dela |
 | Guia de julgamento (C29) | Embalagem diferente é não; atributo omitido é sim, salvo a quantidade da embalagem; "aproximadamente" aceita valor próximo |
 | Busca por palavra (C31) | Linha de base descritiva: nome do item com todas as palavras, e a consulta do C22 como extremo; posição esperada do primeiro e do último preço escolhido |
-| Limiar do R3 (C32) | Razão das médias geométricas do tempo por item abaixo de 0,80 no intervalo de 95%, com a regra de três desfechos do R1; o "sem preço" entra com o tempo até a desistência |
+| Limiar do R3 (C32 e C41) | Razão das médias geométricas do tempo por item abaixo de 0,80 no intervalo de 95%, com a regra de três desfechos do R1; o "sem preço" entra com o tempo até a desistência. A margem de 20% foi mantida em 31/12, depois de a servidora responder que uns 10% bastariam |
 | Intervalo, blocos e amostra do R3 (C42) | Intervalo t sobre o logaritmo do tempo, com a variância de dentro de cada relatório e condição; blocos de até três itens; 40 itens sorteados em proporção aos relatórios. Decidido em 22/12 |
 | Ordem dos blocos do R3 (C43) | Uma moeda só para a sessão inteira: os blocos se alternam sempre, com no máximo três itens seguidos da mesma condição. Decidido em 23/12 |
 | Cadastro dos itens no R3 (C48) | Fora do tempo nas duas ferramentas: os itens já estão cadastrados quando a contagem começa; a busca é livre nas duas. Decidido em 29/12, antes da sessão |
 | Limites das faixas de comparabilidade (C15) | 0,80 e 0,60, como escolha de projeto: o ajuste não distingue nenhum dos 25 pares testados. Decidido em 23/12 |
 | Registro da triagem (D33) | A lista mostrada, na ordem, e o histórico de cada decisão, com quem decidiu e com o preço esperado, só no banco do Mac. Decidido em 23/12 |
 | Ajuste do BM25 | Grade de k1 em {0,9; 1,2; 1,5; 2,0} e b em {0,4; 0,75; 0,9}, escolhida pelo Recall\@10 no ajuste |
-| Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida |
+| Unidade de fornecimento (D11) | Manifesto único de grafias, com as chaves do catálogo do Compras.gov.br; a embalagem é unidade própria; sem conversão de medida. Desde 31/12, quem pesquisa pode confirmar que outra unidade é a mesma embalagem, com justificativa no mapa (C58) |
 | Modelo do sistema (A2) | Arctic-embed-M v2.0, o finalista da bateria, com o `transformers` fixado em 4.57.1: é a pilha que calculou os vetores avaliados |
 | Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação. Revista em 15/12: quantização binária de 1,5 bit com rescore, medida na coleção real com Recall\@10 de 0,9957 e 43 ms de mediana na consulta inédita |
 | Atualização da base no uso (A3) | Rotina diária no Mac: coleta as compras do dia anterior e indexa só essa fatia; a avaliação usa os vetores gravados e não muda |
 | Uso de IA | Declarado no texto, com a ferramenta, as finalidades e o que é do autor (Resolução CNE/CP nº 1/2026, art. 28); o repositório pode mencioná-lo, e os commits seguem com autoria única. Decidido em 21/12 |
-| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, e o que a travar no treino (C53), registrados com data e motivo. Ampliada em 27, 29 e 30/12, sempre antes do primeiro item |
+| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, e o que a travar no treino (C53), registrados com data e motivo. Ampliada em 27, 29, 30 e 31/12, sempre antes do primeiro item |
 | Importação por planilha e fornecedor no mapa (C49) | Entram antes da sessão do R3 e valem até o fim do campo: não mexem na triagem. O mapa mostra a empresa vencedora com CNPJ, e nunca identifica pessoa física. Decidido em 29/12 |
-| Soma de demandas, assinatura no sistema e nome (C51) | Entram antes da sessão do R3: junta só linhas iguais de secretarias diferentes, com confirmação; o mapa é assinado com o certificado do trabalho da servidora, pelo Assinador Serpro; o sistema se chama Equipara. Decidido em 29/12 |
-| Treino antes da sessão do R3 (C53) | Um processo real de cerca de 32 itens, uma vez só, sem cronômetro, da importação ao mapa assinado; pronta depois de cinco itens seguidos sem ajuda; a sessão fica para outro dia. O R3 passa a valer para quem já conhece o sistema. Decidido em 29/12 |
+| Soma de demandas e nome (C51 e C60) | Junta só linhas iguais de secretarias diferentes, com confirmação; o sistema se chama Equipara. Decidido em 29/12. A assinatura do mapa ficou escondida em 31/12, atrás de uma configuração: a servidora assina só o edital, e nenhum documento do sistema pede assinatura |
+| Treino antes da sessão do R3 (C53) | Um processo real de cerca de 32 itens, uma vez só, sem cronômetro, da importação ao mapa emitido; pronta depois de cinco itens seguidos sem ajuda; a sessão fica para outro dia. O R3 passa a valer para quem já conhece o sistema. Decidido em 29/12 |
 | Páginas e filtro na triagem (C54) | Páginas de 20 candidatos, até 100, e o filtro de só preços homologados, desligado de início. A primeira página é a mesma busca avaliada no R1 e no R2. Entram antes da sessão do R3. Decidido em 29/12 |
 | Métodos e arredondamento do valor estimado (C55 e D14) | Média, mediana, menor valor ou média saneada, com a regra do banco de preços; nenhum vem marcado. Centavo mais próximo. O mapa abre com a explicação do cálculo. Decidido em 29/12 |
 | Filtros da busca e opções do mapa (C56 e C57) | Localidade e faixa de preço, desligadas de início, sem mudar a primeira busca avaliada; a pessoa escolhe o que entra no mapa, menos o que a IN 65/2021 exige, e o sistema guarda a última escolha. Entram antes do treino. Decidido em 30/12 |
@@ -258,25 +258,22 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 29/12/2026, só para orientar a leitura:
+O caminho crítico em 31/12/2026, só para orientar a leitura:
 
-1. Configurar o notebook da servidora, fazer o treino com um processo real (C53) e,
-   em outro dia, a sessão do R3, sem ensaio do autor, dispensado por ele em 29/12. As telas definitivas já entraram, e a
+1. Fazer a sessão do R3, em 02 ou 03/01/2027, sem ensaio do autor, dispensado por ele em 29/12.
+   O treino com um processo real (C53) foi feito em 31/12, e o que travou nele é consertado antes da
+   sessão (C58). As telas definitivas já entraram, e a
    versão congela até o fim do campo (C47). A página de cronômetro, o sorteio
    dos palpites (C33) e a tela de cadastro dos itens (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os
    blocos de três itens, a ordem deles (C43) e o sorteio dos 40 itens
-   cronometrados (C42) também. Falta fazer a pergunta da margem à servidora e a
-   um gestor (C41), antes do primeiro item cronometrado; sem as duas respostas,
-   a margem fica em 20%.
+   cronometrados (C42) também. A margem ficou em 20% (C41).
 2. Preparar o teste de campo no Mac (A8): o endurecimento e as decisões da
    triagem no banco (RF40) estão integrados e migrados no Mac, e a auditoria
    de segurança não achou falha explorável. A servidora entra pela rede
-   privada da Tailscale, no notebook dela (C35), configurado no dia da sessão
-   do R3. Faltam essa configuração, instalar no Mac a rotina diária de
+   privada da Tailscale, no notebook dela (C35), já configurado. Faltam instalar no Mac a rotina diária de
    atualização da base (A3), que está pronta, e o ensaio da rede da servidora. O
    sistema já fecha a pesquisa de preços, com valor estimado, memória de cálculo
-   e mapa de cotação (C37), desde 22/12. Antes do campo, falta provar a
-   assinatura com o certificado dela (D28).
+   e mapa de cotação (C37), desde 22/12.
 3. Escrever no texto os resultados já medidos. O texto em andamento é o texto
    final do TCC, decidido em 16/12, e os resultados entram por inteiro.
 

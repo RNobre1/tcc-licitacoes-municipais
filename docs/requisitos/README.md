@@ -537,7 +537,7 @@ independentemente da existência do sistema, e o sistema não pode contrariá-la
 | RN13 | A unidade de medida do preço de referência deve ser compatível com a unidade do item demandado |
 | RN14 | A ordem de grandeza da quantidade do preço de referência deve se aproximar da quantidade demandada |
 | RN15 | Item composto por peças de preços distintos é decomposto em itens elementares antes de ser cotado |
-| RN16 | A unidade de fornecimento provém de vocabulário fechado. A embalagem é unidade de fornecimento própria: caixa só se compara com caixa, e o conteúdo da embalagem é atributo do item |
+| RN16 | A unidade de fornecimento provém de vocabulário fechado. A embalagem é unidade de fornecimento própria: caixa só se compara com caixa, salvo quando quem faz a pesquisa confirma, com justificativa registrada, que a descrição traz a mesma embalagem |
 | RN17 | A busca de preço observa prioridade geográfica: estado, depois região, depois âmbito nacional |
 | RN18 | O ETP é assinado pelo setor de planejamento e o TR pelo ordenador de despesa. A segregação entre quem redige e quem assina é exigência normativa |
 | RN19 | A elaboração do ETP deveria ser precedida de pesquisa prévia de preços, hoje suprimida por razões de custo |
