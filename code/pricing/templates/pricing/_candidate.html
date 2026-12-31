@@ -9,3 +9,4 @@
     <td class="col-price num">{% if candidate.secret_budget or candidate.price is None %}—{% else %}{{ candidate.price|grouped_price }}{% if candidate.is_estimated %}<span class="estimated-marker">estimado</span>{% endif %}{% endif %}{% if expected_price is not None and proximity %}<span class="price-gap">{{ proximity }}</span>{% endif %}</td>
     {% include "pricing/_candidate_decision.html" with oob_estimate=None %}
 </tr>
+{% include "pricing/_unit_row.html" with out_of_list=False %}

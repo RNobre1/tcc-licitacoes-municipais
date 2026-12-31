@@ -1,4 +1,4 @@
-{% if out_of_list %}<div id="out-of-list-candidate-{{ candidate.id }}-decision" class="out-of-list-decision"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
+{% load pricing_extras %}{% if out_of_list %}<div id="out-of-list-candidate-{{ candidate.id }}-decision" class="out-of-list-decision"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
     {% include "pricing/_candidate_decision_content.html" %}
 </div>{% else %}<td id="candidate-{{ candidate.id }}-decision"{% if hx_swap_oob %} hx-swap-oob="true"{% endif %}>
     {% include "pricing/_candidate_decision_content.html" %}
@@ -10,3 +10,6 @@
 {% if oob_estimate %}
 <template>{% include "pricing/_estimate_panel.html" with estimate=oob_estimate hx_swap_oob=True %}</template>
 {% endif %}
+{% if answer_unit_row %}{% unit_differs candidate item_unit as differs %}{% if differs %}
+<template>{% include "pricing/_unit_row.html" with hx_swap_oob=True %}</template>
+{% endif %}{% endif %}

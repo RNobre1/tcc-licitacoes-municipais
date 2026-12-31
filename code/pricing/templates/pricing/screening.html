@@ -113,6 +113,7 @@
 <script src="{% static 'js/panel_updates.js' %}" defer></script>
 <script src="{% static 'js/one_decision_per_price.js' %}" defer></script>
 <script src="{% static 'js/screening_filter.js' %}" defer></script>
+<script src="{% static 'js/unit_focus.js' %}" defer></script>
 <p id="action-failed" class="notice" role="alert" hidden>Uma ação ficou sem resposta do sistema. <a href="{{ request.get_full_path }}">Atualize a página</a> para ver o que ficou gravado.</p>
 
 <div class="screening-layout">
@@ -192,6 +193,7 @@
                         <span>{{ candidate.unit }} (<span class="num">{{ candidate.quantity|grouped_decimal }}</span>)</span>
                     </div>
                     {% include "pricing/_candidate_decision.html" with candidate=candidate decision=decisions|lookup:candidate.id expected_price=expected_price current_query=current_query is_item_text=is_item_text item_unit=item.unit estimate=estimate item_id=item.id oob_estimate=None oob_candidates=None out_of_list=True %}
+                    {% include "pricing/_unit_row.html" with candidate=candidate item_unit=item.unit estimate=estimate item_id=item.id out_of_list=True decision=decisions|lookup:candidate.id %}
                 </li>
                 {% endfor %}
             </ul>

@@ -17,7 +17,7 @@ pytestmark = pytest.mark.django_db
 
 CLOSED_AT = datetime.datetime(2026, 11, 1, 12, 0, tzinfo=datetime.UTC)
 WARNING = "Unidade diferente da pedida."
-CONFIRMED = "no cálculo, unidade equivalente confirmada"
+CONFIRMED = "unidade equivalente confirmada"
 FORM_TEXT = "Por que é equivalente"
 JUSTIFICATION = "A descrição do item no PNCP traz a mesma embalagem pedida."
 
@@ -371,7 +371,8 @@ def test_accepting_an_other_unit_price_shows_the_warning_and_keeps_it_out(
 
     html = response.content.decode()
     assert WARNING in html
-    assert "Pedido: Pacote. Neste preço: UN." in html
+    assert "Pedido: <b>Pacote</b>" in html
+    assert "Neste preço: <b>UN</b>" in html
     assert "É a mesma embalagem" in html
     assert CONFIRMED not in html
     assert _panel(item).counted_candidate_ids == set()
@@ -406,7 +407,7 @@ def test_the_form_opens_in_place_with_the_justification_and_its_buttons(
 
     html = response.content.decode()
     assert FORM_TEXT in html
-    assert f'value="{JUSTIFICATION}"' in html
+    assert f">{JUSTIFICATION}</textarea>" in html
     assert "Incluir no cálculo" in html
     assert "Cancelar" in html
     assert "<form" not in html

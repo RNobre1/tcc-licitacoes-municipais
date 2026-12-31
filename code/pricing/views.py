@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 import httpx
 from django.db import connections, transaction
 from django.db.models import prefetch_related_objects
-from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
@@ -1621,6 +1621,9 @@ def decide(request, candidate_id):
             "oob_candidates": oob_candidates,
             "oob_old_contract_date": old_contract_date,
             "out_of_list": request.POST.get("out_of_list") == "1",
+            "answer_unit_row": True,
+            "unit_form": False,
+            "focus_unit": True,
         },
         read_at=read_at,
     )
@@ -2114,10 +2117,11 @@ def disregard(request, item_id: int, candidate_id: int):
 
 @require_http_methods(["GET", "POST"])
 def unit_equivalence(request, item_id: int, candidate_id: int):
-    """Form to confirm an accepted price in another unit as the same package, and its answer.
+    """The unit block of an accepted price in another unit, and the answer to its buttons.
 
-    GET returns the form, or nothing with `fechar=1`. POST confirms or withdraws the confirmation
-    and answers with the decision cell and the panels it changes, as `decide` does.
+    GET returns the block: the warning, or the form when it opens, and the warning again when the
+    form is cancelled (`fechar=1`). POST confirms or withdraws the unit, and answers with the
+    decision cell and the block, as `decide` does.
     """
     from ingestion.models import PublicItem
 
@@ -2135,16 +2139,25 @@ def unit_equivalence(request, item_id: int, candidate_id: int):
         raise Http404("Candidate not found")
 
     if request.method == "GET":
-        if request.GET.get("fechar") == "1":
-            return HttpResponse(b"")
+        out_of_list = request.GET.get("out_of_list") == "1"
+        opens = request.GET.get("fechar") != "1"
+        item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+            item, current_candidates=[candidate]
+        )
         return render(
             request,
-            "pricing/_unit_form.html",
+            "pricing/_unit_row.html",
             {
                 "candidate": candidate,
-                "item": item,
                 "item_id": item.id,
-                "out_of_list": request.GET.get("out_of_list") == "1",
+                "item_unit": item.unit,
+                "estimate": build_estimate_panel(
+                    item, item_decisions, candidates=accepted_candidates
+                ),
+                "out_of_list": out_of_list,
+                "decision": ScreeningDecision.Decision.ACCEPT,
+                "unit_form": opens,
+                "focus_unit": opens,
             },
         )
 
@@ -2153,13 +2166,13 @@ def unit_equivalence(request, item_id: int, candidate_id: int):
     if action == "confirm_unit":
         event_action = ScreeningDecisionEvent.Action.CONFIRM_UNIT
         justification = (request.POST.get("justification") or "").strip()
+        if not justification:
+            return HttpResponseBadRequest("Informe por que este preço é equivalente.".encode())
     elif action == "withdraw_unit":
         event_action = ScreeningDecisionEvent.Action.WITHDRAW_UNIT
         justification = ""
     else:
         return HttpResponseBadRequest(b"Invalid unit action")
-    if event_action == ScreeningDecisionEvent.Action.CONFIRM_UNIT and not justification:
-        return HttpResponseBadRequest("Informe por que este preço é equivalente.".encode())
     try:
         change_screening_decision(
             item=item,
@@ -2206,6 +2219,9 @@ def unit_equivalence(request, item_id: int, candidate_id: int):
             "oob_candidates": oob_candidates,
             "oob_old_contract_date": old_contract_date,
             "out_of_list": out_of_list,
+            "answer_unit_row": True,
+            "unit_form": False,
+            "focus_unit": action == "withdraw_unit",
         },
         read_at=read_at,
     )

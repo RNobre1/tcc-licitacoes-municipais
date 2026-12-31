@@ -15,6 +15,12 @@ from pricing.ranking import rank_candidates
 from pricing.views import build_estimate_panel
 from procurement.repository import get_item, get_procurement_for_item, list_procurements
 
+
+def _without_unit_row(html: str) -> str:
+    """A price in another unit returns its unit row out of band, in a template: not the row."""
+    return re.sub(r'<template><tr id="candidate-\d+-unit-row".*?</template>', "", html, flags=re.S)
+
+
 pytestmark = pytest.mark.django_db
 
 NO_PRICES = {
@@ -88,7 +94,7 @@ def test_pricing_decide_accept_persists_decision_and_renders_partial_fragment(cl
     html = response.content.decode()
     assert f'id="candidate-{candidate.id}-decision"' in html
     assert "Aceito" in html
-    assert "<tr" not in html
+    assert "<tr" not in _without_unit_row(html)
     assert "<!DOCTYPE" not in html
 
     assert (
@@ -147,8 +153,8 @@ def test_decide_returns_the_row_of_the_candidate_that_was_asked_for(client):
 
         html = _decide(client, candidate_id, "reject").content.decode()
         assert html.lstrip().startswith(f'<td id="candidate-{candidate_id}-decision">')
-        assert html.count("<td") == 1
-        assert "<tr" not in html
+        assert _without_unit_row(html).count("<td") == 1
+        assert "<tr" not in _without_unit_row(html)
         assert "Descartado" in html
 
 
@@ -333,7 +339,7 @@ def test_decide_preserves_proximity_when_expected_price_is_posted(client):
     html = response.content.decode()
     assert html.lstrip().startswith('<td id="candidate-1-decision">')
     assert "Aceito" in html
-    assert "<tr" not in html
+    assert "<tr" not in _without_unit_row(html)
     assert response.context["expected_price"] == Decimal("28.00")
 
     page_after = client.get(screening_url).content.decode()
@@ -353,7 +359,7 @@ def test_decide_preserves_unit_mismatch_proximity_when_expected_price_is_posted(
     html = response.content.decode()
     assert html.lstrip().startswith('<td id="candidate-4-decision">')
     assert "Descartado" in html
-    assert "<tr" not in html
+    assert "<tr" not in _without_unit_row(html)
 
     row_after = _row(client.get(screening_url).content.decode(), 4)
     assert "unidade diferente" in row_after
@@ -373,7 +379,7 @@ def test_decide_preserves_expected_price_in_hidden_input(client):
     assert response.context["expected_price"] == Decimal("28.00")
     html = response.content.decode()
     assert html.lstrip().startswith('<td id="candidate-1-decision">')
-    assert "<tr" not in html
+    assert "<tr" not in _without_unit_row(html)
 
 
 def test_decide_accepts_comma_in_posted_expected_price(client):
@@ -391,7 +397,7 @@ def test_decide_accepts_comma_in_posted_expected_price(client):
     assert response.context["expected_price"] == Decimal("28.00")
     html = response.content.decode()
     assert html.lstrip().startswith('<td id="candidate-1-decision">')
-    assert "<tr" not in html
+    assert "<tr" not in _without_unit_row(html)
 
 
 def test_decide_without_expected_price_has_no_proximity_and_an_empty_hidden_input(client):
@@ -407,7 +413,7 @@ def test_decide_without_expected_price_has_no_proximity_and_an_empty_hidden_inpu
     assert response.context["expected_price"] is None
     html = response.content.decode()
     assert html.lstrip().startswith('<td id="candidate-1-decision">')
-    assert "<tr" not in html
+    assert "<tr" not in _without_unit_row(html)
 
 
 @pytest.mark.parametrize("raw", ["Infinity", "inf", "1e999", "1e-999", "NaN"])
@@ -426,7 +432,7 @@ def test_screening_and_decide_treat_unusable_expected_prices_as_none(client, raw
     assert swap.context["expected_price"] is None
     html = swap.content.decode()
     assert html.lstrip().startswith('<td id="candidate-1-decision">')
-    assert "<tr" not in html
+    assert "<tr" not in _without_unit_row(html)
 
 
 def test_a_swapped_row_shows_the_same_proximity_as_the_screening_page(client):
@@ -445,7 +451,7 @@ def test_a_swapped_row_shows_the_same_proximity_as_the_screening_page(client):
             ).content.decode()
 
             assert swap.lstrip().startswith(f'<td id="candidate-{candidate.id}-decision">')
-            assert "<tr" not in swap
+            assert "<tr" not in _without_unit_row(swap)
 
 
 def test_decide_uses_the_unit_of_the_candidates_own_item(client):
@@ -726,8 +732,8 @@ def test_decide_post_returns_candidate_row_and_out_of_band_estimate_panel(client
 
     # Only the decision cell is returned
     assert html.lstrip().startswith('<td id="candidate-1-decision">')
-    assert html.count("<td") == 1
-    assert "<tr" not in html
+    assert _without_unit_row(html).count("<td") == 1
+    assert "<tr" not in _without_unit_row(html)
     assert "Aceito" in html
     assert 'id="candidate-1-accept"' in html
     assert 'id="candidate-1-reject"' in html
@@ -750,8 +756,8 @@ def test_decide_post_unit_mismatch_shows_fora_do_calculo_and_panel_zero(client):
     html = response.content.decode()
 
     assert html.lstrip().startswith('<td id="candidate-4-decision">')
-    assert html.count("<td") == 1
-    assert "<tr" not in html
+    assert _without_unit_row(html).count("<td") == 1
+    assert "<tr" not in _without_unit_row(html)
     assert "fora do cálculo: unidade diferente" in html
     assert "Aceito" not in html
 

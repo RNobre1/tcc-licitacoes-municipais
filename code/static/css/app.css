@@ -1134,9 +1134,83 @@ td[id$="-decision"] button[value="reject"]:hover,
     color: var(--support);
 }
 
-.decision-slot .notice {
-    display: block;
-    margin: 0.4rem 0 0;
+/* The unit block of an accepted price in another unit: one full-width row under the price. */
+.unit-row[hidden],
+.unit-row-out[hidden] {
+    display: none;
+}
+
+.unit-row td {
+    padding: 0 0 0.75rem;
+}
+
+.unit-row-out {
+    padding-bottom: 0.75rem;
+}
+
+.unit-warn {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--notice-rule);
+    border-radius: 6px;
+    background-color: var(--notice-wash);
+    color: var(--notice);
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.unit-warn:focus {
+    outline: 2px solid var(--petrol);
+    outline-offset: 2px;
+}
+
+.unit-warn p {
+    margin: 0;
+}
+
+.unit-warn strong {
+    color: var(--ink);
+}
+
+.unit-pair {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.6rem;
+    color: var(--ink);
+}
+
+.unit-pair b {
+    font-size: 16px;
+}
+
+.unit-label {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.unit-warn textarea {
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0.35rem 0.6rem;
+    resize: none;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--ink);
+    background-color: var(--sheet);
+}
+
+.unit-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    align-items: center;
+}
+
+.unit-acts button {
+    width: auto;
+    margin: 0;
 }
 
 .stamp {

@@ -54,13 +54,25 @@ def units_match(unit_a: Any, unit_b: Any) -> bool:
 
 
 @register.simple_tag
-def unit_equivalence_state(candidate: Any, estimate: Any, item_unit: Any) -> str:
+def unit_differs(candidate: Any, item_unit: Any) -> bool:
+    """Whether a candidate's unit is another one than the item's: only then it has a unit row."""
+    if not isinstance(item_unit, str) or not item_unit:
+        return False
+    return not pricing_units_match(as_candidate(candidate).unit, item_unit)
+
+
+@register.simple_tag
+def unit_equivalence_state(
+    candidate: Any, estimate: Any, item_unit: Any, decision: Any = ""
+) -> str:
     """The unit-equivalence state of an accepted price, the one rule the row and the form share.
 
     "confirmed": the price counts because the operator confirmed its unit as the same package.
     "confirmable": the price is accepted, out of the calculation only because of its unit, and it
     has an awarded price to confirm. Anything else is "".
     """
+    if decision != "accept":
+        return ""
     if estimate and candidate.id in (estimate.get("counted_candidate_ids") or ()):
         if candidate.id in (estimate.get("unit_confirmed_candidate_ids") or ()):
             return "confirmed"
