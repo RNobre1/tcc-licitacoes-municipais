@@ -134,6 +134,8 @@ def quotation_map_download(request, procurement_id: int, version: int, kind: str
     k = CANONICAL_KEYS
     if kind not in DOWNLOAD_KINDS:
         raise Http404("Arquivo não disponível.")
+    if kind == "assinado" and not settings.QUOTATION_MAP_SIGNING_ENABLED:
+        raise Http404("Assinatura digital do mapa não está disponível.")
     record = get_object_or_404(IssuedQuotationMap, procurement_id=procurement_id, version=version)
     content_type = DOWNLOAD_KINDS[kind]
     mark = ""

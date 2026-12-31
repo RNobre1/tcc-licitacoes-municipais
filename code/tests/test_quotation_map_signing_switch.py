@@ -136,8 +136,12 @@ def test_a_signed_copy_is_not_shown_while_it_is_off_and_is_not_deleted(
 
     assert "PDF assinado, guardado em" not in page
     assert _signed_download_url(record) not in page
+    assert logged_in_client.get(_signed_download_url(record)).status_code == 404
     kept = SignedQuotationMap.objects.get()
     assert bytes(kept.pdf_bytes) == signed
+
+    settings.QUOTATION_MAP_SIGNING_ENABLED = True
+    assert logged_in_client.get(_signed_download_url(record)).content == signed
 
 
 def test_the_signed_file_endpoint_is_not_found_while_it_is_off(logged_in_client, settings, issued):

@@ -218,7 +218,7 @@ Each price names the company that won the item, with its CNPJ. A natural person 
 
 Each issued version also gives the spreadsheet that the court of accounts imports (RF41), written from the frozen data of that version, so its values are the ones of the PDF. A unit the court does not have is kept and named on the page. The expense code stays empty: only the person knows it.
 
-The signature with the certificate of the person is off by default, since no document of the system needs it: the page then has no sign button, no upload of a signed PDF and no signed copy, and the signed-file address answers 404. Set `QUOTATION_MAP_SIGNING_ENABLED=true` in `.env` to turn it on. Signed copies already kept stay in the database either way.
+The signature with the certificate of the person is off by default, since no document of the system needs it: the page then has no sign button, no upload of a signed PDF and no signed copy, and the addresses that receive and download the signed file answer 404. Set `QUOTATION_MAP_SIGNING_ENABLED=true` in `.env` to turn it on. Signed copies already kept stay in the database either way.
 
 Issuing a map stamps it with OpenTimestamps. Only the SHA-256 of the canonical data file is sent, to the four public aggregators of the official client; the proof is stored once at least two of them answer. Set `QUOTATION_MAP_STAMPING_ENABLED=false` to make no network call from issuance or from the command below. Bitcoin confirmation comes later, so run this periodically:
 
