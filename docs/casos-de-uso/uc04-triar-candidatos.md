@@ -63,8 +63,8 @@ as páginas continuam sendo formadas pela semelhança. O valor pode ser sigiloso
 (Lei 14.133/2021, art. 24) e fica só no banco do computador que hospeda o sistema,
 no registro da lista mostrada (D33).
 
-**A2a. Limitar a lista.** O operador pode ligar cinco filtros, desligados quando a
-página abre e válidos juntos:
+**A2a. Limitar a lista.** O operador pode ligar cinco filtros, válidos juntos. No
+primeiro item de um processo, todos estão desligados:
 
 - **Localidade da compra:** o Brasil, uma região do país, um estado ou uma região
   do Pará. A busca acontece só dentro dela.
@@ -76,6 +76,11 @@ página abre e válidos juntos:
 
 As faixas, a unidade e o filtro de homologados percorrem os 200 candidatos mais parecidos. A
 lista mostrada fica registrada com os filtros que estavam ligados (D33).
+
+Ao abrir outro item do mesmo processo pela primeira vez, a localidade e o filtro de
+homologados continuam como estavam no último item. A página avisa quais ficaram
+ligados e oferece tirá-los. As palavras, o preço esperado, a unidade e as faixas não
+passam adiante, porque são de cada item.
 
 **A3. Aceito que não entra no cálculo.** Um candidato aceito fica **fora do
 cálculo**, com o motivo na linha, quando a unidade é diferente da do item

@@ -67,6 +67,21 @@ entraram por confirmação.
 - Os preços do Pará, do Norte e do Nordeste são consultados de antemão para os 40 itens. No treino,
   faltavam preços em 87 das 168 listas com filtro, e a servidora recarregava a página à espera deles.
 
+## Dois filtros continuam no próximo item
+
+Decidido pelo autor no mesmo dia. No treino, a servidora ligou "Somente preços homologados" nos 32
+itens, um por um. Esse filtro e a localidade passam a continuar ligados no item seguinte do mesmo
+processo, com um aviso na página e um link para tirá-los. As palavras, o preço esperado, a unidade e as
+faixas não passam, porque são de cada item.
+
+Isso revê o "desligado de início" da C54 e da C56, que fica valendo para o primeiro item de cada
+processo. A lista de um item pode então abrir já filtrada, diferente da avaliada no R1 e no R2, que
+foram medidos fora da tela e não mudam. O registro diz quais filtros estavam ligados em cada lista.
+
+O alto da tela também foi redesenhado: a descrição abre recolhida, o título pode ser escondido, a
+unidade e a quantidade ficam sempre à vista, e o campo das palavras ganhou espaço. O autor aprovou o
+desenho antes de a tela ser construída.
+
 ## Fica para depois de janeiro
 
 Um botão para passar ao próximo item. Na sessão, a ordem dos itens é sorteada, e

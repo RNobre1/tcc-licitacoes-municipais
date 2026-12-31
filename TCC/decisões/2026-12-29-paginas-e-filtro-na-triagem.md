@@ -31,6 +31,8 @@ ampliações anteriores do mesmo dia (C49 e C51) não mexiam nela.
 - A primeira página, sem o filtro, é a mesma busca de 20 de sempre.
 - As páginas 2 a 5 vêm de uma busca só, mais larga, sem o que a primeira já mostrou.
 - O filtro vem desligado. Ligado, percorre até 200 candidatos na ordem da semelhança.
+  *Revisto em 31/12:* ligado num item, ele continua no seguinte do mesmo processo. Ver
+  [[2026-12-31-unidade-equivalente-e-filtro-de-unidade]].
 - O preço esperado ordena dentro de cada página. As páginas são formadas pela semelhança.
 
 ## O que a conferência achou antes de fechar a versão

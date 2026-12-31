@@ -31,6 +31,8 @@ mapa não entram no tempo medido.
 **Filtros (C56)**
 
 - Todos desligados quando a página abre. Sem filtro, a busca é a mesma avaliada no R1 e no R2.
+  *Revisto em 31/12:* a localidade e o filtro de homologados continuam no item seguinte do mesmo
+  processo. Ver [[2026-12-31-unidade-equivalente-e-filtro-de-unidade]].
 - **Localidade:** o Brasil, uma das cinco regiões, um estado, ou uma parte do Pará. As partes são as
   regiões geográficas intermediárias do IBGE. O **oeste do Pará** junta as de Santarém, onde fica o
   município, e de Altamira: 28 municípios. A divisão é escolha do autor, e o rótulo diz quais são.
