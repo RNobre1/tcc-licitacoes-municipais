@@ -521,11 +521,6 @@ html.title-hidden .band-screening .band-description {
     align-items: start;
 }
 
-/* The button lines up with the field beside it, below the label of the same height. */
-.band-screening .band-words button[type="submit"] {
-    margin-top: 18px;
-}
-
 .band-screening .band-search label {
     display: block;
     margin-bottom: 2px;
@@ -571,7 +566,7 @@ html.title-hidden .band-screening .band-description {
 .band-screening .band-search button[type="submit"] {
     width: auto;
     height: 34px;
-    margin: 0;
+    margin: 18px 0 0;
     padding: 0 1rem;
     font-size: 15px;
     font-weight: 700;
@@ -597,7 +592,7 @@ html.title-hidden .band-screening .band-description {
     white-space: nowrap;
 }
 
-.band-screening .filter-toggle {
+.band-screening .band-search .filter-toggle {
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
@@ -640,6 +635,17 @@ html.title-hidden .band-screening .band-description {
     color: #FFFFFF;
 }
 
+/* Seven fields in a row need about 840 px of content: below 894 px the filters take two columns. */
+@media (max-width: 893.98px) {
+    .band-screening .search-limits {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .band-screening .search-filter {
+        grid-column: 1 / -1;
+    }
+}
+
 @media (max-width: 720px) {
     .band-screening .band-strip {
         flex-wrap: wrap;
@@ -653,14 +659,6 @@ html.title-hidden .band-screening .band-description {
 
     .band-screening .band-facts {
         order: 2;
-    }
-
-    .band-screening .search-limits {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .band-screening .search-filter {
-        grid-column: 1 / -1;
     }
 }
 
@@ -1172,53 +1170,59 @@ form.htmx-request button {
     }
 }
 
+/* Between 760 and 1160 px the calculation is a compact strip above the list: its title, value and
+   figures flow in one line when they fit, the progress bars are left out, and the notices, the
+   discarded prices and the open forms keep their own lines below. */
 @media (min-width: 760px) and (max-width: 1159.98px) {
     .estimate-panel {
-        display: grid;
-        grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
-        column-gap: 2rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.35rem 1.4rem;
     }
 
-    .estimate-panel > * {
-        grid-column: 1 / -1;
+    .estimate-panel > .estimate-slots {
+        display: none;
     }
 
     .estimate-panel > h2,
     .estimate-panel > .estimate-value,
-    .estimate-panel > .estimate-method {
-        grid-column: 1;
-    }
-
-    .estimate-panel > h2 {
-        grid-row: 1;
-        margin: 0;
-    }
-
-    .estimate-panel > .estimate-slots,
-    .estimate-panel > .estimate-count,
-    .estimate-panel > .estimate-grid {
-        grid-column: 2;
-    }
-
-    .estimate-panel > .estimate-slots {
-        grid-row: 1;
-        align-self: center;
-        margin: 0;
-    }
-
+    .estimate-panel > .estimate-method,
     .estimate-panel > .estimate-count {
         margin: 0;
     }
 
+    .estimate-panel > h2 {
+        font-size: 16px;
+    }
+
+    .estimate-panel > .estimate-value {
+        font-size: 24px;
+    }
+
     .estimate-panel > .estimate-grid.grid {
-        display: flex;
-        gap: 1.5rem;
+        display: contents;
     }
 
     .estimate-panel > .estimate-grid.grid > p {
+        display: inline-flex;
         gap: 0.4rem;
-        border: 0;
+        margin: 0;
         padding: 0;
+        border: 0;
+        white-space: nowrap;
+    }
+
+    .estimate-panel > .estimate-range,
+    .estimate-panel > .notice,
+    .estimate-panel > .estimate-outliers,
+    .estimate-panel > details.sample-justification,
+    .estimate-panel > details.item-method[open] {
+        flex-basis: 100%;
+    }
+
+    .estimate-panel > details {
+        margin: 0;
     }
 }
 
