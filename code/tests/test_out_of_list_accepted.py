@@ -245,6 +245,7 @@ def test_out_of_list_accepted_renders_all_required_fields_and_multiple_items(cli
         (pi_out_b, "R$ 28,00", "02/09/2026"),
     ):
         assert pi.agency_name in section
+        assert f"{pi.agency_name}, {pi.state}" in section
         assert pi.description in section
         assert formatted_price in section
         assert pi.unit in section

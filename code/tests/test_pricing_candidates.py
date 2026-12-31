@@ -106,6 +106,7 @@ def test_candidate_from_public_item_builder():
     mock_item.unit = "unidade"
     mock_item.quantity = Decimal("500")
     mock_item.agency_name = "Prefeitura Teste"
+    mock_item.state = "PA"
     mock_item.published_on = date(2026, 11, 1)
     mock_item.cnpj = "12345678000199"
     mock_item.year = 2026
@@ -120,6 +121,7 @@ def test_candidate_from_public_item_builder():
     assert candidate.unit == "unidade"
     assert candidate.quantity == Decimal("500")
     assert candidate.agency == "Prefeitura Teste"
+    assert candidate.state == "PA"
     assert candidate.date == date(2026, 11, 1)
     assert candidate.source == "PNCP"
     assert candidate.provenance == "https://pncp.gov.br/app/editais/12345678000199/2026/7"

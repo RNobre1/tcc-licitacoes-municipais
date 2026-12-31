@@ -1,7 +1,7 @@
 {% load pricing_extras %}
 <div class="cand-desc">{{ candidate.description|format_candidate_description }}</div>
 <div class="cand-meta">
-    <span>{{ candidate.agency }}</span>
+    <span>{{ candidate.agency }}{% if candidate.state %}, {{ candidate.state }}{% endif %}</span>
     <span>Publicado em {{ candidate.date|date:"d/m/Y" }}</span>
     {% if candidate.provenance|slice:":4" == "http" %}
         {% if candidate.source and candidate.source != "PNCP" %}<span>{{ candidate.source }}</span>{% endif %}

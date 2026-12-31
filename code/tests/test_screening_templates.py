@@ -52,6 +52,7 @@ class CandidateStub:
     similarity: float
     is_estimated: bool = False
     secret_budget: bool = False
+    state: str = ""
 
 
 pytestmark = pytest.mark.urls("tests.urls_pricing")
@@ -220,6 +221,12 @@ def test_candidate_fragment_renders_decision_text_for_reject():
     candidate = _make_candidate(id=1)
     rendered = _render_candidate_fragment(candidate, decision="reject")
     assert "Descartado" in rendered
+
+
+def test_candidate_fragment_shows_state_after_agency_when_present():
+    candidate = _make_candidate(agency="Prefeitura de Santarém", state="PA")
+    rendered = _render_candidate_fragment(candidate)
+    assert "Prefeitura de Santarém, PA" in rendered
 
 
 def test_candidate_fragment_renders_decide_form_with_htmx_attributes_and_csrf():

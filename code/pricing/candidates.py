@@ -74,6 +74,7 @@ class Candidate:
     secret_budget: bool = False
     item_id: int | None = None
     result_date: date | None = None
+    state: str = ""
 
     @property
     def published_on(self) -> date:
@@ -166,6 +167,7 @@ def candidate_from_public_item(
         secret_budget=public_item.secret_budget,
         item_id=item_id,
         result_date=resolved_result_date,
+        state=public_item.state or "",
     )
 
 
