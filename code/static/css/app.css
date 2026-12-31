@@ -1134,6 +1134,15 @@ td[id$="-decision"] button[value="reject"]:hover,
     color: var(--support);
 }
 
+/* The line before the less similar prices: small, on the tone of the table head. */
+.band-divider td {
+    padding: 0.55rem 0 0.2rem;
+    border-bottom: 1px solid var(--rule);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--support);
+}
+
 /* The unit block of an accepted price in another unit: one full-width row under the price. */
 .unit-row[hidden],
 .unit-row-out[hidden] {

@@ -66,7 +66,13 @@ from .estimation import (
 from .formatting import format_decimal
 from .money import is_estimate_below_centavo
 from .price_age import is_older_than_one_year, resolve_price_age_reference_date
-from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
+from .ranking import (
+    comparability_band,
+    compute_proximity,
+    format_proximity,
+    parse_expected_price,
+    rank_candidates,
+)
 from .screening_audit import change_screening_decision, record_screening_presentation
 from .screening_filters import (
     NO_FILTERS,
@@ -1846,6 +1852,9 @@ def screening(request, item_id):
             "filters": filters,
             "place_groups": PLACE_GROUPS,
             "unit_choices": _unit_choices(item),
+            "low_band_candidate_id": next(
+                (c.id for c in candidates if comparability_band(c.similarity) == "low"), None
+            ),
             "price_range_problem": price_range_problem,
             "quantity_range_problem": quantity_range_problem,
             "query_reset_url": query_reset_url,
