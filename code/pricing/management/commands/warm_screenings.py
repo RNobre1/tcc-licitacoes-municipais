@@ -4,6 +4,7 @@ import signal
 
 from django.core.management.base import BaseCommand, CommandError
 
+from ingestion.places import PLACES
 from pricing import screening_warmup, views
 from procurement.models import Procurement, RequestedItem
 from semantic_index.system_model import SYSTEM_EMBEDDING_MODEL
@@ -25,10 +26,25 @@ class Command(BaseCommand):
                 "hundred candidates for each item instead of twenty, so run it beforehand."
             ),
         )
+        parser.add_argument(
+            "--place",
+            action="append",
+            default=[],
+            metavar="KEY",
+            help=(
+                "Also warm the candidates the screen shows with this place on and the "
+                "awarded-only or range filter (up to the scan cap). A key of "
+                "ingestion.places.PLACES. Repeatable."
+            ),
+        )
 
     def handle(self, *args, **options):
         try:
-            self._warm(options["procurement_ids"], every_page=options["every_page"])
+            self._warm(
+                options["procurement_ids"],
+                every_page=options["every_page"],
+                place_keys=options["place"],
+            )
         except KeyboardInterrupt:
             # Ctrl+C stops the run with one line and no traceback; a rerun resumes it.
             self.stderr.write(
@@ -36,7 +52,12 @@ class Command(BaseCommand):
             )
             raise SystemExit(128 + signal.SIGINT) from None
 
-    def _warm(self, requested_ids, *, every_page):
+    def _warm(self, requested_ids, *, every_page, place_keys=()):
+        place_keys = list(dict.fromkeys(place_keys))
+        unknown_places = [key for key in place_keys if key not in PLACES]
+        if unknown_places:
+            # Checked before any search, as the procurement ids are.
+            raise CommandError(f"place key not found: {', '.join(unknown_places)}")
         procurement_ids = list(dict.fromkeys(requested_ids))
         existing = set(
             Procurement.objects.filter(id__in=procurement_ids).values_list("id", flat=True)
@@ -54,11 +75,14 @@ class Command(BaseCommand):
             for procurement_id in procurement_ids
             for item in RequestedItem.objects.filter(procurement_id=procurement_id).order_by("id")
         ]
-        report = screening_warmup.warm_items(items, every_page=every_page)
+        places = [PLACES[key] for key in place_keys]
+        report = screening_warmup.warm_items(items, every_page=every_page, places=places)
         for line in report.lines:
             suffix = "  search failed" if line.search_failed else ""
+            place_part = f"  place {line.place}" if line.place else ""
             self.stdout.write(
-                f"position {line.position}  item {line.item_id}  candidates {line.candidates}  "
+                f"position {line.position}  item {line.item_id}{place_part}  "
+                f"candidates {line.candidates}  "
                 f"already priced {line.already_priced}  fetched now {line.fetched_now}  "
                 f"no PNCP result {line.no_result}  failed {line.failed}{suffix}"
             )

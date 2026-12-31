@@ -650,3 +650,105 @@ def test_ctrl_c_during_a_lookup_ends_with_one_line_and_no_traceback(monkeypatch)
     )
     pending.refresh_from_db()
     assert pending.awarded_unit_price is None
+
+
+def test_warm_place_scans_the_place_up_to_the_cap_after_the_plain_search(monkeypatch):
+    procurement = _make_procurement()
+    item = _make_item(procurement, short_description="Papel", description="Papel A4 branco")
+    calls = []
+
+    def fake_search(query, date_window, limit, place=None):
+        calls.append((limit, place.key if place is not None else None))
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    out = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), "--place", "pa-oeste", stdout=out)
+
+    assert calls == [(views.MAX_SCREENING_CANDIDATES, None), (views.FILTER_SCAN_CAP, "pa-oeste")]
+    assert f"position 2  item {item.id}  place pa-oeste  candidates 0" in out.getvalue()
+
+
+def test_warm_without_a_place_prints_no_place_and_searches_as_before(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel", description="Papel A4 branco")
+    calls = []
+
+    def fake_search(query, date_window, limit, place=None):
+        calls.append((limit, place))
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    out = StringIO()
+
+    call_command("warm_screenings", str(procurement.id), stdout=out)
+
+    assert calls == [(views.MAX_SCREENING_CANDIDATES, None)]
+    assert "place" not in out.getvalue()
+
+
+def test_warm_place_given_twice_is_visited_once(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel", description="Papel A4 branco")
+    calls = []
+
+    def fake_search(query, date_window, limit, place=None):
+        if place is not None:
+            calls.append(place.key)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+
+    call_command(
+        "warm_screenings",
+        str(procurement.id),
+        "--place",
+        "pa-oeste",
+        "--place",
+        "pa-oeste",
+        stdout=StringIO(),
+    )
+
+    assert calls == ["pa-oeste"]
+
+
+def test_warm_place_and_plain_searches_look_up_a_shared_candidate_once(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel", description="Papel A4 branco")
+    shared = _make_public_item(7100, pending=True)
+    monkeypatch.setattr(
+        views,
+        "search_function",
+        lambda query, date_window, limit, place=None: [ScoredPublicItem(item=shared, score=0.9)],
+    )
+    looked_up = []
+
+    def fetch(public_item, timeout=None, fetch_fn=None):
+        looked_up.append(public_item.pk)
+        return _awarded_result(10.0)
+
+    monkeypatch.setattr(candidates, "fetch_item_results_network", fetch)
+
+    call_command("warm_screenings", str(procurement.id), "--place", "pa-oeste", stdout=StringIO())
+
+    assert looked_up == [7100]
+
+
+def test_warm_refuses_an_unknown_place_before_any_search_or_output(monkeypatch):
+    procurement = _make_procurement()
+    _make_item(procurement, short_description="Papel sulfite", description="A4 branco")
+    searches = []
+
+    def fake_search(query, date_window, limit, place=None):
+        searches.append(query)
+        return []
+
+    monkeypatch.setattr(views, "search_function", fake_search)
+    output = StringIO()
+
+    with pytest.raises(CommandError, match="nao-existe"):
+        call_command("warm_screenings", str(procurement.id), "--place", "nao-existe", stdout=output)
+
+    assert searches == []
+    assert output.getvalue() == ""
