@@ -51,9 +51,17 @@ administrativo, "equiparação" lembra a de remunerações (Constituição, art.
 **Confirmado em 30/12.** O autor comparou o nome com alternativas de outras línguas, da mitologia
 e da fantasia, entre elas Almotacé e Pondera, e manteve Equipara.
 
+**Busca do nome no INPI, em 31/12.** Na base de marcas, atualizada até 29/12/2026, não há marca
+escrita "Equipara", nem programa de computador com esse título. A mais próxima é EQUIP-ARA
+(processo 902380575, classe 37, aluguel de equipamento de construção), em vigor até 2035. Na
+classe 42, a de software, há Equipare Máquinas e Serviços (923130802), de automação industrial.
+A busca não garante o registro: quem decide é o exame do INPI, que também pode recusar nome
+descritivo (Lei 9.279/1996, art. 124, VI). O domínio `equipara.com.br` está preso ao titular de
+`equip-ara.com.br`.
+
 **Marca.** Escolhida pelo autor entre dezesseis desenhos: o "E de igual", um E em que os dois
 braços de baixo formam o sinal de igual, em amarelo. Aparece no cabeçalho, na tela de
-entrada, na aba do navegador e no alto da primeira página do mapa. Não foi conferida no INPI.
+entrada, na aba do navegador e no alto da primeira página do mapa. O desenho não foi conferido no INPI.
 
 ## Justificativa
 
