@@ -59,6 +59,9 @@ A mudança entra antes do primeiro item cronometrado e favorece o sistema: ele d
 cálculo um preço que serve. O texto diz a data e o motivo. O registro permite contar quantos preços
 entraram por confirmação.
 
+Aceitar um preço em outra unidade não basta para ele entrar na conta. Um aviso aparece na hora, com as
+duas unidades, e a inclusão é um segundo passo. O autor pediu isso contra o clique errado.
+
 ## Também entram, pelo mesmo motivo
 
 - A última busca do item volta quando ele é reaberto. No treino, ela se perdeu sete vezes.
@@ -66,6 +69,12 @@ entraram por confirmação.
 - Dois rótulos que precisaram de explicação foram reescritos.
 - Os preços do Pará, do Norte e do Nordeste são consultados de antemão para os 40 itens. No treino,
   faltavam preços em 87 das 168 listas com filtro, e a servidora recarregava a página à espera deles.
+- **As esperas ficam visíveis (C62).** Hoje, entre o clique e a lista nova, só o ícone da aba gira. Depois
+  que a lista aparece, o sistema consulta o PNCP por três segundos e para, sem dizer que parou. Ele passa a
+  mostrar uma faixa e uma mensagem enquanto busca, e a continuar a consulta sozinho, com quantos preços
+  faltam. Os que chegam esperam um clique em "Mostrar os que chegaram", para a lista não se mexer debaixo
+  do mouse. A consulta em segundo plano não entra no registro da triagem (D33), que guarda só o que a pessoa
+  viu. O autor aprovou o desenho.
 
 ## Dois filtros continuam no próximo item
 
