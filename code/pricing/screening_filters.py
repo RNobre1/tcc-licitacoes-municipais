@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from config.numbers import parse_brazilian_decimal
@@ -67,6 +67,30 @@ class ScreeningFilters:
 
 
 NO_FILTERS = ScreeningFilters()
+
+
+def typed_decimal_text(stored: str | None) -> str:
+    """A decimal stored as canonical text, typed as the operator types it; "" if unreadable."""
+    if not stored:
+        return ""
+    try:
+        value = Decimal(stored)
+    except InvalidOperation:
+        return ""
+    return format_decimal(value) if value.is_finite() else ""
+
+
+def filters_from_presentation(presentation: Any) -> ScreeningFilters:
+    """The filters a presentation was shown with. A stored value no longer valid is dropped."""
+    filters, _ = read_filters(
+        {
+            "awarded_only": "1" if presentation.awarded_only else "",
+            "place": presentation.place or "",
+            "price_min": typed_decimal_text(presentation.price_min),
+            "price_max": typed_decimal_text(presentation.price_max),
+        }
+    )
+    return filters
 
 
 def read_filters(params: Mapping[str, str]) -> tuple[ScreeningFilters, str]:

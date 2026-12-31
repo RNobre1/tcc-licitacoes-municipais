@@ -303,8 +303,9 @@ def test_presentation_costs_at_most_two_queries_and_does_not_grow_with_candidate
             _make_public_item(base + offset, awarded=str(20 + offset))
             order.append((base + offset, 0.9 - offset * 0.01))
         _serve(monkeypatch, order)
+        # `fresh=1` skips the one read a bare opening makes to resume the last search (A.2).
         with CaptureQueriesContext(connection) as context:
-            logged_in_client.get(_screen_url(item))
+            logged_in_client.get(f"{_screen_url(item)}?fresh=1")
         return [
             query["sql"]
             for query in context.captured_queries

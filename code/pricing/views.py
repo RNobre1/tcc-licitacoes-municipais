@@ -24,6 +24,7 @@ from pricing.models import (
     PriceSurvey,
     ScreeningDecision,
     ScreeningDecisionEvent,
+    ScreeningPresentation,
     ScreeningQuery,
 )
 from procurement.forms import (
@@ -64,7 +65,13 @@ from .money import is_estimate_below_centavo
 from .price_age import is_older_than_one_year, resolve_price_age_reference_date
 from .ranking import compute_proximity, format_proximity, parse_expected_price, rank_candidates
 from .screening_audit import change_screening_decision, record_screening_presentation
-from .screening_filters import NO_FILTERS, ScreeningFilters, read_filters
+from .screening_filters import (
+    NO_FILTERS,
+    ScreeningFilters,
+    filters_from_presentation,
+    read_filters,
+    typed_decimal_text,
+)
 from .search_outcome import (
     NO_AWARDED_MATCH_IN_RANGE_MESSAGE,
     NO_AWARDED_MATCH_MESSAGE,
@@ -440,6 +447,41 @@ def parse_screening_page(raw_page: str | None) -> int:
     except ValueError:
         return 1
     return max(1, min(parsed, MAX_SCREENING_PAGES))
+
+
+RESUMED_PARAM = "resumed"
+FRESH_PARAM = "fresh"
+
+
+def _resume_url(request, item) -> str | None:
+    """Where a bare opening goes: the user's last search of this item, unless it was the plain one.
+
+    Only the user's own presentations count. A stored value that is no longer valid is dropped,
+    so a search with nothing left of it opens plain, as the first opening does.
+    """
+    if not request.user.is_authenticated:
+        return None
+    last = (
+        ScreeningPresentation.objects.filter(item=item, presented_to=request.user)
+        .order_by("-id")
+        .first()
+    )
+    if last is None:
+        return None
+    query = "" if last.is_item_text else sanitize_screening_query(last.query_text)
+    expected_price = parse_expected_price(typed_decimal_text(last.expected_price))
+    filters = filters_from_presentation(last)
+    if not query and expected_price is None and filters == NO_FILTERS:
+        return None
+    url = _build_screening_url(
+        item.id,
+        query=query or None,
+        is_item_text=not query,
+        expected_price=expected_price,
+        filters=filters,
+        page=1,
+    )
+    return f"{url}&{RESUMED_PARAM}=1"
 
 
 def _build_screening_url(
@@ -1486,6 +1528,10 @@ def screening(request, item_id):
     item = get_item(item_id)
     if item is None:
         raise Http404("Item not found")
+    if not request.GET:
+        resume = _resume_url(request, item)
+        if resume is not None:
+            return redirect(resume)
 
     procurement = get_procurement_for_item(item_id)
     price_survey = PriceSurvey.record_started(procurement) if procurement is not None else None
@@ -1693,6 +1739,8 @@ def screening(request, item_id):
             "place_groups": PLACE_GROUPS,
             "price_range_problem": price_range_problem,
             "query_reset_url": query_reset_url,
+            "resumed": request.GET.get(RESUMED_PARAM) == "1",
+            "fresh_search_url": f"{reverse('pricing:screening', args=[item.id])}?{FRESH_PARAM}=1",
         },
     )
 

@@ -97,6 +97,9 @@
 
 <div class="screening-layout">
     <section class="screening-main" aria-label="Preços candidatos">
+        {% if resumed %}
+            <p class="corpus-note" data-resumed-notice>Continuando a sua última busca neste item. <a href="{{ fresh_search_url }}">Começar do zero</a></p>
+        {% endif %}
         {% if searched_period %}
             <p class="corpus-note">{{ searched_period }}</p>
         {% endif %}

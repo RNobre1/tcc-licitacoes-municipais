@@ -402,7 +402,8 @@ def test_screening_and_decide_write_no_extra_session_keys_and_remove_parser(
             == 200
         )
 
-    assert logged_in_client.get(screening_url).status_code == 200
+    # `fresh=1`: a bare opening would resume the last search of this item (A.2) instead of a 200.
+    assert logged_in_client.get(f"{screening_url}?fresh=1").status_code == 200
 
     session_keys = set(logged_in_client.session.keys())
     assert session_keys
