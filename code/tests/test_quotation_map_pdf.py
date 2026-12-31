@@ -725,8 +725,11 @@ def test_item_with_four_decimal_prices_shows_its_figures_with_four_decimals(issu
     assert item["estimated_unit_value"] == "R$ 27,92"
 
 
-def test_the_last_section_says_how_to_check_each_part_of_the_document(issuer, monkeypatch):
+def test_the_last_section_says_how_to_check_each_part_of_the_document(
+    issuer, monkeypatch, settings
+):
     """In the register of the process: a table like the first one, and not advice to the reader."""
+    settings.QUOTATION_MAP_SIGNING_ENABLED = True
     captured = _capture_html(monkeypatch)
 
     _issue_real(closed_procurement(), issuer)

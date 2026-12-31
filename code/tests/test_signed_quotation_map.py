@@ -20,6 +20,12 @@ from pricing.signed_map import SignedMapRefused, check_signed_map
 PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
 
 
+@pytest.fixture(autouse=True)
+def _signature_on(settings):
+    """These tests cover the signature itself, so they run with it on (off by default)."""
+    settings.QUOTATION_MAP_SIGNING_ENABLED = True
+
+
 # What is accepted
 
 
