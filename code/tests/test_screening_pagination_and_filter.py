@@ -191,7 +191,8 @@ def test_page_2_returns_candidates_21_to_40_with_both_nav_links_and_range_note(c
     links = _extract_pagination_links(html)
     assert "Voltar aos preços anteriores" in links
     assert "Mais preços deste item" in links
-    assert parse_qs(urlparse(links["Voltar aos preços anteriores"]).query) == {}
+    # The plain first page says fresh=1: the bare address would resume the last search.
+    assert parse_qs(urlparse(links["Voltar aos preços anteriores"]).query) == {"fresh": ["1"]}
     assert parse_qs(urlparse(links["Mais preços deste item"]).query) == {"page": ["3"]}
 
 

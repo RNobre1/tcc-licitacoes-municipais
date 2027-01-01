@@ -555,7 +555,12 @@ def _build_screening_url(
     filters: ScreeningFilters = NO_FILTERS,
     page: int = 1,
 ) -> str:
-    """Build a canonical screening URL preserving active query, price, filters and page."""
+    """Build a canonical screening URL preserving active query, price, filters and page.
+
+    A link with nothing to keep means the plain search of the item text. The bare address of the
+    screening resumes the last search of the person (`_resume_url`), so the plain link says
+    `fresh=1`, as "Começar do zero" does.
+    """
     base = reverse("pricing:screening", args=[item_id])
     params: list[tuple[str, str]] = []
     if query and not is_item_text:
@@ -566,7 +571,7 @@ def _build_screening_url(
     if page > 1:
         params.append(("page", str(page)))
     if not params:
-        return base
+        return f"{base}?{FRESH_PARAM}=1"
     return f"{base}?{urlencode(params, safe=',')}"
 
 
