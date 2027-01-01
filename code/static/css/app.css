@@ -1156,6 +1156,25 @@ form.htmx-request button {
     }
 }
 
+/* A short window (200% zoom of a notebook is 683x384): the header is no longer sticky, so the
+   column and the scroll margin leave no room for it. From 481 px of height on, none of this applies. */
+@media (max-height: 480px) {
+    .page-screening .site-header {
+        position: static;
+    }
+
+    html:has(.page-screening) {
+        scroll-padding-top: 1rem;
+    }
+}
+
+@media (min-width: 1160px) and (max-height: 480px) {
+    .screening-aside {
+        top: 1rem;
+        max-height: calc(100vh - 2rem);
+    }
+}
+
 /* In a narrow window the calculation becomes a short strip above the list, or it would sit below
    twenty prices; what was accepted in another search goes after the list. */
 @media (max-width: 1159.98px) {
