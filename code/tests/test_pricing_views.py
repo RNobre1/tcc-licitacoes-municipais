@@ -1977,8 +1977,9 @@ def test_estimate_panel_parity_and_notice_when_accepted_candidate_is_out_of_curr
     assert "Papel A4 segundo fora da lista" in two_out_html
 
 
-def test_get_screening_candidates_allows_retry_after_empty_pncp_response(monkeypatch):
-    """N2: Empty PNCP response does not cache failure; next view retries and succeeds."""
+def test_get_screening_candidates_keeps_an_empty_pncp_answer_without_caching_a_failure(monkeypatch):
+    """N2: an empty PNCP answer is not a failure: no failure cache. It is an answer without a valid
+    value, so the next view does not ask again for three days (answered_without_price)."""
     import httpx
     from django.core.cache import cache
     from django.utils import timezone
@@ -2051,9 +2052,9 @@ def test_get_screening_candidates_allows_retry_after_empty_pncp_response(monkeyp
             item,
             search_fn=lambda **kwargs: [ScoredPublicItem(item=pi, score=0.9)],
         )
-        assert call_count == 2
-        assert second[0].is_estimated is False
-        assert second[0].price == Decimal("19.5000")
+        assert call_count == 1
+        assert second[0].is_estimated is True
+        assert cache.get(f"pncp_fetch_failed_{pi.pk}") is None
     finally:
         mock_client.close()
 

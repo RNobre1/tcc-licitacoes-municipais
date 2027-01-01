@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import threading
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -16,6 +16,9 @@ PNCP_HTTP_MAX_KEEPALIVE_CONNECTIONS = 2
 # 15s stays warm across quick interactive screening/decide actions while expiring
 # sockets before common reverse-proxy idle timeouts (30-60s).
 PNCP_HTTP_KEEPALIVE_EXPIRY_SECONDS = 15.0
+# A PNCP answer without a valid value is kept for this long. Three days: the screen and the warm-up
+# would otherwise ask again, on every load, for a price PNCP has already answered.
+NO_VALID_PRICE_ANSWER_MAX_AGE = timedelta(days=3)
 
 _PNCP_HTTP_CLIENT: Any = None
 _PNCP_HTTP_CLIENT_LOCK = threading.Lock()
@@ -253,6 +256,35 @@ def has_pending_result(public_item: Any) -> bool:
     return False
 
 
+def answered_without_price(public_item: Any, now: datetime) -> bool:
+    """True if PNCP answered this price within NO_VALID_PRICE_ANSWER_MAX_AGE with no valid value.
+
+    Reads raw_records through the prefetch cache when it is there (no query per price); without
+    it, it reads them once, as has_pending_result does. An awarded price always wins.
+    """
+    if getattr(public_item, "awarded_unit_price", None) is not None:
+        return False
+    state = getattr(public_item, "_state", None)
+    if state is not None and state.adding:
+        # Not saved yet: it has no stored answer, and reading its records would query the database.
+        return False
+
+    from ingestion.results import select_valid_result
+
+    cutoff = now - NO_VALID_PRICE_ANSWER_MAX_AGE
+    raw_records = getattr(public_item, "raw_records", None)
+    if raw_records is None:
+        return False
+    for record in raw_records.all():
+        endpoint = str(getattr(record, "endpoint", "") or "")
+        fetched_at = getattr(record, "fetched_at", None)
+        if not endpoint.endswith("/resultados") or fetched_at is None or fetched_at < cutoff:
+            continue
+        if select_valid_result(getattr(record, "payload", None)) is None:
+            return True
+    return False
+
+
 def pncp_httpx_transport(
     url: str,
     params: dict[str, Any] | None = None,
@@ -363,6 +395,14 @@ def apply_fetched_item_result_record(public_item: Any, record: Any) -> None:
     if isinstance(record, RawRecord) and record.pk is None:
         with transaction.atomic():
             record.save()
+
+    if new_price is None and isinstance(record, RawRecord) and isinstance(public_item, PublicItem):
+        # PNCP answered without a valid value: the answer is linked, so that answered_without_price
+        # knows it. No awarded price is written, and the price keeps its estimate as before.
+        if public_item.pk is not None:
+            public_item.raw_records.add(record)
+            _cache_prefetched_record()
+        return
 
     if new_price is not None:
         public_item.awarded_unit_price = new_price

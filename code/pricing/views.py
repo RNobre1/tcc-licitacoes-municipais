@@ -44,6 +44,7 @@ from . import demo_data
 from .candidates import (
     ON_DEMAND_FETCH_TIMEOUT_SECONDS,
     Candidate,
+    answered_without_price,
     apply_fetched_item_result_record,
     as_candidate,
     candidate_from_public_item,
@@ -655,12 +656,17 @@ def _prefetch_and_fetch_pending_prices(
 
     pncp_failed_keys: set[Any] = set()
     remaining_budget = deadline - time.monotonic()
+    # A price PNCP answered without a valid value is not asked again: it keeps its estimate, as it
+    # does after the answer, and it is not a failure.
+    now = datetime.datetime.now(datetime.UTC)
     using_default_fetch = fetch_awarded_price_on_demand is _ORIGINAL_FETCH_AWARDED_PRICE_ON_DEMAND
     if using_default_fetch:
         pending_items = [
             public_item
             for public_item, _ in extracted_chunk
-            if hasattr(public_item, "pk") and has_pending_result(public_item)
+            if hasattr(public_item, "pk")
+            and has_pending_result(public_item)
+            and not answered_without_price(public_item, now)
         ]
         items_to_fetch = []
         for public_item in pending_items:
@@ -710,7 +716,9 @@ def _prefetch_and_fetch_pending_prices(
                         apply_fetched_item_result_record(public_item, record)
     else:
         items_to_fetch = [
-            public_item for public_item, _ in extracted_chunk if hasattr(public_item, "pk")
+            public_item
+            for public_item, _ in extracted_chunk
+            if hasattr(public_item, "pk") and not answered_without_price(public_item, now)
         ]
         if items_to_fetch and remaining_budget <= 0:
             for public_item in items_to_fetch:
