@@ -1,12 +1,17 @@
 from django.urls import path
 
-from . import quotation_map_views, views
+from . import quotation_map_views, screening_background_views, views
 
 app_name = "pricing"
 
 urlpatterns: list[object] = [
     path("candidates/<int:candidate_id>/decision/", views.decide, name="decide"),
     path("items/<int:item_id>/screening/", views.screening, name="screening"),
+    path(
+        "items/<int:item_id>/screening/background/",
+        screening_background_views.pncp_background,
+        name="screening_background",
+    ),
     path("items/<int:item_id>/method/", views.item_method, name="item_method"),
     path(
         "items/<int:item_id>/sample-justification/",

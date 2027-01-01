@@ -131,15 +131,26 @@
 <script src="{% static 'js/one_decision_per_price.js' %}" defer></script>
 <script src="{% static 'js/screening_filter.js' %}" defer></script>
 <script src="{% static 'js/unit_focus.js' %}" defer></script>
+<script src="{% static 'js/pncp_background.js' %}" defer></script>
 <p id="action-failed" class="notice" role="alert" hidden>Uma ação ficou sem resposta do sistema. <a href="{{ request.get_full_path }}">Atualize a página</a> para ver o que ficou gravado.</p>
 
 <div class="screening-layout">
     <section class="screening-main" aria-label="Preços candidatos">
+        <section class="pncp-strip" aria-label="Consulta de preços no PNCP" data-pncp-background data-start-url="{% url 'pricing:screening_background' item.id %}" hidden>
+            {% csrf_token %}
+            <div class="pncp-strip-line">
+                <p class="pncp-strip-text" role="status" data-pncp-text></p>
+                <button type="button" class="btn-outline pncp-strip-action" data-pncp-show hidden></button>
+                <button type="button" class="btn-outline pncp-strip-action" data-pncp-retry hidden>Tentar de novo</button>
+            </div>
+            <p class="pncp-strip-note" data-pncp-note></p>
+            <div class="pncp-bar" aria-hidden="true"><i data-pncp-bar></i></div>
+        </section>
         {% if searched_period %}
             <p class="corpus-note">{{ searched_period }}</p>
         {% endif %}
         {% if pncp_notice %}
-            <p class="notice notice-warning"><small>{{ pncp_notice }}</small></p>
+            <p class="notice notice-warning no-js-only"><small>{{ pncp_notice }}</small></p>
         {% endif %}
         {% should_show_partial_corpus_note show_partial_corpus_note as show_partial_note %}
         {% if show_partial_note %}

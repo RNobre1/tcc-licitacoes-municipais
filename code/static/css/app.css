@@ -1131,6 +1131,76 @@ form.htmx-request button {
     color: var(--notice);
 }
 
+/* The PNCP strip: the prices still being asked, in the card above the list. Hidden until the script
+   finds something to say; the notice of the screen stays for those without JavaScript. */
+.pncp-strip {
+    background-color: var(--sheet);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 0.7rem 1rem 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.pncp-strip[hidden] {
+    display: none;
+}
+
+.pncp-strip-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+}
+
+.pncp-strip-text {
+    flex: 1 1 16rem;
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+}
+
+.pncp-strip-action {
+    margin: 0;
+    padding: 0.3rem 0.8rem;
+    font-size: 14px;
+}
+
+.pncp-strip-note {
+    margin: 0.25rem 0 0;
+    font-size: 14px;
+    color: var(--support);
+}
+
+.pncp-strip-note:empty {
+    display: none;
+}
+
+.pncp-bar {
+    height: 9px;
+    margin-top: 0.6rem;
+    border-radius: 5px;
+    background-color: var(--petrol-wash);
+    overflow: hidden;
+}
+
+.pncp-bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background-color: var(--petrol);
+    transition: width 0.4s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pncp-bar i {
+        transition: none;
+    }
+}
+
+html.js .no-js-only {
+    display: none !important;
+}
+
 /* Screening: the list and, beside it, the calculation */
 .screening-layout {
     display: grid;
