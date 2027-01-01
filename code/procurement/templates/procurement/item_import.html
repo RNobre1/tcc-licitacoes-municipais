@@ -20,7 +20,7 @@
 {% block content %}
 {% if notice %}<p class="notice notice-warning" role="alert">{{ notice }}</p>{% endif %}
 <p class="corpus-note import-columns">Lido da {% if source.sheet %}aba “{{ source.sheet }}”{% else %}planilha{% endif %}. {% for label, title in columns %}{{ label }}: coluna “{{ title }}”{% if not forloop.last %}; {% endif %}{% endfor %}.{% if source.hidden_rows %} {{ source.hidden_rows }} {{ source.hidden_rows|pluralize:"linha estava oculta,linhas estavam ocultas" }} na planilha e {{ source.hidden_rows|pluralize:"aparece,aparecem" }} aqui também.{% endif %}</p>
-<form id="import-form" method="post" action="{% url 'procurement:item_import_confirm' procurement.id %}" novalidate>
+<form id="import-form" method="post" action="{% url 'procurement:item_import_confirm' procurement.id %}" novalidate data-waiting="import">
     {% csrf_token %}
     <input type="hidden" name="payload" value="{{ payload }}">
     {% if problems %}

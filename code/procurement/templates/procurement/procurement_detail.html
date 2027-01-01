@@ -63,9 +63,9 @@
                     <td class="col-actions">
                         <div class="row-actions">
                             {% if summary.price_count %}
-                            <a href="{% url 'pricing:screening' item.id %}" class="btn-outline" aria-label="Rever preços do item {{ forloop.counter }}">Rever preços</a>
+                            <a href="{% url 'pricing:screening' item.id %}" class="btn-outline" data-waiting="item" aria-label="Rever preços do item {{ forloop.counter }}">Rever preços</a>
                             {% else %}
-                            <a href="{% url 'pricing:screening' item.id %}" class="btn-primary" aria-label="Escolher preços do item {{ forloop.counter }}">Escolher preços</a>
+                            <a href="{% url 'pricing:screening' item.id %}" class="btn-primary" data-waiting="item" aria-label="Escolher preços do item {{ forloop.counter }}">Escolher preços</a>
                             {% endif %}
                             {% if not procurement.is_demo %}
                             <a href="{% url 'procurement:item_edit' item.id %}" class="btn-quiet" aria-label="Editar o item {{ forloop.counter }}">Editar</a>
@@ -95,7 +95,7 @@
 </details>
 <details id="import-items" class="paper-card add-item"{% if import_error %} open{% endif %}>
     <summary><h2>Importar planilha</h2></summary>
-    <form method="post" action="{% url 'procurement:item_import' procurement.id %}#import-items" enctype="multipart/form-data" novalidate>
+    <form method="post" action="{% url 'procurement:item_import' procurement.id %}#import-items" enctype="multipart/form-data" novalidate data-waiting="import-read">
         {% csrf_token %}
         <div class="form-field">
             <label for="id_spreadsheet">Arquivo Excel (.xlsx) ou CSV</label>
@@ -121,7 +121,7 @@
         <p class="notice notice-warning"><small>{{ warning }}</small></p>
         {% endfor %}
     </div>{% endif %}
-    <form method="post" action="{% url 'pricing:survey' procurement.id %}">
+    <form method="post" action="{% url 'pricing:survey' procurement.id %}" data-waiting="survey">
         {% csrf_token %}
         <div class="form-field">
             <span class="field-label">Método do valor estimado</span>

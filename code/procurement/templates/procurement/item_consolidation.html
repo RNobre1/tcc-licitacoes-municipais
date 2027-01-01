@@ -20,7 +20,7 @@
 
 {% block content %}
 {% if notice %}<p class="notice notice-warning" role="alert">{{ notice }}</p>{% endif %}
-<form id="consolidation-form" method="post" action="{% url 'procurement:item_consolidation' procurement.id %}">
+<form id="consolidation-form" method="post" action="{% url 'procurement:item_consolidation' procurement.id %}" data-waiting="consolidate">
     {% csrf_token %}
     <div class="paper-sheet items-sheet">
         <table>

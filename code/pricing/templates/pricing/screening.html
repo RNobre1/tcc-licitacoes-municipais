@@ -33,7 +33,7 @@
         {% endif %}
     </div>
     <div class="band-search">
-        <form method="get" action="{% url 'pricing:screening' item.id %}" data-band-form>
+        <form method="get" action="{% url 'pricing:screening' item.id %}" data-band-form data-waiting="search">
             <div class="band-words">
                 <div class="search-query">
                     <label for="query">Palavras da busca</label>
@@ -95,13 +95,13 @@
         {% if resumed or carried_notice or current_query and not is_item_text or query_truncated or long_description_warning or price_range_problem or quantity_range_problem or expected_price_ignored %}
         <div class="band-notices">
             {% if resumed %}
-                <p class="notice" data-resumed-notice>Continuando a sua última busca neste item. <a href="{{ fresh_search_url }}">Começar do zero</a></p>
+                <p class="notice" data-resumed-notice>Continuando a sua última busca neste item. <a href="{{ fresh_search_url }}" data-waiting="search">Começar do zero</a></p>
             {% endif %}
             {% if carried_notice %}
                 <p class="notice" data-carried-notice>{{ carried_notice }} <a href="{{ fresh_search_url }}">Tirar os filtros</a></p>
             {% endif %}
             {% if current_query and not is_item_text %}
-                <p class="query-reset-link"><a href="{{ query_reset_url }}">Voltar ao texto do item</a></p>
+                <p class="query-reset-link"><a href="{{ query_reset_url }}" data-waiting="search">Voltar ao texto do item</a></p>
             {% endif %}
             {% if query_truncated %}
                 <p class="notice notice-warning"><small>A consulta foi limitada a 500 caracteres.</small></p>
@@ -189,13 +189,13 @@
         {% if has_previous_page or has_next_page %}
         <nav class="screening-pagination" aria-label="Páginas de resultados">
             {% if has_previous_page %}
-                <a class="btn-outline" href="{{ previous_page_url }}">Voltar aos preços anteriores</a>
+                <a class="btn-outline" href="{{ previous_page_url }}" data-waiting="search">Voltar aos preços anteriores</a>
             {% else %}
                 <span class="pagination-spacer" aria-hidden="true"></span>
             {% endif %}
             <span class="pagination-status num">Página {{ current_page }}</span>
             {% if has_next_page %}
-                <a class="btn-outline" href="{{ next_page_url }}">Mais preços deste item</a>
+                <a class="btn-outline" href="{{ next_page_url }}" data-waiting="search">Mais preços deste item</a>
             {% else %}
                 <span class="pagination-spacer" aria-hidden="true"></span>
             {% endif %}

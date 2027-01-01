@@ -6,7 +6,7 @@
   {% endif %}
 
   {% if quotation_map.can_issue %}
-  <form method="post" action="{% url 'pricing:issue_quotation_map' procurement.id %}">
+  <form method="post" action="{% url 'pricing:issue_quotation_map' procurement.id %}" data-waiting="issue">
     {% csrf_token %}
     <div class="form-field">
       <label for="id_research_responsible">Responsável pela pesquisa (nome e cargo)</label>

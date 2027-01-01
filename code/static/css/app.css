@@ -1131,6 +1131,105 @@ form.htmx-request button {
     color: var(--notice);
 }
 
+/* Waiting for an answer (static/js/waiting.js): a running bar under the band, the content faded,
+   and the message above the content. Reduced motion: the bar stays full and does not run. */
+.site-header.is-waiting {
+    position: relative;
+}
+
+.waiting-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 5px;
+    overflow: hidden;
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.waiting-bar i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 34%;
+    background-color: var(--ipe);
+    animation: waiting-run 1.25s ease-in-out infinite;
+}
+
+@keyframes waiting-run {
+    from {
+        left: -34%;
+    }
+
+    to {
+        left: 100%;
+    }
+}
+
+main.is-waiting > :not(.waiting-message) {
+    opacity: 0.32;
+    transition: opacity 0.15s ease;
+}
+
+.waiting-message {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 1rem;
+    background-color: var(--sheet);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+}
+
+.waiting-message b {
+    display: block;
+    font-size: 15.5px;
+}
+
+.waiting-message small {
+    display: block;
+    color: var(--support);
+    font-size: 14px;
+}
+
+.waiting-spin {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 3px solid var(--rule);
+    border-top-color: var(--petrol);
+    border-radius: 50%;
+    animation: waiting-spin 0.8s linear infinite;
+}
+
+@keyframes waiting-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+.waiting-gave-up {
+    margin-bottom: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .waiting-bar i {
+        left: 0;
+        width: 100%;
+        opacity: 0.6;
+        animation: none;
+    }
+
+    .waiting-spin {
+        animation-duration: 4s;
+    }
+
+    main.is-waiting > :not(.waiting-message) {
+        transition: none;
+    }
+}
+
 /* The PNCP strip: the prices still being asked, in the card above the list. Hidden until the script
    finds something to say; the notice of the screen stays for those without JavaScript. */
 .pncp-strip {

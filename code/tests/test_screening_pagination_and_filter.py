@@ -327,7 +327,7 @@ def test_pagination_and_query_reset_preserve_query_expected_price_and_filter(cli
     }
 
     reset_match = re.search(
-        r'<p class="query-reset-link">\s*<a href="([^"]+)">Voltar ao texto do item</a>',
+        r'<p class="query-reset-link">\s*<a href="([^"]+)"[^>]*>Voltar ao texto do item</a>',
         html,
     )
     assert reset_match is not None
