@@ -1044,7 +1044,7 @@ def _compute_item_estimate_panel(
     survey_method: str = "",
     item_estimation: ItemEstimation | None = None,
     manual_disregards: dict[int, str] | None = None,
-    unit_confirmations: dict[int, tuple[str, str]] | None = None,
+    unit_confirmations: dict[int, tuple[str, str]],
 ) -> EstimatePanel:
     if item is None:
         return EstimatePanel(
@@ -1159,7 +1159,7 @@ def build_estimate_panel(
     candidates: list[Any],
 ) -> dict:
     if item is None:
-        return _compute_item_estimate_panel(None, {}, [])
+        return _compute_item_estimate_panel(None, {}, [], unit_confirmations={})
 
     survey_method = ""
     item_estimation = None
@@ -1205,9 +1205,13 @@ def summarize_loaded_procurement_estimation(
     accepted_ids_by_item: dict[int, list[int]],
     manual_disregards_by_item: dict[int, dict[int, str]],
     public_items: dict[int, Any],
-    unit_confirmations_by_item: dict[int, dict[int, tuple[str, str]]] | None = None,
+    unit_confirmations_by_item: dict[int, dict[int, tuple[str, str]]],
 ) -> ProcurementEstimationSummary:
-    """Compute estimation summary from pre-loaded (or locked) survey/item/decision rows."""
+    """Compute estimation summary from pre-loaded (or locked) survey/item/decision rows.
+
+    `unit_confirmations_by_item` is required: a price in another unit counts only with its
+    confirmation, so a caller that forgets it would show a different calculation.
+    """
     survey_method = price_survey.estimation_method if price_survey is not None else ""
     survey_pending: list[PendingRequirement] = []
     if price_survey is None or not price_survey.methodology_justification.strip():
@@ -1237,7 +1241,7 @@ def summarize_loaded_procurement_estimation(
             survey_method=survey_method,
             item_estimation=item_estimations.get(item.id),
             manual_disregards=manual_disregards_by_item.get(item.id, {}),
-            unit_confirmations=(unit_confirmations_by_item or {}).get(item.id, {}),
+            unit_confirmations=unit_confirmations_by_item.get(item.id, {}),
         )
 
         pending: list[PendingRequirement] = []
@@ -1381,6 +1385,7 @@ def summarize_procurement_estimation(
         accepted_ids_by_item=rows.accepted_ids_by_item,
         manual_disregards_by_item=rows.manual_disregards_by_item,
         public_items=rows.public_items,
+        unit_confirmations_by_item=rows.unit_confirmations_by_item,
     )
 
 
@@ -1934,6 +1939,7 @@ def close_survey(request, procurement_id: int):
     if not _is_known_method(request.POST.get("estimation_method", "")):
         return HttpResponseBadRequest(b"Invalid estimation method")
 
+    reasons: list[str] | None = None
     with transaction.atomic():
         price_survey = (
             PriceSurvey.objects.select_for_update().filter(procurement=procurement).first()
@@ -1953,11 +1959,13 @@ def close_survey(request, procurement_id: int):
                 if reason != NOT_CLOSED
             ]
             transaction.set_rollback(True)
-            return render_refusal(
-                request, procurement, heading="A pesquisa não foi encerrada", reasons=reasons
-            )
-
-        PriceSurvey.close(procurement)
+        else:
+            PriceSurvey.close(procurement)
+    if reasons is not None:
+        # Rendered after the block: a transaction marked for rollback cannot run the page's queries.
+        return render_refusal(
+            request, procurement, heading="A pesquisa não foi encerrada", reasons=reasons
+        )
     return redirect(procurement_detail_url(procurement.id, "price-survey"))
 
 

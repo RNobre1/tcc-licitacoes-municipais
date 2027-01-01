@@ -383,7 +383,9 @@ def test_equivalence_with_prior_code_for_synthetic_maps(monkeypatch):
             unit="CAT:UN",
             requesting_department="Educacao",
         )
-        panel = _compute_item_estimate_panel(item, decisions, cands, survey_method="mean")
+        panel = _compute_item_estimate_panel(
+            item, decisions, cands, survey_method="mean", unit_confirmations={}
+        )
         summary = SimpleNamespace(
             estimated_value=panel["estimated_value"],
             pending=(),
