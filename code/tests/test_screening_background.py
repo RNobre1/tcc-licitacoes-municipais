@@ -58,7 +58,7 @@ class FakePncp:
                     endpoint=f"/api/pncp/v1/orgaos/00000000000007/compras/2026/{sequence}/itens/1/resultados",
                     fetched_at=timezone.now(),
                     status_code=200,
-                    payload=[],
+                    payload=[{"situacaoCompraItemResultadoNome": "Cancelado"}],
                 )
             return SimpleNamespace(
                 payload=[

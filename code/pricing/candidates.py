@@ -278,9 +278,11 @@ def answered_without_price(public_item: Any, now: datetime) -> bool:
     for record in raw_records.all():
         endpoint = str(getattr(record, "endpoint", "") or "")
         fetched_at = getattr(record, "fetched_at", None)
+        payload = getattr(record, "payload", None)
         if not endpoint.endswith("/resultados") or fetched_at is None or fetched_at < cutoff:
             continue
-        if select_valid_result(getattr(record, "payload", None)) is None:
+        # An empty answer says nothing about the price, so it is asked again next time.
+        if payload and select_valid_result(payload) is None:
             return True
     return False
 

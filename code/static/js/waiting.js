@@ -221,7 +221,9 @@
             if (!kind) {
                 return;
             }
-            if (form.dataset.waitingBusy) {
+            if (form.dataset.waitingBusy && form.method !== "get") {
+                // The same data is not sent twice. A search is different: a filter changed while the
+                // first one loads starts again, now with both, and replaces it.
                 event.preventDefault();
                 return;
             }

@@ -140,10 +140,10 @@
             {% csrf_token %}
             <div class="pncp-strip-line">
                 <p class="pncp-strip-text" role="status" data-pncp-text></p>
-                <button type="button" class="btn-outline pncp-strip-action" data-pncp-show hidden></button>
+                <p class="pncp-strip-note" data-pncp-note></p>
+                <a class="btn-outline pncp-strip-action" data-pncp-show data-waiting="search" hidden></a>
                 <button type="button" class="btn-outline pncp-strip-action" data-pncp-retry hidden>Tentar de novo</button>
             </div>
-            <p class="pncp-strip-note" data-pncp-note></p>
             <div class="pncp-bar" aria-hidden="true"><i data-pncp-bar></i></div>
         </section>
         {% if searched_period %}

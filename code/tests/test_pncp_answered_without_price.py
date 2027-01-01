@@ -40,12 +40,19 @@ def _results_endpoint(public_item: PublicItem) -> str:
 
 
 def _no_value_answer(public_item: PublicItem, fetched_at=None) -> RawRecord:
-    """What PNCP answers for a price without a valid value: an empty list, not saved yet."""
+    """What PNCP answers for a price without a valid value: a cancelled result, not saved yet."""
     return RawRecord(
         endpoint=_results_endpoint(public_item),
         fetched_at=fetched_at or timezone.now(),
         status_code=200,
-        payload=[],
+        payload=[
+            {
+                "numeroItem": 1,
+                "situacaoCompraItemResultadoNome": "Cancelado",
+                "dataCancelamento": "2026-11-20",
+                "valorUnitarioHomologado": 26.5,
+            }
+        ],
     )
 
 
@@ -113,6 +120,17 @@ def test_a_record_with_a_valid_value_is_not_an_answer_without_value():
     record.save()
     public_item.raw_records.add(record)
     public_item = PublicItem.objects.prefetch_related("raw_records").get(pk=9105)
+
+    assert answered_without_price(public_item, timezone.now()) is False
+
+
+def test_an_empty_answer_says_nothing_about_the_price():
+    public_item = _make_public_item(9107, pending=True)
+    record = _no_value_answer(public_item)
+    record.payload = []
+    record.save()
+    public_item.raw_records.add(record)
+    public_item = PublicItem.objects.prefetch_related("raw_records").get(pk=9107)
 
     assert answered_without_price(public_item, timezone.now()) is False
 

@@ -105,12 +105,20 @@
         } else if (failed > 0) {
             text.textContent = plural(
                 failed,
-                "O PNCP não respondeu 1 preço. Ele fica fora desta lista até a consulta dar certo.",
-                "O PNCP não respondeu {n} preços. Eles ficam fora desta lista até a consulta dar certo."
+                "O PNCP não respondeu 1 preço.",
+                "O PNCP não respondeu {n} preços."
             );
             note.textContent = filtered
-                ? "Os que atenderem ao filtro entram nesta lista."
-                : "Sem filtro, eles aparecem com o preço estimado.";
+                ? plural(
+                      failed,
+                      "Ele fica fora desta lista até a consulta dar certo.",
+                      "Eles ficam fora desta lista até a consulta dar certo."
+                  )
+                : plural(
+                      failed,
+                      "Ele aparece com o preço estimado.",
+                      "Eles aparecem com o preço estimado."
+                  );
             bar.style.width = Math.round((shownConsulted / shownTotal) * 100) + "%";
         } else {
             text.textContent = "Todos os preços foram consultados.";
@@ -177,9 +185,8 @@
             });
     }
 
-    show.addEventListener("click", function () {
-        window.location.assign(window.location.href);
-    });
+    // A normal load of the same address; waiting.js shows the wait, as for any other link.
+    show.href = window.location.pathname + window.location.search;
 
     retry.addEventListener("click", function () {
         if (busy) {
@@ -211,6 +218,15 @@
         stopped = true;
         if (controller) {
             controller.abort();
+        }
+    });
+
+    // The back button can bring this page back as it was: the rounds go on from where they stopped.
+    window.addEventListener("pageshow", function (event) {
+        if (event.persisted) {
+            stopped = false;
+            busy = false;
+            next();
         }
     });
 
