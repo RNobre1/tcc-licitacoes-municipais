@@ -5,17 +5,21 @@ PNCP for the rest, two at a time, with the same search as the screen: the same p
 and quantity rule, the same way of applying a price. It records nothing the screen records; what the
 person sees is recorded when the screen loads, as before.
 
-A round asks at most ON_DEMAND_FETCH_MAX_WORKERS prices, each for up to
-BACKGROUND_FETCH_TIMEOUT_SECONDS. A price that gets no answer is tried once more, then left out
-until the person asks again. A price PNCP answers without a valid value counts as consulted and is
-not asked again. Nothing here logs the words of the search or the values typed in it.
+A round asks one price after another for about ROUND_SECONDS, each for up to
+BACKGROUND_FETCH_TIMEOUT_SECONDS. One at a time, because PNCP gets two connections at most, and the
+other one is for the person, who may accept a price meanwhile. A price that gets no answer is tried
+once more, then left out until the person asks again. A price PNCP answers without a valid value
+counts as consulted and is not asked again. Nothing here logs the words of the search or the values
+typed in it.
 """
 
 from __future__ import annotations
 
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from django.core.cache import cache
@@ -37,6 +41,7 @@ from .screening_filters import ScreeningFilters
 
 BACKGROUND_FETCH_TIMEOUT_SECONDS = 10.0
 BACKGROUND_FETCH_ATTEMPTS = 2
+ROUND_SECONDS = 1.0
 SESSION_TIMEOUT_SECONDS = 15 * 60
 
 
@@ -121,11 +126,7 @@ def open_session(
     pool = search_pool(item, query, filters, search_fn=search_fn)
     prefetch_related_objects(pool, "raw_records")
     now = timezone.now()
-    pending = [
-        public_item.pk
-        for public_item in pool
-        if has_pending_result(public_item) and not answered_without_price(public_item, now)
-    ]
+    pending = [public_item.pk for public_item in pool if _still_unanswered(public_item, now)]
     shown_set = set(shown)
     return Session(
         pending=pending,
@@ -136,6 +137,12 @@ def open_session(
         page=max(1, min(page, views.MAX_SCREENING_PAGES)),
         initial_shown=shown_set,
     )
+
+
+def _still_unanswered(public_item: PublicItem, now: datetime) -> bool:
+    """Whether PNCP still has to say the price. An answer without a valid value is an answer: the
+    screen shows that price with its estimate."""
+    return has_pending_result(public_item) and not answered_without_price(public_item, now)
 
 
 def _update_arrived_on_page(session: Session) -> None:
@@ -151,10 +158,11 @@ def _update_arrived_on_page(session: Session) -> None:
             pk__in=session.pool
         )
     }
+    now = timezone.now()
     kept: list[int] = []
     for pk in session.pool:
         public_item = stored.get(pk)
-        if public_item is None or has_pending_result(public_item):
+        if public_item is None or _still_unanswered(public_item, now):
             continue
         candidate = candidate_from_public_item(public_item, similarity=0.0)
         if session.filters.keeps(candidate, item_unit=session.item_unit):
@@ -166,57 +174,55 @@ def _update_arrived_on_page(session: Session) -> None:
 
 
 def consult_round(session: Session, fetch: Any = None) -> Session:
-    """Ask PNCP for up to ON_DEMAND_FETCH_MAX_WORKERS prices that are still pending."""
-    batch = session.remaining()[: views.ON_DEMAND_FETCH_MAX_WORKERS]
-    if not batch:
+    """Ask PNCP for the prices still pending, one after another, for about ROUND_SECONDS."""
+    if not session.remaining():
         return session
-    stored = {
-        public_item.pk: public_item
-        for public_item in PublicItem.objects.prefetch_related("raw_records").filter(pk__in=batch)
-    }
-    asking: list[PublicItem] = []
-    for pk in batch:
-        public_item = stored.get(pk)
-        if public_item is None or not has_pending_result(public_item):
-            # Answered in the meantime, or gone: PNCP is not asked again for it.
-            session.consulted.add(pk)
-            if public_item is not None and public_item.awarded_unit_price is not None:
-                session.arrived.add(pk)
-        else:
-            asking.append(public_item)
-    if asking:
-        _ask_pncp(session, asking, fetch or fetch_item_results_network)
+    deadline = time.monotonic() + ROUND_SECONDS
+    while True:
+        _consult_next(session, fetch or fetch_item_results_network)
+        if not session.remaining() or time.monotonic() >= deadline:
+            break
     _update_arrived_on_page(session)
     return session
 
 
-def _ask_pncp(session: Session, asking: list[PublicItem], fetch: Any) -> None:
-    def ask(public_item: PublicItem) -> Any:
+def _consult_next(session: Session, fetch: Any) -> None:
+    """Ask the next price; one that already failed waits for the others to be asked first."""
+    pk = min(session.remaining(), key=lambda pending: session.attempts.get(pending, 0))
+    public_item = PublicItem.objects.prefetch_related("raw_records").filter(pk=pk).first()
+    if public_item is not None and has_pending_result(public_item):
+        _ask_pncp(session, public_item, fetch)
+        return
+    # Answered in the meantime, or gone: PNCP is not asked again for it.
+    session.consulted.add(pk)
+    if public_item is not None and public_item.awarded_unit_price is not None:
+        session.arrived.add(pk)
+
+
+def _ask_pncp(session: Session, public_item: PublicItem, fetch: Any) -> None:
+    def ask() -> Any:
         try:
             return fetch(public_item, timeout=BACKGROUND_FETCH_TIMEOUT_SECONDS)
         finally:
             connections.close_all()
 
-    executor = ThreadPoolExecutor(max_workers=min(views.ON_DEMAND_FETCH_MAX_WORKERS, len(asking)))
-    future_to_item = {executor.submit(ask, public_item): public_item for public_item in asking}
-    done, not_done = wait(future_to_item, timeout=BACKGROUND_FETCH_TIMEOUT_SECONDS + 1.0)
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(ask)
+    done, _ = wait([future], timeout=BACKGROUND_FETCH_TIMEOUT_SECONDS + 1.0)
     executor.shutdown(wait=False, cancel_futures=True)
-
-    for future in not_done:
-        _failed_attempt(session, future_to_item[future].pk)
-    for future in done:
-        public_item = future_to_item[future]
-        try:
-            record = future.result()
-            apply_fetched_item_result_record(public_item, record)
-        except Exception:
-            # Only the class of the error is kept: the words of the search never reach a log.
-            _failed_attempt(session, public_item.pk)
-            continue
-        session.consulted.add(public_item.pk)
-        session.attempts.pop(public_item.pk, None)
-        if PublicItem.objects.filter(pk=public_item.pk, awarded_unit_price__isnull=False).exists():
-            session.arrived.add(public_item.pk)
+    if not done:
+        _failed_attempt(session, public_item.pk)
+        return
+    try:
+        apply_fetched_item_result_record(public_item, future.result())
+    except Exception:
+        # Only the class of the error is kept: the words of the search never reach a log.
+        _failed_attempt(session, public_item.pk)
+        return
+    session.consulted.add(public_item.pk)
+    session.attempts.pop(public_item.pk, None)
+    if PublicItem.objects.filter(pk=public_item.pk, awarded_unit_price__isnull=False).exists():
+        session.arrived.add(public_item.pk)
 
 
 def _failed_attempt(session: Session, pk: int) -> None:

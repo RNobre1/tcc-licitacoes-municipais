@@ -67,6 +67,9 @@
         }
     };
     var GAVE_UP = "A ação não terminou. Tente de novo.";
+    // What writes may still be running in the server: sending it again could do it twice.
+    var GAVE_UP_WRITING =
+        "A ação está demorando mais que o normal. Atualize a página para ver se terminou antes de tentar de novo.";
 
     var current = null;
 
@@ -172,7 +175,8 @@
                 notice.className = "notice notice-error waiting-gave-up";
                 notice.setAttribute("role", "alert");
                 notice.innerHTML = "<small></small>";
-                notice.querySelector("small").textContent = GAVE_UP;
+                notice.querySelector("small").textContent =
+                    wait.form && wait.form.method !== "get" ? GAVE_UP_WRITING : GAVE_UP;
                 content.insertBefore(notice, content.firstChild);
             }
         }

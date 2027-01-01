@@ -182,6 +182,10 @@
             })
             .catch(function () {
                 busy = false;
+                // No strip: the notice written for a page without JavaScript tells what is missing.
+                document.querySelectorAll(".no-js-only").forEach(function (notice) {
+                    notice.classList.remove("no-js-only");
+                });
             });
     }
 

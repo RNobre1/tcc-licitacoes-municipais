@@ -86,7 +86,9 @@ def clean_cache():
 
 @pytest.fixture
 def pncp(monkeypatch):
+    """A fake PNCP, and rounds that ask one price each, so that a test counts its steps."""
     fake = FakePncp()
+    monkeypatch.setattr(screening_background, "ROUND_SECONDS", 0.0)
     monkeypatch.setattr(views, "fetch_item_results_network", fake)
     monkeypatch.setattr(screening_background, "fetch_item_results_network", fake)
     return fake
@@ -236,7 +238,7 @@ def test_the_pool_is_the_same_search_as_the_screen_for_the_page_shown(item, pncp
 # Asking, in rounds
 
 
-def test_a_round_asks_two_prices_at_a_time_with_the_longer_timeout(
+def test_a_round_asks_one_price_at_a_time_with_the_longer_timeout(
     logged_in_client, item, pncp, monkeypatch
 ):
     for pk in range(7241, 7246):
@@ -246,13 +248,42 @@ def test_a_round_asks_two_prices_at_a_time_with_the_longer_timeout(
 
     body = _step(logged_in_client, item, key).json()
 
-    assert pncp.peak <= 2
-    assert len(pncp.calls) == 2
+    assert pncp.peak == 1
+    assert len(pncp.calls) == 1
     assert all(timeout == BACKGROUND_FETCH_TIMEOUT_SECONDS for _, timeout in pncp.calls)
     assert BACKGROUND_FETCH_TIMEOUT_SECONDS == 10.0
-    assert body["consulted"] == 2
+    assert body["consulted"] == 1
     first_pk = pncp.calls[0][0]
     assert PublicItem.objects.get(pk=first_pk).awarded_unit_price == Decimal("26.5")
+
+
+def test_a_round_goes_on_for_a_while_and_leaves_one_connection_for_the_person(
+    logged_in_client, item, pncp, monkeypatch
+):
+    monkeypatch.setattr(screening_background, "ROUND_SECONDS", 30.0)
+    for pk in range(7241, 7246):
+        _public(pk)
+    _serve(monkeypatch, list(range(7241, 7246)))
+    key = _key(logged_in_client, item, list(range(7241, 7246)))
+
+    body = _step(logged_in_client, item, key).json()
+
+    assert body["consulted"] == 5
+    assert body["done"] is True
+    assert pncp.peak == 1
+
+
+def test_a_price_that_failed_waits_for_the_others(logged_in_client, item, pncp, monkeypatch):
+    for pk in (7246, 7247, 7248):
+        _public(pk)
+    _serve(monkeypatch, [7246, 7247, 7248])
+    pncp.answers[7246] = "fail"
+    key = _key(logged_in_client, item, [7246, 7247, 7248])
+
+    for _ in range(4):
+        _step(logged_in_client, item, key)
+
+    assert [pk for pk, _ in pncp.calls] == [7246, 7247, 7248, 7246]
 
 
 def test_stepping_asks_pncp_and_records_nothing_the_screen_records(
@@ -428,8 +459,7 @@ def test_a_later_opening_of_the_same_address_does_not_take_over_an_earlier_one(
     second_key = _key(logged_in_client, item, list(range(7411, 7415)))
     body = _step(logged_in_client, item, first_key).json()
 
-    assert body["consulted"] == 4
-    assert body["done"] is True
+    assert body["consulted"] == 2
     assert second_key != first_key
 
 
@@ -522,9 +552,10 @@ def test_filtered_search_counts_newly_arrived_prices_that_match_the_filter_on_th
     assert opened["total"] == 2
     assert opened["arrivedOnPage"] == 0
 
-    body = logged_in_client.post(
-        f"{_url(item)}?awarded_only=1", {"action": "step", "key": opened["key"]}
-    ).json()
+    for _ in range(2):
+        body = logged_in_client.post(
+            f"{_url(item)}?awarded_only=1", {"action": "step", "key": opened["key"]}
+        ).json()
 
     assert body["consulted"] == 2
     assert body["arrivedOnPage"] == 1
@@ -547,3 +578,22 @@ def test_blank_query_has_nothing_to_consult(logged_in_client, pncp, monkeypatch)
     assert body["total"] == 0
     assert body["done"] is True
     assert called == []
+
+
+def test_an_answer_without_a_value_arrives_with_its_estimate_under_a_unit_filter(
+    logged_in_client, item, pncp, monkeypatch
+):
+    """The screen shows such a price with the estimate, so the strip has to offer it."""
+    _public(7351)
+    _public(7352)
+    _serve(monkeypatch, [7351, 7352])
+    pncp.answers.update({7351: "no-price", 7352: "no-price"})
+    opened = logged_in_client.get(f"{_url(item)}?unit=item").json()
+
+    for _ in range(2):
+        body = logged_in_client.post(
+            f"{_url(item)}?unit=item", {"action": "step", "key": opened["key"]}
+        ).json()
+
+    assert body["done"] is True
+    assert body["arrivedOnPage"] == 2
