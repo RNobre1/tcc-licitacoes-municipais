@@ -537,7 +537,9 @@ html.title-hidden .band-screening .band-description {
     min-height: 0;
     margin: 0;
     padding: 5px 9px;
+    padding-bottom: 0;
     border: 1px solid var(--sheet);
+    border-bottom: 1px solid var(--sheet);
     border-radius: 5px;
     background-color: var(--sheet);
     color: var(--ink);
@@ -1431,6 +1433,11 @@ td[id$="-decision"] button[value="reject"]:hover,
 
 .unit-warn p {
     margin: 0;
+}
+
+.unit-error {
+    color: var(--no);
+    font-weight: 600;
 }
 
 .unit-warn strong {

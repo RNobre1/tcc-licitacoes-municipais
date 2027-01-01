@@ -2144,6 +2144,39 @@ def disregard(request, item_id: int, candidate_id: int):
     )
 
 
+UNIT_JUSTIFICATION_REQUIRED = "Escreva por que é equivalente."
+
+
+def _render_unit_row(
+    request,
+    item,
+    candidate,
+    *,
+    out_of_list: bool,
+    unit_form: bool,
+    unit_error: str = "",
+):
+    """The unit row of one accepted price, with the form open or the warning, as it is shown."""
+    item_decisions, accepted_candidates, _ = _load_accepted_candidates(
+        item, current_candidates=[candidate]
+    )
+    return render(
+        request,
+        "pricing/_unit_row.html",
+        {
+            "candidate": candidate,
+            "item_id": item.id,
+            "item_unit": item.unit,
+            "estimate": build_estimate_panel(item, item_decisions, candidates=accepted_candidates),
+            "out_of_list": out_of_list,
+            "decision": ScreeningDecision.Decision.ACCEPT,
+            "unit_form": unit_form,
+            "unit_error": unit_error,
+            "focus_unit": True,
+        },
+    )
+
+
 @require_http_methods(["GET", "POST"])
 def unit_equivalence(request, item_id: int, candidate_id: int):
     """The unit block of an accepted price in another unit, and the answer to its buttons.
@@ -2170,25 +2203,7 @@ def unit_equivalence(request, item_id: int, candidate_id: int):
     if request.method == "GET":
         out_of_list = request.GET.get("out_of_list") == "1"
         opens = request.GET.get("fechar") != "1"
-        item_decisions, accepted_candidates, _ = _load_accepted_candidates(
-            item, current_candidates=[candidate]
-        )
-        return render(
-            request,
-            "pricing/_unit_row.html",
-            {
-                "candidate": candidate,
-                "item_id": item.id,
-                "item_unit": item.unit,
-                "estimate": build_estimate_panel(
-                    item, item_decisions, candidates=accepted_candidates
-                ),
-                "out_of_list": out_of_list,
-                "decision": ScreeningDecision.Decision.ACCEPT,
-                "unit_form": opens,
-                "focus_unit": opens,
-            },
-        )
+        return _render_unit_row(request, item, candidate, out_of_list=out_of_list, unit_form=opens)
 
     out_of_list = request.POST.get("out_of_list") == "1"
     action = request.POST.get("action")
@@ -2196,7 +2211,20 @@ def unit_equivalence(request, item_id: int, candidate_id: int):
         event_action = ScreeningDecisionEvent.Action.CONFIRM_UNIT
         justification = (request.POST.get("justification") or "").strip()
         if not justification:
-            return HttpResponseBadRequest("Informe por que este preço é equivalente.".encode())
+            # The form stays open with the reason. The answer goes to the block, not to the cell:
+            # the page only swaps a 2xx answer, so the target is set by the answer itself.
+            response = _render_unit_row(
+                request,
+                item,
+                candidate,
+                out_of_list=out_of_list,
+                unit_form=True,
+                unit_error=UNIT_JUSTIFICATION_REQUIRED,
+            )
+            prefix = "out-of-list-" if out_of_list else ""
+            response["HX-Retarget"] = f"#{prefix}candidate-{candidate_id}-unit-row"
+            response["HX-Reswap"] = "outerHTML"
+            return response
     elif action == "withdraw_unit":
         event_action = ScreeningDecisionEvent.Action.WITHDRAW_UNIT
         justification = ""
@@ -2251,6 +2279,7 @@ def unit_equivalence(request, item_id: int, candidate_id: int):
             "answer_unit_row": True,
             "unit_form": False,
             "focus_unit": action == "withdraw_unit",
+            "focus_withdraw": action == "confirm_unit",
         },
         read_at=read_at,
     )

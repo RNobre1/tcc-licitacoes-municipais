@@ -440,7 +440,9 @@ def test_confirming_answers_with_the_confirmed_row_and_withdrawing_takes_it_back
     assert _panel(item).counted_candidate_ids == set()
 
 
-def test_a_blank_justification_is_refused_and_nothing_changes(logged_in_client, monkeypatch):
+def test_a_blank_justification_answers_with_the_form_open_and_nothing_changes(
+    logged_in_client, monkeypatch
+):
     item = _item()
     other = _public(7505, unit="UN", awarded="20.00")
     _serve(monkeypatch, [other])
@@ -453,7 +455,9 @@ def test_a_blank_justification_is_refused_and_nothing_changes(logged_in_client, 
         url, {"action": "confirm_unit", "justification": "  ", "item_id": item.id}
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 200
+    assert "Escreva por que é equivalente." in response.content.decode()
+    assert response["HX-Retarget"] == f"#candidate-{other.id}-unit-row"
     assert _panel(item).counted_candidate_ids == set()
 
 

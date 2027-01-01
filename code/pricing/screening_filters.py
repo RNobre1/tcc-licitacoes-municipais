@@ -25,6 +25,7 @@ RANGE_NOT_READ = "use vírgula para os centavos e ponto só para milhar, como em
 RANGE_INVERTED = "o menor preço é maior que o maior"
 RANGE_TOO_LARGE = "o valor é grande demais"
 RANGE_NOT_POSITIVE = "a quantidade tem de ser maior que zero"
+RANGE_QUANTITY_INVERTED = "a menor quantidade é maior que a maior"
 _LARGEST_LIMIT = Decimal("1e15")
 
 
@@ -65,7 +66,8 @@ class ScreeningFilters:
             if not pricing_units_match(unit, wanted):
                 return False
         if self.by_quantity:
-            if quantity is None:
+            # Zero is how the database stores a quantity that was not informed.
+            if not quantity:
                 return False
             if self.qty_min is not None and quantity < self.qty_min:
                 return False
@@ -139,7 +141,13 @@ def filters_from_presentation(presentation: Any) -> ScreeningFilters:
 
 
 def _range_problem(
-    raw_low: str, low: Decimal | None, raw_high: str, high: Decimal | None, *, positive: bool
+    raw_low: str,
+    low: Decimal | None,
+    raw_high: str,
+    high: Decimal | None,
+    *,
+    positive: bool,
+    inverted: str = RANGE_INVERTED,
 ) -> str:
     """Why a range makes no sense, or "" when it does. Both ends are included."""
     if (raw_low and low is None) or (raw_high and high is None):
@@ -149,7 +157,7 @@ def _range_problem(
     if positive and any(limit is not None and limit <= 0 for limit in (low, high)):
         return RANGE_NOT_POSITIVE
     if low is not None and high is not None and low > high:
-        return RANGE_INVERTED
+        return inverted
     return ""
 
 
@@ -170,7 +178,14 @@ def read_filters(params: Mapping[str, str]) -> tuple[ScreeningFilters, str, str]
     raw_qty_min, raw_qty_max = (params.get(name, "").strip() for name in ("qty_min", "qty_max"))
     qty_min = parse_brazilian_decimal(raw_qty_min)
     qty_max = parse_brazilian_decimal(raw_qty_max)
-    quantity_problem = _range_problem(raw_qty_min, qty_min, raw_qty_max, qty_max, positive=True)
+    quantity_problem = _range_problem(
+        raw_qty_min,
+        qty_min,
+        raw_qty_max,
+        qty_max,
+        positive=True,
+        inverted=RANGE_QUANTITY_INVERTED,
+    )
     if quantity_problem:
         qty_min = qty_max = None
 
