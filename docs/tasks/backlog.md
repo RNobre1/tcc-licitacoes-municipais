@@ -6,7 +6,7 @@ As pendências **não** são repetidas em `docs/projeto.md` nem na especificaç�
 requisitos: os dois apontam para cá. Lista duplicada envelhece em um dos lados e
 ninguém descobre qual.
 
-Última revisão: 29/12/2026.
+Última revisão: 01/01/2027.
 
 **Prazo e prioridade, pelo autor em 08/12.** O TCC I terminou no fim de 2026.2:
 não tem entrega formal, e a orientação lança a nota no sistema acadêmico
@@ -372,6 +372,7 @@ não deste arquivo.
 | D36 | O preço esperado ajuda a ordenar os candidatos? Na medição do R2, em 23/12, a estimativa do ganho está em pôr na frente quem tem a mesma unidade, e a proximidade do preço não acrescenta nada, embora nenhuma das duas parcelas se distinga de zero. A análise foi feita depois de ver o resultado e só conta os preços que a servidora escolheu, então não decide nada. O registro da triagem (D33) guarda a lista, a ordem e o preço esperado, e o teste de campo pode responder. Até lá, a ordenação do RF23 não muda | Autor, depois do teste de campo | aberto, sem pressa |
 | D37 | ~~Preço aceito que saiu da lista atual da triagem~~: a tela diz só quantos são, e não mostra quais, nem deixa descartar. Acontece sempre que a servidora aceita um preço, muda as palavras da busca (RF43) e o preço antigo não volta na lista nova; ele continua no cálculo do valor estimado. Achado na revisão da C46, em 23/12, e conferido no código | Autor | **fechado em 23/12, no `master`** — a triagem lista esses preços no bloco "Aceitos em outra busca", com órgão, valor, unidade, data, o edital no PNCP e os botões da decisão. A ordem da lista, o cálculo e o registro da triagem (D33) não mudaram. Entrou antes do ensaio, para o ensaio e a sessão do R3 usarem a mesma tela. **Corrigido em 25/12** (`1037fd1`): com dois ou mais preços no bloco, os botões dos outros paravam de funcionar depois da primeira decisão, até recarregar a página. Provado num navegador, antes e depois do conserto |
 | D38 | ~~Assinar o mapa por dentro do sistema, com o certificado do trabalho da servidora~~ | Autor | **cancelado pelo autor em 31/12 (C60):** ela assina só o edital. O botão, pronto desde 29/12, fica escondido e desligado. Ele chama o Assinador Serpro instalado no notebook, e o certificado e a senha não saem de lá. Ver `docs/pesquisas/assinatura-por-dentro-do-sistema.md` |
+| D39 | Pontos menores da triagem, achados na revisão de 01/01 e aceitos como estão para a sessão: (a) em dois cliques seguidos em preços diferentes, o segundo botão só diz "Gravando…" quando a vez dele chega; (b) se o PNCP recusar na hora, as tentativas da rodada saem uma atrás da outra; (c) com o filtro de unidade ou de quantidade sozinho, o preço que o PNCP ainda não respondeu fica fora da lista até chegar; (d) um preço confirmado em outra unidade e depois desconsiderado só mostra "Desfazer" depois de voltar a ser considerado | Autor | aberto, para depois dos fins de semana de janeiro (C47) |
 
 **Convenção de citação daqui em diante**, fixada em 24/10: biblioteca usada é
 mencionada no texto com link para a documentação técnica dela. Não exige a

@@ -129,7 +129,7 @@ Não revisitar sem motivo técnico novo. Cada uma tem nota em `TCC/decisões/`.
 | Coleção nacional no Qdrant (A7) | Um ponto por item, vetores FP32 em disco, HNSW com `hnsw_ef` = 200: filtro exato no próprio índice e a mesma unidade da avaliação. Revista em 15/12: quantização binária de 1,5 bit com rescore, medida na coleção real com Recall\@10 de 0,9957 e 43 ms de mediana na consulta inédita |
 | Atualização da base no uso (A3) | Rotina diária no Mac: coleta as compras do dia anterior e indexa só essa fatia; a avaliação usa os vetores gravados e não muda |
 | Uso de IA | Declarado no texto, com a ferramenta, as finalidades e o que é do autor (Resolução CNE/CP nº 1/2026, art. 28); o repositório pode mencioná-lo, e os commits seguem com autoria única. Decidido em 21/12 |
-| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, e o que a travar no treino (C53), registrados com data e motivo. Ampliada em 27, 29, 30 e 31/12, sempre antes do primeiro item |
+| Versão na sessão do R3 e no campo (C38 e C47) | Congelada numa tag de 29/12 até o fim do teste de campo, com as telas definitivas; entram só o defeito que impeça a servidora de trabalhar, e o que a travar no treino (C53), registrados com data e motivo. Ampliada em 27, 29, 30 e 31/12, sempre antes do primeiro item. A versão da sessão é a tag `r3-session-2027-01-01` |
 | Importação por planilha e fornecedor no mapa (C49) | Entram antes da sessão do R3 e valem até o fim do campo: não mexem na triagem. O mapa mostra a empresa vencedora com CNPJ, e nunca identifica pessoa física. Decidido em 29/12 |
 | Soma de demandas e nome (C51 e C60) | Junta só linhas iguais de secretarias diferentes, com confirmação; o sistema se chama Equipara. Decidido em 29/12. A assinatura do mapa ficou escondida em 31/12, atrás de uma configuração: a servidora assina só o edital, e nenhum documento do sistema pede assinatura |
 | Treino antes da sessão do R3 (C53) | Um processo real de cerca de 32 itens, uma vez só, sem cronômetro, da importação ao mapa emitido; pronta depois de cinco itens seguidos sem ajuda; a sessão fica para outro dia. O R3 passa a valer para quem já conhece o sistema. Decidido em 29/12 |
@@ -258,11 +258,11 @@ porque é isso que separa o que pode andar agora do que está bloqueado em algu�
 Esta seção não repete a lista de propósito. Pendência copiada em dois lugares
 envelhece num deles, e quem lê não descobre qual.
 
-O caminho crítico em 31/12/2026, só para orientar a leitura:
+O caminho crítico em 01/01/2027, só para orientar a leitura:
 
 1. Fazer a sessão do R3, em 02 ou 03/01/2027, sem ensaio do autor, dispensado por ele em 29/12.
-   O treino com um processo real (C53) foi feito em 31/12, e o que travou nele é consertado antes da
-   sessão (C58). As telas definitivas já entraram, e a
+   O treino com um processo real (C53) foi feito em 31/12, e o que travou nele foi consertado em 01/01
+   (C58). As telas definitivas já entraram, e a
    versão congela até o fim do campo (C47). A página de cronômetro, o sorteio
    dos palpites (C33) e a tela de cadastro dos itens (RF42), com a reescrita da busca (RF43), estão prontos. O intervalo t, os
    blocos de três itens, a ordem deles (C43) e o sorteio dos 40 itens
