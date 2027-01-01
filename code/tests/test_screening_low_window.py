@@ -1,4 +1,4 @@
-"""Review round 2, item 6: in a short window (200% zoom of a notebook, 683x384) the sticky header
+"""In a short window (200% zoom of a notebook, 683x384) the sticky header
 covers the list. Below 481 px of height the header is static, and the column and the scroll margin
 stop counting the header; from 481 px on the rules are the same as before."""
 

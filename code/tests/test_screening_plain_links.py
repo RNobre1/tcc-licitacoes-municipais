@@ -1,4 +1,4 @@
-"""Review round 2, item 2: a link that means "plain search" carries fresh=1, so it is not sent
+"""A link that means "plain search" carries fresh=1, so it is not sent
 back to the last words of the item; the link of the process page stays bare, since it resumes."""
 
 from urllib.parse import parse_qs, urlsplit

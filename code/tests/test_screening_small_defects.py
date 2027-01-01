@@ -1,4 +1,4 @@
-"""Review round 2, item 7: small defects of the unit and quantity filter, of the unit block and of
+"""Small defects of the unit and quantity filter, of the unit block and of
 the words field of the screening."""
 
 import re
@@ -11,7 +11,7 @@ from django.urls import reverse
 from pricing.models import ScreeningDecision, ScreeningDecisionEvent
 from pricing.screening_audit import change_screening_decision
 from pricing.screening_filters import ScreeningFilters, read_filters
-from tests.test_fix_r2_unit_confirmations import _world
+from tests.test_unit_equivalence_survey import _world
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIRMED = "unidade equivalente confirmada"
@@ -112,11 +112,12 @@ def test_after_undo_the_focus_goes_to_the_warning_block(logged_in_client, django
 # ---- 7d: the words field, cut between its lines at once
 
 
-def test_the_words_field_cuts_its_third_line_and_is_fitted_on_load():
+def test_the_words_field_opens_with_two_whole_lines():
     css = (ROOT / "static" / "css" / "app.css").read_text(encoding="utf-8")
     rule = re.search(r"\.band-screening \.band-search textarea\s*\{([^}]*)\}", css).group(1)
     script = (ROOT / "static" / "js" / "screening_band.js").read_text(encoding="utf-8")
 
-    assert re.search(r"padding-bottom:\s*0\b", rule)
-    assert re.search(r"border-bottom:\s*1px solid var\(--sheet\)", rule)
-    assert script.count("fitWords(query);") >= 2, "the field must be fitted on load too"
+    assert re.search(r"padding:\s*5px 9px 0;", rule)
+    assert re.search(r"border-bottom-width:\s*6px", rule)
+    # Two lines when the page opens, so the header stays low; it grows only while typing.
+    assert script.count("fitWords(query);") == 1

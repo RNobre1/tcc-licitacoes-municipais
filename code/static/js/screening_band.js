@@ -82,7 +82,6 @@
         }
 
         if (form && query) {
-            fitWords(query);
             query.addEventListener("input", function () {
                 fitWords(query);
             });

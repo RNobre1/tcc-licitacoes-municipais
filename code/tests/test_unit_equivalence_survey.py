@@ -1,4 +1,4 @@
-"""Review round 2, item 1: a confirmed unit counts on the process page, at the close and in the
+"""A confirmed unit counts on the process page, at the close and in the
 "a pesquisa mudou" notice, exactly as it counts on the screen."""
 
 from decimal import Decimal
@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from quotation_map_factories import create_public_item_with_records, results_payload
 
+from ingestion.units import pricing_units_match
 from pricing import issuance
 from pricing.models import PriceSurvey, ScreeningDecisionEvent
 from pricing.screening_audit import change_screening_decision
@@ -47,7 +48,7 @@ def _world(django_user_model, units_and_prices, item_unit="CAT:PCT"):
             action=ScreeningDecisionEvent.Action.ACCEPT,
             decided_by=user,
         )
-        if unit != item_unit:
+        if not pricing_units_match(unit, item_unit):
             change_screening_decision(
                 item=item,
                 candidate_id=public_item.pk,

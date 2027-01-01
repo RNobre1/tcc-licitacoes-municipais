@@ -1,4 +1,4 @@
-"""Review round 2, item 5: a confirmed price repainted out of band keeps its label and its
+"""A confirmed price repainted out of band keeps its label and its
 "Desfazer", after another price is rejected or the method of the item changes."""
 
 import re
@@ -6,7 +6,7 @@ import re
 import pytest
 from django.urls import reverse
 
-from tests.test_fix_r2_unit_confirmations import _world
+from tests.test_unit_equivalence_survey import _world
 
 pytestmark = pytest.mark.django_db
 

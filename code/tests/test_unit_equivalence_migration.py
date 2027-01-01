@@ -1,4 +1,4 @@
-"""Review round 2, item 3: a decision written by the code from before the unit equivalence, on
+"""A decision written by the code from before the unit equivalence, on
 the migrated database, still stores: the two new columns have a default in the database."""
 
 import datetime

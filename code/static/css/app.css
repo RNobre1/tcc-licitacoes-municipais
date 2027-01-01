@@ -536,10 +536,10 @@ html.title-hidden .band-screening .band-description {
     height: auto;
     min-height: 0;
     margin: 0;
-    padding: 5px 9px;
-    padding-bottom: 0;
+    /* The space below is border, not padding: a third line is cut at the end of the second. */
+    padding: 5px 9px 0;
     border: 1px solid var(--sheet);
-    border-bottom: 1px solid var(--sheet);
+    border-bottom-width: 6px;
     border-radius: 5px;
     background-color: var(--sheet);
     color: var(--ink);

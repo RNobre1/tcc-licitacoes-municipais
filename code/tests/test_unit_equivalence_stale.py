@@ -1,4 +1,4 @@
-"""Review round 2, item 4: the memo (and so the quotation map) carries a unit confirmation only
+"""The memo (and so the quotation map) carries a unit confirmation only
 when it is the reason why the price counts."""
 
 import pytest
@@ -6,7 +6,7 @@ import pytest
 from pricing import views
 from pricing.models import PriceSurvey
 from procurement.models import RequestedItem
-from tests.test_fix_r2_unit_confirmations import _world
+from tests.test_unit_equivalence_survey import _world
 
 pytestmark = pytest.mark.django_db
 
