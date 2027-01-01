@@ -1,5 +1,5 @@
 {# Only the stamp of the other accepted prices changes. Their buttons stay, or a click waiting in the HTMX queue would be lost with them. #}
 {% for oob_candidate in oob_candidates %}
-    <template>{% include "pricing/_accepted_slot.html" with candidate=oob_candidate oob_estimate=None hx_swap_oob=True out_of_list=False %}</template>
-    <template>{% include "pricing/_accepted_slot.html" with candidate=oob_candidate oob_estimate=None hx_swap_oob=True out_of_list=True %}</template>
+    <template>{% include "pricing/_accepted_slot.html" with candidate=oob_candidate oob_estimate=None hx_swap_oob=True out_of_list=False decision="accept" %}</template>
+    <template>{% include "pricing/_accepted_slot.html" with candidate=oob_candidate oob_estimate=None hx_swap_oob=True out_of_list=True decision="accept" %}</template>
 {% endfor %}
