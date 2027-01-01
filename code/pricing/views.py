@@ -62,6 +62,7 @@ from .estimation import (
     eligible_calculation_price,
     requires_justification,
     resolve_estimation_method,
+    unit_confirmation_applies,
 )
 from .formatting import format_decimal
 from .money import is_estimate_below_centavo
@@ -1080,7 +1081,13 @@ def _compute_item_estimate_panel(
     survey_method_label = _ESTIMATION_METHOD_LABELS.get(survey_method, "")
     method_justification_missing = bool(item_method and not method_justification.strip())
 
-    confirmations = unit_confirmations or {}
+    # Only the confirmations that are the reason why a price counts reach the memo.
+    confirmations = {
+        c.id: unit_confirmations[c.id]
+        for c in calculation_candidates
+        if c.id in unit_confirmations
+        and unit_confirmation_applies(c, item.unit, unit_confirmations[c.id][0])
+    }
     accepted_candidates = [
         c
         for c in calculation_candidates

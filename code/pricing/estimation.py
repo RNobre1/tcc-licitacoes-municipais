@@ -252,19 +252,30 @@ def resolve_estimation_method(
     return None, None
 
 
+def unit_confirmation_applies(candidate: Any, item_unit: str, equivalent_to_unit: str) -> bool:
+    """Whether a unit confirmation is the reason why a price counts.
+
+    It applies when it was given for the unit the item has now (`equivalent_to_unit`) and the
+    price's own unit differs from that unit. Otherwise the price counts, or not, by its own unit:
+    the confirmation is no longer part of the calculation, nor of the quotation map.
+    """
+    if not equivalent_to_unit or not pricing_units_match(equivalent_to_unit, item_unit):
+        return False
+    return not pricing_units_match(candidate.unit, item_unit)
+
+
 def eligible_calculation_price(
     candidate: Any | None, item_unit: str, *, equivalent_to_unit: str = ""
 ) -> Decimal | None:
     """Return candidate's usable awarded price when its unit matches item_unit, else None.
 
     A unit that differs is accepted only when the operator confirmed it as the same package and
-    the item still has the unit confirmed: `equivalent_to_unit` is the unit of the item then.
+    the confirmation applies (see `unit_confirmation_applies`).
     """
     if candidate is None:
         return None
     same_unit = pricing_units_match(candidate.unit, item_unit)
-    confirmed = bool(equivalent_to_unit) and pricing_units_match(equivalent_to_unit, item_unit)
-    if not (same_unit or confirmed):
+    if not (same_unit or unit_confirmation_applies(candidate, item_unit, equivalent_to_unit)):
         return None
     price = candidate.usable_calculation_price
     if price is not None and price > Decimal("0.00"):
