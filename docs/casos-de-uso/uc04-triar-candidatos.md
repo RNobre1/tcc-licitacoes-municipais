@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Ator** | Operador, o servidor do setor de licitações |
-| **Requisitos** | RF16, RF20, RF23, RF40 e RF43, implementados; RF17, RF18, RF21 e RF32, ainda não |
+| **Requisitos** | RF16, RF17, RF20, RF23, RF40 e RF43, implementados, o RF17 com filtros que o operador liga; RF18, RF21 e RF32, ainda não |
 | **Regras de negócio** | RN06, mínimo de três preços; RN07, janela de doze meses; RN16, unidade de fornecimento |
 | **Decisões** | Ordenação dos candidatos (RF23); texto da consulta (C22); reescrita da busca (15/12/2026); formato dos números digitados (D12); decisões da triagem no banco (15/12/2026) |
 
@@ -72,7 +72,7 @@ primeiro item de um processo, todos estão desligados:
   mostrado na linha. Faixa que não faz sentido é ignorada, com aviso.
 - **Unidade:** a do item ou outra da lista fechada, com todas as grafias dela.
 - **Quantidade comprada:** de um número até outro, ou só um dos dois.
-- **Somente preços homologados.**
+- **Só homologados**, os preços com resultado publicado.
 
 As faixas, a unidade e o filtro de homologados percorrem os 200 candidatos mais parecidos. A
 lista mostrada fica registrada com os filtros que estavam ligados (D33).
@@ -115,18 +115,18 @@ pelo índice, o modelo ou o índice semântico estão indisponíveis, ou nenhum 
 foi encontrado. Quando o preço homologado de algum candidato não pôde ser
 consultado no portal a tempo, a tela avisa.
 
-**A8. Ver só preços homologados.** O operador marca **Somente preços homologados**,
-que vem desmarcado, e a lista passa a trazer só candidatos com esse preço. Para
-formá-la, o sistema percorre até 200 candidatos, na ordem da semelhança. O resultado
-de muitos deles ainda não foi consultado no portal, e a tela consulta quantos couber
-em três segundos. Quando sobra algum, ela diz quantos faltam, e atualizar a página
-continua a consulta.
+**A8. Ver só preços homologados.** O operador marca **Só homologados**, e a lista
+passa a trazer só candidatos com esse preço. Para formá-la, o sistema percorre até
+200 candidatos, na ordem da semelhança. O resultado de muitos deles ainda não foi
+consultado no portal. A tela consulta quantos couber em três segundos, aparece, e
+continua a consulta sozinha, com uma barra que mostra quantos faltam. Os preços que
+chegam entram na lista quando o operador clica em **Mostrar os que chegaram**. Se o
+portal não responder a algum, a barra diz quantos e oferece tentar de novo.
 
 ## O que este caso de uso ainda não faz
 
-- Não filtra os candidatos por ordem de grandeza da quantidade nem por recorte
-  geográfico (RF17). A unidade, por enquanto, só afasta o candidato da
-  proximidade de valor e do cálculo.
+- Não sugere a faixa de quantidade nem o recorte geográfico de cada item: quem liga
+  esses filtros é o operador (RF17).
 - Não distingue produto de serviço (RF18).
 - Não aponta as especificações do item que a descrição do candidato não permite
   verificar (RF21).
