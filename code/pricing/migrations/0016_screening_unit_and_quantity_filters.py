@@ -4,8 +4,12 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     """Unit and quantity filters (presentations), and the unit equivalence of a decision.
 
-    Reversible and without data loss: every new column is nullable or empty by default, and the
-    constraint on the event actions is dropped and added again with the two new actions.
+    Forward: every new column is nullable or empty, and the two decision columns keep an empty
+    database default, so a decision written by the code from before them still stores.
+
+    Backward: it is not lossless once a `confirm_unit` event exists. Events are never deleted, so
+    the constraint on the event actions cannot be put back over them, and the reversal fails.
+    Without such an event, going back and forward keeps every row.
     """
 
     dependencies = [
@@ -31,12 +35,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="screeningdecision",
             name="equivalent_to_unit",
-            field=models.CharField(blank=True, default="", max_length=50),
+            field=models.CharField(blank=True, db_default="", default="", max_length=50),
         ),
         migrations.AddField(
             model_name="screeningdecision",
             name="unit_equivalence_justification",
-            field=models.TextField(blank=True, default=""),
+            field=models.TextField(blank=True, db_default="", default=""),
         ),
         migrations.AddConstraint(
             model_name="screeningdecision",

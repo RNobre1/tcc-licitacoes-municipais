@@ -809,8 +809,9 @@ class ScreeningDecision(models.Model):
     disregard_justification = models.TextField(blank=True, default="")
     # The unit of the item when the operator confirmed that this price, in another unit, is the
     # same package. It counts only while the item keeps that unit (see `confirm_unit`).
-    equivalent_to_unit = models.CharField(max_length=50, blank=True, default="")
-    unit_equivalence_justification = models.TextField(blank=True, default="")
+    # db_default: a decision written by code from before this column still stores (as "").
+    equivalent_to_unit = models.CharField(max_length=50, blank=True, default="", db_default="")
+    unit_equivalence_justification = models.TextField(blank=True, default="", db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
